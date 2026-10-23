@@ -2,6 +2,10 @@
 import Foundation
 import PackageDescription
 
+// Agent Bar ships without an update feed; set AGENTBAR_ENABLE_SPARKLE=1 to compile the Sparkle updater path back in.
+let agentBarEnableSparkle = ProcessInfo.processInfo.environment["AGENTBAR_ENABLE_SPARKLE"] == "1"
+let sparkleSwiftSettings: [SwiftSetting] = agentBarEnableSparkle ? [.define("ENABLE_SPARKLE")] : []
+
 let sweetCookieKitPath = "../SweetCookieKit"
 let useLocalSweetCookieKit =
     ProcessInfo.processInfo.environment["CODEXBAR_USE_LOCAL_SWEETCOOKIEKIT"] == "1"
@@ -124,6 +128,20 @@ let package = Package(
                 swiftSettings: [
                     .enableUpcomingFeature("StrictConcurrency"),
                 ]),
+            // Agent Bar service layer (ws/core). Intentionally empty until that restructure.
+            .target(
+                name: "AgentBarKit",
+                dependencies: [],
+                path: "Sources/AgentBarKit",
+                swiftSettings: [.enableUpcomingFeature("StrictConcurrency")]),
+            .testTarget(
+                name: "AgentBarKitTests",
+                dependencies: ["AgentBarKit"],
+                path: "Tests/AgentBarKitTests",
+                swiftSettings: [
+                    .enableUpcomingFeature("StrictConcurrency"),
+                    .enableExperimentalFeature("SwiftTesting"),
+                ]),
             // Offline adaptive-refresh replay harness: pure Foundation,
             // no CodexBar/CodexBarCore dependency, so it builds anywhere CodexBarCore does.
             .target(
@@ -204,8 +222,7 @@ let package = Package(
                 swiftSettings: [
                     // Opt into Swift 6 strict concurrency (approachable migration path).
                     .enableUpcomingFeature("StrictConcurrency"),
-                    .define("ENABLE_SPARKLE"),
-                ]),
+                ] + sparkleSwiftSettings),
             .executableTarget(
                 name: "CodexBarWidget",
                 dependencies: ["CodexBarCore"],
@@ -233,6 +250,7 @@ let package = Package(
             ],
             path: "Tests",
             exclude: [
+                "AgentBarKitTests",
                 "AdaptiveReplayCLITests",
                 "AdaptiveReplayKitTests",
                 "CodexBarTests/ProviderPluginDetailsParityTests.swift",
@@ -247,7 +265,7 @@ let package = Package(
             swiftSettings: [
                 .enableUpcomingFeature("StrictConcurrency"),
                 .enableExperimentalFeature("SwiftTesting"),
-            ],
+            ] + sparkleSwiftSettings,
             linkerSettings: [
                 // XCTest's executable is three directories below its sibling framework products.
                 .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@loader_path/../../.."]),

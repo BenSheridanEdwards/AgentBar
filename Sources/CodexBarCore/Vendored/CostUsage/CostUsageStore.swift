@@ -19,6 +19,7 @@ package enum CostUsageStoreExecutorTestControl {
 actor CostUsageStore {
     private final class StoreSerialExecutor: SerialExecutor, @unchecked Sendable {
         private let queue: DispatchQueue
+        private static let queueLabelPrefix = ProductIdentity.label("cost-usage-store")
         private static let queueKey = DispatchSpecificKey<ObjectIdentifier>()
         private static let registryLock = NSLock()
         private nonisolated(unsafe) static var registry: [String: WeakExecutor] = [:]
@@ -51,7 +52,7 @@ actor CostUsageStore {
                 if let executor = Self.registry[key]?.value { return executor }
                 Self.registry = Self.registry.filter { $0.value.value != nil }
                 let suffix = String(UInt(bitPattern: key.hashValue), radix: 16).suffix(8)
-                let executor = StoreSerialExecutor(label: "com.steipete.codexbar.cost-usage-store.\(suffix)")
+                let executor = StoreSerialExecutor(label: "\(Self.queueLabelPrefix).\(suffix)")
                 Self.registry[key] = WeakExecutor(value: executor)
                 return executor
             }
@@ -238,7 +239,7 @@ actor CostUsageStore {
         busyTimeoutMilliseconds: Int32 = 5000)
     {
         let root = cacheRoot ?? FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first!
-            .appendingPathComponent("CodexBar", isDirectory: true)
+            .appendingPathComponent(ProductIdentity.supportDirectoryName, isDirectory: true)
         self.databaseURL = root
             .appendingPathComponent("cost-usage", isDirectory: true)
             .appendingPathComponent(Self.databaseFilename, isDirectory: false)

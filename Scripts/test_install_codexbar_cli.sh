@@ -2,11 +2,12 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+source "$ROOT/Scripts/product-identity.env"
 TEMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/codexbar-cli-installer.XXXXXX")
 trap 'rm -rf "$TEMP_DIR"' EXIT
 
 # macOS only: AppleScript evaluates the command as text, never with privileges.
-python3 - "$ROOT/bin/install-codexbar-cli.sh" "$TEMP_DIR" <<'PY'
+python3 - "$ROOT/bin/install-codexbar-cli.sh" "$TEMP_DIR" "$AGENTBAR_APP_BUNDLE_NAME" "$AGENTBAR_CLI_NAME" <<'PY'
 import json
 import os
 import shlex
@@ -19,13 +20,14 @@ assert os.geteuid() != 0, "Run installer regression tests as a non-root user."
 source = Path(sys.argv[1]).read_text()
 temp = Path(sys.argv[2]).resolve()
 assert source.startswith("#!/bin/sh -p\n")
-app_line = 'APP="/Applications/CodexBar.app"'
+app_line = f'APP="/Applications/{sys.argv[3]}"'
 assert source.count(app_line) == 1
 assert source.count("/usr/bin/osascript") == 1
-assert 'HELPER="$APP/Contents/Helpers/CodexBarCLI"' in source
+assert f'HELPER="$APP/Contents/Helpers/{sys.argv[4]}"' in source
+assert all("codexbar" not in line for line in source.splitlines() if "/bin/ln " in line)
 
 app = temp / "CodexBar's spaced \"quoted\" $literal `name`\napp.app"
-helper = app / "Contents/Helpers/CodexBarCLI"
+helper = app / "Contents/Helpers/agentbar"
 helper.parent.mkdir(parents=True)
 helper.write_text("#!/bin/sh\nexit 0\n")
 helper.chmod(0o755)
@@ -102,7 +104,7 @@ cases = [
 
 baseline = run_installer()
 assert baseline.returncode == 0, baseline.stderr
-assert "CodexBar CLI installed." in baseline.stdout
+assert "Agent Bar CLI installed." in baseline.stdout
 expected_capture = json.loads(capture.read_text())
 assert expected_capture["args"] == ["-", str(helper)]
 assert expected_capture["environment"]["PATH"] == environment["PATH"]
@@ -141,7 +143,7 @@ for missing in (False, True):
         failed = run_installer(functions, inherited)
         assert failed.returncode == 1, (label, failed.stderr)
         assert failed.stderr == (
-            f"CodexBarCLI helper not found at {helper}. Please reinstall CodexBar.\n"
+            f"agentbar helper not found at {helper}. Please reinstall Agent Bar.\n"
         ), label
         assert failed.stdout == "", label
         assert not capture.exists(), label
@@ -159,8 +161,8 @@ generated = subprocess.run(["/usr/bin/osascript", "-", str(helper)], input=captu
                            env=environment, capture_output=True, text=True, check=True).stdout
 assert shlex.split(generated) == [
     "set", "-eu", "/bin/mkdir", "-p", "/usr/local/bin", "/opt/homebrew/bin",
-    "/bin/ln", "-sf", str(helper), "/usr/local/bin/codexbar",
-    "/bin/ln", "-sf", str(helper), "/opt/homebrew/bin/codexbar",
+    "/bin/ln", "-sf", str(helper), "/usr/local/bin/agentbar",
+    "/bin/ln", "-sf", str(helper), "/opt/homebrew/bin/agentbar",
 ]
 
 # Run only the captured shell body with both destinations replaced by temp paths.
@@ -174,14 +176,14 @@ def local_command(case):
 root, command = local_command("success")
 subprocess.run(["/bin/sh", "-c", command], env=environment, check=True)
 for prefix in ("local", "homebrew"):
-    assert os.readlink(root / prefix / "bin/codexbar") == str(helper)
+    assert os.readlink(root / prefix / "bin/agentbar") == str(helper)
 
 for tool in ("/bin/mkdir", "/bin/ln"):
     root, command = local_command(Path(tool).name + "-failure")
     command = command.replace(tool, "/usr/bin/false", 1)
     failed = subprocess.run(["/bin/sh", "-c", command], env=environment, capture_output=True)
     assert failed.returncode != 0
-    assert not (root / "homebrew/bin/codexbar").is_symlink(), "Continued after an install failure"
+    assert not (root / "homebrew/bin/agentbar").is_symlink(), "Continued after an install failure"
 
 print("CLI installer tests passed (nonprivileged command capture and temporary symlinks).")
 PY

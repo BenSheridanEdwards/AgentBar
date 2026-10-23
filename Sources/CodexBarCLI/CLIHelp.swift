@@ -4,11 +4,11 @@ import Foundation
 extension CodexBarCLI {
     static func codexAccountsHelp(version: String) -> String {
         """
-        CodexBar \(version)
+        \(ProductIdentity.displayName) \(version)
 
         Usage:
-          codexbar codex-accounts list [--json] [--pretty]
-          codexbar codex-accounts promote <exact-uuid-or-email> [--json] [--pretty]
+          agentbar codex-accounts list [--json] [--pretty]
+          agentbar codex-accounts promote <exact-uuid-or-email> [--json] [--pretty]
 
         Description:
           macOS only. List CodexBar managed accounts without credential contents.
@@ -20,11 +20,11 @@ extension CodexBarCLI {
 
     static func pluginsHelp(version: String) -> String {
         """
-        CodexBar \(version)
+        \(ProductIdentity.displayName) \(version)
 
         Usage:
-          codexbar plugins list
-          codexbar plugins fetch <id> [--json] [--pretty]
+          agentbar plugins list
+          agentbar plugins fetch <id> [--json] [--pretty]
 
         Description:
           Discover local .js and .ts provider plugins. Fetch requires a recorded approval binding.
@@ -36,10 +36,10 @@ extension CodexBarCLI {
 
     static func cardsHelp(version: String) -> String {
         """
-        CodexBar \(version)
+        \(ProductIdentity.displayName) \(version)
 
         Usage:
-          codexbar cards [--json-output] [--log-level <trace|verbose|debug|info|warning|error|critical>] [-v|--verbose]
+          agentbar cards [--json-output] [--log-level <trace|verbose|debug|info|warning|error|critical>] [-v|--verbose]
                         [--provider \(ProviderHelp.list)]
                         [--account <label>] [--account-index <index>] [--all-accounts]
                         [--no-credits] [--no-color] [--status] [--source <auto|web|cli|oauth|api>]
@@ -48,7 +48,7 @@ extension CodexBarCLI {
 
         Description:
           Print a one-shot usage snapshot as a responsive card grid in the terminal.
-          Honors enabled providers from config and reuses the same fetch flags as codexbar usage.
+          Honors enabled providers from config and reuses the same fetch flags as agentbar usage.
           Failed providers are summarized in a footer instead of error cards.
           Enabled claude-swap lists with 2+ accounts—or one account when `claudeSwapShowSingleAccount`
           is enabled—replace Claude cards unless an account or explicit non-auto `--source` CLI flag is selected.
@@ -65,20 +65,20 @@ extension CodexBarCLI {
           --json-output   Emit machine-readable logs (JSONL) to stderr
 
         Examples:
-          codexbar cards
-          codexbar cards --provider codex
-          codexbar cards --provider all --status
-          codexbar cards --brief
-          codexbar cards --no-color
+          agentbar cards
+          agentbar cards --provider codex
+          agentbar cards --provider all --status
+          agentbar cards --brief
+          agentbar cards --no-color
         """
     }
 
     static func usageHelp(version: String) -> String {
         """
-        CodexBar \(version)
+        \(ProductIdentity.displayName) \(version)
 
         Usage:
-          codexbar usage [--format text|json|toon]
+          agentbar usage [--format text|json|toon]
                        [--json]
                        [--json-only]
                        [--json-output] [--log-level <trace|verbose|debug|info|warning|error|critical>] [-v|--verbose]
@@ -112,23 +112,23 @@ extension CodexBarCLI {
           --json-output   Emit machine-readable logs (JSONL) to stderr
 
         Examples:
-          codexbar usage
-          codexbar usage --provider claude
-          codexbar usage --provider gemini
-          codexbar usage --format json --provider all --pretty
-          codexbar usage --provider all --json
-          codexbar usage --status
-          codexbar usage --provider codex --source web --format json --pretty
-          codexbar usage --format toon --provider claude
+          agentbar usage
+          agentbar usage --provider claude
+          agentbar usage --provider gemini
+          agentbar usage --format json --provider all --pretty
+          agentbar usage --provider all --json
+          agentbar usage --status
+          agentbar usage --provider codex --source web --format json --pretty
+          agentbar usage --format toon --provider claude
         """
     }
 
     static func costHelp(version: String) -> String {
         """
-        CodexBar \(version)
+        \(ProductIdentity.displayName) \(version)
 
         Usage:
-          codexbar cost [--format text|json]
+          agentbar cost [--format text|json]
                        [--json]
                        [--json-only]
                        [--json-output] [--log-level <trace|verbose|debug|info|warning|error|critical>] [-v|--verbose]
@@ -155,24 +155,24 @@ extension CodexBarCLI {
           These modes accept --days 1...365, not --period, --summary-only, grouping or breakdown.
 
         Examples:
-          codexbar cost
-          codexbar cost --provider codex --group-by project
-          codexbar cost --provider codex --group-by session
-          codexbar cost --provider claude --format json --pretty
-          codexbar cost --provider antigravity --format json
-          codexbar cost --provider muse --format json
-          codexbar cost --provider codex --remote build-host --format json
-          codexbar cost --provider codex --identified-only --format json --remote build-host
+          agentbar cost
+          agentbar cost --provider codex --group-by project
+          agentbar cost --provider codex --group-by session
+          agentbar cost --provider claude --format json --pretty
+          agentbar cost --provider antigravity --format json
+          agentbar cost --provider muse --format json
+          agentbar cost --provider codex --remote build-host --format json
+          agentbar cost --provider codex --identified-only --format json --remote build-host
         """
     }
 
     static func sessionsHelp(version: String) -> String {
         """
-        CodexBar \(version)
+        \(ProductIdentity.displayName) \(version)
 
         Usage:
-          codexbar sessions [--json|--json-v2] [--pretty]
-          codexbar sessions focus <id>
+          agentbar sessions [--json|--json-v2] [--pretty]
+          agentbar sessions focus <id>
 
         Description:
           List live local Codex, Claude Code, pi, and OMP agent sessions.
@@ -182,19 +182,19 @@ extension CodexBarCLI {
           Focus activates the owning terminal or desktop app on macOS.
 
         Examples:
-          codexbar sessions
-          codexbar sessions --json
-          codexbar sessions --json-v2
-          codexbar sessions focus 019f3497-73bf-7df3-a173-4f67d968914a
+          agentbar sessions
+          agentbar sessions --json
+          agentbar sessions --json-v2
+          agentbar sessions focus 019f3497-73bf-7df3-a173-4f67d968914a
         """
     }
 
     static func dashboardHelp(version: String) -> String {
         """
-        CodexBar \(version)
+        \(ProductIdentity.displayName) \(version)
 
         Usage:
-          codexbar dashboard [--pretty] [--timeout <seconds>] [--output <path>]
+          agentbar dashboard [--pretty] [--timeout <seconds>] [--output <path>]
                              [--identity <redacted|full>]
                              [--json-output] [--log-level <trace|verbose|debug|info|warning|error|critical>]
                              [-v|--verbose]
@@ -218,19 +218,19 @@ extension CodexBarCLI {
           --json-output   Emit machine-readable logs (JSONL) to stderr
 
         Examples:
-          codexbar dashboard
-          codexbar dashboard --pretty
-          codexbar dashboard --timeout 60
-          codexbar dashboard --output /var/www/dashboard/snapshot.json
+          agentbar dashboard
+          agentbar dashboard --pretty
+          agentbar dashboard --timeout 60
+          agentbar dashboard --output /var/www/dashboard/snapshot.json
         """
     }
 
     static func serveHelp(version: String) -> String {
         """
-        CodexBar \(version)
+        \(ProductIdentity.displayName) \(version)
 
         Usage:
-          codexbar serve [--host <host>] [--port <port>] [--refresh-interval <seconds>]
+          agentbar serve [--host <host>] [--port <port>] [--refresh-interval <seconds>]
                          [--request-timeout <seconds>]
                          [--dashboard-token <token>] [--allow-plain-http]
                          [--identity <redacted|full>] [--all-accounts]
@@ -244,7 +244,7 @@ extension CodexBarCLI {
           The server binds to 127.0.0.1 by default; `localhost` is normalized to 127.0.0.1.
           GET /dashboard/v1/snapshot requires "Authorization: Bearer YOUR_TOKEN" and fails
           closed (401) when no token is configured. Set the token with --dashboard-token or,
-          preferably, the CODEXBAR_DASHBOARD_TOKEN environment variable (argv leaks via ps).
+          preferably, the AGENTBAR_SERVE_TOKEN environment variable (argv leaks via ps).
           Transport is plain HTTP: the token crosses the network in cleartext on every
           request. A non-loopback --host therefore requires both a dashboard token and
           --allow-plain-http, which records that you accept that trade-off. On a
@@ -265,7 +265,7 @@ extension CodexBarCLI {
         Endpoints:
           GET /                    Built-in web dashboard
           GET /health
-          GET /accounts             Discover CodexBar-managed accounts
+          GET /accounts             Discover Agent Bar-managed accounts
           GET /accounts/<id>        Fetch one account by opaque ID
           GET /usage
           GET /usage?provider=claude
@@ -275,43 +275,43 @@ extension CodexBarCLI {
           GET /dashboard/v1/snapshot
 
         Examples:
-          codexbar serve
-          codexbar serve --port 8080 --refresh-interval 60 --request-timeout 30
-          CODEXBAR_DASHBOARD_TOKEN=YOUR_TOKEN codexbar serve
-          CODEXBAR_DASHBOARD_TOKEN=... codexbar serve --host 0.0.0.0 --allow-plain-http
-          curl http://127.0.0.1:8080/usage?provider=all
-          curl http://127.0.0.1:8080/accounts
-          curl -H "Authorization: Bearer $CODEXBAR_DASHBOARD_TOKEN" \\
-            http://127.0.0.1:8080/dashboard/v1/snapshot
+          agentbar serve
+          agentbar serve --port 8765 --refresh-interval 60 --request-timeout 30
+          AGENTBAR_SERVE_TOKEN=YOUR_TOKEN agentbar serve
+          AGENTBAR_SERVE_TOKEN=... agentbar serve --host 0.0.0.0 --allow-plain-http
+          curl http://127.0.0.1:8765/usage?provider=all
+          curl http://127.0.0.1:8765/accounts
+          curl -H "Authorization: Bearer $AGENTBAR_SERVE_TOKEN" \\
+            http://127.0.0.1:8765/dashboard/v1/snapshot
         """
     }
 
     static func configHelp(version: String) -> String {
         """
-        CodexBar \(version)
+        \(ProductIdentity.displayName) \(version)
 
         Usage:
-          codexbar config validate [--format text|json]
+          agentbar config validate [--format text|json]
                                  [--json]
                                  [--json-only]
                                  [--json-output] [--log-level <trace|verbose|debug|info|warning|error|critical>]
                                  [-v|--verbose]
                                  [--pretty]
-          codexbar config dump [--show-secrets] [--format text|json]
+          agentbar config dump [--show-secrets] [--format text|json]
                              [--json]
                              [--json-only]
                              [--json-output] [--log-level <trace|verbose|debug|info|warning|error|critical>]
                              [-v|--verbose]
                              [--pretty]
-          codexbar config preferences export [--file <preferences.json>]
-          codexbar config preferences import --file <preferences.json> [--json]
-          codexbar config login --provider copilot [--json]
-          codexbar config providers [--format text|json] [--json] [--json-only] [--pretty]
-          codexbar config enable --provider <name> [--format text|json] [--json] [--json-only] [--pretty]
-          codexbar config disable --provider <name> [--format text|json] [--json] [--json-only] [--pretty]
-          codexbar config set-source --provider <name> --source auto|web|cli|oauth|api
+          agentbar config preferences export [--file <preferences.json>]
+          agentbar config preferences import --file <preferences.json> [--json]
+          agentbar config login --provider copilot [--json]
+          agentbar config providers [--format text|json] [--json] [--json-only] [--pretty]
+          agentbar config enable --provider <name> [--format text|json] [--json] [--json-only] [--pretty]
+          agentbar config disable --provider <name> [--format text|json] [--json] [--json-only] [--pretty]
+          agentbar config set-source --provider <name> --source auto|web|cli|oauth|api
                                    [--format text|json] [--json] [--json-only] [--pretty]
-          codexbar config set-api-key --provider <name> (--api-key <key>|--stdin)
+          agentbar config set-api-key --provider <name> (--api-key <key>|--stdin)
                                     [--label <label>] [--usage-scope team]
                                     [--organization-id <org>] [--workspace-id <project>]
                                     [--no-enable]
@@ -331,24 +331,24 @@ extension CodexBarCLI {
           the key as a token account instead of a provider-level personal key.
 
         Examples:
-          codexbar config validate --format json --pretty
-          codexbar config dump --pretty
-          codexbar config providers
-          codexbar config enable --provider grok
-          codexbar config disable --provider cursor
-          codexbar config set-source --provider claude --source cli
-          printf '%s' "$ELEVENLABS_API_KEY" | codexbar config set-api-key --provider elevenlabs --stdin
-          printf '%s' "$Z_AI_API_KEY" | codexbar config set-api-key --provider zai --stdin \\
+          agentbar config validate --format json --pretty
+          agentbar config dump --pretty
+          agentbar config providers
+          agentbar config enable --provider grok
+          agentbar config disable --provider cursor
+          agentbar config set-source --provider claude --source cli
+          printf '%s' "$ELEVENLABS_API_KEY" | agentbar config set-api-key --provider elevenlabs --stdin
+          printf '%s' "$Z_AI_API_KEY" | agentbar config set-api-key --provider zai --stdin \\
             --label Team --usage-scope team --organization-id org_... --workspace-id proj_...
         """
     }
 
     static func cacheHelp(version: String) -> String {
         """
-        CodexBar \(version)
+        \(ProductIdentity.displayName) \(version)
 
         Usage:
-          codexbar cache clear <--cookies|--cost|--all>
+          agentbar cache clear <--cookies|--cost|--all>
                               [--provider <name>]
                               [--format text|json]
                               [--json]
@@ -363,24 +363,24 @@ extension CodexBarCLI {
           Optionally specify --provider with --cookies to clear cookies for a single provider only.
 
         Examples:
-          codexbar cache clear --cookies
-          codexbar cache clear --cookies --provider claude
-          codexbar cache clear --cost
-          codexbar cache clear --all
-          codexbar cache clear --all --format json --pretty
+          agentbar cache clear --cookies
+          agentbar cache clear --cookies --provider claude
+          agentbar cache clear --cost
+          agentbar cache clear --all
+          agentbar cache clear --all --format json --pretty
         """
     }
 
     static func hooksHelp(version: String) -> String {
         """
-        CodexBar \(version)
+        \(ProductIdentity.displayName) \(version)
 
         Usage:
-          codexbar hooks list [--format text|json] [--pretty]
-          codexbar hooks enable
-          codexbar hooks disable
-          codexbar hooks test <event> --provider <name>
-          codexbar hooks watch [--interval <seconds>] [--provider <name>]
+          agentbar hooks list [--format text|json] [--pretty]
+          agentbar hooks enable
+          agentbar hooks disable
+          agentbar hooks test <event> --provider <name>
+          agentbar hooks watch [--interval <seconds>] [--provider <name>]
 
         Description:
           Run external commands when quota/provider events occur. Rules are stored in the
@@ -398,21 +398,21 @@ extension CodexBarCLI {
           baselines and event rate limits survive between polls. Default interval 300s, minimum 60s.
 
         Examples:
-          codexbar hooks list
-          codexbar hooks enable
-          codexbar hooks test quota_reached --provider codex
-          codexbar hooks test quota_low --provider claude
-          codexbar hooks watch --interval 600
-          codexbar hooks watch --provider codex
+          agentbar hooks list
+          agentbar hooks enable
+          agentbar hooks test quota_reached --provider codex
+          agentbar hooks test quota_low --provider claude
+          agentbar hooks watch --interval 600
+          agentbar hooks watch --provider codex
         """
     }
 
     static func diagnoseHelp(version: String) -> String {
         """
-        CodexBar \(version)
+        \(ProductIdentity.displayName) \(version)
 
         Usage:
-          codexbar diagnose --provider <name|all> --format json
+          agentbar diagnose --provider <name|all> --format json
                            [--json-output] [--log-level <trace|verbose|debug|info|warning|error|critical>]
                            [-v|--verbose]
                            [--redact] [--output <path>]
@@ -424,19 +424,19 @@ extension CodexBarCLI {
           account IDs, org IDs, raw responses, and billing-history records.
 
         Examples:
-          codexbar diagnose --provider minimax --format json --redact --output diagnostic.json
-          codexbar diagnose --provider minimax --format json --pretty
-          codexbar diagnose --provider claude --format json --pretty
-          codexbar diagnose --provider all --format json
+          agentbar diagnose --provider minimax --format json --redact --output diagnostic.json
+          agentbar diagnose --provider minimax --format json --pretty
+          agentbar diagnose --provider claude --format json --pretty
+          agentbar diagnose --provider all --format json
         """
     }
 
     static func cookieHelp(version: String) -> String {
         """
-        CodexBar \(version)
+        \(ProductIdentity.displayName) \(version)
 
         Usage:
-          codexbar cookie refresh <--provider <name>|--all>
+          agentbar cookie refresh <--provider <name>|--all>
                                  [--allow-keychain-prompt]
                                  [--format text|json]
                                  [--json]
@@ -451,18 +451,18 @@ extension CodexBarCLI {
           explicit interactive retry flag is supplied. Cookie values are never shown.
 
         Examples:
-          codexbar cookie refresh --provider opencodego --allow-keychain-prompt
-          codexbar cookie refresh --all --allow-keychain-prompt
-          codexbar cookie refresh --provider opencodego --allow-keychain-prompt --format json --pretty
+          agentbar cookie refresh --provider opencodego --allow-keychain-prompt
+          agentbar cookie refresh --all --allow-keychain-prompt
+          agentbar cookie refresh --provider opencodego --allow-keychain-prompt --format json --pretty
         """
     }
 
     static func guardHelp(version: String) -> String {
         """
-        CodexBar \(version)
+        \(ProductIdentity.displayName) \(version)
 
         Usage:
-          codexbar guard --provider \(ProviderHelp.concreteList)
+          agentbar guard --provider \(ProviderHelp.concreteList)
                         [--min-remaining <percent>] [--window session|weekly]
                         [--timeout <seconds>] [--json] [--pretty] [--fail-open]
                         [--json-output] [--log-level <trace|verbose|debug|info|warning|error|critical>] [-v|--verbose]
@@ -486,20 +486,20 @@ extension CodexBarCLI {
           --json-output   Emit machine-readable logs (JSONL) to stderr
 
         Examples:
-          codexbar guard --provider claude
-          codexbar guard --provider codex --min-remaining 20
-          codexbar guard --provider claude --window weekly --min-remaining 5
-          codexbar guard --provider claude --json
-          codexbar guard --provider codex --fail-open
+          agentbar guard --provider claude
+          agentbar guard --provider codex --min-remaining 20
+          agentbar guard --provider claude --window weekly --min-remaining 5
+          agentbar guard --provider claude --json
+          agentbar guard --provider codex --fail-open
         """
     }
 
     static func rootHelp(version: String) -> String {
         """
-        CodexBar \(version)
+        \(ProductIdentity.displayName) \(version)
 
         Usage:
-          codexbar [--format text|json|toon]
+          agentbar [--format text|json|toon]
                   [--json]
                   [--json-only]
                   [--json-output] [--log-level <trace|verbose|debug|info|warning|error|critical>] [-v|--verbose]
@@ -507,41 +507,41 @@ extension CodexBarCLI {
                   [--account <label>] [--account-index <index>] [--all-accounts]
                   [--no-credits] [--no-color] [--pretty] [--status] [--source <auto|web|cli|oauth|api>]
                   [--web-timeout <seconds>] [--web-debug-dump-html] [--antigravity-plan-debug] [--augment-debug]
-          codexbar cards [--provider \(ProviderHelp.list)] [--brief] [--no-color] [--status]
-          codexbar cost [--format text|json]
+          agentbar cards [--provider \(ProviderHelp.list)] [--brief] [--no-color] [--status]
+          agentbar cost [--format text|json]
                        [--json]
                        [--json-only]
                        [--json-output] [--log-level <trace|verbose|debug|info|warning|error|critical>] [-v|--verbose]
                        [--provider \(ProviderHelp.list)] [--no-color] [--pretty] [--refresh] [--breakdown]
                        [--provider-native-only]
                        [--period month-to-date|all] [--days <days>] [--group-by project|session]
-          codexbar sessions [--json|--json-v2] [--pretty]
-          codexbar sessions focus <id>
-          codexbar codex-accounts <list|promote> [--json] [--pretty]
-          codexbar dashboard [--pretty] [--timeout <seconds>] [--output <path>]
-          codexbar serve [--host <host>] [--port <port>] [--refresh-interval <seconds>]
+          agentbar sessions [--json|--json-v2] [--pretty]
+          agentbar sessions focus <id>
+          agentbar codex-accounts <list|promote> [--json] [--pretty]
+          agentbar dashboard [--pretty] [--timeout <seconds>] [--output <path>]
+          agentbar serve [--host <host>] [--port <port>] [--refresh-interval <seconds>]
                        [--request-timeout <seconds>]
                        [--dashboard-token <token>] [--allow-plain-http]
                        [--json-output] [--log-level <trace|verbose|debug|info|warning|error|critical>] [-v|--verbose]
-          codexbar config <validate|dump|providers> [--format text|json]
+          agentbar config <validate|dump|providers> [--format text|json]
                                         [--json]
                                         [--json-only]
                                         [--json-output] [--log-level <trace|verbose|debug|info|warning|error|critical>]
                                         [-v|--verbose]
                                         [--pretty]
-          codexbar config enable --provider <name>
-          codexbar config disable --provider <name>
-          codexbar config set-source --provider <name> --source auto|web|cli|oauth|api
-          codexbar config set-api-key --provider <name> (--api-key <key>|--stdin)
-          codexbar config set-api-key --provider zai --stdin --usage-scope team
+          agentbar config enable --provider <name>
+          agentbar config disable --provider <name>
+          agentbar config set-source --provider <name> --source auto|web|cli|oauth|api
+          agentbar config set-api-key --provider <name> (--api-key <key>|--stdin)
+          agentbar config set-api-key --provider zai --stdin --usage-scope team
                                    --organization-id <org> --workspace-id <project>
-          codexbar hooks <list|enable|disable> [--format text|json] [--pretty]
-          codexbar hooks test <event> --provider <name>
-          codexbar plugins <list|fetch <id>> [--json] [--pretty]
-          codexbar cache clear <--cookies|--cost|--all> [--provider <name>]
-          codexbar cookie refresh <--provider <name>|--all> [--allow-keychain-prompt]
-          codexbar diagnose --provider <name|all> --format json [--redact] [--output <path>] [--pretty]
-          codexbar guard --provider <name> [--min-remaining <percent>] [--window session|weekly] [--json]
+          agentbar hooks <list|enable|disable> [--format text|json] [--pretty]
+          agentbar hooks test <event> --provider <name>
+          agentbar plugins <list|fetch <id>> [--json] [--pretty]
+          agentbar cache clear <--cookies|--cost|--all> [--provider <name>]
+          agentbar cookie refresh <--provider <name>|--all> [--allow-keychain-prompt]
+          agentbar diagnose --provider <name|all> --format json [--redact] [--output <path>] [--pretty]
+          agentbar guard --provider <name> [--min-remaining <percent>] [--window session|weekly] [--json]
 
         Global flags:
           -h, --help      Show help
@@ -552,28 +552,28 @@ extension CodexBarCLI {
           --json-output   Emit machine-readable logs (JSONL) to stderr
 
         Examples:
-          codexbar
-          codexbar --format json --provider all --pretty
-          codexbar --format toon --provider claude
-          codexbar --provider all --json
-          codexbar --provider gemini
-          codexbar cards --provider all --status
-          codexbar cards --brief
-          codexbar cost --provider claude --format json --pretty
-          codexbar sessions --json
-          codexbar dashboard --pretty
-          codexbar serve --port 8080
-          codexbar config validate --format json --pretty
-          codexbar config enable --provider grok
-          codexbar config set-api-key --provider elevenlabs --stdin
-          codexbar hooks test quota_reached --provider codex
-          codexbar plugins list
-          codexbar cache clear --cookies
-          codexbar cookie refresh --provider opencodego --allow-keychain-prompt
-          codexbar diagnose --provider minimax --format json --redact --output diagnostic.json
-          codexbar diagnose --provider minimax --format json --pretty
-          codexbar diagnose --provider all --format json
-          codexbar guard --provider claude --min-remaining 20
+          agentbar
+          agentbar --format json --provider all --pretty
+          agentbar --format toon --provider claude
+          agentbar --provider all --json
+          agentbar --provider gemini
+          agentbar cards --provider all --status
+          agentbar cards --brief
+          agentbar cost --provider claude --format json --pretty
+          agentbar sessions --json
+          agentbar dashboard --pretty
+          agentbar serve --port 8765
+          agentbar config validate --format json --pretty
+          agentbar config enable --provider grok
+          agentbar config set-api-key --provider elevenlabs --stdin
+          agentbar hooks test quota_reached --provider codex
+          agentbar plugins list
+          agentbar cache clear --cookies
+          agentbar cookie refresh --provider opencodego --allow-keychain-prompt
+          agentbar diagnose --provider minimax --format json --redact --output diagnostic.json
+          agentbar diagnose --provider minimax --format json --pretty
+          agentbar diagnose --provider all --format json
+          agentbar guard --provider claude --min-remaining 20
         """
     }
 }

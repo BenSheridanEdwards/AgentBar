@@ -15,8 +15,9 @@ case "$ENVIRONMENT" in
   *) echo "ERROR: environment must be development or production" >&2; exit 1 ;;
 esac
 
-TEAM_ID="Y5PE65HELJ"
-CONTAINER_ID="iCloud.com.steipete.codexbar"
+source "$(cd "$(dirname "$0")/.." && pwd)/product-identity.env"
+TEAM_ID="${AGENTBAR_CLOUDKIT_TEAM_ID:?Set AGENTBAR_CLOUDKIT_TEAM_ID before deploying the schema}"
+CONTAINER_ID="$AGENTBAR_ICLOUD_CONTAINER_ID"
 SCHEMA_FILE="$(cd "$(dirname "$0")" && pwd)/schema.ckdb"
 
 TOKEN_ARGS=()

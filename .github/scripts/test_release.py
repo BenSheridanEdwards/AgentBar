@@ -26,6 +26,10 @@ class ReleasePolicyTests(unittest.TestCase):
         self.addCleanup(self.root_patch.stop)
         self.addCleanup(self.config_patch.stop)
 
+    def test_appcast_refuses_without_feed_key(self):
+        with self.assertRaisesRegex(SystemExit, 'Agent Bar has no update feed'):
+            release.appcast()
+
     def test_minos_does_not_include_linker_tool_version(self):
         load = """Load command 10
           cmd LC_BUILD_VERSION

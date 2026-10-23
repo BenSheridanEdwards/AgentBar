@@ -121,7 +121,7 @@ struct RemoteCodexCostsTests {
         #expect(args.contains("BatchMode=yes"))
         #expect(args.contains("-n"))
         let command = try #require(args.last)
-        #expect(command.contains("if command -v codexbar"))
+        #expect(command.contains("if command -v agentbar"))
         #expect(command.contains("--days 7 --refresh"))
         #expect(command.contains("--summary-only --provider-native-only"))
         #expect(!command.contains("||"))

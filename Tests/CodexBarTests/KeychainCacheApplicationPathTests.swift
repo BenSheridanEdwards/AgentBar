@@ -46,7 +46,7 @@ struct KeychainCacheApplicationPathTests {
         let alias = try fixture.makeAlias(style: .relative)
         let process = try fixture.start(through: alias)
         defer { fixture.stop(process) }
-        let other = fixture.root.appendingPathComponent("Other.app/Contents/Helpers/CodexBarCLI")
+        let other = fixture.root.appendingPathComponent("Other.app/\(ProductIdentity.cliHelperRelativePath)")
         try FileManager.default.createDirectory(
             at: other.deletingLastPathComponent(),
             withIntermediateDirectories: true)
@@ -107,8 +107,8 @@ struct KeychainCacheApplicationPathTests {
             self.root = FileManager.default.temporaryDirectory
                 .appendingPathComponent("codexbar-cache-paths-\(UUID().uuidString)", isDirectory: true)
                 .resolvingSymlinksInPath()
-            self.app = self.root.appendingPathComponent("CodexBar.app", isDirectory: true)
-            self.helper = self.app.appendingPathComponent("Contents/Helpers/CodexBarCLI")
+            self.app = self.root.appendingPathComponent(ProductIdentity.appBundleName, isDirectory: true)
+            self.helper = self.app.appendingPathComponent(ProductIdentity.cliHelperRelativePath)
             self.bin = self.root.appendingPathComponent("bin", isDirectory: true)
             var completed = false
             defer { if !completed { try? FileManager.default.removeItem(at: self.root) } }
@@ -147,14 +147,14 @@ struct KeychainCacheApplicationPathTests {
 
         func makeAlias(style: LinkStyle) throws -> URL {
             let manager = FileManager.default
-            let alias = self.bin.appendingPathComponent("codexbar")
+            let alias = self.bin.appendingPathComponent(ProductIdentity.cliCommandName)
             switch style {
             case .direct:
                 try manager.createSymbolicLink(at: alias, withDestinationURL: self.helper)
             case .relative:
                 try manager.createSymbolicLink(
                     atPath: alias.path,
-                    withDestinationPath: "../CodexBar.app/Contents/Helpers/CodexBarCLI")
+                    withDestinationPath: "../\(ProductIdentity.appBundleName)/\(ProductIdentity.cliHelperRelativePath)")
             case .chained:
                 let intermediate = self.bin.appendingPathComponent("intermediate")
                 try manager.createSymbolicLink(at: intermediate, withDestinationURL: self.helper)
@@ -162,7 +162,7 @@ struct KeychainCacheApplicationPathTests {
             case .parentDirectory:
                 let parent = self.root.appendingPathComponent("linked-helpers", isDirectory: true)
                 try manager.createSymbolicLink(at: parent, withDestinationURL: self.helper.deletingLastPathComponent())
-                return parent.appendingPathComponent("CodexBarCLI")
+                return parent.appendingPathComponent(ProductIdentity.cliCommandName)
             }
             return alias
         }

@@ -82,7 +82,8 @@ public final class ProviderPluginApprovalStore: @unchecked Sendable {
 
     public static var defaultURL: URL {
         FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Application Support/CodexBar/plugin-approvals.json")
+            .appendingPathComponent(
+                "Library/Application Support/\(ProductIdentity.supportDirectoryName)/plugin-approvals.json")
     }
 
     private let fileURL: URL
@@ -226,13 +227,13 @@ public final class UserProviderPluginLoader: @unchecked Sendable {
     public static let sucraseVersion = "3.35.1"
 
     public static var defaultProvidersDirectory: URL {
-        FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".config/codexbar/providers", isDirectory: true)
+        ProductIdentity.configDirectory(home: FileManager.default.homeDirectoryForCurrentUser)
+            .appendingPathComponent("providers", isDirectory: true)
     }
 
     public static var defaultCacheDirectory: URL {
         FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Caches/CodexBar/plugins", isDirectory: true)
+            .appendingPathComponent("Library/Caches/\(ProductIdentity.supportDirectoryName)/plugins", isDirectory: true)
     }
 
     private let providersDirectory: URL

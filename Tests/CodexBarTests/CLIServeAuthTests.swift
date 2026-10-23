@@ -16,7 +16,7 @@ struct CLIServeAuthTests {
         #expect(serve.contains("--dashboard-token <token>"))
         #expect(serve.contains("--allow-plain-http"))
         #expect(serve.contains("GET /dashboard/v1/snapshot"))
-        #expect(serve.contains("CODEXBAR_DASHBOARD_TOKEN"))
+        #expect(serve.contains("AGENTBAR_SERVE_TOKEN"))
         #expect(serve.contains("cleartext"))
         #expect(!serve.contains("never traverses the network"))
         #expect(root.contains("--dashboard-token <token>"))
@@ -116,8 +116,8 @@ struct CLIServeAuthTests {
             environment: envOverride) == .token("ENV_VALUE"))
         #expect(CodexBarCLI.resolveDashboardToken(
             from: emptyValues,
-            environment: ["CODEXBAR_DASHBOARD_TOKEN": "  "])
-            == .empty(source: "CODEXBAR_DASHBOARD_TOKEN"))
+            environment: ["AGENTBAR_SERVE_TOKEN": "  "])
+            == .empty(source: "AGENTBAR_SERVE_TOKEN"))
         #expect(CodexBarCLI.resolveDashboardToken(
             from: ParsedValues(positional: [], options: ["dashboardBearer": [""]], flags: []),
             environment: [:]) == .empty(source: "--dashboard-token"))

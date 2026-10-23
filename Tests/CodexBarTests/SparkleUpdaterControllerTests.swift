@@ -1,3 +1,4 @@
+#if ENABLE_SPARKLE
 import Foundation
 import Sparkle
 import Testing
@@ -121,3 +122,4 @@ struct SparkleUpdaterControllerTests {
         #expect(subject.updateStatus.isUpdateReady == expected)
     }
 }
+#endif

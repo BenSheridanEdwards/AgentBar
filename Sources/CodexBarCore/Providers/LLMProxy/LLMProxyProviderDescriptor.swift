@@ -30,7 +30,7 @@ public enum LLMProxyProviderDescriptor {
         apiKeyField: .init(
             id: "llmproxy-api-key",
             title: "API key",
-            subtitle: "Stored in ~/.codexbar/config.json. Used for /v1/quota-stats.",
+            subtitle: "Stored in ~/.config/agentbar/config.json. Used for /v1/quota-stats.",
             placeholder: "proxy key…"),
         endpoint: .init(
             environmentKey: LLMProxySettingsReader.baseURLEnvironmentKey,

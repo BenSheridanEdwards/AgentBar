@@ -31,7 +31,7 @@ struct ProviderSessionFileProof {
 
         let testRoot = root.appendingPathComponent("test")
         let fakeSupport = root.appendingPathComponent("fake-application-support")
-        let fakeUserDirectory = fakeSupport.appendingPathComponent("CodexBar")
+        let fakeUserDirectory = fakeSupport.appendingPathComponent(ProductIdentity.supportDirectoryName)
         try FileManager.default.createDirectory(at: fakeUserDirectory, withIntermediateDirectories: true)
         for filename in ["cursor-session.json", "augment-session.json", "factory-session.json", "notion-session.json"] {
             let sentinel = fakeUserDirectory.appendingPathComponent(filename)

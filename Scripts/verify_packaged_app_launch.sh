@@ -13,8 +13,9 @@
 
 set -euo pipefail
 
-APP_BUNDLE="${1:?usage: verify_packaged_app_launch.sh /path/to/CodexBar.app}"
+APP_BUNDLE="${1:?usage: verify_packaged_app_launch.sh /path/to/Agent Bar.app}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$ROOT/Scripts/product-identity.env"
 
 SMOKE_SECONDS="${CODEXBAR_LAUNCH_SMOKE_SECONDS:-6}"
 # Swift runtime trap signatures for a missing SwiftPM resource bundle. These
@@ -29,16 +30,16 @@ if [[ "${CODEXBAR_SKIP_LAUNCH_SMOKE:-0}" == "1" ]]; then
   exit 0
 fi
 
-if [[ ! -x "$APP_BUNDLE/Contents/MacOS/CodexBar" ]]; then
+if [[ ! -x "$APP_BUNDLE/Contents/MacOS/$AGENTBAR_EXECUTABLE_NAME" ]]; then
   echo "ERROR: Launch smoke check: missing executable in ${APP_BUNDLE}" >&2
   exit 1
 fi
-if [[ ! -x "$APP_BUNDLE/Contents/Helpers/CodexBarCLI" ]]; then
-  echo "ERROR: Launch smoke check: missing Helpers/CodexBarCLI in ${APP_BUNDLE}" >&2
+if [[ ! -x "$APP_BUNDLE/Contents/Helpers/$AGENTBAR_CLI_NAME" ]]; then
+  echo "ERROR: Launch smoke check: missing Helpers/$AGENTBAR_CLI_NAME in ${APP_BUNDLE}" >&2
   exit 1
 fi
 if [[ ! -d "$APP_BUNDLE/Contents/Helpers/CodexBar_CodexBarCore.bundle" ]]; then
-  echo "ERROR: Launch smoke check: missing CodexBarCore resource bundle beside Helpers/CodexBarCLI" >&2
+  echo "ERROR: Launch smoke check: missing CodexBarCore resource bundle beside Helpers/$AGENTBAR_CLI_NAME" >&2
   exit 1
 fi
 
@@ -77,11 +78,11 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-cp -R "$APP_BUNDLE" "$SMOKE_DIR/CodexBar.app"
-SMOKE_BIN="$SMOKE_DIR/CodexBar.app/Contents/MacOS/CodexBar"
-CLI_BIN="$SMOKE_DIR/CodexBar.app/Contents/Helpers/CodexBarCLI"
+cp -R "$APP_BUNDLE" "$SMOKE_DIR/$AGENTBAR_APP_BUNDLE_NAME"
+SMOKE_BIN="$SMOKE_DIR/$AGENTBAR_APP_BUNDLE_NAME/Contents/MacOS/$AGENTBAR_EXECUTABLE_NAME"
+CLI_BIN="$SMOKE_DIR/$AGENTBAR_APP_BUNDLE_NAME/Contents/Helpers/$AGENTBAR_CLI_NAME"
 CLI_SYMLINK_DIR="$SMOKE_DIR/bin"
-CLI_SYMLINK="$CLI_SYMLINK_DIR/codexbar"
+CLI_SYMLINK="$CLI_SYMLINK_DIR/$AGENTBAR_CLI_NAME"
 SMOKE_LOG="$SMOKE_DIR/launch.log"
 PROBE_LOG="$SMOKE_DIR/probe.log"
 CLI_PROBE_LOG="$SMOKE_DIR/cli-probe.log"
@@ -99,7 +100,7 @@ SMOKE_ENV=(/usr/bin/env -i
   "CFFIXED_USER_HOME=$SMOKE_HOME"
   "XDG_CONFIG_HOME=$SMOKE_HOME/.config"
   "TMPDIR=$SMOKE_DIR/tmp/"
-  "CODEXBAR_CONFIG=$SMOKE_HOME/config.json"
+  "AGENTBAR_CONFIG=$SMOKE_HOME/config.json"
   "SWIFT_TESTING=1"
   "CODEXBAR_SUPPRESS_TEST_KEYCHAIN_ACCESS=1"
   "CODEXBAR_TEST_CODEX_FILE_ISOLATION=1"

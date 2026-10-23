@@ -14,7 +14,8 @@ import Foundation
 /// See `docs/mimo.md` "Local fallback (opt-in)" for setup instructions.
 public enum MiMoLocalUsageFallback {
     public static func defaultCachePath() -> String {
-        "\(NSHomeDirectory())/.codexbar/mimo-local-usage.json"
+        ProductIdentity.stateDirectory(home: URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true))
+            .appendingPathComponent("mimo-local-usage.json").path
     }
 
     public static func cachePath(environment: [String: String]) -> String {

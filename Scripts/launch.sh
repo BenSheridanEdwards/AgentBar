@@ -6,10 +6,11 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-APP_PATH="$PROJECT_ROOT/CodexBar.app"
+source "$SCRIPT_DIR/product-identity.env"
+APP_PATH="$PROJECT_ROOT/$AGENTBAR_APP_BUNDLE_NAME"
 
 echo "==> Killing existing CodexBar instances"
-pkill -x CodexBar || pkill -f CodexBar.app || true
+pkill -x "$AGENTBAR_EXECUTABLE_NAME" || pkill -f "$AGENTBAR_APP_BUNDLE_NAME/Contents/MacOS/$AGENTBAR_EXECUTABLE_NAME" || true
 sleep 0.5
 
 if [[ ! -d "$APP_PATH" ]]; then
@@ -23,7 +24,7 @@ open -n "$APP_PATH"
 
 # Wait a moment and check if it's running
 sleep 1
-if pgrep -x CodexBar > /dev/null; then
+if pgrep -x "$AGENTBAR_EXECUTABLE_NAME" > /dev/null; then
     echo "OK: CodexBar is running."
 else
     echo "ERROR: App exited immediately. Check crash logs in Console.app (User Reports)."

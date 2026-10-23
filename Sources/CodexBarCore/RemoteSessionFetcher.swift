@@ -95,7 +95,7 @@ public enum TailscaleStatusParser {
 }
 
 public struct RemoteSessionFetcher: Sendable {
-    public static let bundledCLIFallback = "/Applications/CodexBar.app/Contents/Helpers/CodexBarCLI"
+    public static let bundledCLIFallback = ProductIdentity.installedCLIHelperPath
 
     public init() {}
 
@@ -166,7 +166,7 @@ public struct RemoteSessionFetcher: Sendable {
         guard let ssh = self.findExecutable("ssh", environment: environment) ??
             (["/usr/bin/ssh", "/bin/ssh"].first { FileManager.default.isExecutableFile(atPath: $0) })
         else { return }
-        let command = "codexbar sessions focus \(Self.shellQuote(sessionID)) || " +
+        let command = "\(ProductIdentity.cliCommandName) sessions focus \(Self.shellQuote(sessionID)) || " +
             "\(Self.shellQuote(Self.bundledCLIFallback)) sessions focus \(Self.shellQuote(sessionID))"
         _ = try? await SubprocessRunner.run(
             binary: ssh,
@@ -217,8 +217,8 @@ public struct RemoteSessionFetcher: Sendable {
     package static func remoteSessionsCommand() -> String {
         let bundledCLI = Self.shellQuote(Self.bundledCLIFallback)
         return [
-            "codexbar sessions --json-v2",
-            "codexbar sessions --json",
+            "\(ProductIdentity.cliCommandName) sessions --json-v2",
+            "\(ProductIdentity.cliCommandName) sessions --json",
             "\(bundledCLI) sessions --json-v2",
             "\(bundledCLI) sessions --json",
         ].joined(separator: " || ")

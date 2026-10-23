@@ -15,11 +15,15 @@ resolve_package_signing_mode() {
 
 resolve_package_signing_identity() {
   if [[ "$SIGNING_MODE" == "adhoc" ]]; then
-    APP_TEAM_ID="${APP_TEAM_ID:-Y5PE65HELJ}"
+    APP_TEAM_ID="${APP_TEAM_ID:-$AGENTBAR_ADHOC_TEAM_ID}"
     return
   fi
 
-  local requested="${APP_IDENTITY:-Developer ID Application: Peter Steinberger (Y5PE65HELJ)}"
+  local requested="${APP_IDENTITY:-}"
+  if [[ -z "$requested" ]]; then
+    echo "ERROR: CODEXBAR_SIGNING=identity requires APP_IDENTITY (Developer ID Application identity)." >&2
+    return 1
+  fi
   local identities line name hash selected_name="" selected_hash="" matches=0
   if ! identities=$(security find-identity -p codesigning -v); then
     echo "ERROR: Unable to list valid code-signing identities." >&2
@@ -94,6 +98,7 @@ esac
 
 # Load version info
 source "$ROOT/version.env"
+source "$ROOT/Scripts/product-identity.env"
 source "$ROOT/Scripts/package_product_paths.sh"
 source "$ROOT/Scripts/sparkle_signing_paths.sh"
 
@@ -261,8 +266,8 @@ for ARCH in "${ARCH_LIST[@]}"; do
   stage_build_products "$ARCH"
 done
 
-APP_FINAL="$ROOT/CodexBar.app"
-APP_STAGE="$ROOT/.build/package/CodexBar.app"
+APP_FINAL="$ROOT/$AGENTBAR_APP_BUNDLE_NAME"
+APP_STAGE="$ROOT/.build/package/$AGENTBAR_APP_BUNDLE_NAME"
 rm -rf "$APP_STAGE"
 APP="$APP_STAGE"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks"
@@ -275,16 +280,13 @@ if [[ -f "$ICON_SOURCE" ]]; then
   iconutil --convert icns --output "$ICON_TARGET" "$ICON_SOURCE"
 fi
 
-BUNDLE_ID="com.steipete.codexbar"
-FEED_URL="https://raw.githubusercontent.com/steipete/CodexBar/main/appcast.xml"
-AUTO_CHECKS=true
+BUNDLE_ID="$AGENTBAR_BUNDLE_ID"
+AUTO_CHECKS=false
 if [[ "$LOWER_CONF" == "debug" ]]; then
-  BUNDLE_ID="com.steipete.codexbar.debug"
-  FEED_URL=""
+  BUNDLE_ID="$AGENTBAR_DEBUG_BUNDLE_ID"
   AUTO_CHECKS=false
 fi
 if [[ "$SIGNING_MODE" == "adhoc" ]]; then
-  FEED_URL=""
   AUTO_CHECKS=false
 fi
 WIDGET_BUNDLE_ID="${BUNDLE_ID}.widget"
@@ -299,12 +301,12 @@ if [[ "$ALLOW_LLDB" == "1" && "$LOWER_CONF" != "debug" ]]; then
   exit 1
 fi
 # iCloud sync (CloudKit) requires restricted entitlements authorized by an embedded
-# Developer ID provisioning profile. Only upstream-team identity-signed release builds of the primary
-# bundle ID carry them; other teams and adhoc/debug builds run with sync unavailable.
-PROVISIONING_PROFILE_SOURCE="$ROOT/Scripts/profiles/CodexBar-DeveloperID.provisionprofile"
+# Developer ID provisioning profile. Only identity-signed release builds whose team equals
+# AGENTBAR_CLOUDKIT_TEAM_ID carry them; other teams and adhoc/debug builds run with sync unavailable.
+PROVISIONING_PROFILE_SOURCE="$ROOT/$AGENTBAR_PROVISIONING_PROFILE"
 EMBED_PROVISIONING_PROFILE=0
 ICLOUD_ENTITLEMENT_KEYS=""
-if [[ "$SIGNING_MODE" == "identity" && "$LOWER_CONF" == "release" && "$BUNDLE_ID" == "com.steipete.codexbar" && "$APP_TEAM_ID" == "Y5PE65HELJ" ]]; then
+if [[ "$SIGNING_MODE" == "identity" && "$LOWER_CONF" == "release" && -n "$AGENTBAR_CLOUDKIT_TEAM_ID" && "$BUNDLE_ID" == "$AGENTBAR_BUNDLE_ID" && "$APP_TEAM_ID" == "$AGENTBAR_CLOUDKIT_TEAM_ID" ]]; then
   if [[ ! -f "$PROVISIONING_PROFILE_SOURCE" ]]; then
     echo "ERROR: Missing $PROVISIONING_PROFILE_SOURCE (required for iCloud entitlements in release builds)" >&2
     exit 1
@@ -321,7 +323,7 @@ if [[ "$SIGNING_MODE" == "identity" && "$LOWER_CONF" == "release" && "$BUNDLE_ID
     </array>
     <key>com.apple.developer.icloud-container-identifiers</key>
     <array>
-        <string>iCloud.${BUNDLE_ID}</string>
+        <string>${AGENTBAR_ICLOUD_CONTAINER_ID}</string>
     </array>
     <key>com.apple.developer.icloud-container-environment</key>
     <string>Production</string>
@@ -364,19 +366,17 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleName</key><string>CodexBar</string>
-    <key>CFBundleDisplayName</key><string>CodexBar</string>
+    <key>CFBundleName</key><string>${AGENTBAR_APP_NAME}</string>
+    <key>CFBundleDisplayName</key><string>${AGENTBAR_APP_NAME}</string>
     <key>CFBundleIdentifier</key><string>${BUNDLE_ID}</string>
-    <key>CFBundleExecutable</key><string>CodexBar</string>
+    <key>CFBundleExecutable</key><string>${AGENTBAR_EXECUTABLE_NAME}</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>${MARKETING_VERSION}</string>
     <key>CFBundleVersion</key><string>${BUILD_NUMBER}</string>
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>LSUIElement</key><true/>
     <key>CFBundleIconFile</key><string>Icon</string>
-    <key>NSHumanReadableCopyright</key><string>© 2026 Ben Sheridan-Edwards. All rights reserved.</string>
-    <key>SUFeedURL</key><string>${FEED_URL}</string>
-    <key>SUPublicEDKey</key><string>AGCY8w5vHirVfGGDGc8Szc5iuOqupZSh9pMj/Qs67XI=</string>
+    <key>NSHumanReadableCopyright</key><string>${AGENTBAR_COPYRIGHT}</string>
     <key>SUEnableAutomaticChecks</key><${AUTO_CHECKS}/>
     <key>CodexBuildTimestamp</key><string>${BUILD_TIMESTAMP}</string>
     <key>CodexGitCommit</key><string>${GIT_COMMIT}</string>
@@ -384,8 +384,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>UTExportedTypeDeclarations</key>
     <array>
         <dict>
-            <key>UTTypeIdentifier</key><string>com.steipete.codexbar.menu-layout-item</string>
-            <key>UTTypeDescription</key><string>CodexBar menu bar layout token</string>
+            <key>UTTypeIdentifier</key><string>${AGENTBAR_MENU_LAYOUT_UTTYPE}</string>
+            <key>UTTypeDescription</key><string>${AGENTBAR_APP_NAME} menu bar layout token</string>
             <key>UTTypeConformsTo</key>
             <array>
                 <string>public.data</string>
@@ -557,11 +557,11 @@ install_widget_extension() {
   verify_binary_arches "$widget_app/Contents/MacOS/CodexBarWidget" "${ARCH_LIST[@]}"
 }
 
-install_binary "CodexBar" "$APP/Contents/MacOS/CodexBar"
-strip_release_binary "$APP/Contents/MacOS/CodexBar"
-# Ship CodexBarCLI alongside the app for easy symlinking.
-install_binary "CodexBarCLI" "$APP/Contents/Helpers/CodexBarCLI"
-strip_release_binary "$APP/Contents/Helpers/CodexBarCLI"
+install_binary "CodexBar" "$APP/Contents/MacOS/$AGENTBAR_EXECUTABLE_NAME"
+strip_release_binary "$APP/Contents/MacOS/$AGENTBAR_EXECUTABLE_NAME"
+# Ship the agentbar CLI alongside the app for easy symlinking.
+install_binary "CodexBarCLI" "$APP/Contents/Helpers/$AGENTBAR_CLI_NAME"
+strip_release_binary "$APP/Contents/Helpers/$AGENTBAR_CLI_NAME"
 # Watchdog helper: ensures `claude` probes die when CodexBar crashes/gets killed.
 install_binary "CodexBarClaudeWatchdog" "$APP/Contents/Helpers/CodexBarClaudeWatchdog"
 strip_release_binary "$APP/Contents/Helpers/CodexBarClaudeWatchdog"
@@ -574,7 +574,7 @@ swiftpm_bin_path "${ARCH_LIST[0]}" PREFERRED_BUILD_DIR
 SPARKLE_SOURCE=$(codexbar_require_product_directory "$PREFERRED_BUILD_DIR" Sparkle.framework packaging)
 cp -R "$SPARKLE_SOURCE" "$APP/Contents/Frameworks/"
 chmod -R a+rX "$APP/Contents/Frameworks/Sparkle.framework"
-install_name_tool -add_rpath "@executable_path/../Frameworks" "$APP/Contents/MacOS/CodexBar"
+install_name_tool -add_rpath "@executable_path/../Frameworks" "$APP/Contents/MacOS/$AGENTBAR_EXECUTABLE_NAME"
 # Re-sign Sparkle and all nested components with the selected package identity.
 SPARKLE="$APP/Contents/Frameworks/Sparkle.framework"
 if [[ "$SIGNING_MODE" == "adhoc" ]]; then
@@ -627,7 +627,7 @@ fi
 # dedicated copy in Helpers; the app copy above remains in Contents/Resources.
 CORE_RESOURCE_BUNDLE="${PREFERRED_BUILD_DIR}/CodexBar_CodexBarCore.bundle"
 if [[ ! -d "$CORE_RESOURCE_BUNDLE" ]]; then
-  echo "ERROR: Missing CodexBarCore SwiftPM resource bundle for CodexBarCLI." >&2
+  echo "ERROR: Missing CodexBarCore SwiftPM resource bundle for $AGENTBAR_CLI_NAME." >&2
   echo "Expected: ${CORE_RESOURCE_BUNDLE}" >&2
   exit 1
 fi
@@ -642,8 +642,8 @@ xattr -cr "$APP"
 find "$APP" -name '._*' -delete
 
 # Sign helper binaries if present
-if [[ -f "${APP}/Contents/Helpers/CodexBarCLI" ]]; then
-  codesign "${CODESIGN_ARGS[@]}" "${APP}/Contents/Helpers/CodexBarCLI"
+if [[ -f "${APP}/Contents/Helpers/$AGENTBAR_CLI_NAME" ]]; then
+  codesign "${CODESIGN_ARGS[@]}" "${APP}/Contents/Helpers/$AGENTBAR_CLI_NAME"
 fi
 if [[ -d "${APP}/Contents/Helpers/CodexBar_CodexBarCore.bundle" ]]; then
   codesign "${CODESIGN_ARGS[@]}" "${APP}/Contents/Helpers/CodexBar_CodexBarCore.bundle"

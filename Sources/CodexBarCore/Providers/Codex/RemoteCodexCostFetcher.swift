@@ -154,8 +154,9 @@ public struct RemoteCodexCostFetcher: Sendable {
     private static func arguments(host: String, options: String) throws -> [String] {
         try self.validateHost(host)
         // Select the executable before scanning: a failed scan must never invoke a fallback scan.
-        let command = "if command -v codexbar >/dev/null 2>&1; then exec codexbar \(options); " +
-            "else exec /Applications/CodexBar.app/Contents/Helpers/CodexBarCLI \(options); fi"
+        let command = "if command -v \(ProductIdentity.cliCommandName) >/dev/null 2>&1; " +
+            "then exec \(ProductIdentity.cliCommandName) \(options); " +
+            "else exec \(ProductIdentity.shellDoubleQuoted(ProductIdentity.installedCLIHelperPath)) \(options); fi"
         return [
             "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "StrictHostKeyChecking=yes",
             "-o", "RemoteCommand=none", "-o", "RequestTTY=no", "-o", "ForwardAgent=no",

@@ -424,7 +424,7 @@ struct ConfigValidationTests {
             ],
             fileManager: fileManager)
 
-        #expect(url == legacy)
+        #expect(url == Self.configURL(in: home.appendingPathComponent(".config", isDirectory: true)))
     }
 
     @Test
@@ -439,7 +439,7 @@ struct ConfigValidationTests {
     }
 
     @Test
-    func `config store default url keeps existing legacy config`() throws {
+    func `config store default url ignores legacy config`() throws {
         let fileManager = FileManager.default
         let home = try Self.makeTemporaryHome()
         defer { try? fileManager.removeItem(at: home) }
@@ -448,11 +448,11 @@ struct ConfigValidationTests {
 
         let url = CodexBarConfigStore.defaultURL(home: home, environment: [:], fileManager: fileManager)
 
-        #expect(url == legacy)
+        #expect(url == Self.configURL(in: home.appendingPathComponent(".config", isDirectory: true)))
     }
 
     @Test
-    func `config store default url prefers existing xdg default over legacy config`() throws {
+    func `config store default url uses agentbar xdg default even with legacy present`() throws {
         let fileManager = FileManager.default
         let home = try Self.makeTemporaryHome()
         defer { try? fileManager.removeItem(at: home) }
@@ -464,6 +464,40 @@ struct ConfigValidationTests {
         let url = CodexBarConfigStore.defaultURL(home: home, environment: [:], fileManager: fileManager)
 
         #expect(url == xdgDefault)
+    }
+
+    @Test
+    func `config ignores upstream config directory`() throws {
+        let home = try Self.makeTemporaryHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let upstream = home.appendingPathComponent(".config/codexbar/config.json")
+        try Self.touch(upstream, fileManager: .default)
+
+        let url = CodexBarConfigStore.defaultURL(home: home, environment: [:])
+
+        #expect(url == Self.configURL(in: home.appendingPathComponent(".config", isDirectory: true)))
+    }
+
+    @Test
+    func `config ignores CODEXBAR_CONFIG`() throws {
+        let home = try Self.makeTemporaryHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let url = CodexBarConfigStore.defaultURL(
+            home: home,
+            environment: ["CODEXBAR_CONFIG": home.appendingPathComponent("upstream.json").path])
+
+        #expect(url == Self.configURL(in: home.appendingPathComponent(".config", isDirectory: true)))
+    }
+
+    @Test
+    func `state directory is the agentbar config directory`() throws {
+        let home = try Self.makeTemporaryHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+
+        #expect(ProductIdentity.stateDirectory(home: home) == home.appendingPathComponent(
+            ".config/agentbar",
+            isDirectory: true))
+        #expect(ProductIdentity.configDirectory(home: home) == ProductIdentity.stateDirectory(home: home))
     }
 
     private static func makeTemporaryHome() throws -> URL {
@@ -480,7 +514,7 @@ struct ConfigValidationTests {
 
     private static func configURL(in directory: URL) -> URL {
         directory
-            .appendingPathComponent("codexbar", isDirectory: true)
+            .appendingPathComponent(ProductIdentity.configDirectoryName, isDirectory: true)
             .appendingPathComponent("config.json")
     }
 

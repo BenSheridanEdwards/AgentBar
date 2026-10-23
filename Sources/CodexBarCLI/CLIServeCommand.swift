@@ -15,7 +15,7 @@ struct ServeOptions: CommanderParsable {
     @Option(name: .long("log-level"), help: "Set log level (trace|verbose|debug|info|warning|error|critical)")
     var logLevel: String?
 
-    @Option(name: .long("port"), help: "Local HTTP port (default: 8080)")
+    @Option(name: .long("port"), help: "Local HTTP port (default: 8765)")
     var port: Int?
 
     @Option(name: .long("host"), help: "IPv4 bind address or localhost (default: 127.0.0.1)")
@@ -31,7 +31,7 @@ struct ServeOptions: CommanderParsable {
 
     @Option(
         name: .long("dashboard-token"),
-        help: "Bearer token for /dashboard/v1/snapshot (prefer CODEXBAR_DASHBOARD_TOKEN)")
+        help: "Bearer token for /dashboard/v1/snapshot (prefer AGENTBAR_SERVE_TOKEN)")
     var dashboardBearer: String?
 
     @Flag(
@@ -771,7 +771,7 @@ extension CodexBarCLI {
         TTYCommandRunner.terminateActiveProcessesForAppShutdown()
     }
 
-    static let dashboardTokenEnvironmentVariable = "CODEXBAR_DASHBOARD_TOKEN"
+    static let dashboardTokenEnvironmentVariable = ProductIdentity.serveTokenEnvironmentKey
 
     enum CLIServeDashboardTokenResolution: Equatable {
         case absent
@@ -819,7 +819,7 @@ extension CodexBarCLI {
             guard let value = Int(raw) else { return nil }
             parsed = value
         } else {
-            parsed = 8080
+            parsed = Int(ProductIdentity.defaultServePort)
         }
         guard parsed > 0, parsed <= Int(UInt16.max) else { return nil }
         return UInt16(parsed)

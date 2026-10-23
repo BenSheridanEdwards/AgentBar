@@ -81,8 +81,7 @@ final class ClaudeOAuthPendingCacheClearUserDefaultsStore: ClaudeOAuthPendingCac
     init(
         domain: String,
         key: String,
-        lockURL: URL = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
-            .appendingPathComponent(".codexbar", isDirectory: true)
+        lockURL: URL = ProductIdentity.stateDirectory(home: URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true))
             .appendingPathComponent("claude-oauth-cache.lock"))
     {
         self.domain = domain

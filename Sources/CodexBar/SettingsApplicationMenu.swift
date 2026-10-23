@@ -1,8 +1,9 @@
 import AppKit
+import CodexBarCore
 
 @MainActor
 enum SettingsApplicationMenu {
-    static let fallbackItemIdentifier = NSUserInterfaceItemIdentifier("com.steipete.codexbar.settings-fallback")
+    static let fallbackItemIdentifier = NSUserInterfaceItemIdentifier(ProductIdentity.label("settings-fallback"))
 
     enum RepairResult: Equatable {
         case unchanged(isFallback: Bool)

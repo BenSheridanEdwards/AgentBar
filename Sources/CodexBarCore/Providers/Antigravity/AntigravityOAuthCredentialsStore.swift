@@ -463,8 +463,7 @@ public struct AntigravityOAuthCredentialsStore: @unchecked Sendable {
     }
 
     public static func defaultDirectoryURL(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
-        home
-            .appendingPathComponent(".codexbar", isDirectory: true)
+        ProductIdentity.stateDirectory(home: home)
             .appendingPathComponent("antigravity", isDirectory: true)
     }
 

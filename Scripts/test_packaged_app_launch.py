@@ -12,6 +12,10 @@ import textwrap
 import unittest
 
 
+IDENTITY = dict(re.findall(r'^([A-Z0-9_]+)="(.*)"$',
+                           Path(__file__).with_name("product-identity.env").read_text(), re.M))
+
+
 class PackagedAppLaunchTests(unittest.TestCase):
     def test_all_launches_isolate_ambient_accounts_and_normal_launch_mode(self):
         script = Path(__file__).with_name("verify_packaged_app_launch.sh")
@@ -25,9 +29,9 @@ class PackagedAppLaunchTests(unittest.TestCase):
             profiles = root / "profiles.jsonl"
             stubs = root / "bin"
             stubs.mkdir()
-            app = root / "CodexBar.app"
+            app = root / IDENTITY["AGENTBAR_APP_BUNDLE_NAME"]
             (app / "Contents/Helpers/CodexBar_CodexBarCore.bundle").mkdir(parents=True)
-            child = f"#!{sys.executable}\n" + textwrap.dedent(f"""\
+            child = f"#!{sys.executable} -B\n" + textwrap.dedent(f"""\
                 import json, os, sys, time
                 from pathlib import Path
                 for key in ['SMOKE_AMBIENT_SENTINEL', 'CODEXBAR_ALLOW_TEST_KEYCHAIN_ACCESS',
@@ -37,7 +41,7 @@ class PackagedAppLaunchTests(unittest.TestCase):
                 assert home == Path(os.environ['CFFIXED_USER_HOME'])
                 assert home.parent.name.startswith('codexbar-launch-smoke.')
                 assert home.parent.parent == Path({str(temporary)!r})
-                config = Path(os.environ['CODEXBAR_CONFIG'])
+                config = Path(os.environ['AGENTBAR_CONFIG'])
                 assert config.is_relative_to(home)
                 providers = json.loads(config.read_text())['providers']
                 assert providers and all(p.get('enabled') is False for p in providers)
@@ -61,13 +65,14 @@ class PackagedAppLaunchTests(unittest.TestCase):
                 else:
                     time.sleep(60)
                 """)
-            for relative in ["Contents/MacOS/CodexBar", "Contents/Helpers/CodexBarCLI"]:
+            for relative in [f"Contents/MacOS/{IDENTITY['AGENTBAR_EXECUTABLE_NAME']}",
+                             f"Contents/Helpers/{IDENTITY['AGENTBAR_CLI_NAME']}"]:
                 executable = app / relative
                 executable.parent.mkdir(parents=True, exist_ok=True)
                 executable.write_text(child)
                 executable.chmod(0o755)
             sandbox = stubs / "sandbox-exec"
-            sandbox.write_text(f"#!{sys.executable}\n" + textwrap.dedent(f"""\
+            sandbox.write_text(f"#!{sys.executable} -B\n" + textwrap.dedent(f"""\
                 import json, os, sys
                 assert sys.argv[1] == '-p'
                 with open({str(profiles)!r}, 'a') as out:
@@ -84,7 +89,7 @@ class PackagedAppLaunchTests(unittest.TestCase):
                 HOME=str(ambient),
                 CFFIXED_USER_HOME=str(ambient),
                 TMPDIR=str(temporary) + "/",
-                CODEXBAR_CONFIG=str(ambient / "private-config.json"),
+                AGENTBAR_CONFIG=str(ambient / "private-config.json"),
                 CODEXBAR_SKIP_LAUNCH_SMOKE="0",
                 CODEXBAR_LAUNCH_SMOKE_SECONDS="6",
                 SMOKE_AMBIENT_SENTINEL="synthetic-only",
@@ -101,7 +106,7 @@ class PackagedAppLaunchTests(unittest.TestCase):
             observations = [json.loads(line) for line in receipts.read_text().splitlines()]
             self.assertEqual([r["resource"] for r in observations], ["1", "1", "1", None])
             self.assertEqual([r["executable"] for r in observations],
-                             ["CodexBarCLI", "codexbar", "CodexBar", "CodexBar"])
+                             [IDENTITY["AGENTBAR_CLI_NAME"]] * 2 + [IDENTITY["AGENTBAR_EXECUTABLE_NAME"]] * 2)
             sandbox_profiles = [json.loads(line) for line in profiles.read_text().splitlines()]
             self.assertEqual(len(sandbox_profiles), 4)
             for profile in sandbox_profiles:
