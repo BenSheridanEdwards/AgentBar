@@ -1,0 +1,112 @@
+import Foundation
+
+public struct RecommendationDocument: Codable, Hashable, Sendable {
+    public let schemaVersion: Int
+    public let machine: MachineID
+    public let role: AgentRole
+    public let roleDefaulted: Bool
+    public let recommendedNext: Recommendation
+    public let fallbackChain: [ChainEntry]
+
+    public init(machine: MachineID, outcome: RecommendationOutcome) {
+        self.schemaVersion = AgentBarKit.schemaVersion
+        self.machine = machine
+        self.role = outcome.evaluation.role
+        self.roleDefaulted = outcome.evaluation.roleDefaulted
+        self.recommendedNext = outcome.recommendation
+        self.fallbackChain = outcome.evaluation.chain
+    }
+}
+
+public struct GuardCurrentDTO: Codable, Hashable, Sendable {
+    public let accountKey: AccountKey?
+    public let remainingBinding: Double?
+    public let floorPercent: Double?
+
+    public init(evaluation: AccountEvaluation) {
+        self.accountKey = evaluation.accountKey
+        self.remainingBinding = evaluation.remainingPercentBinding
+        self.floorPercent = evaluation.floorPercent
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case accountKey, remainingBinding, floorPercent
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encodeNullable(self.accountKey, forKey: .accountKey)
+        try container.encodeNullable(self.remainingBinding, forKey: .remainingBinding)
+        try container.encodeNullable(self.floorPercent, forKey: .floorPercent)
+    }
+}
+
+public struct GuardTargetDTO: Codable, Hashable, Sendable {
+    public let accountKey: AccountKey
+    public let provider: AccountProvider
+    public let handoffRequired: Bool
+
+    public init(accountKey: AccountKey, provider: AccountProvider, handoffRequired: Bool) {
+        self.accountKey = accountKey
+        self.provider = provider
+        self.handoffRequired = handoffRequired
+    }
+}
+
+public struct GuardResult: Codable, Hashable, Sendable {
+    public let schemaVersion: Int
+    public let ok: Bool
+    public let action: RecommendationAction
+    public let urgency: Urgency
+    public let reason: ReasonCode?
+    public let detail: String?
+    public let current: GuardCurrentDTO?
+    public let target: GuardTargetDTO?
+    public let leaseConflict: Bool
+    public let waitUntil: Date?
+    public let warnings: [PolicyWarning]
+
+    public init(outcome: RecommendationOutcome) {
+        let recommendation = outcome.recommendation
+        self.schemaVersion = AgentBarKit.schemaVersion
+        self.ok = recommendation.action == .stay
+        self.action = recommendation.action
+        self.urgency = recommendation.urgency
+        self.reason = recommendation.reason
+        self.detail = recommendation.detail
+        self.current = outcome.current.map(GuardCurrentDTO.init)
+        if recommendation.action != .stay,
+           let accountKey = recommendation.accountKey,
+           let provider = recommendation.provider
+        {
+            self.target = GuardTargetDTO(
+                accountKey: accountKey,
+                provider: provider,
+                handoffRequired: recommendation.handoffRequired)
+        } else {
+            self.target = nil
+        }
+        self.leaseConflict = false
+        self.waitUntil = recommendation.waitUntil
+        self.warnings = outcome.warnings
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case schemaVersion, ok, action, urgency, reason, detail, current, target, leaseConflict, waitUntil, warnings
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(self.schemaVersion, forKey: .schemaVersion)
+        try container.encode(self.ok, forKey: .ok)
+        try container.encode(self.action, forKey: .action)
+        try container.encode(self.urgency, forKey: .urgency)
+        try container.encodeIfPresent(self.reason, forKey: .reason)
+        try container.encodeIfPresent(self.detail, forKey: .detail)
+        try container.encodeNullable(self.current, forKey: .current)
+        try container.encodeNullable(self.target, forKey: .target)
+        try container.encode(self.leaseConflict, forKey: .leaseConflict)
+        try container.encodeNullable(self.waitUntil, forKey: .waitUntil)
+        try container.encode(self.warnings, forKey: .warnings)
+    }
+}
