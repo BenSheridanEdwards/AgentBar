@@ -3,7 +3,7 @@ import Foundation
 
 struct ProviderPayload: Encodable {
     let provider: String
-    let account: String?
+    var account: String?
     let cacheAccountKey: String?
     /// Transport-private metadata; never encoded in the usage contract.
     var dashboardAccount: DashboardUsageAccount?
@@ -11,14 +11,14 @@ struct ProviderPayload: Encodable {
     let version: String?
     let source: String
     let status: ProviderStatusPayload?
-    let usage: UsageSnapshot?
+    var usage: UsageSnapshot?
     let rateWindowLabels: ProviderWindowLabelsPayload?
     let credits: CreditsSnapshot?
     let resetCredits: ProviderResetCreditsPayload?
     let antigravityPlanInfo: AntigravityPlanInfoSummary?
-    let openaiDashboard: OpenAIDashboardSnapshot?
-    let diagnostic: String?
-    let error: ProviderErrorPayload?
+    var openaiDashboard: OpenAIDashboardSnapshot?
+    var diagnostic: String?
+    var error: ProviderErrorPayload?
     let pace: ProviderPacePayload?
     /// Seconds since the menu bar app fetched this usage; set only when `source` is `codexbar-app`.
     var ageSeconds: Int?

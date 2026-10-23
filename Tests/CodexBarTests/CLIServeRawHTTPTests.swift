@@ -127,6 +127,27 @@ struct CLIServeRawHTTPTests {
     // MARK: - Serve auth (production handler)
 
     @Test
+    func `usage wire cache cannot replay full identities after redaction is enabled`() async throws {
+        try await CLIServeDashboardIdentityTests.withIdentityModeRuntimes { full, redacted in
+            let hidesPersonalInfo = LockIsolated(false)
+            try await Self.withServer(handler: { request in
+                await CodexBarCLI.handleServeRequest(request, runtime: hidesPersonalInfo.value ? redacted : full)
+            }, body: { port in
+                let request = "GET /usage HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+                    + "Authorization: Bearer fixture-token\r\n\r\n"
+                let before = try await Self.rawExchange(port: port, request: request)
+                hidesPersonalInfo.setValue(true)
+                let after = try await Self.rawExchange(port: port, request: request)
+                #expect(before.statusLine == "HTTP/1.1 200 OK")
+                #expect(before.body.contains("private@example.com"))
+                #expect(after.statusLine == "HTTP/1.1 200 OK")
+                #expect(after.body == "[]")
+                #expect(after.headerValue("Cache-Control") == "no-store")
+            })
+        }
+    }
+
+    @Test
     func `enabled web UI returns static HTML with no-store`() async throws {
         try await Self.withServeRuntime(token: "secret", webUI: true, body: { port in
             let response = try await Self.rawExchange(
@@ -360,9 +381,10 @@ struct CLIServeRawHTTPTests {
             #expect(usage.statusLine == "HTTP/1.1 200 OK")
             #expect(usage.headerValue("Cache-Control") == "no-store")
             #expect(usage.headerValues("Cache-Control").count == 1)
-            // All providers are disabled in this runtime, so /cost rejects the request,
+            // All providers are disabled in this runtime, so /cost forbids the request,
             // but even error responses on account-data routes stay uncacheable.
-            #expect(cost.statusLine == "HTTP/1.1 400 Bad Request")
+            #expect(cost.statusLine == "HTTP/1.1 403 Forbidden")
+            #expect(cost.body == #"{"error":"provider not enabled"}"#)
             #expect(cost.headerValue("Cache-Control") == "no-store")
         })
     }

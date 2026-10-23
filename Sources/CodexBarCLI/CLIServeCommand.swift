@@ -126,6 +126,14 @@ private struct ServeErrorPayload: Encodable {
     let error: String
 }
 
+private enum CLIServeProviderError: LocalizedError {
+    case notEnabled
+
+    var errorDescription: String? {
+        "provider not enabled"
+    }
+}
+
 private struct ServeHealthPayload: Encodable {
     let status: String
     let version: String?
@@ -157,7 +165,7 @@ struct ServeRuntime {
     let healthVersion: String?
     let authorizer: APIAuthorizer
     let webUIEnabled: Bool
-    /// Identity detail for dashboard snapshots. `nil` means no `--identity` startup
+    /// Identity detail for serve responses. `nil` means no `--identity` startup
     /// option was given: expanded snapshots are private, while ordinary snapshots
     /// follow the app's "Hide personal information" setting. An explicit `--identity redacted` hides email local
     /// parts from authorized dashboard clients and ignores the app setting.
@@ -392,10 +400,10 @@ actor CLIServeResponseCache {
     {
         guard staleTTL > 0 else { return nil }
         // A timeout cannot prove which usage account is currently active.
-        if key.hasPrefix("usage:") {
+        if Self.isCacheKey(key, kind: "usage") {
             return nil
         }
-        if key.hasPrefix("cost:") {
+        if Self.isCacheKey(key, kind: "cost") {
             return self.staleCostResponse(for: key, staleTTL: staleTTL, now: now)
         }
         if let entry = self.lastGood[key],
@@ -416,7 +424,7 @@ actor CLIServeResponseCache {
         now: Date,
         replaceCachedItems: Bool) -> CLILocalHTTPResponse?
     {
-        guard key.hasPrefix("usage:"),
+        guard Self.isCacheKey(key, kind: "usage"),
               response.status == .ok,
               staleTTL > 0,
               var items = try? JSONSerialization.jsonObject(with: response.body) as? [[String: Any]]
@@ -509,7 +517,7 @@ actor CLIServeResponseCache {
         now: Date,
         replaceCachedItems: Bool) -> CLILocalHTTPResponse?
     {
-        guard key.hasPrefix("cost:"),
+        guard Self.isCacheKey(key, kind: "cost"),
               response.status == .ok,
               staleTTL > 0,
               var items = try? JSONSerialization.jsonObject(with: response.body) as? [[String: Any]]
@@ -578,6 +586,10 @@ actor CLIServeResponseCache {
             return nil
         }
         return CLILocalHTTPResponse(status: .ok, body: body)
+    }
+
+    private static func isCacheKey(_ key: String, kind: String) -> Bool {
+        key.hasPrefix("\(kind):") || key.hasPrefix("\(kind)-full:") || key.hasPrefix("\(kind)-redacted:")
     }
 
     func cachedEntryCount() -> Int {
@@ -917,14 +929,18 @@ extension CodexBarCLI {
         case let .accounts(id):
             return Self.serveAccountsRoute(principal: principal, id: id, runtime: runtime)
         case let .usage(provider):
+            let identityMode = Self.resolveDashboardIdentityMode(
+                configured: runtime.dashboardIdentityMode,
+                hidesPersonalInfo: Self.hidePersonalInfoFromDefaults())
             let snapshot: CLIServeConfigSnapshot
             let operationKey: String
             do {
                 snapshot = try Self.loadServeConfigSnapshot(configStore: runtime.configStore)
-                operationKey = try Self.serveOperationKey(kind: "usage", provider: provider)
+                _ = try Self.serveProviderSelection(rawProvider: provider, config: snapshot.config)
+                operationKey = try Self.serveIdentityOperationKey(
+                    kind: "usage", identityMode: identityMode, provider: provider)
             } catch {
-                let status: CLIHTTPStatus = error is CLIServeArgumentError ? .badRequest : .internalServerError
-                return Self.addingNoStore(Self.serveError(status: status, message: error.localizedDescription))
+                return Self.serveRequestError(error)
             }
             return await Self.addingNoStore(Self.cachedServeResponse(
                 request: ServeResponseRequest(
@@ -937,6 +953,7 @@ extension CodexBarCLI {
                 makeResponse: {
                     await Self.serveUsage(
                         provider: provider,
+                        identityMode: identityMode,
                         context: ServeUsageContext(
                             config: snapshot.config,
                             configFingerprint: snapshot.cacheToken,
@@ -946,6 +963,9 @@ extension CodexBarCLI {
                             providerOperations: runtime.providerOperations))
                 }))
         case let .cost(provider):
+            let identityMode = Self.resolveDashboardIdentityMode(
+                configured: runtime.dashboardIdentityMode,
+                hidesPersonalInfo: Self.hidePersonalInfoFromDefaults())
             let now = Date()
             let period = Self.costReportingPeriodFromDefaults()
             let calendar = CostUsageBucketTimeZone.calendar(
@@ -955,10 +975,12 @@ extension CodexBarCLI {
             let operationKey: String
             do {
                 snapshot = try Self.loadServeConfigSnapshot(configStore: runtime.configStore)
-                operationKey = try Self.serveOperationKey(kind: "cost", provider: provider)
+                let selection = try Self.serveProviderSelection(rawProvider: provider, config: snapshot.config)
+                guard !selection.asList.isEmpty else { throw CLIServeProviderError.notEnabled }
+                operationKey = try Self.serveIdentityOperationKey(
+                    kind: "cost", identityMode: identityMode, provider: provider)
             } catch {
-                let status: CLIHTTPStatus = error is CLIServeArgumentError ? .badRequest : .internalServerError
-                return Self.addingNoStore(Self.serveError(status: status, message: error.localizedDescription))
+                return Self.serveRequestError(error)
             }
             return await Self.addingNoStore(Self.cachedServeResponse(
                 request: ServeResponseRequest(
@@ -971,6 +993,7 @@ extension CodexBarCLI {
                 makeResponse: {
                     await Self.serveCost(
                         provider: provider,
+                        identityMode: identityMode,
                         context: ServeCostContext(
                             period: period,
                             now: now,
@@ -1029,10 +1052,9 @@ extension CodexBarCLI {
                 provider: provider,
                 allAccounts: runtime.dashboardAllAccounts)
             detail = try Self.dashboardSnapshotDetail(rawDetail)
-            providers = try Self.dashboardSnapshotProviders(provider)
+            providers = try Self.dashboardSnapshotProviders(provider, config: snapshot.config)
         } catch {
-            let status: CLIHTTPStatus = error is CLIServeArgumentError ? .badRequest : .internalServerError
-            return Self.addingNoStore(Self.serveError(status: status, message: error.localizedDescription))
+            return Self.serveRequestError(error)
         }
         if detail == .shell {
             return Self.addingNoStore(Self.serveDashboardShell(
@@ -1084,13 +1106,11 @@ extension CodexBarCLI {
         return detail
     }
 
-    private static func dashboardSnapshotProviders(_ rawProvider: String?) throws -> [UsageProvider]? {
-        try rawProvider.map { provider in
-            guard let selection = ProviderSelection(argument: provider) else {
-                throw CLIServeArgumentError.invalidProvider(provider)
-            }
-            return selection.asList
-        }
+    static func dashboardSnapshotProviders(
+        _ rawProvider: String?,
+        config: CodexBarConfig) throws -> [UsageProvider]?
+    {
+        try self.serveProviderSelection(rawProvider: rawProvider, config: config).asList
     }
 
     private static func serveDashboardShell(
@@ -1135,6 +1155,14 @@ extension CodexBarCLI {
             throw CLIServeArgumentError.invalidProvider(provider)
         }
         return "\(kind):\(selection.asList.map(\.rawValue).joined(separator: ","))"
+    }
+
+    static func serveIdentityOperationKey(
+        kind: String,
+        identityMode: DashboardIdentityMode,
+        provider: String?) throws -> String
+    {
+        try self.serveOperationKey(kind: "\(kind)-\(identityMode.rawValue)", provider: provider)
     }
 
     static func serveCacheKey(operationKey: String, configToken: String) -> String {
@@ -1301,24 +1329,28 @@ extension CodexBarCLI {
 
     private static func serveUsage(
         provider rawProvider: String?,
+        identityMode: DashboardIdentityMode,
         context: ServeUsageContext) async -> CLILocalHTTPResponse
     {
         let selection: ProviderSelection
         do {
             selection = try Self.serveProviderSelection(rawProvider: rawProvider, config: context.config)
         } catch {
-            return Self.serveError(status: .badRequest, message: error.localizedDescription)
+            return Self.serveRequestError(error)
         }
 
         let output: UsageCommandOutput
         do {
             output = try await Self.serveUsageOutput(selection: selection, context: context)
         } catch {
-            return Self.serveError(status: .internalServerError, message: error.localizedDescription)
+            return Self.serveError(
+                status: .internalServerError,
+                message: identityMode == .full ? error.localizedDescription
+                    : DashboardSnapshotBuilder.redactEmailShapedText(error.localizedDescription, mode: identityMode))
         }
 
         return Self.serveJSON(
-            output.payload,
+            output.payload.map { $0.redacted(mode: identityMode) },
             usageCacheKeys: output.payload.map(\.cacheAccountKey))
     }
 
@@ -1460,13 +1492,14 @@ extension CodexBarCLI {
 
     private static func serveCost(
         provider rawProvider: String?,
+        identityMode: DashboardIdentityMode,
         context: ServeCostContext) async -> CLILocalHTTPResponse
     {
         let selection: ProviderSelection
         do {
             selection = try Self.serveProviderSelection(rawProvider: rawProvider, config: context.config)
         } catch {
-            return Self.serveError(status: .badRequest, message: error.localizedDescription)
+            return Self.serveRequestError(error)
         }
 
         let providers = Self.costProviders(from: selection)
@@ -1512,7 +1545,7 @@ extension CodexBarCLI {
             }
         }
 
-        return Self.serveJSON(payload)
+        return Self.serveJSON(payload.map { $0.redacted(mode: identityMode) })
     }
 
     static func collectConfiguredCostPayloads(
@@ -1604,19 +1637,29 @@ extension CodexBarCLI {
         return min(providerDeadline, requestDeadline)
     }
 
-    private static func serveProviderSelection(
+    static func serveProviderSelection(
         rawProvider: String?,
         config: CodexBarConfig) throws -> ProviderSelection
     {
-        guard let rawProvider, !rawProvider.isEmpty else {
-            return providerSelection(
-                rawOverride: nil,
-                enabled: config.enabledProviders().compactMap(\.firstPartyProvider))
-        }
+        let enabled = config.enabledProviders().compactMap(\.firstPartyProvider)
+        guard let rawProvider, !rawProvider.isEmpty else { return .custom(enabled) }
         guard let selection = ProviderSelection(argument: rawProvider) else {
             throw CLIServeArgumentError.invalidProvider(rawProvider)
         }
-        return selection
+        let providers = selection.asList.filter { enabled.contains($0) }
+        guard !providers.isEmpty else { throw CLIServeProviderError.notEnabled }
+        return .custom(providers)
+    }
+
+    private static func serveRequestError(_ error: any Error) -> CLILocalHTTPResponse {
+        let status: CLIHTTPStatus = if error is CLIServeProviderError {
+            .forbidden
+        } else if error is CLIServeArgumentError {
+            .badRequest
+        } else {
+            .internalServerError
+        }
+        return Self.addingNoStore(Self.serveError(status: status, message: error.localizedDescription))
     }
 
     static func serveHealthResponse(version: String?) -> CLILocalHTTPResponse {

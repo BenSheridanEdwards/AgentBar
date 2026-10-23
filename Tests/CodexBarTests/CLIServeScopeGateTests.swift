@@ -34,8 +34,8 @@ struct CLIServeScopeGateTests {
     func `a read token reaches every data route and keeps its normal response`(path: String) async throws {
         try await Self.withRuntime { runtime, fileManager in
             let response = await Self.request(path, authorization: "Bearer secret", runtime: runtime)
-            // No providers are enabled, so cost has no supported provider and x is an unknown account.
-            let expectedStatus = path == "/cost" ? 400 : (path == "/accounts/x" ? 404 : 200)
+            // No providers are enabled, so cost is forbidden and x is an unknown account.
+            let expectedStatus = path == "/cost" ? 403 : (path == "/accounts/x" ? 404 : 200)
             #expect(response.status.code == expectedStatus)
             #expect(Self.header("WWW-Authenticate", in: response) == nil)
             #expect(path == "/health" || fileManager.configChecks > 0)

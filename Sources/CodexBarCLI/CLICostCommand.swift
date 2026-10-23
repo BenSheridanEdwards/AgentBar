@@ -1001,7 +1001,7 @@ struct CostPayload: Encodable, Sendable {
     let last30DaysCostUSD: Double?
     let meteredCostUSD: Double?
     let daily: [CostDailyEntryPayload]
-    let projects: [CostProjectPayload]
+    var projects: [CostProjectPayload]
     let totals: CostTotalsPayload?
     let provenance: String?
     let coverage: CostUsageCoverageCounts?
@@ -1132,13 +1132,13 @@ struct CostModelBreakdownPayload: Encodable, Sendable {
 }
 
 struct CostProjectPayload: Encodable, Sendable {
-    let name: String
-    let path: String?
+    var name: String
+    var path: String?
     let totalTokens: Int?
     let totalCostUSD: Double?
     let daily: [CostDailyEntryPayload]
     let modelBreakdowns: [CostModelBreakdownPayload]?
-    let sources: [CostProjectSourcePayload]
+    var sources: [CostProjectSourcePayload]
 
     private enum CodingKeys: String, CodingKey {
         case name
@@ -1170,8 +1170,8 @@ struct CostProjectPayload: Encodable, Sendable {
 }
 
 struct CostProjectSourcePayload: Encodable, Sendable {
-    let name: String
-    let path: String?
+    var name: String
+    var path: String?
     let totalTokens: Int?
     let totalCostUSD: Double?
     let daily: [CostDailyEntryPayload]
