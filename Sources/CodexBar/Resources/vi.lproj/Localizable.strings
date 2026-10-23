@@ -464,7 +464,7 @@
 "version_format" = "Phiên bản %@";
 "vertex_ai_login_instructions" = "Để theo dõi Vertex AI Mức sử dụng , hãy xác thực bằng Google Cloud.\n\n1. Mở Terminal\n2. Chạy: gcloud auth application-default login\n3. Làm theo lời nhắc của trình duyệt để đăng nhập\n4. Đặt dự án của bạn: gcloud config set project PROJECT_ID\n\nMở Thiết bị đầu cuối bây giờ?";
 "workspaceID is set but only opencode, opencodego, and deepgram support workspaceID." = "ID không gian làm việc được đặt nhưng chỉ có mã mở, opencodego và deepgram hỗ trợ ID không gian làm việc.";
-"© 2026 Peter Steinberger. MIT License." = "© 2026 Peter Steinberger. Giấy phép MIT.";
+"© 2026 Ben Sheridan-Edwards. All rights reserved." ="© 2026 Ben Sheridan-Edwards. Bảo lưu mọi quyền.";
 
 /* General Pane */
 "section_system" = "Hệ thống";
@@ -733,7 +733,7 @@
 "update_channel" = "Kênh cập nhật";
 "check_for_updates" = "Kiểm tra các bản cập nhật…";
 "updates_unavailable" = "Các bản cập nhật không có sẵn trong bản dựng này.";
-"copyright" = "© 2026 Peter Steinberger. Giấy phép MIT.";
+"copyright" = "© 2026 Ben Sheridan-Edwards. Bảo lưu mọi quyền.";
 
 /* Debug Pane */
 "use_javascriptcore_plugin_engine" = "Dùng JavaScriptCore cho phần bổ trợ nhà cung cấp";

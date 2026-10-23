@@ -450,7 +450,7 @@
 "version_format" = "النسخة %@";
 "vertex_ai_login_instructions" = "لتتبع Vertex AI الاستخدام، قم بالتحقق باستخدام Google Cloud.\n\n1. افتح الطرفية\n2. تشغيل: gcloud auth application-default login\n3. اتبع تعليمات المتصفح لتوقيع in\n4. هل تضبط مشروعك: gcloud config set project PROJECT_ID\n\nOpen الآن؟";
 "workspaceID is set but only opencode, opencodego, and deepgram support workspaceID." = "يتم تعيين WorkspaceID لكن فقط opencode وopencodego وdeepgram يدعمون WorkspaceID.";
-"© 2026 Peter Steinberger. MIT License." = "© 2026 بيتر ستاينبرجر. MIT الرخصة.";
+"© 2026 Ben Sheridan-Edwards. All rights reserved." ="© 2026 Ben Sheridan-Edwards. جميع الحقوق محفوظة.";
 
 /* General Pane */
 "section_system" = "النظام";
@@ -743,7 +743,7 @@
 "update_channel" = "قناة التحديث";
 "check_for_updates" = "تحقق من التحديثات...";
 "updates_unavailable" = "التحديثات غير متوفرة في هذا الإصدار.";
-"copyright" = "© 2026 بيتر ستاينبرجر. MIT الرخصة.";
+"copyright" = "© 2026 Ben Sheridan-Edwards. جميع الحقوق محفوظة.";
 
 /* Debug Pane */
 "use_javascriptcore_plugin_engine" = "استخدام JavaScriptCore لإضافات المزوّد";

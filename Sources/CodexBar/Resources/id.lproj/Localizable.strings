@@ -450,7 +450,7 @@
 "version_format" = "Versi %@";
 "vertex_ai_login_instructions" = "Untuk melacak penggunaan Vertex AI, autentikasi dengan Google Cloud.\n\n1. Buka Terminal\n2. Jalankan: gcloud auth application-default login\n3. Ikuti petunjuk browser untuk masuk\n4. Atur proyek Anda: gcloud config set project PROJECT_ID\n\nBuka Terminal sekarang?";
 "workspaceID is set but only opencode, opencodego, and deepgram support workspaceID." = "workspaceID diatur tetapi hanya opencode, opencodego, dan deepgram yang mendukung workspaceID.";
-"© 2026 Peter Steinberger. MIT License." = "© 2026 Peter Steinberger. Lisensi MIT.";
+"© 2026 Ben Sheridan-Edwards. All rights reserved." ="© 2026 Ben Sheridan-Edwards. Hak cipta dilindungi undang-undang.";
 
 /* General Pane */
 "section_system" = "Sistem";
@@ -745,7 +745,7 @@
 "update_channel" = "Saluran Pembaruan";
 "check_for_updates" = "Periksa Pembaruan…";
 "updates_unavailable" = "Pembaruan tidak tersedia di build ini.";
-"copyright" = "© 2026 Peter Steinberger. Lisensi MIT.";
+"copyright" = "© 2026 Ben Sheridan-Edwards. Hak cipta dilindungi undang-undang.";
 
 /* Debug Pane */
 "use_javascriptcore_plugin_engine" = "Gunakan JavaScriptCore untuk plugin penyedia";

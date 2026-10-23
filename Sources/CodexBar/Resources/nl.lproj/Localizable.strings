@@ -464,7 +464,7 @@
 "version_format" = "Versie %@";
 "vertex_ai_login_instructions" = "Om het gebruik van Vertex AI bij te houden, authenticeert u zich met Google Cloud.\n\n1. Open Terminal\n2. Uitvoeren: gcloud auth application-default login\n3. Volg de browserprompts om in te loggen\n4. Stel uw project in: gcloud config set project PROJECT_ID\n\nTerminal nu openen?";
 "workspaceID is set but only opencode, opencodego, and deepgram support workspaceID." = "workspaceID is ingesteld, maar alleen opencode, opencodego en deepgram ondersteunen workspaceID.";
-"© 2026 Peter Steinberger. MIT License." = "© 2026 Peter Steinberger. MIT-licentie.";
+"© 2026 Ben Sheridan-Edwards. All rights reserved." ="© 2026 Ben Sheridan-Edwards. Alle rechten voorbehouden.";
 
 /* General Pane */
 "section_system" = "Systeem";
@@ -737,7 +737,7 @@
 "update_channel" = "Kanaal bijwerken";
 "check_for_updates" = "Controleer op updates…";
 "updates_unavailable" = "Updates zijn niet beschikbaar in deze build.";
-"copyright" = "© 2026 Peter Steinberger. MIT-licentie.";
+"copyright" = "© 2026 Ben Sheridan-Edwards. Alle rechten voorbehouden.";
 
 /* Debug Pane */
 "use_javascriptcore_plugin_engine" = "JavaScriptCore gebruiken voor providerplug-ins";

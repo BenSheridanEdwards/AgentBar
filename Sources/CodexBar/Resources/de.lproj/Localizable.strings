@@ -462,7 +462,7 @@
 "version_format" = "Version %@";
 "vertex_ai_login_instructions" = "Um die Vertex AI-Nutzung zu verfolgen, authentifizieren Sie sich bei Google Cloud.\n\n1. Öffnen Sie Terminal\n2. Führen Sie Folgendes aus: gcloud auth application-default login\n3. Befolgen Sie die Anweisungen des Browsers, um sich anzumelden\n4. Legen Sie Ihr Projekt fest: gcloud config set project PROJECT_ID\n\nTerminal jetzt öffnen?";
 "workspaceID is set but only opencode, opencodego, and deepgram support workspaceID." = "Die Arbeitsbereichs-ID ist festgelegt, aber nur Opencode, Opencodego und Deepgram unterstützen die Arbeitsbereichs-ID.";
-"© 2026 Peter Steinberger. MIT License." = "© 2026 Peter Steinberger. MIT-Lizenz.";
+"© 2026 Ben Sheridan-Edwards. All rights reserved." ="© 2026 Ben Sheridan-Edwards. Alle Rechte vorbehalten.";
 
 /* General Pane */
 "section_system" = "System";
@@ -737,7 +737,7 @@
 "update_channel" = "Kanal aktualisieren";
 "check_for_updates" = "Nach Updates suchen…";
 "updates_unavailable" = "Updates sind in diesem Build nicht verfügbar.";
-"copyright" = "© 2026 Peter Steinberger. MIT-Lizenz.";
+"copyright" = "© 2026 Ben Sheridan-Edwards. Alle Rechte vorbehalten.";
 
 /* Debug Pane */
 "use_javascriptcore_plugin_engine" = "JavaScriptCore für Anbieter-Plugins verwenden";

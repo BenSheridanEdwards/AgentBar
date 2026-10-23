@@ -465,7 +465,7 @@
 "version_format" = "Version %@";
 "vertex_ai_login_instructions" = "Autentisera med Google Cloud för att följa Vertex AI-användning.\n\n1. Öppna Terminal\n2. Kör: gcloud auth application-default login\n3. Följ anvisningarna i webbläsaren för att logga in\n4. Ange ditt projekt: gcloud config set project PROJECT_ID\n\nÖppna Terminal nu?";
 "workspaceID is set but only opencode, opencodego, and deepgram support workspaceID." = "workspaceID är angivet, men bara opencode, opencodego och deepgram stöder workspaceID.";
-"© 2026 Peter Steinberger. MIT License." = "© 2026 Peter Steinberger. MIT-licens.";
+"© 2026 Ben Sheridan-Edwards. All rights reserved." ="© 2026 Ben Sheridan-Edwards. Alla rättigheter förbehållna.";
 
 /* General Pane */
 "section_system" = "System";
@@ -736,7 +736,7 @@
 "update_channel" = "Uppdateringskanal";
 "check_for_updates" = "Sök efter uppdateringar…";
 "updates_unavailable" = "Uppdateringar är inte tillgängliga i det här bygget.";
-"copyright" = "© 2026 Peter Steinberger. MIT-licens.";
+"copyright" = "© 2026 Ben Sheridan-Edwards. Alla rättigheter förbehållna.";
 
 /* Debug Pane */
 "use_javascriptcore_plugin_engine" = "Använd JavaScriptCore för leverantörsinsticksfiler";
