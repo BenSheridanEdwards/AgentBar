@@ -241,7 +241,7 @@ struct AccountPolicyDecodingTests {
         #expect(loaded.issues.contains { $0.path == "accountPolicy.maxUsageAgeSeconds" })
     }
 
-    @Test(arguments: [9007199254740993, Int.max])
+    @Test(arguments: [9_007_199_254_740_993, Int.max])
     func `large valid integer settings retain their exact values`(value: Int) throws {
         let loaded = try self.policy(#""maxUsageAgeSeconds":\#(value),"leases":{"maxClaimsPerAccount":\#(value)}"#)
         #expect(loaded.config.accountPolicy.maxUsageAgeSeconds == value)

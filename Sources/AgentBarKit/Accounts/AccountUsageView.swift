@@ -128,7 +128,9 @@ public struct AccountUsageView: Codable, Sendable {
         self.error = error
     }
 
-    public var provider: AccountProvider { self.ref.provider }
+    public var provider: AccountProvider {
+        self.ref.provider
+    }
 
     public func window(_ kind: QuotaWindowKind) -> AccountWindowView? {
         self.windows.first { $0.kind == kind }

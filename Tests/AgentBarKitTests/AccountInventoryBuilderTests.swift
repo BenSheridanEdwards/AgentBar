@@ -33,8 +33,11 @@ struct AccountInventoryBuilderTests {
     func `unmapped third Codex follows mapped rows with an ordinal label`() throws {
         let extra = AccountUsageObservation(
             ref: AccountRef(provider: .codex, source: .codexManaged, opaqueID: "third"),
-            isActive: true, canSwitchTo: true, credentialState: .ok,
-            windows: [Fixtures.sample(.session, 50)], measuredAt: Fixtures.now)
+            isActive: true,
+            canSwitchTo: true,
+            credentialState: .ok,
+            windows: [Fixtures.sample(.session, 50)],
+            measuredAt: Fixtures.now)
         let views = AccountInventoryBuilder.build(
             mappings: Fixtures.standardConfig.accounts, observations: Fixtures.observations + [extra])
         #expect(views.count == 7)

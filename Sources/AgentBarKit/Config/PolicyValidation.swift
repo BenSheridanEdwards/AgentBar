@@ -141,8 +141,11 @@ private struct ConfigValidator {
         var seen: Set<T> = []
         var result: [T] = []
         for (index, value) in values.enumerated() {
-            if seen.insert(value).inserted { result.append(value) }
-            else { self.issue("\(path)[\(index)]", .duplicateEntry, "Duplicate entry removed.") }
+            if seen.insert(value).inserted {
+                result.append(value)
+            } else {
+                self.issue("\(path)[\(index)]", .duplicateEntry, "Duplicate entry removed.")
+            }
         }
         return result
     }
@@ -174,15 +177,18 @@ private struct ConfigValidator {
         }
         if result.switchFloorPercent + result.hysteresisPercent > 100 {
             self.issue(
-                "\(path).hysteresisPercent", .outOfRange,
+                "\(path).hysteresisPercent",
+                .outOfRange,
                 "Floor plus hysteresis exceeds 100; latched accounts can release only on reset.")
         }
         for provider in AccountProvider.allCases {
             if case let .percent(floor) = result.providerPolicy(provider).floor,
                floor + result.hysteresisPercent > 100
             {
-                self.issue("\(path).providers.\(provider.rawValue).floorPercent", .outOfRange,
-                           "Provider floor plus hysteresis exceeds 100; latched accounts can release only on reset.")
+                self.issue(
+                    "\(path).providers.\(provider.rawValue).floorPercent",
+                    .outOfRange,
+                    "Provider floor plus hysteresis exceeds 100; latched accounts can release only on reset.")
             }
         }
         for role in AgentRole.allCases {
@@ -214,21 +220,27 @@ private struct ConfigValidator {
                 result.floor = .percent(self.percent(value, default: 25, path: "\(path).floorPercent", floor: true))
             } else {
                 self.issue(
-                    "\(path).floorPercent", .outOfRange,
+                    "\(path).floorPercent",
+                    .outOfRange,
                     "Percentage must be finite and between 0 and 100; using the default.")
                 result.floor = fallback.floor
             }
         }
         if result.floor == .none, !result.unrestricted {
-            self.issue("\(path).floorPercent", .nullFloorRequiresUnrestricted,
-                       "A null floor requires unrestricted usage; inheriting the global floor.", severity: .error)
+            self.issue(
+                "\(path).floorPercent",
+                .nullFloorRequiresUnrestricted,
+                "A null floor requires unrestricted usage; inheriting the global floor.",
+                severity: .error)
             result.floor = .inherit
         }
         if let warning = policy.warnPercent {
-            if warning.isFinite, (0...100).contains(warning) { result.warnPercent = warning }
-            else {
+            if warning.isFinite, (0...100).contains(warning) {
+                result.warnPercent = warning
+            } else {
                 self.issue(
-                    "\(path).warnPercent", .outOfRange,
+                    "\(path).warnPercent",
+                    .outOfRange,
                     "Warning percentage must be between 0 and 100; using the default.")
                 result.warnPercent = fallback.warnPercent
             }
@@ -268,10 +280,14 @@ private struct ConfigValidator {
             for cycle in cycles {
                 // Emit once per cycle, then restore every member together.
                 let member = cycle[0]
-                self.issue("accountPolicy.roles.\(member.rawValue).chain",
-                           cycle.count == 1 ? .roleAliasSelf : .roleAliasCycle,
-                           "Role alias cycle; restoring the affected role defaults.", severity: .error)
-                for role in cycle { policy.roles[role] = AccountPolicy.defaultRolePolicy(role) }
+                self.issue(
+                    "accountPolicy.roles.\(member.rawValue).chain",
+                    cycle.count == 1 ? .roleAliasSelf : .roleAliasCycle,
+                    "Role alias cycle; restoring the affected role defaults.",
+                    severity: .error)
+                for role in cycle {
+                    policy.roles[role] = AccountPolicy.defaultRolePolicy(role)
+                }
             }
         }
     }
@@ -322,14 +338,15 @@ private struct ConfigValidator {
         for role in AgentRole.allCases {
             let policy = config.accountPolicy.roles[role] ?? AccountPolicy.defaultRolePolicy(role)
             let chains: [(String, ChainSpec?)] = [
-                ("chain", policy.chain), ("fallbackChain", policy.fallbackChain ?? nil),
+                ("chain", policy.chain), ("fallbackChain", policy.fallbackChain.flatMap(\.self)),
             ]
             for (field, chain) in chains {
                 guard case let .links(links) = chain else { continue }
                 for (index, link) in links.enumerated() {
                     if case let .account(key) = link, !mapped.contains(key) {
                         self.issue(
-                            "accountPolicy.roles.\(role.rawValue).\(field)[\(index)].accountKey", .unmappedAccountKey,
+                            "accountPolicy.roles.\(role.rawValue).\(field)[\(index)].accountKey",
+                            .unmappedAccountKey,
                             "Account '\(key.rawValue)' is not mapped on this machine.")
                     }
                 }

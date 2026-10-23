@@ -33,7 +33,7 @@ extension AccountPolicy {
         for _ in AgentRole.allCases {
             let cycles = normalized.roleAliasCycles()
             guard !cycles.isEmpty else { break }
-            for member in cycles.flatMap({ $0 }) {
+            for member in cycles.flatMap(\.self) {
                 normalized.roles[member] = Self.defaultRolePolicy(member)
             }
         }
@@ -72,24 +72,22 @@ extension AccountPolicy {
             return Self.default.resolveRole(role, visited: [])
         }
         let policy = self.rolePolicy(role)
-        let base: ResolvedRolePolicy
-        switch policy.chain {
+        let base: ResolvedRolePolicy = switch policy.chain {
         case let .links(links):
-            base = ResolvedRolePolicy(role: role, links: links, onExhausted: .fallback)
+            ResolvedRolePolicy(role: role, links: links, onExhausted: .fallback)
         case let .role(alias):
-            base = self.resolveRole(alias, visited: visited.union([role]))
+            self.resolveRole(alias, visited: visited.union([role]))
         }
 
-        let fallback: (links: [ChainLink], source: AgentRole?)
-        switch policy.fallbackChain {
+        let fallback: (links: [ChainLink], source: AgentRole?) = switch policy.fallbackChain {
         case .none:
-            fallback = (base.fallbackLinks, base.fallbackSource)
+            (base.fallbackLinks, base.fallbackSource)
         case .some(nil):
-            fallback = ([], nil)
+            ([], nil)
         case let .some(.some(.links(links))):
-            fallback = (links, nil)
+            (links, nil)
         case let .some(.some(.role(source))):
-            fallback = (self.primaryLinks(source, visited: []), source)
+            (self.primaryLinks(source, visited: []), source)
         }
         return ResolvedRolePolicy(
             role: role,

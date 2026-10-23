@@ -51,7 +51,9 @@ public struct AccountKey: RawRepresentable, Hashable, Comparable, Codable, Codin
         try container.encode(self.rawValue)
     }
 
-    public var description: String { self.rawValue }
+    public var description: String {
+        self.rawValue
+    }
 
     public static func < (lhs: Self, rhs: Self) -> Bool {
         lhs.rawValue < rhs.rawValue

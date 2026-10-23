@@ -31,5 +31,7 @@ public struct AccountRef: Hashable, Codable, Sendable {
         self.opaqueID = opaqueID
     }
 
-    public var accountId: String { "\(self.source.rawValue):\(self.opaqueID)" }
+    public var accountId: String {
+        "\(self.source.rawValue):\(self.opaqueID)"
+    }
 }

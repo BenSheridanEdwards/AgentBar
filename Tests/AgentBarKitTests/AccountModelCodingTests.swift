@@ -14,7 +14,10 @@ struct AccountModelCodingTests {
         used: Double?, synthetic: Bool, expected: Double?)
     {
         let sample = WindowSample(
-            kind: .weekly, usedPercent: used, resetsAt: Fixtures.now, windowMinutes: 10080,
+            kind: .weekly,
+            usedPercent: used,
+            resetsAt: Fixtures.now,
+            windowMinutes: 10080,
             isSyntheticPlaceholder: synthetic)
         let view = AccountWindowView(sample: sample)
         #expect(view.remainingPercent == expected)
@@ -43,12 +46,12 @@ struct AccountModelCodingTests {
         #expect(provider.displayName == names[provider])
         #expect(Tier(provider: provider).rawValue == provider.rawValue)
         let data = try AgentBarJSON.encoder().encode(provider)
-        #expect(String(decoding: data, as: UTF8.self) == "\"\(provider.rawValue)\"")
+        #expect(String(bytes: data, encoding: .utf8) == "\"\(provider.rawValue)\"")
         #expect(try AgentBarJSON.decoder().decode(AccountProvider.self, from: data) == provider)
     }
 
     @Test
-    func `wire enum values match the model contract`() throws {
+    func `wire enum values match the model contract`() {
         #expect(AccountProvider.allCases.map(\.rawValue) == ["claude", "codex", "grok", "opencodego"])
         #expect(AgentRole.allCases.map(\.rawValue) == ["planner", "reviewer", "executor", "subagent"])
         #expect(Tier.allCases.map(\.rawValue) == ["codex", "grok", "opencodego", "claude", "off-chain"])
@@ -69,9 +72,9 @@ struct AccountModelCodingTests {
         let provider = try encoder.encode([AccountProvider.codex: 1])
         let role = try encoder.encode([AgentRole.executor: 2])
         let window = try encoder.encode([QuotaWindowKind.weekly: 3])
-        #expect(String(decoding: provider, as: UTF8.self) == #"{"codex":1}"#)
-        #expect(String(decoding: role, as: UTF8.self) == #"{"executor":2}"#)
-        #expect(String(decoding: window, as: UTF8.self) == #"{"weekly":3}"#)
+        #expect(String(bytes: provider, encoding: .utf8) == #"{"codex":1}"#)
+        #expect(String(bytes: role, encoding: .utf8) == #"{"executor":2}"#)
+        #expect(String(bytes: window, encoding: .utf8) == #"{"weekly":3}"#)
         #expect(try decoder.decode([AccountProvider: Int].self, from: provider) == [.codex: 1])
         #expect(try decoder.decode([AgentRole: Int].self, from: role) == [.executor: 2])
         #expect(try decoder.decode([QuotaWindowKind: Int].self, from: window) == [.weekly: 3])
@@ -88,7 +91,10 @@ struct AccountModelCodingTests {
     @Test
     func `sample and view round trip every field`() throws {
         let sample = WindowSample(
-            kind: .session, usedPercent: 22, resetsAt: Fixtures.now, windowMinutes: 300,
+            kind: .session,
+            usedPercent: 22,
+            resetsAt: Fixtures.now,
+            windowMinutes: 300,
             isSyntheticPlaceholder: true)
         let view = AccountWindowView(sample: sample)
         #expect(try AgentBarJSON.decoder().decode(
@@ -102,8 +108,14 @@ struct AccountModelCodingTests {
     @Test
     func `observation and account view round trip metadata and nullable fields`() throws {
         let observation = Fixtures.observation(
-            "codex-1", isActive: true, isDisplaySelected: true, canSwitchTo: true, credentialState: .needsReauth,
-            windows: [Fixtures.sample(.session, 78)], dataConfidence: .percentOnly, error: "fixture-error")
+            "codex-1",
+            isActive: true,
+            isDisplaySelected: true,
+            canSwitchTo: true,
+            credentialState: .needsReauth,
+            windows: [Fixtures.sample(.session, 78)],
+            dataConfidence: .percentOnly,
+            error: "fixture-error")
         let data = try AgentBarJSON.encoder().encode(observation)
         let decoded = try AgentBarJSON.decoder().decode(AccountUsageObservation.self, from: data)
         #expect(try AgentBarJSON.encoder().encode(decoded) == data)
@@ -137,7 +149,7 @@ struct AccountModelCodingTests {
         let document = Document(z: "https://example.invalid/avatar", a: utc("2026-10-23T14:01:55Z"))
         let first = try AgentBarJSON.encoder().encode(document)
         #expect(try AgentBarJSON.encoder().encode(document) == first)
-        #expect(String(decoding: first, as: UTF8.self) ==
+        #expect(String(bytes: first, encoding: .utf8) ==
             #"{"a":"2026-10-23T14:01:55Z","z":"https://example.invalid/avatar"}"#)
     }
 
@@ -161,7 +173,7 @@ struct AccountModelCodingTests {
                 try container.encodeNullable("value", forKey: .populated)
             }
         }
-        #expect(String(decoding: try AgentBarJSON.encoder().encode(Nullable()), as: UTF8.self) ==
+        #expect(try String(bytes: AgentBarJSON.encoder().encode(Nullable()), encoding: .utf8) ==
             #"{"empty":null,"populated":"value"}"#)
     }
 

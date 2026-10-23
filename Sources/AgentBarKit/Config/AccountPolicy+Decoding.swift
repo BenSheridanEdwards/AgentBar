@@ -13,16 +13,25 @@ indirect enum ConfigJSON: Codable {
 
     init(from decoder: any Decoder) throws {
         let container = try decoder.singleValueContainer()
-        if container.decodeNil() { self = .null }
-        else if let value = try? container.decode(Bool.self) { self = .bool(value) }
-        else if let value = try? container.decode(String.self) { self = .string(value) }
-        else if let value = try? container.decode(Int.self) { self = .integer(value) }
-        else if let value = try? container.decode(Double.self) { self = .number(value) }
-        else if let value = try? container.decode([String: ConfigJSON].self) { self = .object(value) }
-        else if let value = try? container.decode([ConfigJSON].self) { self = .array(value) }
-        // JSONDecoder has already checked JSON syntax. The only remaining scalar is an
-        // unrepresentable number (for example 1e400), which must not discard sibling fields.
-        else { self = .invalidNumber }
+        if container.decodeNil() {
+            self = .null
+        } else if let value = try? container.decode(Bool.self) {
+            self = .bool(value)
+        } else if let value = try? container.decode(String.self) {
+            self = .string(value)
+        } else if let value = try? container.decode(Int.self) {
+            self = .integer(value)
+        } else if let value = try? container.decode(Double.self) {
+            self = .number(value)
+        } else if let value = try? container.decode([String: ConfigJSON].self) {
+            self = .object(value)
+        } else if let value = try? container.decode([ConfigJSON].self) {
+            self = .array(value)
+        } else {
+            // JSONDecoder has already checked JSON syntax. The only remaining scalar is an
+            // unrepresentable number (for example 1e400), which must not discard sibling fields.
+            self = .invalidNumber
+        }
     }
 
     func encode(to encoder: any Encoder) throws {
@@ -51,9 +60,13 @@ private enum Field<Value> {
 
     init(_ value: ConfigJSON?, as type: Value.Type) where Value: Decodable {
         guard let value else { self = .absent; return }
-        if case .null = value { self = .null }
-        else if let decoded = value.decoded(as: type) { self = .value(decoded) }
-        else { self = .invalid }
+        if case .null = value {
+            self = .null
+        } else if let decoded = value.decoded(as: type) {
+            self = .value(decoded)
+        } else {
+            self = .invalid
+        }
     }
 }
 
@@ -180,8 +193,11 @@ struct ConfigParser {
         case .invalid: self.issue("\(path).credentialRef", .invalidType, "Invalid credential metadata; ignoring it.")
         }
         return AccountMapping(
-            accountKey: key, provider: provider, label: label,
-            source: AccountSourceRef(kind: kind, id: id), credentialRef: credential)
+            accountKey: key,
+            provider: provider,
+            label: label,
+            source: AccountSourceRef(kind: kind, id: id),
+            credentialRef: credential)
     }
 
     mutating func policy(_ object: [String: ConfigJSON]) -> AccountPolicy {
@@ -256,8 +272,9 @@ struct ConfigParser {
         case .invalid: self.issue("\(path).warnPercent", .invalidType, "Expected a percentage or null.")
         }
         if let windows = object["bindingWindows"] {
-            if case .null = windows { result.bindingWindows = nil }
-            else {
+            if case .null = windows {
+                result.bindingWindows = nil
+            } else {
                 result.bindingWindows = self.windows(
                     windows, path: "\(path).bindingWindows", default: fallback.bindingWindows)
             }
@@ -289,8 +306,11 @@ struct ConfigParser {
                 guard let provider = self.enumValue(raw, as: AccountProvider.self, path: "\(linkPath).provider") else {
                     continue
                 }
-                if case .string("all") = object["accounts"] { links.append(.allAccounts(of: provider)) }
-                else { self.issue("\(linkPath).accounts", .unknownValue, "A provider selector must specify 'all'.") }
+                if case .string("all") = object["accounts"] {
+                    links.append(.allAccounts(of: provider))
+                } else {
+                    self.issue("\(linkPath).accounts", .unknownValue, "A provider selector must specify 'all'.")
+                }
             } else {
                 self.issue(linkPath, .invalidType, "Expected an account key or a provider selector.")
             }
@@ -308,16 +328,20 @@ struct ConfigParser {
         var result = fallback
         if let value = object["chain"] {
             guard let chain = self.chain(value, path: "\(path).chain") else { return fallback }
-            if case .role = chain { result = RolePolicy(chain: chain) }
-            else { result.chain = chain }
+            if case .role = chain {
+                result = RolePolicy(chain: chain)
+            } else {
+                result.chain = chain
+            }
         }
         if let value = object["onExhausted"] {
             result.onExhausted = self.enumValue(value, as: OnExhausted.self, path: "\(path).onExhausted")
                 ?? fallback.onExhausted
         }
         if let value = object["fallbackChain"] {
-            if case .null = value { result.fallbackChain = .some(nil) }
-            else if let chain = self.chain(value, path: "\(path).fallbackChain", allowEmpty: true) {
+            if case .null = value {
+                result.fallbackChain = .some(nil)
+            } else if let chain = self.chain(value, path: "\(path).fallbackChain", allowEmpty: true) {
                 result.fallbackChain = .some(chain)
             } else { result.fallbackChain = fallback.fallbackChain }
         }
@@ -437,9 +461,11 @@ extension RolePolicy {
 
 private struct ConfigKey: CodingKey {
     let stringValue: String
-    var intValue: Int? { nil }
+    var intValue: Int? {
+        nil
+    }
 
     init(_ value: String) { self.stringValue = value }
     init?(stringValue: String) { self.init(stringValue) }
-    init?(intValue: Int) { return nil }
+    init?(intValue: Int) { nil }
 }

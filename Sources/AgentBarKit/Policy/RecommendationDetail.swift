@@ -1,0 +1,57 @@
+import Foundation
+
+struct RecommendationDetail: Sendable {
+    let now: Date
+    let timeZone: TimeZone
+
+    func time(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.timeZone = self.timeZone
+        formatter.dateFormat = date.timeIntervalSince(self.now) < 24 * 60 * 60 ? "HH:mm" : "yyyy-MM-dd HH:mm"
+        return formatter.string(from: date)
+    }
+
+    func wait(
+        until date: Date?,
+        target: AccountEvaluation?,
+        bindingWindows: [QuotaWindowKind] = QuotaWindowKind.allCases) -> String
+    {
+        guard let date, let target else { return "No reset time known" }
+        let threshold = target.floorPercent ?? 0
+        let resetting = bindingWindows.compactMap { target.view.window($0) }.filter {
+            $0.resetsAt == date && ($0.remainingPercent.map { $0 <= threshold } ?? false)
+        }
+        let resetWindow = resetting.first { $0.kind == target.bindingWindow } ?? resetting.first
+        let window = (resetWindow?.kind ?? target.bindingWindow).map { " \($0.rawValue)" } ?? ""
+        return "Wait until \(self.time(date)) (\(target.view.label)\(window) resets)"
+    }
+
+    func fallback(
+        role: AgentRole,
+        provider: AccountProvider?,
+        until date: Date?,
+        target: AccountEvaluation) -> String
+    {
+        let verb = switch role {
+        case .planner: "plan"
+        case .reviewer: "review"
+        case .executor, .subagent: "work"
+        }
+        let primary = provider?.displayName ?? "Primary chain"
+        let until = date.map { " until \(self.time($0))" } ?? ""
+        return "\(primary) is at the floor\(until); \(verb) on \(target.view.label)"
+    }
+
+    func move(from current: AccountEvaluation?, to target: AccountEvaluation) -> String {
+        guard let current else { return "Use \(target.view.label)" }
+        if current.exhausted {
+            return "\(current.view.label) is exhausted; switch to \(target.view.label)"
+        }
+        if current.atOrBelowFloor {
+            return "\(current.view.label) is at the floor; switch to \(target.view.label)"
+        }
+        return "Switch to \(target.view.label)"
+    }
+}

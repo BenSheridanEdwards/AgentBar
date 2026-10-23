@@ -46,22 +46,34 @@ enum Fixtures {
         machine: MachineConfig(id: Self.mini, displayName: "Mac mini"),
         accounts: [
             AccountMapping(
-                accountKey: key("codex-1"), provider: .codex, label: "Codex 1",
+                accountKey: key("codex-1"),
+                provider: .codex,
+                label: "Codex 1",
                 source: AccountSourceRef(kind: .codexManaged, id: "6F0C2A1E-0000-4000-8000-000000000001")),
             AccountMapping(
-                accountKey: key("codex-2"), provider: .codex, label: "Codex 2",
+                accountKey: key("codex-2"),
+                provider: .codex,
+                label: "Codex 2",
                 source: AccountSourceRef(kind: .codexManaged, id: "6F0C2A1E-0000-4000-8000-000000000002")),
             AccountMapping(
-                accountKey: key("claude-1"), provider: .claude, label: "Claude 1",
+                accountKey: key("claude-1"),
+                provider: .claude,
+                label: "Claude 1",
                 source: AccountSourceRef(kind: .claudeSwap, id: "1")),
             AccountMapping(
-                accountKey: key("claude-2"), provider: .claude, label: "Claude 2",
+                accountKey: key("claude-2"),
+                provider: .claude,
+                label: "Claude 2",
                 source: AccountSourceRef(kind: .claudeSwap, id: "2")),
             AccountMapping(
-                accountKey: key("grok-1"), provider: .grok, label: "Grok 1",
+                accountKey: key("grok-1"),
+                provider: .grok,
+                label: "Grok 1",
                 source: AccountSourceRef(kind: .grokSystem, id: "live")),
             AccountMapping(
-                accountKey: key("opencodego"), provider: .opencodego, label: "OpenCode Go",
+                accountKey: key("opencodego"),
+                provider: .opencodego,
+                label: "OpenCode Go",
                 source: AccountSourceRef(kind: .tokenAccount, id: "B1D9..."),
                 credentialRef: CredentialRef(
                     keychainService: "com.bensheridanedwards.agentbar.accounts", keychainAccount: "opencodego")),
@@ -70,19 +82,19 @@ enum Fixtures {
 
     static var observations: [AccountUsageObservation] {
         [
-            Self.observation("codex-1", isActive: true, windows: [Self.sample(.session, 22), Self.sample(.weekly, 61)]),
-            Self.observation("codex-2", windows: [Self.sample(.session, 64), Self.sample(.weekly, 40)]),
-            Self.observation("claude-1", windows: [Self.sample(.session, 18)]),
-            Self.observation("claude-2", windows: [Self.sample(.weekly, 12)]),
-            Self.observation("grok-1", windows: [Self.sample(.credits, 80)]),
-            Self.observation("opencodego", windows: [
-                Self.sample(.session, 91), Self.sample(.weekly, 70), Self.sample(.monthly, 88),
+            observation("codex-1", isActive: true, windows: [sample(.session, 22), sample(.weekly, 61)]),
+            observation("codex-2", windows: [sample(.session, 64), sample(.weekly, 40)]),
+            observation("claude-1", windows: [sample(.session, 18)]),
+            observation("claude-2", windows: [sample(.weekly, 12)]),
+            observation("grok-1", windows: [sample(.credits, 80)]),
+            observation("opencodego", windows: [
+                sample(.session, 91), sample(.weekly, 70), sample(.monthly, 88),
             ]),
         ]
     }
 
     static var workedInventory: [AccountUsageView] {
-        AccountInventoryBuilder.build(mappings: Self.standardConfig.accounts, observations: Self.observations)
+        AccountInventoryBuilder.build(mappings: standardConfig.accounts, observations: observations)
     }
 
     static func sample(
@@ -116,7 +128,7 @@ enum Fixtures {
         measuredBy: MachineID? = Self.mini,
         error: String? = nil) -> AccountUsageObservation
     {
-        guard let mapping = Self.standardConfig.accounts.first(where: { $0.accountKey == key(account) }) else {
+        guard let mapping = standardConfig.accounts.first(where: { $0.accountKey == key(account) }) else {
             preconditionFailure("Missing fixture mapping: \(account)")
         }
         return AccountUsageObservation(
@@ -152,5 +164,37 @@ enum Fixtures {
             observations: [observation])
         guard let view = views.first else { preconditionFailure("Missing fixture view: \(account)") }
         return view
+    }
+
+    static func policyEngine(policy: AccountPolicy = .default) -> AccountPolicyEngine {
+        AccountPolicyEngine(policy: policy, options: .init(timeZone: TimeZone(secondsFromGMT: 0)!))
+    }
+
+    static func policy(
+        subagentFirst: Bool = false,
+        plannerMode: OnExhausted = .fallback,
+        maxWaitMinutes: Int? = nil,
+        fallback: Bool = true) -> AccountPolicy
+    {
+        var policy = AccountPolicy.default
+        if subagentFirst {
+            policy.roles[.subagent]?.chain = .links([
+                .account(key("opencodego")), .account(key("codex-1")),
+                .account(key("codex-2")), .allAccounts(of: .grok),
+            ])
+        }
+        policy.roles[.planner]?.onExhausted = plannerMode
+        policy.roles[.planner]?.maxWaitMinutes = .some(maxWaitMinutes)
+        if !fallback {
+            policy.roles[.planner]?.fallbackChain = .some(nil)
+        }
+        return policy
+    }
+
+    static func replacing(
+        _ view: AccountUsageView,
+        in inventory: [AccountUsageView] = Self.workedInventory) -> [AccountUsageView]
+    {
+        inventory.map { $0.accountKey == view.accountKey ? view : $0 }
     }
 }

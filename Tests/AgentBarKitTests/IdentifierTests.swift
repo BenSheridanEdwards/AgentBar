@@ -10,7 +10,7 @@ struct IdentifierTests {
         #expect(value.description == raw)
         #expect(AccountKey(rawValue: raw) == value)
         let encoded = try AgentBarJSON.encoder().encode(value)
-        #expect(String(decoding: encoded, as: UTF8.self) == "\"\(raw)\"")
+        #expect(String(bytes: encoded, encoding: .utf8) == "\"\(raw)\"")
         #expect(try AgentBarJSON.decoder().decode(AccountKey.self, from: encoded) == value)
     }
 
@@ -32,7 +32,7 @@ struct IdentifierTests {
         let value = try MachineID(validating: raw)
         #expect(MachineID(rawValue: raw) == value)
         let encoded = try AgentBarJSON.encoder().encode(value)
-        #expect(String(decoding: encoded, as: UTF8.self) == "\"\(raw)\"")
+        #expect(String(bytes: encoded, encoding: .utf8) == "\"\(raw)\"")
         #expect(try AgentBarJSON.decoder().decode(MachineID.self, from: encoded) == value)
     }
 
@@ -66,7 +66,7 @@ struct IdentifierTests {
         #expect([key("b"), key("a")].sorted() == [key("a"), key("b")])
         let dictionary = [key("codex-1"): 1, key("codex-2"): 2]
         let encoded = try AgentBarJSON.encoder().encode(dictionary)
-        #expect(String(decoding: encoded, as: UTF8.self) == #"{"codex-1":1,"codex-2":2}"#)
+        #expect(String(bytes: encoded, encoding: .utf8) == #"{"codex-1":1,"codex-2":2}"#)
         #expect(try AgentBarJSON.decoder().decode([AccountKey: Int].self, from: encoded) == dictionary)
         #expect(throws: DecodingError.self) {
             try AgentBarJSON.decoder().decode([AccountKey: Int].self, from: Data(#"{"Invalid":1}"#.utf8))

@@ -250,6 +250,6 @@ public struct AccountPolicy: Codable, Hashable, Sendable {
     }()
 
     static func defaultRolePolicy(_ role: AgentRole) -> RolePolicy {
-        Self.defaultRoles[role]!
+        self.defaultRoles[role]!
     }
 }
