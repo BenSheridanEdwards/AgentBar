@@ -165,6 +165,8 @@ struct ServeRuntime {
     let healthVersion: String?
     let authorizer: APIAuthorizer
     let webUIEnabled: Bool
+    let authenticatedLimiters: [APIScope: TokenBucketRateLimiter]
+    let failedAuthLimiter: TokenBucketRateLimiter
     /// Identity detail for serve responses. `nil` means no `--identity` startup
     /// option was given: expanded snapshots are private, while ordinary snapshots
     /// follow the app's "Hide personal information" setting. An explicit `--identity redacted` hides email local
@@ -183,7 +185,8 @@ struct ServeRuntime {
         authorizer: APIAuthorizer,
         dashboardIdentityMode: DashboardIdentityMode? = nil,
         dashboardAllAccounts: Bool = false,
-        webUIEnabled: Bool = false)
+        webUIEnabled: Bool = false,
+        clock: any AgentBarClock = SystemClock())
     {
         self.configStore = configStore
         self.cache = cache
@@ -194,6 +197,8 @@ struct ServeRuntime {
         self.healthVersion = healthVersion
         self.authorizer = authorizer
         self.webUIEnabled = webUIEnabled
+        self.authenticatedLimiters = Self.makeAuthenticatedLimiters(clock: clock)
+        self.failedAuthLimiter = TokenBucketRateLimiter(capacity: 10, refillPerSecond: 1.0 / 6, clock: clock)
         self.dashboardIdentityMode = dashboardIdentityMode
         self.dashboardAllAccounts = dashboardAllAccounts
     }
@@ -851,25 +856,21 @@ extension CodexBarCLI {
         return parsed
     }
 
-    static func handleServeRequest(
+    static func routeServeRequest(
         _ request: CLILocalHTTPRequest,
         runtime: ServeRuntime) async -> CLILocalHTTPResponse
     {
         let startedAt = ContinuousClock().now
         let route: CLIServeRoute
-        let noStore = request.path == "/accounts" || request.path.hasPrefix("/accounts/") ||
-            request.path.hasPrefix("/dashboard/v1/")
         do {
             route = try CLIServeRouter.route(
                 method: request.method,
                 path: request.path,
                 queryItems: request.queryItems)
         } catch CLIServeRouteError.methodNotAllowed {
-            let response = Self.serveError(status: .methodNotAllowed, message: "method not allowed")
-            return noStore ? Self.addingNoStore(response) : response
+            return Self.serveError(status: .methodNotAllowed, message: "method not allowed")
         } catch {
-            let response = Self.serveError(status: .notFound, message: "not found")
-            return noStore ? Self.addingNoStore(response) : response
+            return Self.serveError(status: .notFound, message: "not found")
         }
 
         guard let apiRoute = route.apiRoute else {
@@ -887,20 +888,38 @@ extension CodexBarCLI {
             }
         }
 
-        // Authorization precedes every data handler, config read, and cache lookup on every bind.
+        // The server supplies this address from accept(), never from a client-controlled header.
+        let remoteKey = request.remoteAddress ?? "unknown"
+        if case let .limited(seconds) = runtime.failedAuthLimiter.check(key: remoteKey) {
+            return Self.serveRateLimitedResponse(retryAfterSeconds: seconds)
+        }
+        // Authorization and throttling precede every data handler, config read, and cache lookup.
         switch runtime.authorizer.authorize(
             authorizationHeader: request.authorization,
             requiring: apiRoute.requiredScope)
         {
         case let .allowed(principal):
+            if case let .limited(seconds) = runtime.authenticatedLimiters[apiRoute.requiredScope]?
+                .take(key: principal.name)
+            {
+                return Self.serveRateLimitedResponse(retryAfterSeconds: seconds)
+            }
             return await Self.serveAuthorizedRoute(
                 route,
                 principal: principal,
                 runtime: runtime,
                 startedAt: startedAt)
         case let .unauthenticated(failure):
+            if case let .limited(seconds) = runtime.failedAuthLimiter.take(key: remoteKey) {
+                return Self.serveRateLimitedResponse(retryAfterSeconds: seconds)
+            }
             return Self.serveUnauthorizedResponse(failure: failure)
-        case let .forbidden(_, requiredScope):
+        case let .forbidden(principal, requiredScope):
+            if case let .limited(seconds) = runtime.authenticatedLimiters[apiRoute.requiredScope]?
+                .take(key: principal.name)
+            {
+                return Self.serveRateLimitedResponse(retryAfterSeconds: seconds)
+            }
             return Self.serveJSON(
                 ErrorDTO(error: "insufficient-scope", requiredScope: requiredScope.rawValue),
                 status: .forbidden,
@@ -1664,34 +1683,6 @@ extension CodexBarCLI {
 
     static func serveHealthResponse(version: String?) -> CLILocalHTTPResponse {
         self.serveJSON(ServeHealthPayload(status: "ok", version: version))
-    }
-
-    /// The data routes (`/accounts`, `/usage`, `/cost`, `/dashboard/v1/snapshot`) carry account
-    /// data; keep every response on them out of shared HTTP caches. Idempotent:
-    /// responses that already declare a Cache-Control policy (e.g. 401s) pass
-    /// through unchanged.
-    static func addingNoStore(_ response: CLILocalHTTPResponse) -> CLILocalHTTPResponse {
-        guard !response.extraHeaders.contains(where: { $0.0.lowercased() == "cache-control" }) else {
-            return response
-        }
-        return CLILocalHTTPResponse(
-            status: response.status,
-            body: response.body,
-            contentType: response.contentType,
-            extraHeaders: response.extraHeaders + [("Cache-Control", "no-store")],
-            usageCacheKeys: response.usageCacheKeys)
-    }
-
-    /// All data routes share the same bearer challenge and versioned auth error body.
-    static func serveUnauthorizedResponse(failure: APIAuthFailure = .missing) -> CLILocalHTTPResponse {
-        let challenge = failure == .invalid || failure == .expired ? "Bearer error=\"invalid_token\"" : "Bearer"
-        return self.serveJSON(
-            ErrorDTO(error: "unauthorized"),
-            status: .unauthorized,
-            extraHeaders: [
-                ("WWW-Authenticate", challenge),
-                ("Cache-Control", "no-store"),
-            ])
     }
 
     static func serveJSON(

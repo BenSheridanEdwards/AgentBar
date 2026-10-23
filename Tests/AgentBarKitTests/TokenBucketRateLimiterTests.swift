@@ -4,6 +4,22 @@ import Testing
 
 struct TokenBucketRateLimiterTests {
     @Test
+    func `checking a budget does not consume tokens and observes refill`() {
+        let clock = ManualClock()
+        let limiter = TokenBucketRateLimiter(capacity: 1, refillPerSecond: 0.5, clock: clock)
+        for _ in 0..<3 {
+            #expect(limiter.check(key: "fleet") == .allowed)
+        }
+        #expect(limiter.take(key: "fleet") == .allowed)
+        #expect(limiter.check(key: "fleet") == .limited(retryAfterSeconds: 2))
+        clock.advance(by: 1)
+        #expect(limiter.check(key: "fleet") == .limited(retryAfterSeconds: 1))
+        clock.advance(by: 1)
+        #expect(limiter.check(key: "fleet") == .allowed)
+        #expect(limiter.take(key: "fleet") == .allowed)
+    }
+
+    @Test
     func `a burst consumes capacity then refuses further requests`() {
         let limiter = TokenBucketRateLimiter(capacity: 3, refillPerSecond: 1, clock: ManualClock())
         for _ in 0..<3 {

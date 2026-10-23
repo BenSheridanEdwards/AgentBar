@@ -38,6 +38,15 @@ public final class TokenBucketRateLimiter: @unchecked Sendable {
     }
 
     public func take(key: String) -> RateLimitDecision {
+        self.evaluate(key: key, consuming: true)
+    }
+
+    /// Checks the refilled budget without consuming it, for pre-authorization failure throttling.
+    public func check(key: String) -> RateLimitDecision {
+        self.evaluate(key: key, consuming: false)
+    }
+
+    private func evaluate(key: String, consuming: Bool) -> RateLimitDecision {
         self.lock.withLock {
             let now = self.clock.now()
             var bucket = self.buckets[key] ?? Bucket(tokens: self.capacity, updatedAt: now)
@@ -49,7 +58,7 @@ public final class TokenBucketRateLimiter: @unchecked Sendable {
 
             let decision: RateLimitDecision
             if bucket.tokens >= 1 {
-                bucket.tokens -= 1
+                if consuming { bucket.tokens -= 1 }
                 decision = .allowed
             } else {
                 let seconds = ((1 - bucket.tokens) / self.refillPerSecond).rounded(.up)
