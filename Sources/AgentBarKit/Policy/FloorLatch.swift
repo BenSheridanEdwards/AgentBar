@@ -1,0 +1,48 @@
+import Foundation
+
+public struct FloorLatch: Codable, Hashable, Sendable {
+    public let accountKey: AccountKey
+    public let window: QuotaWindowKind
+    public let releaseAt: Date?
+    public let latchedAt: Date
+
+    public init(accountKey: AccountKey, window: QuotaWindowKind, releaseAt: Date?, latchedAt: Date) {
+        self.accountKey = accountKey
+        self.window = window
+        self.releaseAt = releaseAt
+        self.latchedAt = latchedAt
+    }
+}
+
+extension AccountPolicyEngine {
+    /// Folds observations into new state without changing the supplied state or consulting a clock.
+    public func updatedLatches(
+        previous: [AccountKey: FloorLatch],
+        accounts: [AccountUsageView],
+        now: Date) -> [AccountKey: FloorLatch]
+    {
+        var result: [AccountKey: FloorLatch] = [:]
+        for view in accounts {
+            guard let key = view.accountKey, let floor = self.policy.floorPercent(for: view.provider) else { continue }
+            let binding = self.usageFresh(view, now: now) ? self.binding(for: view, now: now) : nil
+            if let latch = previous[key] {
+                let releasedByReset = latch.releaseAt.map { releaseAt in
+                    now >= releaseAt || (view.window(latch.window)?.resetsAt.map { $0 > releaseAt } ?? false)
+                } ?? false
+                let releasedByHeadroom = binding.map { $0.remaining > floor + self.policy.hysteresisPercent } ?? false
+                if !releasedByReset, !releasedByHeadroom {
+                    result[key] = latch
+                    continue
+                }
+            }
+            if let binding, binding.remaining <= floor {
+                result[key] = FloorLatch(
+                    accountKey: key,
+                    window: binding.kind,
+                    releaseAt: self.eligibleAt(for: view, threshold: floor, now: now),
+                    latchedAt: now)
+            }
+        }
+        return result
+    }
+}
