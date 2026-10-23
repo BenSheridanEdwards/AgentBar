@@ -12,7 +12,7 @@ read_when:
 
 | Field | Value |
 | --- | --- |
-| Status | **Draft 2**, proposed; revised 2026-10-23 with Ben's decisions. Policy defaults fixed by Ben are in [Policy](#policy). Decision (d), cutover takes over the `codexbar` name and port, is **DECIDED**. Items marked **PENDING BEN** are in [Open decisions](#open-decisions); each one is a config setting, so Ben's answer changes config, not code. |
+| Status | **Draft 2**, proposed; revised 2026-10-23 with Ben's decisions. Policy defaults fixed by Ben are in [Policy](#policy). Decisions (a), (b), and (c) are **DECIDED** (Ben, 2026-10-23 16:01 BST): sub-agents rank OpenCode Go last but always allowed; planners fall back through Codex, Grok, then OpenCode Go; Codex switches default to per agent with its own `CODEX_HOME`. Both options remain supported through config. Decision (d), cutover takes over the `codexbar` name and port, is **DECIDED**. Decision (e) remains **PENDING BEN** in [Open decisions](#open-decisions). |
 | Product | **Agent Bar**: private, proprietary macOS menu bar app, CLI (`agentbar`), MCP server (`agentbar`), and HTTP API (Agent Bar API, `/api/v1`) |
 | Repository | [BenSheridanEdwards/AgentBar](https://github.com/BenSheridanEdwards/AgentBar) (private). Derived from upstream [steipete/CodexBar](https://github.com/steipete/CodexBar); see [Licensing](#licensing). |
 | API spec | [docs/openapi/agentbar-v1.yaml](openapi/agentbar-v1.yaml) (OpenAPI 3.1). The spec and this document must agree; if they differ, fix both in the same PR. |
@@ -61,13 +61,13 @@ Agent Bar runs on both of Ben's Macs (Mac mini and Mac Studio). On each Mac it:
   account is driven to zero;
 - recommends the next account along a **per-role preference ranking**. For executors: Codex 1, Codex 2, Grok, then
   OpenCode Go last. This is a ranking, not a block. OpenCode Go is a paid subscription that any agent may use at any
-  time, with no approval and no floor. Whether it ranks first or last for sub-agents is **PENDING BEN** (a) and is a
-  config change either way;
-- tells planners to **wait** for a Claude reset or **fall back** along the chain when both Claude accounts are low,
-  per a per-role `onExhausted` setting (**PENDING BEN** (b));
+  time, with no approval and no floor. For sub-agents it ranks last but is always allowed (**DECIDED** (a));
+  ranking it first remains a config option;
+- tells planners to **fall back** through Codex, Grok, then OpenCode Go when both Claude accounts are low
+  (**DECIDED** (b)); waiting for a Claude reset remains a per-role `onExhausted` config option;
 - lets agents and Ben switch accounts (from the menu bar, CLI, MCP, or HTTP), safely and with an audit trail. A switch
   has a `scope`: `agent` (that agent's own `CODEX_HOME`) or `machine` (the Mac's active account). The machine-wide
-  active account always exists; which scope agents use by default is **PENDING BEN** (c);
+  active account always exists; Codex agents default to `scope: agent`, using their own `CODEX_HOME` (**DECIDED** (c));
 - keeps a registry of every agent (avatar, name, origin, machine, current task, planner slot, executor slot, tier),
   shared between the two Macs over Tailscale;
 - serves one data model through one Swift service (`AgentBarService`) to the menu bar, the `agentbar` CLI, the
@@ -90,7 +90,7 @@ CodexBar 0.80.0, its name, and its port.
 | Claude | 2 | Planner and reviewer agents (Claude Code on Opus) | Multi-account through claude-swap (`cswap`), already enabled on both Macs (`claudeSwapEnabled`) |
 | Codex | 2 | Main executor agents | Upstream managed Codex accounts (per-account `CODEX_HOME`) |
 | Grok | 2, soon 1 | Executor fallback (Grok Build CLI); Grok bots register with origin `GrokBot` | Upstream has token accounts only; managed homes would be new |
-| OpenCode Go | 1, paid | Last-resort executor tier; any agent or sub-agent at any time (first or last for sub-agents: **PENDING BEN** (a)) | Upstream token accounts (`tokenAccounts`) on both Macs |
+| OpenCode Go | 1, paid | Last-resort executor tier; any agent or sub-agent at any time (last but always allowed for sub-agents: **DECIDED** (a)) | Upstream token accounts (`tokenAccounts`) on both Macs |
 
 ### Machines (read-only inventory, 2026-10-23)
 
@@ -143,7 +143,7 @@ From Ben:
    home (`CODEX_HOME`, later `GROK_HOME`). `scope: machine` rewrites the Mac's active account (Codex promote into
    `~/.codex`, `cswap --switch-to`) and needs stricter in-use checks. The machine-wide active account always exists
    (it is what unscoped processes and the menu bar use). Which scope an agent's Codex switch gets when it does not say
-   is the config setting `switching.defaultScope.codex` (provisional `agent`, **PENDING BEN** (c)). Dry-run by
+   is the config setting `switching.defaultScope.codex` (default `agent`, own `CODEX_HOME`, **DECIDED** (c)). Dry-run by
    default; applied switches take a lock and are audited.
 6. **Agent registry with heartbeat and TTL**, per machine, replicated read-only to the peer Mac over Tailscale.
 7. **Leases with TTL** stop both Macs piling onto the same account.
@@ -161,8 +161,8 @@ From Ben:
 - Existing upstream switch code (Codex promotion transaction, claude-swap contract) is reused unchanged.
 - Agent Bar can be installed, tested, and rolled back without touching upstream CodexBar until cutover; after
   cutover, rollback restores upstream from the kept app bundle and its untouched state.
-- Each pending decision ((a) sub-agent ranking, (b) planner wait or fall back, (c) switch scope) is a config value
-  read by the policy engine and switcher, so Ben's answer needs no code change and either answer is tested.
+- Each decided default ((a) sub-agent ranking, (b) planner wait or fall back, (c) switch scope) is a config value
+  read by the policy engine and switcher, so either option remains supported and tested without a code change.
 
 **Costs**
 
@@ -207,12 +207,12 @@ Every default here is configurable (see [Configuration](#configuration)).
 | P2 | **Executor ranking.** Codex 1 → Codex 2 → Grok → OpenCode Go. Grok is recommended only when both Codex accounts are at or below the floor; OpenCode Go only when Codex and Grok all are. | `roles.executor.chain` |
 | P3 | **Ranking, not a block.** The chain drives `recommend` and automatic fallback only. An explicit choice of any allowed account works. | n/a |
 | P4 | **OpenCode Go is a paid subscription with no restrictions.** Any agent or sub-agent may use it at any time: no approval, no floor, in every role and at any chain position. In the executor chain it ranks last; for sub-agents its position is P6. Its usage is tracked and shown like every other account. **Zero rule:** because it has no floor, P1 cannot stop it reaching zero; instead Agent Bar warns at 10% remaining (menu, `guard` `warnings`) and, at 0, marks it `exhausted` and stops recommending it, while an explicit choice still works. Whether to add a soft OpenCode Go floor is open question Q16. | `providers.opencodego: {unrestricted: true, floorPercent: null, requiresApproval: false, warnPercent: 10}` |
-| P5 | **Planners and reviewers** use Claude 1 → Claude 2 with the 25% floor. When both are at or below the floor, they either **wait** until a Claude window resets or **fall back** along Codex 1 → Codex 2 → Grok → OpenCode Go. **PENDING BEN** (b); both are supported. **Provisional default: `fallback`.** | `roles.planner.onExhausted: "wait" \| "fallback"` (provisional `"fallback"`), `roles.planner.fallbackChain`, optional `maxWaitMinutes` |
-| P6 | **Sub-agents** have their own chain. OpenCode Go ranks either **first** or **last but always allowed** (no approval, no floor). **PENDING BEN** (a); both are supported. **Provisional default: last but always allowed.** | `roles.subagent.chain` (provisional: codex-1 → codex-2 → grok → opencodego) |
+| P5 | **Planners and reviewers** use Claude 1 → Claude 2 with the 25% floor. When both are at or below the floor, they **fall back** along Codex 1 → Codex 2 → Grok → OpenCode Go. **DECIDED** (b), Ben, 2026-10-23 16:01 BST. **Default: `fallback`.** Waiting until a Claude window resets remains supported through config. | `roles.planner.onExhausted: "wait" \| "fallback"` (default `"fallback"`), `roles.planner.fallbackChain`, optional `maxWaitMinutes` |
+| P6 | **Sub-agents** have their own chain. OpenCode Go ranks **last but always allowed** (no approval, no floor). **DECIDED** (a), Ben, 2026-10-23 16:01 BST. **Default: last but always allowed.** Ranking it first remains supported through config. | `roles.subagent.chain` (default: codex-1 → codex-2 → grok → opencodego) |
 | P7 | **Exhaustion.** If nothing in a role's chain (and, with `onExhausted: "fallback"`, its fallback chain) is usable, `recommend` returns `action: "wait"` with `waitUntil`, the earliest time an account becomes eligible. | n/a |
 | P8 | **Agent registry with heartbeat and TTL**, shown in the menu bar on both Macs. | `agents.ttlSeconds: 600` |
 | P9 | **Leases.** At most 2 agents across both Macs hold a claim on one floored account at a time; claims expire. OpenCode Go has no cap. | `leases.maxClaimsPerAccount: 2`, `leases.ttlSeconds: 600` |
-| P10 | **Switch scope.** Every switch carries `scope: agent` (the agent's own `CODEX_HOME`) or `scope: machine` (rewrite `~/.codex`, the Mac's active account). The machine-wide active account always exists and the menu bar always switches it. When an agent omits `scope`, the provider default applies. **PENDING BEN** (c) for Codex. **Provisional default: Codex `agent`**; Claude `machine` (the only scope claude-swap supports today). | `switching.defaultScope: {codex: "agent", claude: "machine", grok: "agent"}` |
+| P10 | **Switch scope.** Every switch carries `scope: agent` (the agent's own `CODEX_HOME`) or `scope: machine` (rewrite `~/.codex`, the Mac's active account). The machine-wide active account always exists and the menu bar always switches it. When an agent omits `scope`, the provider default applies. **DECIDED** (c), Ben, 2026-10-23 16:01 BST: **Codex defaults to `agent`**, its own `CODEX_HOME`; machine-wide remains a config option. Claude defaults to `machine` (the only scope claude-swap supports today). | `switching.defaultScope: {codex: "agent", claude: "machine", grok: "agent"}` |
 | P11 | **Name and port at cutover** (**DECIDED**, Ben, 2026-10-23). Before cutover: `agentbar`, port 8765, side by side with upstream. At cutover: Agent Bar takes over `codexbar` (alias to its own CLI) and upstream's port 8080. Bundle ID, Keychain prefix, and config dir stay Agent Bar's. Gated on Ben's explicit approval; rollback kept. | `serve.port` (8765 → 8080 at cutover) |
 
 ---
@@ -600,8 +600,8 @@ Each role has its own settings under `accountPolicy.roles.<role>`:
 | Role | Shipped chain | `onExhausted` | Floor | Status |
 | --- | --- | --- | --- | --- |
 | `executor` | codex-1 → codex-2 → grok (all) → opencodego | `fallback` (no fallback chain, so `wait`) | 25 for Codex and Grok; none for OpenCode Go | Fixed (P2) |
-| `subagent` | codex-1 → codex-2 → grok (all) → opencodego, its own explicit list | same as executor | Same | **Provisional**, **PENDING BEN** (a) |
-| `planner` | claude-1 → claude-2 | `fallback` to the executor chain | 25 | **Provisional**, **PENDING BEN** (b) |
+| `subagent` | codex-1 → codex-2 → grok (all) → opencodego, its own explicit list | same as executor | Same | **DECIDED** (a), 2026-10-23 16:01 BST |
+| `planner` | claude-1 → claude-2 | `fallback` to the executor chain | 25 | **DECIDED** (b), 2026-10-23 16:01 BST |
 | `reviewer` | `"planner"` (copies planner's chain and settings) | same as planner | 25 | Same as planner |
 
 Callers without a role get `executor`, flagged `roleDefaulted: true`.
@@ -611,7 +611,7 @@ Callers without a role get `executor`, flagged `roleDefaulted: true`.
 
 | Option | `roles.subagent.chain` | Consequences |
 | --- | --- | --- |
-| **Last but always allowed** (provisional default) | codex-1 → codex-2 → grok → opencodego | Sub-agents get Codex models while Codex has headroom and compete with executors for it (the lease cap of 2 per account limits pile-ups). OpenCode Go is used mostly once Codex and Grok are at the floor, so its paid capacity can sit idle. Fewer provider handoffs for sub-agents. A sub-agent may still pick OpenCode Go explicitly at any time. |
+| **Last but always allowed** (decided default) | codex-1 → codex-2 → grok → opencodego | Sub-agents get Codex models while Codex has headroom and compete with executors for it (the lease cap of 2 per account limits pile-ups). OpenCode Go is used mostly once Codex and Grok are at the floor, so its paid capacity can sit idle. Fewer provider handoffs for sub-agents. A sub-agent may still pick OpenCode Go explicitly at any time. |
 | **First** | opencodego → codex-1 → codex-2 → grok | Codex and Grok headroom is kept for main executors; the paid OpenCode Go subscription does the bulk of sub-agent work. OpenCode Go has no floor, so it reaches zero sooner (warning at 10%); at 0 it is `exhausted` and sub-agents move on to codex-1. Sub-agent output comes from OpenCode Go models, a different quality profile. A sub-agent that fell back to Codex is told to return to OpenCode Go only at its next boundary (`atNextBoundary`, a provider handoff), which in practice is its next spawn. |
 
 In both options OpenCode Go stays `allowedNow: true` unless `exhausted`, needs no approval, and has no floor or lease
@@ -621,7 +621,7 @@ cap. The engine has no OpenCode Go special case for ranking; position comes only
 
 | Option | Config | `recommend` / `guard` output | Consequences |
 | --- | --- | --- | --- |
-| **Fall back** (provisional default) | `"onExhausted": "fallback"`, `"fallbackChain": "executor"` | `action: "switch-provider"`, `handoffRequired: true`, target the first eligible of codex-1 → codex-2 → grok → opencodego, `reason: "planner-fallback"`, `waitUntil` = when Claude is eligible again (informational) | Planning keeps going. Plans come from a non-Claude model. Planners take Codex headroom that executors would use (the lease cap and floor still apply). Each fallback is a task handoff with a handoff note. When a Claude window resets, the planner is told to move back at its next boundary. |
+| **Fall back** (decided default) | `"onExhausted": "fallback"`, `"fallbackChain": "executor"` | `action: "switch-provider"`, `handoffRequired: true`, target the first eligible of codex-1 → codex-2 → grok → opencodego, `reason: "planner-fallback"`, `waitUntil` = when Claude is eligible again (informational) | Planning keeps going. Plans come from a non-Claude model. Planners take Codex headroom that executors would use (the lease cap and floor still apply). Each fallback is a task handoff with a handoff note. When a Claude window resets, the planner is told to move back at its next boundary. |
 | **Wait** | `"onExhausted": "wait"` (optional `"maxWaitMinutes"`) | `action: "wait"`, `waitUntil` = earliest `eligibleAt` among claude-1/claude-2, `target.accountKey` = the account that frees first, `reason: "planner-wait"`, `detail: "Wait until 16:40 (Claude 1 session resets)"` | Plans stay on Claude/Opus. Planners (and executors waiting on new plans) idle until the reset, which can be days for a weekly window; `maxWaitMinutes` bounds that by falling back when the reset is too far away. No planner traffic on executor accounts. |
 
 Reviewers copy the planner setting unless `roles.reviewer` sets its own `onExhausted`.
@@ -676,8 +676,8 @@ time the role's own chain becomes eligible again, so the agent knows when step 4
 Result: `switch-account` to codex-2, urgency `now`. When codex-2 also reaches 25%, it becomes `switch-provider` to
 grok-1; then OpenCode Go; if OpenCode Go reports 0, `wait` until the earliest `eligibleAt`.
 
-For `role: subagent` with the same numbers: under the provisional chain the result is the same (codex-2). If Ben
-picks "OpenCode Go first", it is `switch-provider` to opencodego (rank 1), urgency `now`.
+For `role: subagent` with the same numbers: under the decided default chain the result is the same (codex-2). If
+configured with "OpenCode Go first", it is `switch-provider` to opencodego (rank 1), urgency `now`.
 
 ### Worked example (planner, both Claude accounts low)
 
@@ -685,7 +685,7 @@ claude-1 session 18% (resets 16:40), claude-2 weekly 12% (resets in 3 days); Cod
 
 | `onExhausted` | Result |
 | --- | --- |
-| `fallback` (provisional) | `switch-provider` to codex-2 (rank 4: claude-1, claude-2, codex-1, codex-2, ...), `handoffRequired: true`, `reason: "planner-fallback"`, `waitUntil: 16:40` (when claude-1 is eligible again) |
+| `fallback` (decided default) | `switch-provider` to codex-2 (rank 4: claude-1, claude-2, codex-1, codex-2, ...), `handoffRequired: true`, `reason: "planner-fallback"`, `waitUntil: 16:40` (when claude-1 is eligible again) |
 | `wait` | `wait`, `waitUntil: 16:40`, target claude-1, `reason: "planner-wait"`, detail "Wait until 16:40 (Claude 1 session resets)" |
 | `wait`, `maxWaitMinutes: 60`, now 14:02 | 158 minutes to the reset > 60, so it falls back as in the first row |
 
@@ -839,7 +839,8 @@ A Grok bot registers with `"origin": "GrokBot"` and `"executor": {"model": "grok
    [risk to verify](#risks-to-verify)). Two copies of one credential invalidate each other.
 3. **Every switch has a scope.** `scope: agent` changes only that agent's next process; `scope: machine` changes the
    Mac's active account, which every new unscoped process gets. The machine-wide active account always exists, in
-   both answers to (c). Which scope an agent gets when it omits `scope` is config (**PENDING BEN** (c)).
+   both options for (c). When a Codex agent omits `scope`, config defaults to `agent`, its own `CODEX_HOME`
+   (**DECIDED** (c)).
 4. **Dry-run by default; audited when applied.**
 
 ### Scopes
@@ -847,19 +848,19 @@ A Grok bot registers with `"origin": "GrokBot"` and `"executor": {"model": "grok
 | `scope` | Mechanism | Affects | Use |
 | --- | --- | --- | --- |
 | `agent` | `switch_account` returns `env: {CODEX_HOME: ...}` (later `GROK_HOME`) for the agent's next process. `~/.codex` is not touched. | That agent's next process | Codex now; Grok after managed homes. Claude: not supported until the `CLAUDE_CONFIG_DIR` [risk](#risks-to-verify) is verified (refused with `scope-unsupported`) |
-| `machine` | Codex: `CodexAccountPromotionTransaction` rewrites `~/.codex/auth.json` (and restarts the Codex app-server daemon, as upstream does). Claude: `cswap --switch-to <slot> --json`. | Every new unscoped process on this Mac (and running Claude Code after claude-swap's cache interval) | Menu bar switches (always); Claude (always); Codex agents when Ben picks machine-wide or the request says so |
+| `machine` | Codex: `CodexAccountPromotionTransaction` rewrites `~/.codex/auth.json` (and restarts the Codex app-server daemon, as upstream does). Claude: `cswap --switch-to <slot> --json`. | Every new unscoped process on this Mac (and running Claude Code after claude-swap's cache interval) | Menu bar switches (always); Claude (always); Codex agents when configured machine-wide or the request says so |
 
 Scope resolution: the request's `scope` if given, else `switching.defaultScope.<provider>` from config. The menu bar
 always uses `machine`. A provider change (Codex → Grok → OpenCode Go, or a planner fallback) changes no credential:
 the result has `handoffRequired: true` and reports `scope: "agent"`, because only that agent is affected. OpenCode Go
 switches are always handoffs.
 
-**Decision (c): what a Codex switch does by default.** Both options are implemented; Ben's answer sets
-`switching.defaultScope.codex`.
+**Decision (c): what a Codex switch does by default.** **DECIDED**, Ben, 2026-10-23 16:01 BST: per agent,
+its own `CODEX_HOME`. Both options remain supported through `switching.defaultScope.codex`.
 
 | Option | Config | Consequences |
 | --- | --- | --- |
-| **Per agent** (provisional default) | `"codex": "agent"` | Two agents on one Mac can run on Codex 1 and Codex 2 at the same time, so both accounts' headroom is usable in parallel. Switches never disturb other agents, the Codex desktop app, or unscoped `codex`. The orchestrator must pass `env.CODEX_HOME` into the next process. `codex resume` does not cross homes. Single-writer rule: an agent-scoped lease on the Mac's live account is refused and the agent is told to use the default home. More homes refresh tokens (one per managed account). |
+| **Per agent** (decided default) | `"codex": "agent"` | Two agents on one Mac can run on Codex 1 and Codex 2 at the same time, so both accounts' headroom is usable in parallel. Switches never disturb other agents, the Codex desktop app, or unscoped `codex`. The orchestrator must pass `env.CODEX_HOME` into the next process. `codex resume` does not cross homes. Single-writer rule: an agent-scoped lease on the Mac's live account is refused and the agent is told to use the default home. More homes refresh tokens (one per managed account). |
 | **Machine-wide** | `"codex": "machine"` | Agents need no env plumbing; every new `codex` process (agents, the desktop app, Ben's shell) follows the switch. Only one Codex account is effectively in use per Mac at a time, so parallel agents can't split across Codex 1 and Codex 2. A switch is refused (exit 75) while any agent or unclaimed `codex` process is on the live account, unless `allowInUse`; with many agents, refusals are frequent. Carries the promote [rotation hazard](#rotation-hazards-that-already-exist-upstream) and the `switch-reverted` post-check on every agent switch. |
 
 Either way, an agent may pass `scope` explicitly (for example a per-agent switch while the default is machine), and
@@ -962,7 +963,7 @@ Agent Bar never starts the new agent. The orchestrator does, and the new agent r
 | Provider | Switch | Credential storage | Risks |
 | --- | --- | --- | --- |
 | Claude | `scope: machine` only: `cswap --switch-to <slot> --json` (exact argv, `ClaudeSwapSwitchParser`, serialized, never cancelled) | claude-swap owns it. Agent Bar stores nothing beyond `claudeSwap*` config keys. | A switch changes identity under running Claude Code after the claude-swap cache interval, so it is refused while a planner/reviewer is on the live slot (unless `allowInUse`). `cswap` may touch the Keychain itself; agent-triggered Claude switches run only from Ben's GUI session. `scope: agent` through `CLAUDE_CONFIG_DIR` is a [risk to verify](#risks-to-verify). |
-| Codex | `scope: agent` (`CODEX_HOME`) or `scope: machine` (promote into `~/.codex`); default from `switching.defaultScope.codex` (provisional `agent`, **PENDING BEN** (c)) | Per-account `CODEX_HOME` owned by the Codex CLI (0700 / 0600). Prefer the CLI's keyring credential store where available (risk to verify). | Running `codex` keeps its identity; external `codex login` ignores Agent Bar's lock; `liveHomeIsManaged` and workspace-mismatch refusals stay. |
+| Codex | `scope: agent` (`CODEX_HOME`) or `scope: machine` (promote into `~/.codex`); default from `switching.defaultScope.codex` (default `agent`, own `CODEX_HOME`, **DECIDED** (c)) | Per-account `CODEX_HOME` owned by the Codex CLI (0700 / 0600). Prefer the CLI's keyring credential store where available (risk to verify). | Running `codex` keeps its identity; external `codex login` ignores Agent Bar's lock; `liveHomeIsManaged` and workspace-mismatch refusals stay. |
 | Grok | `scope: agent` (`GROK_HOME`) after managed homes; `scope: machine` for Grok deferred (Grok goes to 1 account) | Per-account `GROK_HOME` owned by the Grok CLI, following #3742/#4738 lessons: shared projection, principal-bound owner (`user_id`), fail closed, always scrub `GROK_OAUTH_TOKEN` | `grok agent stdio` for usage in a managed home might refresh tokens there; the live account's usage uses the live home. |
 | OpenCode Go | Always a provider handoff (`handoffRequired: true`, no credential change); always succeeds, no floor, no approval | API key in an Agent Bar Keychain item (moved out of plaintext config) | Can reach its limit (no floor by default): it then shows `exhausted`, executors get `wait` or the next eligible account, and agents treat provider 429s as a normal boundary. A floor can be configured. |
 
@@ -1036,7 +1037,7 @@ Client config example (Claude Code / Codex):
             "provider": { "enum": ["claude","codex","grok","opencodego"] },
             "role": { "enum": ["planner","reviewer","executor","subagent"] },
             "scope": { "enum": ["agent","machine"],
-                       "description": "Omitted: switching.defaultScope.<provider> (provisional codex: agent; claude: machine)" },
+                       "description": "Omitted: switching.defaultScope.<provider> (default codex: agent; claude: machine)" },
             "apply": { "type": "boolean", "default": false },
             "overrideFloor": { "type": "boolean", "default": false },
             "reason": { "type": "string", "maxLength": 200 },
@@ -1111,8 +1112,8 @@ example `scope: agent` for Claude) is refused with `refusal.code: "scope-unsuppo
 5. **When both Claude accounts are low** (`guard` returns `ok: false`): with `onExhausted: "wait"` (`action: "wait"`),
    finish the current step, record progress, and pause planning until `waitUntil`; with `"fallback"`
    (`action: "switch-provider"`), write a handoff note and let the orchestrator continue planning on the target
-   provider, moving back to Claude at the next boundary after `waitUntil`. Decision (b) picks which one the config
-   sends; the planner follows `action`, not a hardcoded rule.
+   provider, moving back to Claude at the next boundary after `waitUntil`. Decision (b) sets `fallback` as the
+   default; config can still select `wait`, and the planner follows `action`, not a hardcoded rule.
 
 **Codex executor (lean).**
 
@@ -1390,13 +1391,14 @@ claude-swap "Switch Account…" both go through one app-side `AccountSwitchCoord
 method as the CLI, takes `account-switch.lock`, writes the audit log (`actor.kind: "user"`), and confirms if agents are
 on the live account ("2 agents are using Codex 1. Running sessions keep their account. Switch anyway?").
 
-**Pending-decision settings.** Settings → Accounts shows the three pending policy values, each labelled
-"provisional" until Ben decides: sub-agent chain order ((a), with "OpenCode Go first / last" as a one-click reorder of
-`roles.subagent.chain`), planner when Claude is low ((b), "Wait for reset" / "Fall back to Codex, Grok, OpenCode
-Go", plus max wait), and Codex switch default ((c), "Per agent" / "Machine-wide"). They write the same config keys
-as hand edits; there is no separate code path.
+**Policy settings.** Settings → Accounts shows the three configurable values with Ben's **DECIDED** defaults
+(2026-10-23 16:01 BST): sub-agent chain order ((a), "OpenCode Go last but always allowed", with
+"OpenCode Go first / last" as a one-click reorder of `roles.subagent.chain`), planner when Claude is low
+((b), "Fall back to Codex, Grok, OpenCode Go", with "Wait for reset" and max wait also supported), and Codex
+switch default ((c), "Per agent", its own `CODEX_HOME`, with "Machine-wide" also supported). They write the same
+config keys as hand edits; there is no separate code path.
 
-**Planner state.** When planners are in a `wait` (decision (b) = wait), the Claude section shows "Planners waiting
+**Planner state.** When planners are configured to `wait` (the alternative for decision (b)), the Claude section shows "Planners waiting
 until 16:40 (Claude 1 resets)"; when they have fallen back, it shows "Planners on Codex 2 until Claude resets at
 16:40".
 
@@ -1415,11 +1417,11 @@ Each agent row (from both Macs) shows:
 - current task (one line, truncated);
 - **planner slot** `claude-opus · Claude` with its tier chip, and **executor slot** `gpt-5-codex · Codex` with its
   **fallback tier chip** (`Codex tier`, `Grok tier`, `OpenCode Go tier`; the chip names the tier only, since OpenCode
-  Go's rank depends on the role's chain and pending decision (a));
+  Go's rank depends on the role's configured chain, with decision (a) defaulting to last);
 - the current account (`Codex 2`) with its binding remaining % (red/amber below 10%/50% as in
   `AccountMenuLayoutPlanner`), its switch scope (`own home` for `scope: agent`, `machine` otherwise), and **its role's**
   chain from config (for example `Codex 1 › Codex 2 › Grok › OpenCode Go`, or `OpenCode Go › Codex 1 › ...` for
-  sub-agents if Ben picks "first") with the current link highlighted;
+  sub-agents if configured "first") with the current link highlighted;
 - stale (peer offline / expired) rows greyed with "last seen 3 min ago".
 
 Rows group by machine, then role. The OpenCode Go tier uses an informational style, not an error style. A summary
@@ -1503,17 +1505,17 @@ the `//` comments below are annotations for this document only.
     "roles": {
       "executor": { "chain": [ { "accountKey": "codex-1" }, { "accountKey": "codex-2" },
                                { "provider": "grok", "accounts": "all" }, { "accountKey": "opencodego" } ] },
-      // PROVISIONAL, PENDING BEN (a): OpenCode Go last but always allowed. "First" = move opencodego to the top.
+      // DECIDED (a), Ben, 2026-10-23 16:01 BST: OpenCode Go last but always allowed. "First" remains configurable.
       "subagent": { "chain": [ { "accountKey": "codex-1" }, { "accountKey": "codex-2" },
                                { "provider": "grok", "accounts": "all" }, { "accountKey": "opencodego" } ] },
-      // PROVISIONAL, PENDING BEN (b): "fallback". Alternative: "onExhausted": "wait" (optional "maxWaitMinutes").
+      // DECIDED (b), Ben, 2026-10-23 16:01 BST: "fallback" to Codex, Grok, OpenCode Go. "wait" remains configurable.
       "planner":  { "chain": [ { "accountKey": "claude-1" }, { "accountKey": "claude-2" } ],
                     "onExhausted": "fallback", "fallbackChain": "executor", "maxWaitMinutes": null },
       "reviewer": { "chain": "planner" }
     },
     "defaultRole": "executor",
     "switching": {
-      // PROVISIONAL, PENDING BEN (c) for codex: "agent" (own CODEX_HOME). Alternative: "machine" (rewrite ~/.codex).
+      // DECIDED (c), Ben, 2026-10-23 16:01 BST: codex "agent" (own CODEX_HOME). "machine" remains configurable.
       // claude supports only "machine" today. The machine-wide active account always exists; the menu bar uses it.
       "defaultScope": { "codex": "agent", "claude": "machine", "grok": "agent" },
       "dryRunByDefault": true
@@ -1540,7 +1542,7 @@ Rules:
   effect, and `maxWaitMinutes` (positive integer or `null`) is read only with `"wait"`.
 - `switching.defaultScope.<provider>` is `"agent"` or `"machine"`. A value the provider can't do (`"agent"` for
   Claude today) fails `agentbar config validate` and falls back to `"machine"`.
-- The three provisional values ((a), (b), (c)) must be the same on both Macs; they are part of `policyHash`, so a
+- The three configurable values ((a), (b), (c)) must be the same on both Macs; they are part of `policyHash`, so a
   mismatch shows a warning.
 - `serve.port` is any free port; the only values the runbook uses are 8765 (side by side) and 8080 (after cutover).
 - Unknown keys are ignored; invalid values fall back to defaults with an `agentbar config validate` warning.
@@ -1689,7 +1691,7 @@ No branch reads credentials it doesn't already read today. No branch launches th
 | --- | --- |
 | Scope | `AgentBarService` with dependency protocols and DTOs; `AccountRef`, `AccountKey`, `AccountUsageView`, `AccountInventoryBuilder`; `AccountPolicy` config (floor 25, binding window, hysteresis, `preferenceRank`, `allowedNow`, OpenCode Go `unrestricted`/`floorPercent: null`/`requiresApproval: false`, per-role `chain` / `onExhausted` / `fallbackChain` / `maxWaitMinutes`, explicit `roles.subagent.chain`, `switching.defaultScope`); pure `AccountPolicyEngine.evaluate` and `recommend`; read-only `agentbar accounts list\|status\|chain\|recommend --json`; `Redaction` policy; `credentialRef` metadata model (no Keychain writes yet). |
 | Files | `Sources/AgentBarKit/{Service,DTO,Accounts,Policy}/`, `Sources/CodexBarCLI/AgentBar/` |
-| Tests | Exhaustive policy tables per role (floored, unfloored, exhausted, unknown, stale, hysteresis, ties, estimated OpenCode Go data, OpenCode Go floor set, claims at cap); **both answers to each pending decision**: sub-agent chain with OpenCode Go last and first (a), planner `onExhausted` `fallback`, `wait`, and `wait` with `maxWaitMinutes` exceeded, asserting `waitUntil`/target/reason (b), and `defaultScope` resolution for `agent`/`machine`/explicit request/`scope-unsupported` (c); inventory builder with fixture snapshots; config decode/validation; `AgentBarSurfaceParityTests` scaffold; wording test that OpenCode Go is described as a paid subscription with no restrictions |
+| Tests | Exhaustive policy tables per role (floored, unfloored, exhausted, unknown, stale, hysteresis, ties, estimated OpenCode Go data, OpenCode Go floor set, claims at cap); **both config options for each decided default**: sub-agent chain with OpenCode Go last and first (a), planner `onExhausted` `fallback`, `wait`, and `wait` with `maxWaitMinutes` exceeded, asserting `waitUntil`/target/reason (b), and `defaultScope` resolution for `agent`/`machine`/explicit request/`scope-unsupported` (c); inventory builder with fixture snapshots; config decode/validation; `AgentBarSurfaceParityTests` scaffold; wording test that OpenCode Go is described as a paid subscription with no restrictions |
 | Depends on | ws/identity |
 | Done when | `recommend` is pure and fully table-tested; CLI JSON matches the OpenAPI schemas (schema test against `docs/openapi/agentbar-v1.yaml`); no credential reads beyond today's background usage fetches |
 
@@ -1727,7 +1729,7 @@ No branch reads credentials it doesn't already read today. No branch launches th
 
 | | |
 | --- | --- |
-| Scope | `AgentBarMenuModel`, `AgentSectionState`, agents section with avatars, both slots, tier, per-role chain, switch scope and usage; per-account rows with floor markers; planner wait/fallback state; `AccountSwitchCoordinator` routing existing promote/cswap menu actions through the service with `scope: machine`; Settings controls for the three provisional values ((a), (b), (c)) writing config |
+| Scope | `AgentBarMenuModel`, `AgentSectionState`, agents section with avatars, both slots, tier, per-role chain, switch scope and usage; per-account rows with floor markers; planner wait/fallback state; `AccountSwitchCoordinator` routing existing promote/cswap menu actions through the service with `scope: machine`; Settings controls for the three configurable values ((a), (b), (c)) writing config |
 | Files | `Sources/CodexBar/AgentBar/`, `StatusItemController+Menu.swift` |
 | Tests | State-seam tests only (`AgentSectionStateTests`), no live `NSMenu`/`NSStatusBar` |
 | Depends on | ws/switching, ws/agents |
@@ -1795,11 +1797,17 @@ No branch reads credentials it doesn't already read today. No branch launches th
 
 ## Open decisions
 
-Ben's decisions of 2026-10-23: (d) is **DECIDED**; (a), (b), and (c) stay **PENDING BEN**, and the design supports
-both answers to each through config, so deciding is a config change, not a code change. (e) stays **PENDING BEN**
-(recommended: Developer ID).
+Ben's decisions of 2026-10-23: (d) is **DECIDED**; (a), (b), and (c) are **DECIDED** as of 16:01 BST. The
+design supports both options for each through config. (e) stays **PENDING BEN** (recommended: Developer ID).
 
 ### PENDING BEN
+
+**(e) Code signing:** Ben's Apple Developer ID, or local builds on his Macs only? **Recommended: Developer ID**
+(notarized, verifiable on both Macs, needed for app groups/CloudKit).
+
+### DECIDED
+
+**(a), (b), and (c): Ben, 2026-10-23 16:01 BST.**
 
 **(a) Sub-agents: does OpenCode Go rank FIRST, or LAST but always allowed?**
 
@@ -1808,8 +1816,8 @@ both answers to each through config, so deciding is a config change, not a code 
 | **First** | Saves Codex and Grok headroom for main executors; the paid OpenCode Go subscription carries most sub-agent work. With no floor it reaches zero sooner (warning at 10%, then `exhausted` and sub-agents fall to codex-1). Sub-agent output comes from OpenCode Go models. Sub-agents that fell back return to OpenCode Go at their next boundary. |
 | **Last but always allowed** (no approval, no floor) | Sub-agents use Codex first and compete with executors for it (lease cap 2 limits this); OpenCode Go headroom is often unused until Codex and Grok are at the floor. Any sub-agent may still choose OpenCode Go explicitly at any time. |
 
-Config: `accountPolicy.roles.subagent.chain` (order = `preferenceRank`). **Provisional default shipped until Ben
-decides: last but always allowed** (`codex-1 → codex-2 → grok → opencodego`). See
+Config: `accountPolicy.roles.subagent.chain` (order = `preferenceRank`). **Chosen answer and default: last but
+always allowed** (`codex-1 → codex-2 → grok → opencodego`). Ranking OpenCode Go first remains supported. See
 [Roles and chains](#roles-and-chains).
 
 **(b) Planners when both Claude accounts are low: WAIT or FALL BACK?**
@@ -1820,7 +1828,8 @@ decides: last but always allowed** (`codex-1 → codex-2 → grok → opencodego
 | **Fall back** along Codex 1 → Codex 2 → Grok → OpenCode Go | Planning continues on a non-Claude model, as a provider handoff with a handoff note. Planners consume executor headroom (floor and lease cap still apply). `recommend`/`guard` return `action: "switch-provider"` to the first eligible fallback account, with `waitUntil` showing when Claude frees up so the planner moves back at its next boundary. |
 
 Config: `accountPolicy.roles.planner.onExhausted: "wait" | "fallback"` (plus `fallbackChain`, `maxWaitMinutes`);
-reviewers copy it. **Provisional default: `"fallback"`.** See [Roles and chains](#roles-and-chains).
+reviewers copy it. **Chosen answer and default: `"fallback"`**, along Codex 1 → Codex 2 → Grok → OpenCode Go.
+Waiting remains supported. See [Roles and chains](#roles-and-chains).
 
 **(c) Codex switch: MACHINE-WIDE or PER AGENT?**
 
@@ -1831,13 +1840,8 @@ reviewers copy it. **Provisional default: `"fallback"`.** See [Roles and chains]
 
 Either way the machine-wide active account exists and the menu bar switches it. Config:
 `accountPolicy.switching.defaultScope.codex: "agent" | "machine"`; every switch request (MCP `switch_account`,
-`POST /api/v1/accounts/switch`, `agentbar accounts switch --scope`) can carry `scope` explicitly. **Provisional
-default: `"agent"`.** See [Scopes](#scopes).
-
-**(e) Code signing:** Ben's Apple Developer ID, or local builds on his Macs only? **Recommended: Developer ID**
-(notarized, verifiable on both Macs, needed for app groups/CloudKit).
-
-### DECIDED
+`POST /api/v1/accounts/switch`, `agentbar accounts switch --scope`) can carry `scope` explicitly. **Chosen answer and
+default: `"agent"`, its own `CODEX_HOME`.** Machine-wide remains supported. See [Scopes](#scopes).
 
 | # | Decision | Ruling |
 | --- | --- | --- |
