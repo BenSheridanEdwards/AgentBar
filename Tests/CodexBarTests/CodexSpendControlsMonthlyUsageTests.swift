@@ -588,7 +588,7 @@ struct CodexSpendControlsMonthlyUsageTests {
     }
 
     @Test
-    func `O auth monthly endpoint URL requires backend api base`() {
+    func `O auth monthly endpoint URL falls back for a rejected host`() {
         let defaultURL = CodexOAuthUsageFetcher._resolveSpendControlsMonthlyUsageURLForTesting(
             configContents: #"chatgpt_base_url = "https://chatgpt.com/backend-api""#,
             accountId: "acct-123")
@@ -598,12 +598,13 @@ struct CodexSpendControlsMonthlyUsageTests {
 
         #expect(defaultURL?.absoluteString ==
             "https://chatgpt.com/backend-api/accounts/acct-123/spend-controls/current-user/monthly-usage")
-        #expect(customURL == nil)
+        #expect(customURL == defaultURL)
     }
 
     @Test
     func `O auth monthly endpoint request uses bearer account and bounded timeout`() async throws {
         let payload = Data(self.monthlyUsageJSON().utf8)
+        let codexHome = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let transport = ProviderHTTPTransportStub { request in
             #expect(request.url?.absoluteString ==
                 "https://chatgpt.com/backend-api/accounts/acct-123/spend-controls/current-user/monthly-usage")
@@ -625,7 +626,7 @@ struct CodexSpendControlsMonthlyUsageTests {
         let response = try await CodexOAuthUsageFetcher.fetchSpendControlsMonthlyUsage(
             accessToken: "access",
             accountId: "acct-123",
-            env: ["CODEX_HOME": "/tmp/codexbar-monthly-usage-fixture-home"],
+            env: ["CODEX_HOME": codexHome.path],
             timeout: 3,
             session: transport)
 
@@ -644,6 +645,7 @@ struct CodexSpendControlsMonthlyUsageTests {
     @Test
     func `O auth workspace balance endpoint uses bearer account and bounded timeout`() async throws {
         let payload = Data(#"{"balance":1234}"#.utf8)
+        let codexHome = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let transport = ProviderHTTPTransportStub { request in
             #expect(request.url?.absoluteString ==
                 "https://chatgpt.com/backend-api/accounts/acct-123/remaining_balance")
@@ -665,7 +667,7 @@ struct CodexSpendControlsMonthlyUsageTests {
         let response = try await CodexOAuthUsageFetcher.fetchWorkspaceRemainingBalance(
             accessToken: "access",
             accountId: "acct-123",
-            env: ["CODEX_HOME": "/tmp/codexbar-workspace-balance-fixture-home"],
+            env: ["CODEX_HOME": codexHome.path],
             timeout: 3,
             session: transport)
 

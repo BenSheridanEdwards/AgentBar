@@ -627,15 +627,18 @@ public enum CodexOAuthUsageFetcher {
     }
 
     private static func resolveChatGPTBaseURL(env: [String: String], configContents: String?) -> String {
-        if let configContents, let parsed = self.parseChatGPTBaseURL(from: configContents) {
-            return parsed
+        guard let contents = configContents ?? self.loadConfigContents(env: env),
+              let parsed = self.parseChatGPTBaseURL(from: contents)
+        else {
+            return self.defaultChatGPTBaseURL
         }
-        if let contents = self.loadConfigContents(env: env),
-           let parsed = self.parseChatGPTBaseURL(from: contents)
-        {
-            return parsed
+        switch CodexChatGPTBaseURLPolicy.evaluate(parsed) {
+        case let .allowed(baseURL):
+            return baseURL
+        case let .rejected(reason):
+            (CodexChatGPTBaseURLWarning.overrideForTesting ?? .shared).logOnce(reason)
+            return Self.defaultChatGPTBaseURL
         }
-        return Self.defaultChatGPTBaseURL
     }
 
     private static func normalizeChatGPTBaseURL(_ value: String) -> String {

@@ -853,10 +853,10 @@ struct CodexOAuthTests {
     }
 
     @Test
-    func `resolves codex usage URL from config`() {
+    func `falls back to chat GPT usage URL for an unsupported OpenAI host`() {
         let config = "chatgpt_base_url = \"https://api.openai.com\"\n"
         let url = CodexOAuthUsageFetcher._resolveUsageURLForTesting(configContents: config)
-        #expect(url.absoluteString == "https://api.openai.com/api/codex/usage")
+        #expect(url.absoluteString == "https://chatgpt.com/backend-api/wham/usage")
     }
 
     @Test
