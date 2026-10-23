@@ -1,4 +1,5 @@
 import Foundation
+import LocalAuthentication
 import Security
 import Testing
 @testable import CodexBarCore
@@ -29,6 +30,66 @@ struct KeychainStringStoreTests {
         #expect(backend.query?[kSecAttrAccount as String] as? String == "synthetic-test-account")
         #expect(backend.query?[kSecMatchLimit as String] as? String == kSecMatchLimitOne as String)
         #expect(backend.query?[kSecReturnData as String] as? Bool == true)
+    }
+
+    @Test
+    func `noninteractive reads skip preflight and forbid authentication UI`() throws {
+        let backend = Backend(data: Data("synthetic-value".utf8))
+        let value = try KeychainAccessGate.withTaskOverrideForTesting(false) {
+            try KeychainStringStore(
+                account: "http-server-token",
+                logCategory: "keychain-string-store-tests",
+                allowsInteraction: false,
+                operations: backend.operations).load()
+        }
+        #expect(value == "synthetic-value")
+        #expect(backend.calls == ["read"])
+        #expect(backend.query?[kSecAttrService as String] as? String == ProductIdentity.keychainServicePrefix)
+        #expect(backend.query?[kSecAttrAccount as String] as? String == "http-server-token")
+        self.expectNoUI(backend.query)
+    }
+
+    @Test(arguments: [errSecSuccess, errSecItemNotFound])
+    func `noninteractive mutations forbid authentication UI`(updateStatus: OSStatus) throws {
+        let backend = Backend(updateStatus: updateStatus)
+        try KeychainAccessGate.withTaskOverrideForTesting(false) {
+            let store = self.store(backend, allowsInteraction: false)
+            #expect(try store.store("synthetic-value"))
+            self.expectNoUI(backend.query)
+            #expect(backend.calls == (updateStatus == errSecSuccess ? ["update"] : ["update", "add"]))
+            try store.store(nil)
+            self.expectNoUI(backend.query)
+        }
+        #expect(backend.calls.last == "delete")
+        #expect(!backend.calls.contains("preflight"))
+    }
+
+    @Test
+    func `noninteractive failures propagate without prompting or retrying`() throws {
+        let readFailure = Backend(readStatus: errSecInteractionNotAllowed)
+        let updateFailure = Backend(updateStatus: errSecInteractionNotAllowed)
+        let addFailure = Backend(updateStatus: errSecItemNotFound, mutationStatus: errSecInteractionNotAllowed)
+        let deleteFailure = Backend(mutationStatus: errSecInteractionNotAllowed)
+        try KeychainAccessGate.withTaskOverrideForTesting(false) {
+            #expect(throws: KeychainStringStoreError.keychainStatus(errSecInteractionNotAllowed)) {
+                try self.store(readFailure, allowsInteraction: false).load()
+            }
+            for backend in [updateFailure, addFailure] {
+                #expect(throws: KeychainStringStoreError.keychainStatus(errSecInteractionNotAllowed)) {
+                    try self.store(backend, allowsInteraction: false).store("synthetic-value")
+                }
+            }
+            #expect(throws: KeychainStringStoreError.keychainStatus(errSecInteractionNotAllowed)) {
+                try self.store(deleteFailure, allowsInteraction: false).store(nil)
+            }
+        }
+        #expect(readFailure.calls == ["read"])
+        #expect(updateFailure.calls == ["update"])
+        #expect(addFailure.calls == ["update", "add"])
+        #expect(deleteFailure.calls == ["delete"])
+        for backend in [readFailure, updateFailure, addFailure, deleteFailure] {
+            self.expectNoUI(backend.query)
+        }
     }
 
     @Test(arguments: [Data(), Data(" \n".utf8), Data([0xFF])])
@@ -100,12 +161,18 @@ struct KeychainStringStoreTests {
         #expect(deleteFailure.calls == ["delete"])
     }
 
-    private func store(_ backend: Backend) -> KeychainStringStore {
+    private func store(_ backend: Backend, allowsInteraction: Bool = true) -> KeychainStringStore {
         KeychainStringStore(
             account: "synthetic-test-account",
             promptKind: .kimiToken,
             logCategory: "keychain-string-store-tests",
+            allowsInteraction: allowsInteraction,
             operations: backend.operations)
+    }
+
+    private func expectNoUI(_ query: [String: Any]?) {
+        #expect((query?[kSecUseAuthenticationContext as String] as? LAContext)?.interactionNotAllowed == true)
+        #expect(query?[kSecUseAuthenticationUI as String] as? String == KeychainNoUIQuery.uiFailPolicyForTesting())
     }
 
     private final class Backend: @unchecked Sendable {
@@ -170,7 +237,8 @@ struct KeychainStringStoreTests {
                         self.recordedCalls.append("preflight")
                         self.recordedContext = context
                     }
-                })
+                },
+                makeAuthenticationContext: { RecordingAuthenticationContext() })
         }
 
         private func record(_ call: String, query: [String: Any], attributes: [String: Any]? = nil) {
@@ -179,6 +247,18 @@ struct KeychainStringStoreTests {
                 self.recordedQuery = query
                 self.recordedAttributes = attributes
             }
+        }
+    }
+
+    /// The system context may ignore its setter when sandboxed away from authentication services.
+    /// Record the policy setter locally while still exercising KeychainNoUIQuery's real implementation.
+    private final class RecordingAuthenticationContext: LAContext, @unchecked Sendable {
+        private let lock = NSLock()
+        private var forbidsInteraction = false
+
+        override var interactionNotAllowed: Bool {
+            get { self.lock.withLock { self.forbidsInteraction } }
+            set { self.lock.withLock { self.forbidsInteraction = newValue } }
         }
     }
 }

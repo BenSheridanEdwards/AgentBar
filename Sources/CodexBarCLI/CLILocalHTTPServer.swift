@@ -35,10 +35,30 @@ struct CLILocalHTTPRequest {
     let path: String
     let queryItems: [String: String]
     let authorization: String?
+    let remoteAddress: String?
+
+    init(
+        method: String,
+        target: String,
+        host: String,
+        path: String,
+        queryItems: [String: String],
+        authorization: String?,
+        remoteAddress: String? = nil)
+    {
+        self.method = method
+        self.target = target
+        self.host = host
+        self.path = path
+        self.queryItems = queryItems
+        self.authorization = authorization
+        self.remoteAddress = remoteAddress
+    }
 
     static func parse(
         _ data: Data,
-        allowedHosts: CLILocalHTTPAllowedHosts = .loopbackOnly)
+        allowedHosts: CLILocalHTTPAllowedHosts = .loopbackOnly,
+        remoteAddress: String? = nil)
         -> Result<CLILocalHTTPRequest, CLILocalHTTPRequestParseError>
     {
         guard let raw = String(data: data, encoding: .utf8),
@@ -91,7 +111,8 @@ struct CLILocalHTTPRequest {
             host: host,
             path: path,
             queryItems: queryItems,
-            authorization: authorization))
+            authorization: authorization,
+            remoteAddress: remoteAddress))
     }
 
     private static func parseHeaders(_ raw: String) -> Result<[(String, String)], CLILocalHTTPRequestParseError> {
@@ -178,6 +199,7 @@ enum CLIHTTPStatus {
     case forbidden
     case notFound
     case methodNotAllowed
+    case tooManyRequests
     case internalServerError
     case gatewayTimeout
     var code: Int {
@@ -188,6 +210,7 @@ enum CLIHTTPStatus {
         case .forbidden: 403
         case .notFound: 404
         case .methodNotAllowed: 405
+        case .tooManyRequests: 429
         case .internalServerError: 500
         case .gatewayTimeout: 504
         }
@@ -201,6 +224,7 @@ enum CLIHTTPStatus {
         case .forbidden: "Forbidden"
         case .notFound: "Not Found"
         case .methodNotAllowed: "Method Not Allowed"
+        case .tooManyRequests: "Too Many Requests"
         case .internalServerError: "Internal Server Error"
         case .gatewayTimeout: "Gateway Timeout"
         }
@@ -392,9 +416,13 @@ final class CLILocalHTTPServer: @unchecked Sendable {
             guard waitForReadable(serverFD, timeoutMilliseconds: 250) else {
                 continue
             }
-            var clientAddress = sockaddr()
-            var clientLength = socklen_t(MemoryLayout<sockaddr>.size)
-            let clientFD = accept(serverFD, &clientAddress, &clientLength)
+            var clientAddress = sockaddr_in()
+            var clientLength = socklen_t(MemoryLayout<sockaddr_in>.size)
+            let clientFD = withUnsafeMutablePointer(to: &clientAddress) { pointer in
+                pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { socketAddress in
+                    accept(serverFD, socketAddress, &clientLength)
+                }
+            }
             guard clientFD >= 0 else {
                 if self.isStopRequested {
                     return
@@ -411,6 +439,7 @@ final class CLILocalHTTPServer: @unchecked Sendable {
             let handler = self.handler
             let allowedHosts = self.allowedHosts
             let connectionGate = self.connectionGate
+            let remoteAddress = Self.remoteIPv4Address(clientAddress)
             Task {
                 defer {
                     closeSocket(clientFD)
@@ -419,6 +448,7 @@ final class CLILocalHTTPServer: @unchecked Sendable {
                 await handleClient(
                     clientFD,
                     allowedHosts: allowedHosts,
+                    remoteAddress: remoteAddress,
                     totalReadTimeoutMilliseconds: self.totalReadTimeout,
                     handler: handler)
             }
@@ -430,6 +460,14 @@ final class CLILocalHTTPServer: @unchecked Sendable {
         let value = self.stopRequested
         self.stateLock.unlock()
         return value
+    }
+
+    private static func remoteIPv4Address(_ address: sockaddr_in) -> String? {
+        guard Int32(address.sin_family) == AF_INET else { return nil }
+        var ipv4 = address.sin_addr
+        var buffer = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
+        guard inet_ntop(AF_INET, &ipv4, &buffer, socklen_t(buffer.count)) != nil else { return nil }
+        return String(bytes: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, encoding: .utf8)
     }
 
     private func installListeningFD(_ fd: Int32, port: UInt16) -> Bool {
@@ -465,6 +503,7 @@ final class CLILocalHTTPServer: @unchecked Sendable {
 private func handleClient(
     _ clientFD: Int32,
     allowedHosts: CLILocalHTTPAllowedHosts,
+    remoteAddress: String?,
     totalReadTimeoutMilliseconds: Int64,
     handler: @Sendable (CLILocalHTTPRequest) async -> CLILocalHTTPResponse) async
 {
@@ -472,24 +511,23 @@ private func handleClient(
     switch readRequest(
         clientFD,
         allowedHosts: allowedHosts,
+        remoteAddress: remoteAddress,
         totalReadTimeoutMilliseconds: totalReadTimeoutMilliseconds)
     {
     case let .success(parsedRequest):
         request = parsedRequest
     case .failure(.disallowedHost):
         sendResponse(
-            CLILocalHTTPResponse(
+            CodexBarCLI.addingSecurityHeaders(CLILocalHTTPResponse(
                 status: .forbidden,
-                body: Data(#"{"error":"forbidden host"}"#.utf8),
-                extraHeaders: [("Cache-Control", "no-store")]),
+                body: Data(#"{"error":"forbidden host"}"#.utf8))),
             to: clientFD)
         return
     case .failure:
         sendResponse(
-            CLILocalHTTPResponse(
+            CodexBarCLI.addingSecurityHeaders(CLILocalHTTPResponse(
                 status: .badRequest,
-                body: Data(#"{"error":"invalid request"}"#.utf8),
-                extraHeaders: [("Cache-Control", "no-store")]),
+                body: Data(#"{"error":"invalid request"}"#.utf8))),
             to: clientFD)
         return
     }
@@ -501,6 +539,7 @@ private func handleClient(
 private func readRequest(
     _ fd: Int32,
     allowedHosts: CLILocalHTTPAllowedHosts,
+    remoteAddress: String?,
     totalReadTimeoutMilliseconds: Int64) -> Result<CLILocalHTTPRequest, CLILocalHTTPRequestParseError>
 {
     var data = Data()
@@ -534,7 +573,7 @@ private func readRequest(
     }
 
     guard sawHeaderEnd else { return .failure(.invalidRequest) }
-    return CLILocalHTTPRequest.parse(data, allowedHosts: allowedHosts)
+    return CLILocalHTTPRequest.parse(data, allowedHosts: allowedHosts, remoteAddress: remoteAddress)
 }
 
 private func sendResponse(_ response: CLILocalHTTPResponse, to fd: Int32) {

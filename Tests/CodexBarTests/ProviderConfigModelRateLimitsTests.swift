@@ -5,6 +5,21 @@ import Testing
 
 struct ProviderConfigModelRateLimitsTests {
     @Test
+    func `config dumps redact StepFun region tokens and preserve other provider regions`() throws {
+        let secret = "synthetic-access...synthetic-refresh"
+        let stepfun = ProviderConfig(id: .stepfun, region: secret)
+        let sanitized = stepfun.sanitizedForDump()
+        #expect(sanitized.region == "[REDACTED]")
+        let encoded = try JSONEncoder().encode(sanitized)
+        #expect(try #require(String(bytes: encoded, encoding: .utf8)).contains(secret) == false)
+        #expect(stepfun.region == secret)
+        #expect(ProviderConfig(id: .stepfun).sanitizedForDump().region == nil)
+
+        let other = ProviderConfig(id: .codex, region: "us")
+        #expect(other.sanitizedForDump().region == "us")
+    }
+
+    @Test
     func `legacy provider-level limits decode as the provider key's limits`() throws {
         let id = try #require(UUID(uuidString: "00000000-0000-0000-0000-000000000001"))
         let config = try JSONDecoder().decode(ProviderConfig.self, from: Data(#"""

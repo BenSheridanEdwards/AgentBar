@@ -187,9 +187,32 @@ struct DTOEncodingTests {
         #expect(request.scope == nil)
     }
 
-    @Test func `error omits unsupported and absent fields`() throws {
+    @Test func `error omits absent optional fields`() throws {
         let object = try self.object(ErrorDTO(error: "unknown-agent"))
         #expect(Set(object.keys) == ["schemaVersion", "error"])
+    }
+
+    @Test func `error scope and retry date round trip with the documented wire values`() throws {
+        let retryAfter = utc("2026-10-23T14:02:00Z")
+        let error = ErrorDTO(
+            error: "insufficient-scope",
+            detail: "A switch token is required",
+            requiredScope: "accounts:switch",
+            retryAfter: retryAfter)
+        let data = try AgentBarJSON.encoder().encode(error)
+        let object = try self.object(error)
+        #expect(Set(object.keys) == ["schemaVersion", "error", "detail", "requiredScope", "retryAfter"])
+        #expect(object["requiredScope"] as? String == "accounts:switch")
+        #expect(object["retryAfter"] as? String == "2026-10-23T14:02:00Z")
+        #expect(try AgentBarJSON.decoder().decode(ErrorDTO.self, from: data) == error)
+    }
+
+    @Test func `existing error documents decode with absent auth metadata`() throws {
+        let data = Data(#"{"schemaVersion":1,"error":"invalid-request","detail":"Fixture"}"#.utf8)
+        let error = try AgentBarJSON.decoder().decode(ErrorDTO.self, from: data)
+        #expect(error.requiredScope == nil)
+        #expect(error.retryAfter == nil)
+        try self.expectRoundTrip(error, original: data)
     }
 
     private func outcome(current: String) -> RecommendationOutcome {

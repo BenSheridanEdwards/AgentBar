@@ -20,6 +20,7 @@ def account_data(result):
 
 
 def verify(binary, root):
+    serve_token = "synthetic-dashboard-test-token-0123456789"
     app = root / "Library/Application Support/Agent Bar"
     app.mkdir(parents=True)
     first = "9e122a52-b3db-4a7e-a7a7-c3b8fc9d01e9"
@@ -54,6 +55,7 @@ def verify(binary, root):
         "CFFIXED_USER_HOME": str(root),
         "CODEX_HOME": str(root / ".codex"),
         "AGENTBAR_CONFIG": str(config),
+        "AGENTBAR_SERVE_TOKEN": serve_token,
         "PATH": "/usr/bin:/bin",
         "CODEXBAR_SUPPRESS_TEST_KEYCHAIN_ACCESS": "1",
         "CODEXBAR_DISABLE_KEYCHAIN_ACCESS": "1",
@@ -74,7 +76,7 @@ def verify(binary, root):
         port = sock.getsockname()[1]
     server = subprocess.Popen(
         [binary, "serve", "--port", str(port), "--identity", "redacted",
-         "--dashboard-token", "synthetic-test-token", "--request-timeout", "60"],
+         "--request-timeout", "60"],
         env=environment, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
     )
     try:
@@ -82,7 +84,7 @@ def verify(binary, root):
         assert b"listening" in line, "serve did not announce readiness (diagnostics withheld)"
         request = urllib.request.Request(
             f"http://127.0.0.1:{port}/dashboard/v1/snapshot",
-            headers={"Authorization": "Bearer synthetic-test-token"},
+            headers={"Authorization": f"Bearer {serve_token}"},
         )
         with urllib.request.urlopen(request, timeout=90) as response:
             assert response.status == 200

@@ -21,22 +21,30 @@ struct HTTPServerSettingsTests {
     }
 
     @Test
-    func `validation preserves CLI address port timing and remote consent rules`() {
+    func `validation enforces safe bind addresses token length port and timing`() {
         var config = HTTPServerConfiguration()
-        config.token = "synthetic-token"
-        for host in ["localhost", "127.0.0.1", "127.10.1.2"] {
+        config.token = String(repeating: "a", count: 32)
+        for host in [
+            "localhost", "127.0.0.1", "127.10.1.2", "127.255.255.255", "100.64.0.0", "100.127.255.255",
+        ] {
             config.host = host
+            config.allowPlainHTTP = false
+            #expect(config.validationError == nil)
+            config.allowPlainHTTP = true
             #expect(config.validationError == nil)
         }
-        config.host = "100.64.0.1"
-        #expect(config.validationError != nil)
-        config.allowPlainHTTP = true
-        #expect(config.validationError == nil)
-        for host in ["", "127.0.0.1.evil", "127.01.0.1", "::1", "999.1.1.1", "+1.2.3.4"] {
+        for host in [
+            "", "127.0.0.1.evil", "127.01.0.1", "::1", "999.1.1.1", "+1.2.3.4",
+            "0.0.0.0", "10.0.0.5", "172.16.0.1", "192.168.1.10", "169.254.1.1", "8.8.8.8",
+            "100.63.255.255", "100.128.0.0",
+        ] {
             config.host = host
+            config.allowPlainHTTP = false
+            #expect(config.validationError != nil)
+            config.allowPlainHTTP = true
             #expect(config.validationError != nil)
         }
-        config.host = "0.0.0.0"
+        config.host = "127.0.0.1"
         #expect(config.validationError == nil)
         config.port = 0
         #expect(config.validationError != nil)
@@ -50,19 +58,40 @@ struct HTTPServerSettingsTests {
         #expect(config.validationError != nil)
         config.refreshInterval = 0
         #expect(config.validationError == nil)
-        config.token = " "
-        #expect(config.validationError != nil)
+        for token in [
+            "", " ", String(repeating: "a", count: 31), String(repeating: "a", count: 32) + " ",
+            String(repeating: "a", count: 32) + "\n", String(repeating: "a", count: 32) + "é",
+        ] {
+            config.token = token
+            #expect(config.validationError != nil)
+        }
     }
 
     @Test
-    func `local settings round trip with owner only permissions and never enter provider config`() throws {
+    func `local settings round trip through separate token storage with owner only permissions`() async throws {
         let directory = self.temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let url = directory.appendingPathComponent("http-server.json")
+        let tokenStore = InMemoryHTTPServerTokenStore()
+        let controller = HTTPServerController(
+            configURL: url, tokenStore: tokenStore, helperURL: directory.appendingPathComponent("missing"))
         var config = HTTPServerConfiguration()
-        config.token = "synthetic-token"
-        try config.save(to: url)
-        #expect(try HTTPServerConfiguration.load(from: url) == config)
+        config.token = "synthetic-token-for-http-server-tests"
+        await controller.apply(config)
+        #expect(controller.status == "Stopped")
+        #expect(try tokenStore.load() == config.token)
+        var fileConfig = config
+        fileConfig.token = ""
+        #expect(try HTTPServerConfiguration.load(from: url) == fileConfig)
+        let data = try Data(contentsOf: url)
+        let object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(object["token"] == nil)
+        #expect(String(data: data, encoding: .utf8)?.contains(config.token) == false)
+        let reloaded = HTTPServerController(
+            configURL: url, tokenStore: tokenStore, helperURL: directory.appendingPathComponent("missing"))
+        await reloaded.startSaved()
+        #expect(reloaded.configuration == config)
+        #expect(reloaded.status == "Stopped")
         let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
         #expect((attributes[.posixPermissions] as? NSNumber)?.intValue == 0o600)
         let exported = try CodexBarConfig(providers: []).encodedData()
@@ -74,16 +103,19 @@ struct HTTPServerSettingsTests {
         let directory = self.temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let url = directory.appendingPathComponent("http-server.json")
-        let controller = HTTPServerController(configURL: url, helperURL: directory.appendingPathComponent("missing"))
+        let controller = HTTPServerController(
+            configURL: url,
+            tokenStore: InMemoryHTTPServerTokenStore(),
+            helperURL: directory.appendingPathComponent("missing"))
         await controller.startSaved()
         #expect(controller.status == "Stopped")
         #expect(!FileManager.default.fileExists(atPath: url.path))
         var config = HTTPServerConfiguration()
         config.enabled = true
         config.host = "0.0.0.0"
-        config.token = "synthetic-token"
+        config.token = "synthetic-token-for-http-server-tests"
         await controller.apply(config)
-        #expect(controller.status.contains("warning"))
+        #expect(controller.status.contains("binds only"))
         #expect(!FileManager.default.fileExists(atPath: url.path))
     }
 
@@ -97,19 +129,24 @@ struct HTTPServerSettingsTests {
         // Synthetic helper binds no ports, reads no provider data, and terminates on SIGTERM.
         let script = """
         #!/bin/sh
-        test "$AGENTBAR_SERVE_TOKEN" = "synthetic-token" || exit 17
+        test "$AGENTBAR_SERVE_TOKEN" = "synthetic-token-for-http-server-tests" || exit 17
         case "$*" in *synthetic-token*) exit 18;; esac
+        case "$*" in *--allow-plain-http*) exit 19;; esac
         echo $$ >> '\(receipt.path)'
-        echo 'CodexBar server listening on http://127.0.0.1:8765' >&2
+        echo 'Agent Bar server listening on http://127.0.0.1:8765' >&2
         exec /bin/sleep 60
         """
         try script.write(to: helper, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
         let controller = HTTPServerController(
-            configURL: directory.appendingPathComponent("http-server.json"), helperURL: helper)
+            configURL: directory.appendingPathComponent("http-server.json"),
+            tokenStore: InMemoryHTTPServerTokenStore(token: "synthetic-token-for-http-server-tests"),
+            helperURL: helper)
         var config = HTTPServerConfiguration()
         config.enabled = true
-        config.token = "synthetic-token"
+        config.token = "synthetic-token-for-http-server-tests"
+        config.allowPlainHTTP = true
+        #expect(!config.arguments.contains("--allow-plain-http"))
         try config.save(to: directory.appendingPathComponent("http-server.json"))
         await controller.startSaved()
         try await self.waitForStatus("Running", controller)
@@ -134,23 +171,68 @@ struct HTTPServerSettingsTests {
     }
 
     @Test
+    func `disabling stops the child without rewriting settings when the token store fails`() async throws {
+        let directory = self.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let helper = directory.appendingPathComponent("helper")
+        let receipt = directory.appendingPathComponent("pid")
+        try """
+        #!/bin/sh
+        echo $$ > '\(receipt.path)'
+        echo 'Agent Bar server listening on http://127.0.0.1:8765' >&2
+        exec /bin/sleep 60
+        """.write(to: helper, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
+        let url = directory.appendingPathComponent("http-server.json")
+        let tokenStore = FailingSaveHTTPServerTokenStore()
+        let controller = HTTPServerController(configURL: url, tokenStore: tokenStore, helperURL: helper)
+        var config = HTTPServerConfiguration()
+        config.enabled = true
+        config.token = "synthetic-token-for-http-server-tests"
+        await controller.apply(config)
+        try await self.waitForStatus("Running", controller)
+        let saved = try Data(contentsOf: url)
+
+        tokenStore.failSaves()
+        config.enabled = false
+        config.token = "replacement-token-for-http-server-tests"
+        await controller.apply(config)
+
+        #expect(controller.runningURL == nil)
+        #expect(controller.status == "Could not save the HTTP server token to the Keychain. The server is stopped.")
+        #expect(try Data(contentsOf: url) == saved)
+        #expect(try tokenStore.load() == "synthetic-token-for-http-server-tests")
+        #expect(controller.configuration.token == "synthetic-token-for-http-server-tests")
+        let pid = try #require(Int32(String(contentsOf: receipt, encoding: .utf8)
+                .trimmingCharacters(in: .whitespacesAndNewlines)))
+        #expect(kill(pid, 0) == -1)
+    }
+
+    @Test
     func `startup failures surface and corrupt settings remain untouched`() async throws {
         let directory = self.temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let url = directory.appendingPathComponent("http-server.json")
         try Data("invalid".utf8).write(to: url)
-        let controller = HTTPServerController(configURL: url, helperURL: directory.appendingPathComponent("missing"))
+        let controller = HTTPServerController(
+            configURL: url,
+            tokenStore: InMemoryHTTPServerTokenStore(),
+            helperURL: directory.appendingPathComponent("missing"))
         await controller.startSaved()
         #expect(controller.status.contains("Could not read"))
         #expect(try Data(contentsOf: url) == Data("invalid".utf8))
         var config = HTTPServerConfiguration()
         config.enabled = true
-        config.token = "synthetic-token"
+        config.token = "synthetic-token-for-http-server-tests"
         await controller.apply(config)
         #expect(controller.status.contains("Could not launch"))
         #expect(controller.runningURL == nil)
-        let exited = HTTPServerController(configURL: url, helperURL: URL(fileURLWithPath: "/usr/bin/false"))
+        let exited = HTTPServerController(
+            configURL: url,
+            tokenStore: InMemoryHTTPServerTokenStore(),
+            helperURL: URL(fileURLWithPath: "/usr/bin/false"))
         await exited.apply(config)
         try await self.waitForStatus("Server exited (status 1). Check the bind address and port.", exited)
         #expect(exited.runningURL == nil)
@@ -167,15 +249,17 @@ struct HTTPServerSettingsTests {
         #!/bin/sh
         trap '' TERM
         echo $$ > '\(receipt.path)'
-        echo 'CodexBar server listening on http://127.0.0.1:8765' >&2
+        echo 'Agent Bar server listening on http://127.0.0.1:8765' >&2
         exec /bin/sleep 60
         """.write(to: helper, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
         let controller = HTTPServerController(
-            configURL: directory.appendingPathComponent("http-server.json"), helperURL: helper)
+            configURL: directory.appendingPathComponent("http-server.json"),
+            tokenStore: InMemoryHTTPServerTokenStore(),
+            helperURL: helper)
         var config = HTTPServerConfiguration()
         config.enabled = true
-        config.token = "synthetic-token"
+        config.token = "synthetic-token-for-http-server-tests"
         await controller.apply(config)
         try await self.waitForStatus("Running", controller)
         let pid = try #require(Int32(String(contentsOf: receipt, encoding: .utf8)
@@ -201,5 +285,28 @@ struct HTTPServerSettingsTests {
             try await Task.sleep(for: .milliseconds(25))
         }
         #expect(controller.status == expected)
+    }
+}
+
+private final class FailingSaveHTTPServerTokenStore: HTTPServerTokenStoring, @unchecked Sendable {
+    private enum Failure: Error { case save }
+
+    private let lock = NSLock()
+    private var token: String?
+    private var savesFail = false
+
+    func load() throws -> String? {
+        self.lock.withLock { self.token }
+    }
+
+    func save(_ token: String?) throws {
+        try self.lock.withLock {
+            if self.savesFail { throw Failure.save }
+            self.token = token
+        }
+    }
+
+    func failSaves() {
+        self.lock.withLock { self.savesFail = true }
     }
 }

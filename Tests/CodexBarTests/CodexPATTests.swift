@@ -130,6 +130,7 @@ struct CodexPATTests {
 
     @Test
     func `PAT whoami then usage send CLI User-Agent and skip OAuth extras`() async throws {
+        let codexHome = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let transport = ProviderHTTPTransportStub { request in
             let path = request.url?.path ?? ""
             let url = try #require(request.url)
@@ -188,7 +189,7 @@ struct CodexPATTests {
             try await CodexPATUsageFetcher.fetchUsage(
                 credentials: CodexPATCredentials(token: "at-test-token"),
                 cliVersion: "1.2.3",
-                env: ["CODEX_HOME": "/tmp/codexbar-pat-usage-test"])
+                env: ["CODEX_HOME": codexHome.path])
         }
 
         #expect(fetched.whoami?.accountId == "acct-pat")

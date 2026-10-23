@@ -8,8 +8,7 @@ import Security
 enum KeychainNoUIQuery {
     private static let uiFailPolicy = KeychainNoUIQuery.resolveUIFailPolicy()
 
-    static func apply(to query: inout [String: Any]) {
-        let context = LAContext()
+    static func apply(to query: inout [String: Any], context: LAContext = LAContext()) {
         context.interactionNotAllowed = true
         query[kSecUseAuthenticationContext as String] = context
 

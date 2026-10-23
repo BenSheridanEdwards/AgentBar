@@ -63,7 +63,7 @@ sources and setup guide. The [provider ID list](provider-ids.md) is generated fr
   - Usage JSON includes optional `rateWindowLabels` for present windows from built-in providers. Consumers can use these display labels when a window omits its cadence; missing windows and unknown provider IDs do not gain invented labels.
   - JSON uses the generic `usage.details` array for provider-specific information. Each section contains an optional
     `title`, `rows` (`label`, `value`, and optional `secondaryValue`), and an optional `bars` or `line` chart. The same
-    shape is returned by `GET /usage` from `codexbar serve`.
+    shape is returned by `GET /usage` from `agentbar serve`, subject to the identity redaction described below.
   - Legacy provider-specific keys such as `openRouterUsage`, `clawRouterUsage`, and `sub2APIUsage` are not compatibility
     aliases; clients must read `usage.details`. Unknown legacy keys in cached or iCloud-synced snapshots are ignored
     when decoding.
@@ -89,7 +89,7 @@ sources and setup guide. The [provider ID list](provider-ids.md) is generated fr
   - Claude and Codex are scanned from local session logs without web/CLI access.
   - [Pi](pi.md) reads supported Pi/OMP local assistant history. Selecting Pi alongside Claude/Codex keeps those providers native-only so combined totals count each source once.
   - Muse Code reads bounded local session logs and reports recorded token history without credentials, provider requests, or invented dollar costs. Partial and unavailable history remain distinct from measured zero (see [Muse Code](muse.md)).
-  - Antigravity reads supported local token history without provider CLI or credential access. Known models receive API-price estimates from the pricing catalog, which may be refreshed from public models.dev data over the network; unknown models remain unpriced. These estimates are not Antigravity charges or credit deductions. Unsupported timestamps leave history unavailable. An incomplete scan still reports the rows it decoded, with every total marked a lower bound (see `docs/antigravity.md`). The same provider selection applies to `serve /cost` and dashboard cost collection.
+  - Antigravity reads supported local token history without provider CLI or credential access. Known models receive API-price estimates from the pricing catalog, which may be refreshed from public models.dev data over the network; unknown models remain unpriced. These estimates are not Antigravity charges or credit deductions. Unsupported timestamps leave history unavailable. An incomplete scan still reports the rows it decoded, with every total marked a lower bound (see `docs/antigravity.md`). `serve /cost` and dashboard cost collection use these sources for enabled providers.
     Text output labels priced results as local estimates and token-only results as token history, and distinguishes unavailable or lower-bound history from a complete period with no recorded usage.
   - Cursor is fetched from the cookie-authenticated cursor.com dashboard API (macOS only; see `docs/cursor.md`) and honors the configured cookie source: a non-empty Manual header is required and forwarded, while Off fails explicitly instead of silently omitting Cursor.
   - `--format text|json` (default: text). `--json` includes the same cost concepts as Settings → Usage & Spend (token mix, `provenance`, coverage), but it is not the dashboard Export JSON schema. CLI places mix fields under each provider's `totals` and emits `provenance`/`coverage` on that provider object; Export JSON nests `tokenMix`, `provenance`, and `coverage` under `groups[]`.
@@ -141,7 +141,7 @@ sources and setup guide. The [provider ID list](provider-ids.md) is generated fr
     A list adapter, parser, or timeout failure retains useful ambient Claude output, adds a distinct
     `Claude (claude-swap)` failure footer entry, and makes the command exit non-zero.
   - Cards expands swap accounts; `codexbar usage` returns only the active slot as described above.
-    `codexbar serve` keeps its existing `/usage` behavior.
+    `agentbar serve` keeps its existing `/usage` account enumeration.
   - Honors `$COLUMNS` for layout; falls back to 80 columns. Use `--no-color` for plain output.
   - Kitty, Ghostty, WezTerm, and other truecolor terminals auto-enable enhanced gradients/outlines.
   - Force enhanced mode elsewhere with `CODEXBAR_CARDS_ENHANCED=1`.
@@ -153,30 +153,30 @@ sources and setup guide. The [provider ID list](provider-ids.md) is generated fr
   - `--pretty` formats the document. `--timeout <seconds>` accepts `0...86400`, defaults to `30`, and uses `0` to disable the command deadline.
   - `--output <path>` atomically writes the snapshot to a file (`0644`) instead of stdout — staged in the destination directory, fsync'd, then renamed over the target so readers never observe a partial document. The parent directory must already exist (it is not created), and stdout stays silent on success.
   - Starts no HTTP server and requires no dashboard bearer token. See `docs/dashboard-api.md` for the shared payload contract.
-- `codexbar serve` starts a foreground HTTP server for usage and cost JSON, a token-gated dashboard snapshot, and a built-in web UI at `/`.
-  - On Linux, exited Codex and Grok RPC children release their output pipes after each refresh, preventing descriptor accumulation during long-running server sessions. Child-tree cleanup also reads empty procfs child lists without retaining Foundation read buffers.
-  - `--all-accounts` expands visible Codex profiles and configured token accounts in dashboard snapshots, with neutral numbered labels, no identity and generic errors by default. Explicit `--identity full` includes identifying details; `--identity redacted` exposes only masked emails/plan labels, not account aliases or raw errors. It is a startup opt-in, not a query parameter; `/usage` keeps its existing Codex enumeration and `/cost` is unchanged.
-  - `GET /accounts` and `GET /accounts/<id>` discover saved provider token accounts and managed Codex accounts without fetching usage or exporting credentials. IDs are stable opaque lookup keys; `active` means the configured selection. Discovery includes saved accounts for disabled providers, excludes system/profile-home discovery, follows the same identity setting, and requires bearer authentication on non-loopback binds. See [account discovery](dashboard-api.md#account-discovery).
-  - Web usage bars follow the app's **Usage bars fill** setting, read per request on macOS. Dashboard snapshots from
-    both `serve` and `codexbar dashboard` expose it as `host.usageBarsShowUsed`. An absent setting defaults to remaining
-    percentages, including on Linux; earlier web dashboards always showed used percentages. Quota values are unchanged.
-  - Without `--all-accounts`, dashboard snapshot identity follows the app's "Hide personal information" setting when `--identity` is absent: the toggle on redacts email local parts, off keeps full emails. The setting is read per request, so a change applies without a serve restart. Pass `--identity redacted` or `--identity full` to pin the mode and ignore the app setting, especially when responses cross a network.
-  - `--host <host>` accepts `localhost` or an IPv4 address and defaults to `127.0.0.1`; `localhost` is normalized to `127.0.0.1`. Binding a non-loopback host requires a dashboard token **and** `--allow-plain-http` (see `docs/dashboard-api.md` for the threat model).
-  - `--port <port>` defaults to `8080`.
-  - `--refresh-interval <seconds>` defaults to `60` and controls the in-memory response cache TTL.
+- `agentbar serve` starts a foreground HTTP server for authenticated usage, cost, account discovery, and dashboard snapshots. The browser dashboard is opt-in.
+  - Every data route, including `/health`, requires `Authorization: Bearer <token>` with the `read` scope on both loopback and Tailscale binds. Tokens are never accepted in query strings. Startup is refused when no token is configured.
+  - Supply a raw token through `AGENTBAR_SERVE_TOKEN` or `--token-file PATH`. Raw tokens must contain at least 32 characters after trimming and grant only `read`; use a cryptographically random token (the app generates 32 random bytes as 64 hex characters). Both sources may be combined.
+  - A token file must be a regular file owned by the current user, at most 64 KiB, with no group or other permissions (`0600` or `0400`); symlinks are rejected. Its first non-empty trimmed line can contain a raw token. Alternatively, use a schema-version-1 JSON document of named SHA-256 digest records, scopes, creation dates, and optional expiry dates. Names and digests must be unique across all sources; unknown scopes fail startup. See [token files](dashboard-api.md) for the record format.
+  - `--dashboard-token` is rejected because it exposes the token in process arguments. `CODEXBAR_DASHBOARD_TOKEN` is ignored; use `AGENTBAR_SERVE_TOKEN`.
+  - `--host tailscale` is the default. It requires exactly one local IPv4 address in `100.64.0.0/10` on a `utun*` interface (macOS) or `tailscale*` interface (Linux). An explicit address in that range must belong to such an interface too. Auto-detection fails if none or multiple are found; use `--host <ip>` to select one. For local-only access, explicitly pass `--host 127.0.0.1`, another `127.0.0.0/8` address, or `localhost` (normalized to `127.0.0.1`). Wildcard, LAN, other public, and IPv6 binds are refused.
+  - `--port <port>` defaults to `8765`. `--allowed-host NAME` is repeatable and adds a MagicDNS hostname to the HTTP Host allowlist for a Tailscale bind only. Names accept ASCII letters, digits, hyphens, and dots, without a scheme, port, or path. Loopback Host names are accepted; a Tailscale bind also accepts its bound IP and explicitly allowed names. Other Host headers receive `403`.
+  - `--allow-plain-http` is a deprecated no-op with a notice; it cannot bypass the bind policy. The listener speaks HTTP, with Tailscale providing link encryption for remote access. No built-in CORS, TLS, or daemon mode.
+  - `--web-ui` enables the static HTML at `/` and provider icons at `/icons/*` without bearer authentication; these assets contain no account data. Otherwise they return `404`. The page keeps its token and snapshots in memory only, purges legacy token/snapshot localStorage entries, and requires token entry again after reload. Signing out clears the in-memory token.
+  - Every response, including errors and icons, carries `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, and a restrictive Content Security Policy. The HTML policy permits only its exact hashed script/style and same-origin connections, without `unsafe-inline`.
+  - Authenticated reads share a bucket per token record name: burst 20, refilling at 10 requests/second. Failed authentication has a separate bucket per remote IP: burst 10, refilling one attempt every six seconds. Exhaustion returns `429` with `Retry-After` seconds and `{"schemaVersion":1,"error":"rate-limited"}`; clients should wait before retrying. Missing, invalid, or expired tokens return `401` with `WWW-Authenticate`; a valid token missing `read` returns `403` with `error: "insufficient-scope"` and `requiredScope: "read"`.
+  - `--all-accounts` expands visible Codex profiles and configured token accounts in dashboard snapshots, with neutral numbered labels, no identity and generic errors by default. Explicit `--identity full` includes identifying details; `--identity redacted` exposes only masked emails/plan labels, not account aliases or raw errors. It is a startup opt-in, not a query parameter; it does not change account enumeration in `/usage` or `/cost`.
+  - `GET /accounts` and `GET /accounts/<id>` discover saved provider token accounts and managed Codex accounts without fetching usage or exporting credentials. IDs are stable opaque lookup keys; `active` means the configured selection. Discovery includes saved accounts for disabled providers, excludes system/profile-home discovery, follows the identity setting, and requires `read` authentication. See [account discovery](dashboard-api.md#account-discovery).
+  - Web usage bars follow the app's **Usage bars fill** setting, read per request on macOS. Dashboard snapshots from both `serve` and `agentbar dashboard` expose it as `host.usageBarsShowUsed`. An absent setting defaults to remaining percentages, including on Linux; quota values are unchanged.
+  - Ordinary snapshots, `/accounts`, `/usage`, and `/cost` follow the app's **Hide personal information** setting when `--identity` is absent. Pass `--identity redacted` or `--identity full` to pin the mode. Redacted usage masks email local parts as `redacted@domain`, removes account labels, organizations and dashboard emails, and scrubs email-shaped text in diagnostics/errors. Redacted cost omits project/source paths and scrubs email-shaped text in their names; other project names remain visible. This is identity redaction, not a general secret scrubber. Cache keys include identity mode so a privacy change cannot replay a full-identity response.
+  - `/usage`, `/cost`, and `/dashboard/v1/snapshot` restrict `?provider=` to enabled providers. `all` and `both` expand only within that set; a selection with no enabled providers returns `403` with `error: "provider not enabled"`. Account discovery retains the saved-account inventory described above.
+  - `--refresh-interval <seconds>` defaults to `60` and controls the in-memory response cache TTL. Provider config is reloaded for each usage/cost request; cache entries are keyed by the loaded config so provider toggles and source changes do not require restarting `serve`.
   - `--request-timeout <seconds>` defaults to `30` and bounds each request before returning `504 Gateway Timeout`; use `0` to keep waiting indefinitely. Slow builds continue past the deadline, commit their finished result to the cache, and feed any same-config request already waiting so a 504 self-heals on retry.
-  - `--dashboard-token <token>` sets the static bearer token for `GET /dashboard/v1/snapshot`. Prefer the `CODEXBAR_DASHBOARD_TOKEN` environment variable (it wins over the flag; a flag value leaks via `ps`). Empty or whitespace-only tokens are startup errors. Without a token the snapshot route fails closed with `401`.
-  - On a **non-loopback** host the token gates **all data routes** — `/usage`, `/cost`, and `/dashboard/v1/snapshot` all require `Authorization: Bearer YOUR_TOKEN`, so account data is never exposed to the network unauthenticated. The static web UI at `/` and `/health` are always open. On the default loopback bind, `/usage` and `/cost` stay unauthenticated.
-  - `--allow-plain-http` is the explicit acknowledgment that the bearer token crosses the network **in cleartext on every request** when serving on a non-loopback host. `serve` refuses to start on a non-loopback host without it.
-  - Provider config is reloaded for each usage/cost request; cache entries are keyed by the loaded config so provider toggles and source changes do not require restarting `serve`.
   - Transient refresh failures fall back to the last good response for up to ten refresh intervals (minimum five minutes) so polling clients do not flicker between data and errors; disabled when `--refresh-interval 0`.
   - After a cached usage or cost response expires, `serve` returns the last-good response immediately while rebuilding it in the background. Dashboard snapshots wait for a rebuild after their normal refresh interval, including when returning to a previously cached used/remaining mode; request deadlines and last-good fallback on failure still apply. `--refresh-interval 0` keeps every request blocking.
-  - On glibc Linux, `serve` periodically returns freed heap pages to the operating system (30-second maintenance interval). Allocator arena settings remain controlled by the environment. macOS and musl keep their normal allocator behavior.
-  - The default loopback bind rejects non-loopback `Host` headers; a configured non-loopback `--host` additionally accepts its own name. No CORS, TLS, or daemon mode.
-  - Endpoints: `GET /` (web UI), `GET /health`, `GET /usage`, `GET /usage?provider=<id|both|all>`, `GET /cost`, `GET /cost?provider=<id|both|all>`, `GET /dashboard/v1/snapshot` (plus `provider=<id>` and `detail=<full|shell>`).
-  - `GET /dashboard/v1/snapshot` requires `Authorization: Bearer YOUR_TOKEN`; responses (and all `401`s) carry `Cache-Control: no-store`. The token is never accepted via query string. See `docs/dashboard-api.md` for the payload contract.
-  - `GET /health` returns `{"status":"ok"}` plus a `version` field with the running build (e.g. `"0.37.2"`) when resolvable; clients can compare it against `codexbar --version` to detect a `serve` process still running an older binary after an update.
-  - Codex usage responses include every visible Codex account, matching the menu bar switcher.
+  - On glibc Linux, `serve` periodically returns freed heap pages to the operating system (30-second maintenance interval). Allocator arena settings remain controlled by the environment. macOS and musl keep their normal allocator behavior. Exited Codex and Grok RPC children release their output pipes after each refresh; child-tree cleanup also reads empty procfs child lists without retaining Foundation read buffers.
+  - Endpoints: `GET /health`, `GET /accounts`, `GET /accounts/<id>`, `GET /usage`, `GET /cost`, and `GET /dashboard/v1/snapshot` (plus `provider=<id|both|all>` and `detail=<full|shell>`). `/` and `/icons/*` require `--web-ui`. See [dashboard API](dashboard-api.md) for payloads.
+  - `GET /health` keeps the legacy `{"status":"ok"}` body plus a `version` field when resolvable; compare against `agentbar --version` to detect an older running server. It still requires a read token.
+  - Codex usage responses include every visible Codex account, matching the menu bar switcher. Read scope limits HTTP operations; fetching usage can still invoke provider tools, refresh credentials, and update local caches.
 - `codexbar cache clear` clears local CodexBar caches.
   - `--cookies` removes cached browser-cookie headers from the CodexBar Keychain cache.
   - `--cookies --provider <id>` removes browser-cookie cache entries for that provider, including managed Codex account scopes.
@@ -271,10 +271,10 @@ For Claude, token accounts accept either `sessionKey` cookies or OAuth access to
 OAuth usage requires the `user:profile` scope; inference-only tokens will return an error.
 
 ### Codex accounts
-For Codex, `--all-accounts` and `codexbar serve` enumerate the same visible accounts as the app switcher:
+For Codex, `--all-accounts` and `agentbar serve` enumerate the same visible accounts as the app switcher:
 managed Codex accounts from `managed-codex-accounts.json` plus the live system account when present.
-Each fetch is scoped to that account's Codex home before the normal Codex web/OAuth/CLI strategy runs, and JSON
-payloads include the visible account label in `account`.
+Each fetch is scoped to that account's Codex home before the normal Codex web/OAuth/CLI strategy runs. Terminal
+usage JSON includes the visible account label in `account`; serve omits it in redacted mode.
 
 ### Cost JSON payload
 `codexbar cost --format json` emits an array of payloads (one per provider).
@@ -296,38 +296,37 @@ The saved app reporting period applies by default. `--period month-to-date|all` 
 ## Manage the HTTP server from the Mac app
 
 In **Settings → Advanced → HTTP server**, enable the server, generate a token,
-and click **Apply**. Defaults are off, `127.0.0.1:8080`, a 60-second cache,
-a 30-second request timeout, and redacted dashboard identity. Apply saves the settings
-and restarts only the app's own bundled CLI helper. A terminal-started server is
-independent; a port conflict appears as a startup failure in Settings.
+and click **Apply**. App defaults are off, `127.0.0.1:8765`, a 60-second cache,
+a 30-second request timeout, and redacted identity. Unlike terminal `agentbar serve`,
+the app selects loopback explicitly and does not enable `--web-ui`: its copied URL is
+an API base URL, and `/` returns `404`. For the browser dashboard, start a separate
+terminal server with `--web-ui` on an unused port. Apply saves the settings and restarts
+only the app's own bundled CLI helper. A port conflict appears as a startup failure
+in Settings.
 
-For a phone or another device, bind to the Mac's VPN/Tailscale IPv4 address, or
-`0.0.0.0` to listen on every IPv4 interface. Non-loopback listening requires a token
-and explicit acceptance of unencrypted HTTP. The server exposes usage, cost, account and
-project information, never provider credentials. Dashboard identity controls affect
-account discovery and snapshots; `/usage` and `/cost` retain their CLI payloads. The token is a credential for that
-information: anyone holding it can read those endpoints. Use an encrypted VPN or
-Tailscale connection; do not expose this HTTP listener directly to the internet.
-When binding `0.0.0.0`, replace that address in the copied URL with the Mac's actual
-VPN/Tailscale address on the remote device.
+For another device, enter the Mac's Tailscale IPv4 address in `100.64.0.0/10`; the
+helper checks that it belongs to a Tailscale interface. Wildcard, LAN, and IPv6 binds
+are refused. The token is required on every data route, including loopback `/health`.
+API clients send `Authorization: Bearer <token>` to `/usage`, `/cost`, `/accounts`,
+or `/dashboard/v1/snapshot`; no provider login is needed on the remote device.
+The redacted identity setting also applies to usage and cost, with the limits described
+above. Requests to fetch usage, cost, or snapshots can select only enabled providers.
 
-Open the copied dashboard URL in the phone's browser and enter the token. API clients
-send `Authorization: Bearer <token>` to `/usage`, `/cost`, or
-`/dashboard/v1/snapshot`; no provider login is needed on the remote device. The Mac
-must remain awake with CodexBar running. Quitting CodexBar stops its managed server;
-reopening starts it again if enabled. **Show**, **Generate**, and **Copy** manage the
-token locally. After generating a replacement, click Apply and update your clients.
-The token and server settings live in the owner-only `http-server.json` beside the
-app's resolved provider config, outside CodexBar's sync and settings export payloads.
+The Mac must remain awake with Agent Bar running. Quitting Agent Bar stops its
+managed server; reopening starts it again if enabled. **Show**, **Generate**, and
+**Copy** manage the token locally. After generating a replacement, click Apply and
+update your clients. The token lives in Agent Bar's Keychain store and reaches the
+helper through `AGENTBAR_SERVE_TOKEN`, never process arguments. Non-secret server
+settings remain in owner-only `http-server.json` beside the app's resolved provider
+config, outside sync and settings export payloads. On startup, a legacy file token
+is saved to the Keychain before the file is rewritten without it. A failed Keychain
+migration leaves the file intact and the server stopped with an error status.
 
-The built-in server speaks HTTP, not HTTPS. An iOS app may need an explicit App
-Transport Security policy for a trusted VPN HTTP endpoint. For HTTPS, use a separately
-configured TLS reverse proxy and a certificate trusted by the device (publicly trusted,
-or a self-signed certificate explicitly installed and trusted). Keep bearer
-authentication enabled through that proxy. A proxy forwarding to loopback must expose
-only token-gated dashboard routes, or enforce its own authentication for `/usage` and
-`/cost`, which remain unauthenticated on loopback. This setting does not install certificates,
-configure a proxy, or change the behavior of a separate `codexbar serve` command.
+The listener speaks HTTP; Tailscale encrypts the remote link. It does not install
+certificates or configure a TLS proxy. A separately configured HTTPS proxy must preserve
+bearer authentication and forward an allowed Host header. All data routes remain
+authenticated even when the proxy connects through loopback. The app setting does not
+change a separate `agentbar serve` process.
 
 ## Example usage
 ```
@@ -346,10 +345,11 @@ codexbar cost --provider claude --format json --pretty
 codexbar guard --provider codex --min-remaining 20 --window weekly --json
 codexbar cost --provider cursor   # Cursor dashboard cost (API-rate + Cursor-metered)
 codexbar dashboard | jq '.providers[] | {id, windows, error}'
-codexbar serve --port 8080        # localhost HTTP JSON server
-codexbar serve --request-timeout 0 # disable serve request deadlines
-CODEXBAR_DASHBOARD_TOKEN=YOUR_TOKEN codexbar serve # token-gated dashboard snapshot
-CODEXBAR_DASHBOARD_TOKEN=... codexbar serve --host 0.0.0.0 --allow-plain-http # LAN, cleartext accepted
+agentbar serve --token-file /private/path/serve-token # Tailscale IPv4, port 8765; private file required
+agentbar serve --host 127.0.0.1 --token-file /private/path/serve-token # explicit local-only API
+agentbar serve --web-ui --token-file /private/path/serve-token # opt-in browser dashboard
+agentbar serve --allowed-host mini.tail1234.ts.net --token-file /private/path/serve-token
+agentbar serve --request-timeout 0 # uses an already exported AGENTBAR_SERVE_TOKEN; no deadline
 COPILOT_API_TOKEN=... codexbar --provider copilot --format json --pretty
 codexbar --status                 # include status page indicator/description
 codexbar --provider codex --source oauth --format json --pretty

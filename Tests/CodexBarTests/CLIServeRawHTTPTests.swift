@@ -1,3 +1,4 @@
+import AgentBarKit
 import Foundation
 import Testing
 #if canImport(Darwin)
@@ -47,6 +48,7 @@ struct CLIServeRawHTTPTests {
 
             #expect(response.statusLine == "HTTP/1.1 403 Forbidden")
             #expect(response.body == #"{"error":"forbidden host"}"#)
+            Self.expectSecurityHeaders(response)
         })
     }
 
@@ -69,6 +71,7 @@ struct CLIServeRawHTTPTests {
                 #expect(allowed.statusLine == "HTTP/1.1 200 OK")
                 #expect(loopback.statusLine == "HTTP/1.1 200 OK")
                 #expect(disallowed.statusLine == "HTTP/1.1 403 Forbidden")
+                Self.expectSecurityHeaders(disallowed)
             })
     }
 
@@ -80,7 +83,7 @@ struct CLIServeRawHTTPTests {
                 request: "GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\nHost: localhost\r\n\r\n")
 
             #expect(response.statusLine == "HTTP/1.1 400 Bad Request")
-            #expect(response.headerValue("Cache-Control") == "no-store")
+            Self.expectSecurityHeaders(response)
         })
     }
 
@@ -100,7 +103,7 @@ struct CLIServeRawHTTPTests {
 
             #expect(response.statusLine == "HTTP/1.1 400 Bad Request")
             #expect(response.body == #"{"error":"invalid request"}"#)
-            #expect(response.headerValue("Cache-Control") == "no-store")
+            Self.expectSecurityHeaders(response)
         })
     }
 
@@ -124,32 +127,93 @@ struct CLIServeRawHTTPTests {
         })
     }
 
-    // MARK: - Dashboard snapshot auth (production handler)
+    // MARK: - Serve auth (production handler)
 
     @Test
-    func `web UI returns HTML with no-store`() async throws {
-        try await Self.withServeRuntime(token: nil, body: { port in
+    func `raw server records the socket peer address instead of forwarded headers`() async throws {
+        try await Self.withServer(handler: { request in
+            CLILocalHTTPResponse(status: .ok, body: Data((request.remoteAddress ?? "missing").utf8))
+        }, body: { port in
             let response = try await Self.rawExchange(
                 port: port,
-                request: "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
-
+                request: "GET /health HTTP/1.1\r\nHost: localhost\r\n"
+                    + "X-Forwarded-For: 192.0.2.1\r\nForwarded: for=192.0.2.2\r\n\r\n")
             #expect(response.statusLine == "HTTP/1.1 200 OK")
-            #expect(response.headerValue("Content-Type") == "text/html; charset=utf-8")
-            #expect(response.headerValue("Cache-Control") == "no-store")
-            #expect(response.body.contains("CodexBar Dashboard"))
-            #expect(response.body.contains("/dashboard/v1/snapshot"))
+            #expect(response.body == "127.0.0.1")
         })
     }
 
     @Test
-    func `web UI stays open when a dashboard token is configured`() async throws {
-        try await Self.withServeRuntime(token: "secret", bindHost: "0.0.0.0", body: { port in
+    func `token burst exhaustion returns 429 with retry and security headers on the wire`() async throws {
+        try await Self.withServeRuntime(token: "secret", clock: RawHTTPClock(), body: { port in
+            let request = "GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer secret\r\n\r\n"
+            for _ in 0..<20 {
+                let response = try await Self.rawExchange(port: port, request: request)
+                #expect(response.statusLine == "HTTP/1.1 200 OK")
+            }
+            let response = try await Self.rawExchange(port: port, request: request)
+            #expect(response.statusLine == "HTTP/1.1 429 Too Many Requests")
+            #expect(response.headerValue("Retry-After") == "1")
+            Self.expectSecurityHeaders(response)
+            let error = try JSONDecoder().decode(ErrorDTO.self, from: Data(response.body.utf8))
+            #expect(error.error == "rate-limited")
+        })
+    }
+
+    @Test
+    func `usage wire cache cannot replay full identities after redaction is enabled`() async throws {
+        try await CLIServeDashboardIdentityTests.withIdentityModeRuntimes { full, redacted in
+            let hidesPersonalInfo = LockIsolated(false)
+            try await Self.withServer(handler: { request in
+                await CodexBarCLI.handleServeRequest(request, runtime: hidesPersonalInfo.value ? redacted : full)
+            }, body: { port in
+                let request = "GET /usage HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+                    + "Authorization: Bearer fixture-token\r\n\r\n"
+                let before = try await Self.rawExchange(port: port, request: request)
+                hidesPersonalInfo.setValue(true)
+                let after = try await Self.rawExchange(port: port, request: request)
+                #expect(before.statusLine == "HTTP/1.1 200 OK")
+                #expect(before.body.contains("private@example.com"))
+                #expect(after.statusLine == "HTTP/1.1 200 OK")
+                #expect(after.body == "[]")
+                Self.expectSecurityHeaders(after)
+            })
+        }
+    }
+
+    @Test
+    func `enabled web UI returns static HTML with no-store`() async throws {
+        try await Self.withServeRuntime(token: "secret", webUI: true, body: { port in
             let response = try await Self.rawExchange(
                 port: port,
                 request: "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
 
             #expect(response.statusLine == "HTTP/1.1 200 OK")
             #expect(response.headerValue("Content-Type") == "text/html; charset=utf-8")
+            Self.expectSecurityHeaders(response, contentSecurityPolicy: CLIServeWebUI.contentSecurityPolicy)
+            #expect(response.body.contains("CodexBar Dashboard"))
+            #expect(response.body.contains("/dashboard/v1/snapshot"))
+
+            let icon = try await Self.rawExchange(
+                port: port,
+                request: "GET /icons/ProviderIcon-claude.svg HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+            #expect(icon.statusLine == "HTTP/1.1 200 OK")
+            #expect(icon.headerValue("Content-Type") == "image/svg+xml")
+            Self.expectSecurityHeaders(icon)
+        })
+    }
+
+    @Test
+    func `web UI and icons are disabled by default`() async throws {
+        try await Self.withServeRuntime(token: "secret", body: { port in
+            for path in ["/", "/icons/ProviderIcon-claude.svg"] {
+                let response = try await Self.rawExchange(
+                    port: port,
+                    request: "GET \(path) HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+
+                #expect(response.statusLine == "HTTP/1.1 404 Not Found")
+                Self.expectSecurityHeaders(response)
+            }
         })
     }
 
@@ -162,8 +226,12 @@ struct CLIServeRawHTTPTests {
 
             #expect(response.statusLine == "HTTP/1.1 401 Unauthorized")
             #expect(response.headerValue("WWW-Authenticate") == "Bearer")
-            #expect(response.headerValue("Cache-Control") == "no-store")
-            #expect(response.body == #"{"error":"unauthorized"}"#)
+            Self.expectSecurityHeaders(response)
+            let object = try #require(
+                JSONSerialization.jsonObject(with: Data(response.body.utf8)) as? [String: Any])
+            #expect(object["schemaVersion"] as? Int == 1)
+            #expect(object["error"] as? String == "unauthorized")
+            #expect(Set(object.keys) == ["schemaVersion", "error"])
         })
     }
 
@@ -176,8 +244,8 @@ struct CLIServeRawHTTPTests {
                     + "Authorization: Bearer wrong\r\n\r\n")
 
             #expect(response.statusLine == "HTTP/1.1 401 Unauthorized")
-            #expect(response.headerValue("WWW-Authenticate") == "Bearer")
-            #expect(response.headerValue("Cache-Control") == "no-store")
+            #expect(response.headerValue("WWW-Authenticate") == #"Bearer error="invalid_token""#)
+            Self.expectSecurityHeaders(response)
         })
     }
 
@@ -190,7 +258,7 @@ struct CLIServeRawHTTPTests {
                     + "Authorization: Bearer secret\r\n\r\n")
 
             #expect(response.statusLine == "HTTP/1.1 200 OK")
-            #expect(response.headerValue("Cache-Control") == "no-store")
+            Self.expectSecurityHeaders(response)
             #expect(response.headerValues("Cache-Control").count == 1)
             let object = try #require(
                 JSONSerialization.jsonObject(with: Data(response.body.utf8)) as? [String: Any])
@@ -223,7 +291,7 @@ struct CLIServeRawHTTPTests {
                         + "Authorization: Bearer secret\r\n\r\n")
 
                 #expect(response.statusLine == "HTTP/1.1 200 OK")
-                #expect(response.headerValue("Cache-Control") == "no-store")
+                Self.expectSecurityHeaders(response)
                 #expect(providerWorkRequested.value == false)
                 let object = try #require(
                     JSONSerialization.jsonObject(with: Data(response.body.utf8)) as? [String: Any])
@@ -274,7 +342,7 @@ struct CLIServeRawHTTPTests {
                 request: "GET /dashboard/v1/snapshot?token=secret HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
 
             #expect(response.statusLine == "HTTP/1.1 401 Unauthorized")
-            #expect(response.headerValue("Cache-Control") == "no-store")
+            Self.expectSecurityHeaders(response)
         })
     }
 
@@ -293,7 +361,7 @@ struct CLIServeRawHTTPTests {
                 ].joined(separator: "\r\n"))
 
             #expect(response.statusLine == "HTTP/1.1 400 Bad Request")
-            #expect(response.headerValue("Cache-Control") == "no-store")
+            Self.expectSecurityHeaders(response)
         })
     }
 
@@ -306,7 +374,7 @@ struct CLIServeRawHTTPTests {
                     + "Authorization: Bearer secret\r\nContent-Length: 0\r\n\r\n")
 
             #expect(response.statusLine == "HTTP/1.1 405 Method Not Allowed")
-            #expect(response.headerValue("Cache-Control") == "no-store")
+            Self.expectSecurityHeaders(response)
         })
     }
 
@@ -318,7 +386,7 @@ struct CLIServeRawHTTPTests {
                 request: "GET /dashboard/v1/missing HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
 
             #expect(response.statusLine == "HTTP/1.1 404 Not Found")
-            #expect(response.headerValue("Cache-Control") == "no-store")
+            Self.expectSecurityHeaders(response)
         })
     }
 
@@ -331,27 +399,28 @@ struct CLIServeRawHTTPTests {
                     + "Authorization: Bearer anything\r\n\r\n")
 
             #expect(response.statusLine == "HTTP/1.1 401 Unauthorized")
-            #expect(response.headerValue("Cache-Control") == "no-store")
+            Self.expectSecurityHeaders(response)
         })
     }
 
     @Test
     func `usage and cost responses carry no-store on the wire`() async throws {
-        try await Self.withServeRuntime(token: nil, body: { port in
+        try await Self.withServeRuntime(token: "secret", body: { port in
             let usage = try await Self.rawExchange(
                 port: port,
-                request: "GET /usage HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+                request: "GET /usage HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer secret\r\n\r\n")
             let cost = try await Self.rawExchange(
                 port: port,
-                request: "GET /cost HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+                request: "GET /cost HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer secret\r\n\r\n")
 
             #expect(usage.statusLine == "HTTP/1.1 200 OK")
-            #expect(usage.headerValue("Cache-Control") == "no-store")
+            Self.expectSecurityHeaders(usage)
             #expect(usage.headerValues("Cache-Control").count == 1)
-            // All providers are disabled in this runtime, so /cost rejects the request,
+            // All providers are disabled in this runtime, so /cost forbids the request,
             // but even error responses on account-data routes stay uncacheable.
-            #expect(cost.statusLine == "HTTP/1.1 400 Bad Request")
-            #expect(cost.headerValue("Cache-Control") == "no-store")
+            #expect(cost.statusLine == "HTTP/1.1 403 Forbidden")
+            #expect(cost.body == #"{"error":"provider not enabled"}"#)
+            Self.expectSecurityHeaders(cost)
         })
     }
 
@@ -373,12 +442,12 @@ struct CLIServeRawHTTPTests {
                     activeIndex: 0)),
         ])
         let wireID = "token-account:claude:\(accountID.uuidString.lowercased())"
-        try await Self.withServeRuntime(token: nil, config: config, body: { port in
+        try await Self.withServeRuntime(token: "secret", config: config, body: { port in
             let list = try await Self.rawExchange(
                 port: port,
-                request: "GET /accounts HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+                request: "GET /accounts HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer secret\r\n\r\n")
             #expect(list.statusLine == "HTTP/1.1 200 OK")
-            #expect(list.headerValue("Cache-Control") == "no-store")
+            Self.expectSecurityHeaders(list)
             #expect(!list.body.contains("must-not-leak"))
             let listObject = try #require(
                 JSONSerialization.jsonObject(with: Data(list.body.utf8)) as? [String: Any])
@@ -390,39 +459,40 @@ struct CLIServeRawHTTPTests {
 
             let detail = try await Self.rawExchange(
                 port: port,
-                request: "GET /accounts/\(wireID) HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+                request: "GET /accounts/\(wireID) HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+                    + "Authorization: Bearer secret\r\n\r\n")
             #expect(detail.statusLine == "HTTP/1.1 200 OK")
-            #expect(detail.headerValue("Cache-Control") == "no-store")
+            Self.expectSecurityHeaders(detail)
             let detailObject = try #require(
                 JSONSerialization.jsonObject(with: Data(detail.body.utf8)) as? [String: Any])
             #expect(detailObject["id"] as? String == wireID)
 
             let missing = try await Self.rawExchange(
                 port: port,
-                request: "GET /accounts/unknown HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+                request: "GET /accounts/unknown HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+                    + "Authorization: Bearer secret\r\n\r\n")
             #expect(missing.statusLine == "HTTP/1.1 404 Not Found")
-            #expect(missing.headerValue("Cache-Control") == "no-store")
+            Self.expectSecurityHeaders(missing)
 
             let methodNotAllowed = try await Self.rawExchange(
                 port: port,
                 request: "POST /accounts HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 0\r\n\r\n")
             #expect(methodNotAllowed.statusLine == "HTTP/1.1 405 Method Not Allowed")
-            #expect(methodNotAllowed.headerValue("Cache-Control") == "no-store")
+            Self.expectSecurityHeaders(methodNotAllowed)
         })
     }
 
     @Test
-    func `non-loopback binds gate account usage and cost data behind the token`() async throws {
-        try await Self.withServeRuntime(token: "secret", bindHost: "0.0.0.0", body: { port in
-            let usageDenied = try await Self.rawExchange(
-                port: port,
-                request: "GET /usage HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
-            let costDenied = try await Self.rawExchange(
-                port: port,
-                request: "GET /cost HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
-            let accountsDenied = try await Self.rawExchange(
-                port: port,
-                request: "GET /accounts HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+    func `every data route requires a token on loopback`() async throws {
+        try await Self.withServeRuntime(token: "secret", body: { port in
+            for path in ["/health", "/accounts", "/accounts/x", "/usage", "/cost", "/dashboard/v1/snapshot"] {
+                let denied = try await Self.rawExchange(
+                    port: port,
+                    request: "GET \(path) HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+                #expect(denied.statusLine == "HTTP/1.1 401 Unauthorized")
+                #expect(denied.headerValue("WWW-Authenticate") == "Bearer")
+                Self.expectSecurityHeaders(denied)
+            }
             let usageAllowed = try await Self.rawExchange(
                 port: port,
                 request: "GET /usage HTTP/1.1\r\nHost: 127.0.0.1\r\n"
@@ -431,43 +501,30 @@ struct CLIServeRawHTTPTests {
                 port: port,
                 request: "GET /accounts HTTP/1.1\r\nHost: 127.0.0.1\r\n"
                     + "Authorization: Bearer secret\r\n\r\n")
-            let health = try await Self.rawExchange(
-                port: port,
-                request: "GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
-
-            #expect(usageDenied.statusLine == "HTTP/1.1 401 Unauthorized")
-            #expect(usageDenied.headerValue("WWW-Authenticate") == "Bearer")
-            #expect(usageDenied.headerValue("Cache-Control") == "no-store")
-            #expect(costDenied.statusLine == "HTTP/1.1 401 Unauthorized")
-            #expect(costDenied.headerValue("Cache-Control") == "no-store")
-            #expect(accountsDenied.statusLine == "HTTP/1.1 401 Unauthorized")
-            #expect(accountsDenied.headerValue("Cache-Control") == "no-store")
             #expect(usageAllowed.statusLine == "HTTP/1.1 200 OK")
-            #expect(usageAllowed.headerValue("Cache-Control") == "no-store")
+            Self.expectSecurityHeaders(usageAllowed)
             #expect(accountsAllowed.statusLine == "HTTP/1.1 200 OK")
-            #expect(accountsAllowed.headerValue("Cache-Control") == "no-store")
-            // /health carries no account data and stays open for liveness probes.
-            #expect(health.statusLine == "HTTP/1.1 200 OK")
+            Self.expectSecurityHeaders(accountsAllowed)
         })
     }
 
     @Test
     func `account authentication precedes config reads and errors do not expose storage details`() async throws {
         try await Self.withServeRuntime(
-            token: "secret", bindHost: "0.0.0.0", rawConfigJSON: "{not json", body: { port in
+            token: "secret", rawConfigJSON: "{not json", body: { port in
                 for path in ["/accounts", "/accounts/unknown"] {
                     let denied = try await Self.rawExchange(
                         port: port,
                         request: "GET \(path) HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
                     #expect(denied.statusLine == "HTTP/1.1 401 Unauthorized")
-                    #expect(denied.headerValue("Cache-Control") == "no-store")
+                    Self.expectSecurityHeaders(denied)
 
                     let allowed = try await Self.rawExchange(
                         port: port,
                         request: "GET \(path) HTTP/1.1\r\nHost: 127.0.0.1\r\n"
                             + "Authorization: Bearer secret\r\n\r\n")
                     #expect(allowed.statusLine == "HTTP/1.1 500 Internal Server Error")
-                    #expect(allowed.headerValue("Cache-Control") == "no-store")
+                    Self.expectSecurityHeaders(allowed)
                     #expect(allowed.body == #"{"error":"could not load accounts"}"#)
                 }
             })
@@ -482,19 +539,27 @@ struct CLIServeRawHTTPTests {
                     + "Authorization: Bearer secret\r\n\r\n")
 
             #expect(response.statusLine == "HTTP/1.1 500 Internal Server Error")
-            #expect(response.headerValue("Cache-Control") == "no-store")
+            Self.expectSecurityHeaders(response)
             #expect(response.headerValues("Cache-Control").count == 1)
         })
     }
 
     @Test
-    func `health stays open when a dashboard token is configured`() async throws {
+    func `health requires a read token`() async throws {
         try await Self.withServeRuntime(token: "secret", body: { port in
-            let response = try await Self.rawExchange(
+            let denied = try await Self.rawExchange(
                 port: port,
                 request: "GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+            #expect(denied.statusLine == "HTTP/1.1 401 Unauthorized")
+            #expect(denied.headerValue("WWW-Authenticate") == "Bearer")
+            Self.expectSecurityHeaders(denied)
+
+            let response = try await Self.rawExchange(
+                port: port,
+                request: "GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer secret\r\n\r\n")
 
             #expect(response.statusLine == "HTTP/1.1 200 OK")
+            Self.expectSecurityHeaders(response)
             let object = try #require(
                 JSONSerialization.jsonObject(with: Data(response.body.utf8)) as? [String: Any])
             #expect(object["status"] as? String == "ok")
@@ -516,8 +581,7 @@ struct CLIServeRawHTTPTests {
             refreshInterval: 60,
             requestTimeout: 5,
             healthVersion: "0.0.0-test",
-            dashboardAuth: CLIServeDashboardAuth(bearer: "secret"),
-            bindHost: "127.0.0.1")
+            authorizer: makeServeTestAuthorizer(token: "secret"))
         let request = CLILocalHTTPRequest(
             method: "GET",
             target: "/dashboard/v1/snapshot",
@@ -535,20 +599,35 @@ struct CLIServeRawHTTPTests {
 
     // MARK: - Harness
 
+    private static func expectSecurityHeaders(
+        _ response: RawHTTPResponse,
+        contentSecurityPolicy: String =
+            "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+    {
+        for (name, value) in [
+            ("X-Content-Type-Options", "nosniff"),
+            ("X-Frame-Options", "DENY"),
+            ("Referrer-Policy", "no-referrer"),
+            ("Cache-Control", "no-store"),
+            ("Content-Security-Policy", contentSecurityPolicy),
+        ] {
+            #expect(response.headerValues(name) == [value])
+        }
+    }
+
     /// Boots the production serve handler with an isolated config store whose providers
     /// are all disabled, so snapshot fetches stay local while the full route/auth/cache
     /// path is exercised end to end.
     ///
-    /// `bindHost` configures the runtime exactly as `runServe` would for that bind
-    /// host (a non-loopback value gates every data route); the test listener itself
-    /// always binds loopback. `rawConfigJSON` replaces the stored config with raw
-    /// bytes to provoke config-load failures.
+    /// The listener always binds loopback. `webUI` opts into static assets, and
+    /// `rawConfigJSON` replaces the stored config with raw bytes to provoke config-load failures.
     static func withServeRuntime(
         token: String?,
-        bindHost: String = "127.0.0.1",
+        webUI: Bool = false,
         config: CodexBarConfig? = nil,
         rawConfigJSON: String? = nil,
         providerOperations: CLIServeOperationCoordinator<UsageCommandOutput> = CLIServeOperationCoordinator(),
+        clock: any AgentBarClock = SystemClock(),
         body: (UInt16) async throws -> Void) async throws
     {
         let store = testConfigStore(suiteName: "CLIServeRawHTTPTests-\(UUID().uuidString)")
@@ -568,8 +647,9 @@ struct CLIServeRawHTTPTests {
             refreshInterval: 60,
             requestTimeout: 5,
             healthVersion: "0.0.0-test",
-            dashboardAuth: CLIServeDashboardAuth(bearer: token),
-            bindHost: bindHost)
+            authorizer: makeServeTestAuthorizer(token: token),
+            webUIEnabled: webUI,
+            clock: clock)
         try await Self.withServer(
             handler: { request in
                 await CodexBarCLI.handleServeRequest(request, runtime: runtime)
@@ -594,12 +674,17 @@ struct CLIServeRawHTTPTests {
             allowedHosts: allowedHosts,
             handler: handler)
         let task = Task {
+            // A bind/listen failure must release the startup waiter so the test reports the error.
+            defer { listening.signal() }
             try await server.run {
                 listening.signal()
             }
         }
 
         await listening.wait()
+        if server.listeningPort == nil {
+            try await task.value
+        }
         do {
             let port = try #require(server.listeningPort)
             try await body(port)
@@ -721,6 +806,10 @@ struct CLIServeRawHTTPTests {
         }
         return RawHTTPResponse(statusLine: statusLine, headers: headers, body: body)
     }
+}
+
+private struct RawHTTPClock: AgentBarClock {
+    func now() -> Date { Date(timeIntervalSince1970: 1000) }
 }
 
 final class ServeListeningSignal: @unchecked Sendable {

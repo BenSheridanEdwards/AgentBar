@@ -15,6 +15,7 @@ struct CodexRateLimitResetCreditsTests {
 
     @Test
     func `request scopes auth and account with bounded timeout`() async throws {
+        let codexHome = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let transport = ProviderHTTPTransportStub { request in
             #expect(request.url?.absoluteString == "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits")
             #expect(request.httpMethod == "GET")
@@ -37,7 +38,7 @@ struct CodexRateLimitResetCreditsTests {
             try await CodexOAuthUsageFetcher.fetchRateLimitResetCredits(
                 accessToken: "test-token",
                 accountId: "account-123",
-                env: ["CODEX_HOME": "/tmp/codexbar-reset-credit-request-test"])
+                env: ["CODEX_HOME": codexHome.path])
         }
 
         #expect(snapshot.availableCount == 0)
@@ -46,6 +47,7 @@ struct CodexRateLimitResetCreditsTests {
 
     @Test
     func `rejects negative available count`() async throws {
+        let codexHome = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let transport = ProviderHTTPTransportStub { request in
             let url = try #require(request.url)
             let response = try #require(HTTPURLResponse(
@@ -60,7 +62,7 @@ struct CodexRateLimitResetCreditsTests {
             _ = try await CodexOAuthUsageFetcher.fetchRateLimitResetCredits(
                 accessToken: "test-token",
                 accountId: nil,
-                env: ["CODEX_HOME": "/tmp/codexbar-negative-reset-credit-test"],
+                env: ["CODEX_HOME": codexHome.path],
                 session: transport)
             Issue.record("Expected invalid response")
         } catch CodexOAuthFetchError.invalidResponse {
@@ -220,6 +222,7 @@ struct CodexRateLimitResetCreditsTests {
 
     @Test
     func `reset credit GET preserves transport cancellation`() async throws {
+        let codexHome = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let transport = ProviderHTTPTransportStub { request in
             #expect(request.httpMethod == "GET")
             throw URLError(.cancelled)
@@ -229,7 +232,7 @@ struct CodexRateLimitResetCreditsTests {
             _ = try await CodexOAuthUsageFetcher.fetchRateLimitResetCredits(
                 accessToken: "test-token",
                 accountId: "account-123",
-                env: ["CODEX_HOME": "/tmp/codexbar-reset-credit-cancellation-test"],
+                env: ["CODEX_HOME": codexHome.path],
                 session: transport)
         }
     }

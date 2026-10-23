@@ -625,8 +625,13 @@ extension CLIServeWebUI {
       <script>
         "use strict";
 
-        const tokenKey = "codexbar.dashboardToken";
-        const snapshotKey = "codexbar.lastSnapshot";
+        let dashboardToken = "";
+        try {
+          localStorage.removeItem("codexbar.dashboardToken");
+          localStorage.removeItem("codexbar.lastSnapshot");
+        } catch (_) {
+          // Legacy storage may be unavailable; this page keeps credentials and data in memory.
+        }
         const usageDisplayKey = "codexbar.dashboard.usageDisplay";
         const providerIconURLs = __PROVIDER_ICON_URLS__;
         const state = {
@@ -680,63 +685,15 @@ extension CLIServeWebUI {
         }
 
         function storedToken() {
-          try {
-            return localStorage.getItem(tokenKey) || "";
-          } catch (_) {
-            return "";
-          }
+          return dashboardToken;
         }
 
         function saveToken(token) {
-          try {
-            localStorage.setItem(tokenKey, token);
-          } catch (_) {
-            // The request can still use the submitted token in this browser session.
-          }
+          dashboardToken = token;
         }
 
         function clearToken() {
-          try {
-            localStorage.removeItem(tokenKey);
-          } catch (_) {
-            // Nothing else to clear when storage is unavailable.
-          }
-        }
-
-        function storedSnapshot() {
-          try {
-            const snapshot = JSON.parse(localStorage.getItem(snapshotKey) || "null");
-            return snapshot && snapshot.schemaVersion === 1 && Array.isArray(snapshot.providers)
-              ? snapshot
-              : null;
-          } catch (_) {
-            return null;
-          }
-        }
-
-        function persistSnapshot(snapshot) {
-          try {
-            const persisted = {
-              ...snapshot,
-              providers: (snapshot.providers || []).filter(provider => !provider._pending).map(provider => {
-                const copy = { ...provider };
-                delete copy._pending;
-                delete copy._progressiveError;
-                return copy;
-              })
-            };
-            localStorage.setItem(snapshotKey, JSON.stringify(persisted));
-          } catch (_) {
-            // Rendering remains live when storage is unavailable or full.
-          }
-        }
-
-        function clearSnapshot() {
-          try {
-            localStorage.removeItem(snapshotKey);
-          } catch (_) {
-            // Nothing else to clear when storage is unavailable.
-          }
+          dashboardToken = "";
         }
 
         function node(tag, className, text) {
@@ -1117,6 +1074,7 @@ extension CLIServeWebUI {
         function showTokenForm() {
           state.fillGeneration += 1;
           state.snapshot = null;
+          state.costHistories = {};
           elements.providers.replaceChildren();
           elements.error.classList.remove("visible");
           elements.auth.classList.add("visible");
@@ -1148,7 +1106,7 @@ extension CLIServeWebUI {
           return error instanceof Error ? error.message : "Provider data is unavailable.";
         }
 
-        function replaceProgressiveProvider(provider, snapshot, persist) {
+        function replaceProgressiveProvider(provider, snapshot) {
           if (!state.snapshot) return;
           const providers = (state.snapshot.providers || []).map(existing => {
             return existing.id === provider.id ? provider : existing;
@@ -1161,7 +1119,6 @@ extension CLIServeWebUI {
             providers
           };
           renderSnapshot(state.snapshot, true);
-          if (persist) persistSnapshot(state.snapshot);
         }
 
         async function fetchProgressiveProvider(provider, headers, generation) {
@@ -1180,7 +1137,7 @@ extension CLIServeWebUI {
             if (generation !== state.fillGeneration) return;
             const row = (snapshot.providers || []).find(candidate => candidate.id === provider.id);
             if (!row) throw new Error("Provider data was missing from the response.");
-            replaceProgressiveProvider(row, snapshot, true);
+            replaceProgressiveProvider(row, snapshot);
           } catch (error) {
             if (generation !== state.fillGeneration) return;
             replaceProgressiveProvider({
@@ -1194,7 +1151,7 @@ extension CLIServeWebUI {
               cost: null,
               accounts: null,
               error: { message: progressiveErrorMessage(error) }
-            }, null, false);
+            }, null);
           }
         }
 
@@ -1208,6 +1165,7 @@ extension CLIServeWebUI {
               "/dashboard/v1/snapshot?detail=shell",
               { headers, cache: "no-store" }
             );
+            if (generation !== state.fillGeneration) return;
             if (response.status === 401) {
               showTokenForm();
               return;
@@ -1215,6 +1173,7 @@ extension CLIServeWebUI {
             if (!response.ok) throw new Error(`Server returned HTTP ${response.status}`);
             shell = await response.json();
           } catch (error) {
+            if (generation !== state.fillGeneration) return;
             if (!state.snapshot || !(state.snapshot.providers || []).length) {
               showError(progressiveErrorMessage(error));
               return;
@@ -1253,13 +1212,14 @@ extension CLIServeWebUI {
         }
 
         async function refreshCostHistory(headers) {
+          const generation = state.fillGeneration;
           // Daily spend history rides the /cost route. Failures never block the
           // snapshot render: charts simply stay hidden until the next refresh.
           try {
             const response = await fetch("/cost", { headers, cache: "no-store" });
             if (!response.ok) return;
             const rows = await response.json();
-            if (!Array.isArray(rows)) return;
+            if (generation !== state.fillGeneration || !Array.isArray(rows)) return;
             const histories = {};
             for (const row of rows) {
               if (!row || typeof row.provider !== "string") continue;
@@ -1279,6 +1239,7 @@ extension CLIServeWebUI {
         async function refresh(overrideToken) {
           if (state.fetching) return;
           state.fetching = true;
+          const generation = state.fillGeneration;
           clearTimeout(state.timer);
           try {
             const headers = requestHeaders(overrideToken);
@@ -1286,6 +1247,7 @@ extension CLIServeWebUI {
               fetch("/dashboard/v1/snapshot", { headers, cache: "no-store" }),
               refreshCostHistory(headers)
             ]);
+            if (generation !== state.fillGeneration) return;
             if (response.status === 401) {
               showTokenForm();
               return;
@@ -1298,9 +1260,10 @@ extension CLIServeWebUI {
             }
             if (!response.ok) throw new Error(`Server returned HTTP ${response.status}`);
             const snapshot = await response.json();
+            if (generation !== state.fillGeneration) return;
             renderSnapshot(snapshot);
-            persistSnapshot(snapshot);
           } catch (error) {
+            if (generation !== state.fillGeneration) return;
             showError(error instanceof Error ? error.message : "The dashboard could not be refreshed.");
           } finally {
             state.fetching = false;
@@ -1323,7 +1286,6 @@ extension CLIServeWebUI {
 
         elements.signOut.addEventListener("click", () => {
           clearToken();
-          clearSnapshot();
           clearTimeout(state.timer);
           showTokenForm();
         });
@@ -1336,8 +1298,6 @@ extension CLIServeWebUI {
         // No document.hidden gating: embedded panes and sidebars often report
         // "hidden" permanently, and browsers already throttle background timers.
         setInterval(updateFreshness, 1000);
-        const cached = storedSnapshot();
-        if (cached) renderSnapshot(cached, true);
         startProgressiveFill();
       </script>
     </body>

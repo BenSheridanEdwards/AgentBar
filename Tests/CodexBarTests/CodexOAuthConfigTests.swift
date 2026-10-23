@@ -18,10 +18,17 @@ struct CodexOAuthConfigTests {
     func `uses active chat GPT base URL after commented override`() {
         let config = """
         # chatgpt_base_url = "http://127.0.0.1:8788/backend-api/"
-        chatgpt_base_url = "https://proxy.example/backend-api/" # Active override
+        chatgpt_base_url = "https://chat.openai.com/backend-api/" # Active override
         """
         let url = CodexOAuthUsageFetcher._resolveUsageURLForTesting(configContents: config)
-        #expect(url.absoluteString == "https://proxy.example/backend-api/wham/usage")
+        #expect(url.absoluteString == "https://chat.openai.com/backend-api/wham/usage")
+    }
+
+    @Test
+    func `rejects a proxy chat GPT base URL`() {
+        let config = "chatgpt_base_url = \"https://proxy.example/backend-api/\"\n"
+        let url = CodexOAuthUsageFetcher._resolveUsageURLForTesting(configContents: config)
+        #expect(url.absoluteString == "https://chatgpt.com/backend-api/wham/usage")
     }
 
     @Test(arguments: [false, true])
@@ -29,11 +36,11 @@ struct CodexOAuthConfigTests {
         let home = CodexCredentialFixtures.root
         var config = "# chatgpt_base_url = \"http://127.0.0.1:8788/backend-api/\"\n"
         if hasOverride {
-            config += "chatgpt_base_url = 'https://proxy.example/backend-api/' # Active override\n"
+            config += "chatgpt_base_url = 'https://chat.openai.com/backend-api/' # Active override\n"
         }
         try config.write(to: home.appendingPathComponent("config.toml"), atomically: true, encoding: .utf8)
         let url = CodexOAuthUsageFetcher._resolveUsageURLForTesting(env: ["CODEX_HOME": home.path])
-        let base = hasOverride ? "https://proxy.example" : "https://chatgpt.com"
+        let base = hasOverride ? "https://chat.openai.com" : "https://chatgpt.com"
         #expect(url.absoluteString == "\(base)/backend-api/wham/usage")
     }
 }

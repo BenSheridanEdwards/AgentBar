@@ -1,5 +1,6 @@
 #if os(macOS)
 import Foundation
+import LocalAuthentication
 import Security
 
 package enum KeychainStringStoreError: LocalizedError, Equatable {
@@ -23,6 +24,7 @@ package struct KeychainStringStore: Sendable {
         var add: @Sendable ([String: Any]) -> OSStatus
         var delete: @Sendable ([String: Any]) -> OSStatus
         var preflight: @Sendable (KeychainPromptContext) -> Void
+        var makeAuthenticationContext: @Sendable () -> LAContext = { LAContext() }
 
         static let live = Self(
             read: { query in
@@ -43,34 +45,52 @@ package struct KeychainStringStore: Sendable {
             })
     }
 
-    private let context: KeychainPromptContext
+    private let context: KeychainPromptContext?
+    private let account: String
     private let log: CodexBarLogger
     private let operations: Operations
+    private let allowsInteraction: Bool
 
-    package init(account: String, promptKind: KeychainPromptContext.Kind, logCategory: String) {
-        self.init(account: account, promptKind: promptKind, logCategory: logCategory, operations: .live)
+    package init(
+        account: String,
+        promptKind: KeychainPromptContext.Kind? = nil,
+        logCategory: String,
+        allowsInteraction: Bool = true)
+    {
+        self.init(
+            account: account,
+            promptKind: promptKind,
+            logCategory: logCategory,
+            allowsInteraction: allowsInteraction,
+            operations: .live)
     }
 
     init(
         account: String,
-        promptKind: KeychainPromptContext.Kind,
+        promptKind: KeychainPromptContext.Kind? = nil,
         logCategory: String,
+        allowsInteraction: Bool = true,
         operations: Operations)
     {
-        self.context = KeychainPromptContext(
-            kind: promptKind,
-            service: ProductIdentity.keychainServicePrefix,
-            account: account)
+        self.account = account
+        self.context = promptKind.map {
+            KeychainPromptContext(kind: $0, service: ProductIdentity.keychainServicePrefix, account: account)
+        }
         self.log = CodexBarLog.logger(logCategory)
         self.operations = operations
+        self.allowsInteraction = allowsInteraction
     }
 
     private var query: [String: Any] {
-        [
+        var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: self.context.service,
-            kSecAttrAccount as String: self.context.account!,
+            kSecAttrService as String: ProductIdentity.keychainServicePrefix,
+            kSecAttrAccount as String: self.account,
         ]
+        if !self.allowsInteraction {
+            KeychainNoUIQuery.apply(to: &query, context: self.operations.makeAuthenticationContext())
+        }
+        return query
     }
 
     package func load() throws -> String? {
@@ -78,7 +98,7 @@ package struct KeychainStringStore: Sendable {
         var query = self.query
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         query[kSecReturnData as String] = true
-        self.operations.preflight(self.context)
+        if self.allowsInteraction, let context = self.context { self.operations.preflight(context) }
         let (status, data) = self.operations.read(query)
         if status == errSecItemNotFound { return nil }
         try self.check(status, operation: "read")

@@ -1,5 +1,10 @@
+import AgentBarKit
 import Foundation
 @testable import CodexBarCLI
+
+func makeServeTestAuthorizer(token: String?) -> APIAuthorizer {
+    CodexBarCLI.makeServeAuthorizer(bearer: token, name: "fixture")
+}
 
 func makeServeTestCache() -> (ServeTestWallClock, CLIServeResponseCache) {
     let wallClock = ServeTestWallClock()

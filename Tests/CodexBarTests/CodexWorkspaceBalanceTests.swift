@@ -218,6 +218,7 @@ struct CodexWorkspaceBalanceTests {
     @Test(arguments: [401, 403, 404, 500])
     func `workspace endpoint HTTP failures retain the usable OAuth result`(status: Int) async throws {
         let fixture = try self.makeFixture()
+        let codexHome = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let transport = ProviderHTTPTransportStub { request in
             let url = try #require(request.url)
             let response = try #require(HTTPURLResponse(
@@ -236,7 +237,7 @@ struct CodexWorkspaceBalanceTests {
                 try await CodexOAuthUsageFetcher.fetchWorkspaceRemainingBalance(
                     accessToken: "fixture-access",
                     accountId: accountId,
-                    env: ["CODEX_HOME": "/tmp/codexbar-workspace-balance-fixture-home"],
+                    env: ["CODEX_HOME": codexHome.path],
                     session: transport)
             })
 
@@ -359,7 +360,7 @@ struct CodexWorkspaceBalanceTests {
     }
 
     @Test
-    func `workspace URL respects a custom backend and rejects unsupported bases or empty accounts`() {
+    func `workspace URL falls back for rejected hosts and rejects empty accounts`() {
         let customURL = CodexOAuthUsageFetcher._resolveWorkspaceRemainingBalanceURLForTesting(
             configContents: #"chatgpt_base_url = "https://example.com/backend-api/""#,
             accountId: "fixture-account")
@@ -371,8 +372,8 @@ struct CodexWorkspaceBalanceTests {
             accountId: "")
 
         #expect(customURL?.absoluteString ==
-            "https://example.com/backend-api/accounts/fixture-account/remaining_balance")
-        #expect(unsupportedURL == nil)
+            "https://chatgpt.com/backend-api/accounts/fixture-account/remaining_balance")
+        #expect(unsupportedURL == customURL)
         #expect(emptyAccountURL == nil)
     }
 }

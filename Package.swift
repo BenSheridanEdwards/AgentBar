@@ -97,6 +97,7 @@ let package = Package(
             .executableTarget(
                 name: "CodexBarCLI",
                 dependencies: [
+                    "AgentBarKit",
                     "CodexBarCore",
                     .product(name: "Commander", package: "Commander"),
                     .product(name: "Crypto", package: "swift-crypto"),

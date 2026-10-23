@@ -64,7 +64,24 @@ struct CodexBaselineCharacterizationTests {
             settings: settings,
             includeCredits: includeCredits,
             codexArguments: codexArguments)
-        return await descriptor.fetchPlan.fetchOutcome(context: context, provider: .codex)
+        // Rejected loopback overrides now resolve to OpenAI; keep every fixture fetch offline.
+        return await CodexAuthenticatedHTTPTransport.$overrideForTesting.withValue(
+            FailingTransport(URLError(.cannotConnectToHost)))
+        {
+            await descriptor.fetchPlan.fetchOutcome(context: context, provider: .codex)
+        }
+    }
+
+    private struct FailingTransport: ProviderHTTPTransport {
+        let error: URLError
+
+        init(_ error: URLError) {
+            self.error = error
+        }
+
+        func data(for _: URLRequest) async throws -> (Data, URLResponse) {
+            throw self.error
+        }
     }
 
     private struct StubCodexCLI {

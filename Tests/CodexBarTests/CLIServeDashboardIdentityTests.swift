@@ -8,6 +8,78 @@ import Testing
 /// mode, and an absent flag follows the app's "Hide personal information" setting. The resolved
 /// mode also joins the cache key so a body cached before a toggle cannot be replayed after it.
 struct CLIServeDashboardIdentityTests {
+    @Test(arguments: ["usage", "cost"])
+    func `data operation keys separate identity modes`(kind: String) throws {
+        let full = try CodexBarCLI.serveIdentityOperationKey(kind: kind, identityMode: .full, provider: "codex")
+        let redacted = try CodexBarCLI.serveIdentityOperationKey(kind: kind, identityMode: .redacted, provider: "codex")
+        #expect(full == "\(kind)-full:codex")
+        #expect(redacted == "\(kind)-redacted:codex")
+        #expect(full != redacted)
+    }
+
+    @Test
+    func `usage handler does not replay a full response after switching to redacted`() async throws {
+        try await Self.withIdentityModeRuntimes { full, redacted in
+            let request = CLILocalHTTPRequest(
+                method: "GET",
+                target: "/usage",
+                host: "localhost",
+                path: "/usage",
+                queryItems: [:],
+                authorization: "Bearer fixture-token")
+            let fullResponse = await CodexBarCLI.handleServeRequest(request, runtime: full)
+            let redactedResponse = await CodexBarCLI.handleServeRequest(request, runtime: redacted)
+            #expect(fullResponse.status == .ok)
+            #expect(String(data: fullResponse.body, encoding: .utf8)?.contains("private@example.com") == true)
+            #expect(redactedResponse.status == .ok)
+            #expect(String(data: redactedResponse.body, encoding: .utf8) == "[]")
+        }
+    }
+
+    /// Seed a full response, then share the cache with a redacted runtime. Disabled providers
+    /// guarantee that a cache miss cannot touch credentials or start a provider fetch.
+    static func withIdentityModeRuntimes(
+        body: (ServeRuntime, ServeRuntime) async throws -> Void) async throws
+    {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = CodexBarConfigStore(fileURL: directory.appendingPathComponent("config.json"))
+        let config = CodexBarConfig(providers: UsageProvider.allCases.map {
+            ProviderConfig(id: $0.instanceID, enabled: false)
+        })
+        try store.save(config)
+        let (_, cache) = makeServeTestCache()
+        let key = try CodexBarCLI.serveIdentityOperationKey(kind: "usage", identityMode: .full, provider: nil)
+        _ = try await CodexBarCLI.cachedServeResponse(
+            key: key,
+            cache: cache,
+            refreshInterval: 60,
+            configFingerprint: CodexBarCLI.serveConfigCacheToken(for: config))
+        {
+            CLILocalHTTPResponse(status: .ok, body: Data(#"[{"account":"private@example.com"}]"#.utf8))
+        }
+        func runtime(_ mode: DashboardIdentityMode) -> ServeRuntime {
+            ServeRuntime(
+                configStore: store,
+                cache: cache,
+                providerOperations: CLIServeOperationCoordinator(),
+                costOperations: CLIServeOperationCoordinator(),
+                refreshInterval: 60,
+                requestTimeout: 5,
+                healthVersion: "0.0.0-test",
+                authorizer: makeServeTestAuthorizer(token: "fixture-token"),
+                dashboardIdentityMode: mode)
+        }
+        let full = runtime(.full)
+        let redacted = runtime(.redacted)
+        try await body(full, redacted)
+        await cache.operations.shutdown()
+        await full.providerOperations.shutdown()
+        await redacted.providerOperations.shutdown()
+        await full.costOperations.shutdown()
+        await redacted.costOperations.shutdown()
+    }
+
     @Test
     func `returning to an expired fill mode rebuilds the dashboard before responding`() async throws {
         let store = testConfigStore(suiteName: "CLIServeDashboardIdentityTests-\(UUID().uuidString)")
@@ -38,9 +110,8 @@ struct CLIServeDashboardIdentityTests {
             refreshInterval: 60,
             requestTimeout: 5,
             healthVersion: "0.0.0-test",
-            dashboardAuth: CLIServeDashboardAuth(bearer: "fixture-token"),
-            dashboardIdentityMode: .redacted,
-            bindHost: "127.0.0.1")
+            authorizer: makeServeTestAuthorizer(token: "fixture-token"),
+            dashboardIdentityMode: .redacted)
         let response = await CodexBarCLI.handleServeRequest(CLILocalHTTPRequest(
             method: "GET",
             target: "/dashboard/v1/snapshot",

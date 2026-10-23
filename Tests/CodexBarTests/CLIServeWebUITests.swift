@@ -56,7 +56,7 @@ struct CLIServeWebUITests {
     }
 
     @Test
-    func `browser choices persist and follow server removes only the display override`() throws {
+    func `browser choices persist while legacy credentials and snapshots are purged`() throws {
         let context = try self.recordingContext(storageSetup: """
         const saved = {'codexbar.dashboardToken':'synthetic', 'codexbar.lastSnapshot':'null'};
         localStorage.getItem = key => saved[key] ?? null;
@@ -68,8 +68,12 @@ struct CLIServeWebUITests {
             #expect(context.evaluateScript("storedUsageDisplay()")?.toString() == choice)
         }
         #expect(context.evaluateScript("saved[usageDisplayKey] === undefined")?.toBool() == true)
-        #expect(context.evaluateScript("saved['codexbar.dashboardToken']")?.toString() == "synthetic")
-        #expect(context.evaluateScript("saved['codexbar.lastSnapshot']")?.toString() == "null")
+        #expect(context.evaluateScript("saved['codexbar.dashboardToken'] === undefined")?.toBool() == true)
+        #expect(context.evaluateScript("saved['codexbar.lastSnapshot'] === undefined")?.toBool() == true)
+        #expect(context.evaluateScript("storedToken()")?.toString()?.isEmpty == true)
+        context.evaluateScript("saveToken('new-synthetic');")
+        #expect(context.evaluateScript("storedToken()")?.toString() == "new-synthetic")
+        #expect(context.evaluateScript("JSON.stringify(saved)")?.toString() == "{}")
         context.evaluateScript("""
         renderSnapshot(fixture);
         fixture.host.usageBarsShowUsed = true;
@@ -80,7 +84,7 @@ struct CLIServeWebUITests {
     }
 
     @Test(arguments: ["used", "remaining", "server"], [false, true])
-    func `browser choice survives reload with an older cached snapshot`(choice: String, hasHost: Bool) throws {
+    func `browser choice survives reload while the legacy snapshot is discarded`(choice: String, hasHost: Bool) throws {
         let storage = """
         localStorage.getItem = key => saved[key] ?? null;
         localStorage.setItem = (key, value) => saved[key] = value;
@@ -96,7 +100,11 @@ struct CLIServeWebUITests {
             for (const window of account.windows || []) delete window.remainingPercent;
           }
         }
-        persistSnapshot(fixture);
+        renderSnapshot(fixture);
+        saveToken('synthetic');
+        // Simulate a previous release storing these keys before the reload.
+        saved['codexbar.lastSnapshot'] = JSON.stringify(fixture);
+        saved['codexbar.dashboardToken'] = 'legacy-synthetic';
         elements.usageDisplay.value = '\(choice)';
         changeUsageDisplay();
         """)
@@ -104,15 +112,97 @@ struct CLIServeWebUITests {
         let savedJSON = try #require(context.evaluateScript("JSON.stringify(saved)")?.toString())
         let reloaded = try self.recordingContext(storageSetup: "const saved = \(savedJSON);\n" + storage)
         #expect(reloaded.evaluateScript("elements.usageDisplay.value")?.toString() == choice)
-        #expect(reloaded.evaluateScript("state.forceStale")?.toBool() == true)
-        #expect(reloaded.evaluateScript(
-            "recordedNodes(elements.providers).filter(node => node.className === 'fill')" +
-                ".map(node => node.style.width)")?.toArray() as? [String] ==
-            (choice == "used" ? ["20%", "40%", "70%", "10%"] : ["80%", "60%", "30%", "90%"]))
-        #expect(reloaded.evaluateScript("recordedText(elements.providers).some(text => text.includes('20% used'))")?
-            .toBool() == (choice == "used"))
-        #expect(reloaded.evaluateScript("recordedText(elements.providers).some(text => text.includes('80% left'))")?
-            .toBool() == (choice != "used"))
+        #expect(reloaded.evaluateScript("state.forceStale")?.toBool() == false)
+        #expect(reloaded.evaluateScript("state.snapshot === null")?.toBool() == true)
+        #expect(reloaded.evaluateScript("elements.providers.childElementCount")?.toInt32() == 0)
+        #expect(reloaded.evaluateScript("storedToken()")?.toString()?.isEmpty == true)
+        #expect(reloaded.evaluateScript("saved['codexbar.lastSnapshot'] === undefined")?.toBool() == true)
+        #expect(reloaded.evaluateScript("saved['codexbar.dashboardToken'] === undefined")?.toBool() == true)
+    }
+
+    @Test
+    func `signing out clears the in memory token and displayed snapshot`() throws {
+        let context = try self.recordingContext(storageSetup: """
+        const saved = {};
+        localStorage.setItem = (key, value) => saved[key] = value;
+        RecordingElement.prototype.addEventListener = function(name, listener) {
+          (this.listeners ||= {})[name] = listener;
+        };
+        RecordingElement.prototype.focus = function() {};
+        """)
+        context.evaluateScript("""
+        elements.token.value = 'synthetic';
+        elements.tokenForm.listeners.submit({preventDefault() {}});
+        renderSnapshot(fixture);
+        """)
+        #expect(context.exception == nil)
+        #expect(context.evaluateScript("storedToken()")?.toString() == "synthetic")
+        #expect(context.evaluateScript("requestHeaders().Authorization")?.toString() == "Bearer synthetic")
+        #expect(context.evaluateScript("elements.token.value")?.toString()?.isEmpty == true)
+        #expect(context.evaluateScript("JSON.stringify(saved)")?.toString() == "{}")
+        context.evaluateScript("elements.signOut.listeners.click();")
+        #expect(context.exception == nil)
+        #expect(context.evaluateScript("storedToken()")?.toString()?.isEmpty == true)
+        #expect(context.evaluateScript("requestHeaders().Authorization === undefined")?.toBool() == true)
+        #expect(context.evaluateScript("state.snapshot === null")?.toBool() == true)
+        #expect(context.evaluateScript("elements.providers.childElementCount")?.toInt32() == 0)
+        #expect(context.evaluateScript("JSON.stringify(saved)")?.toString() == "{}")
+    }
+
+    @Test(arguments: ["response", "body", "failure"])
+    func `signing out prevents an in flight refresh from restoring private data`(phase: String) throws {
+        let context = try self.recordingContext(storageSetup: """
+        RecordingElement.prototype.addEventListener = function(name, listener) {
+          (this.listeners ||= {})[name] = listener;
+        };
+        RecordingElement.prototype.focus = function() {};
+        const originalGetElement = document.getElementById;
+        document.getElementById = id => {
+          const element = originalGetElement(id);
+          element.classList.contains = value => element.className.split(' ').includes(value);
+          return element;
+        };
+        """, fetchScript: """
+        const pendingRequests = {};
+        const fetch = url => new Promise((resolve, reject) => { pendingRequests[url] = {resolve, reject}; });
+        """)
+        context.evaluateScript("""
+        saveToken('synthetic');
+        renderSnapshot(fixture);
+        let finished = false;
+        refresh().then(() => { finished = true; });
+        let finishSnapshot;
+        const snapshotResponse = {ok:true, status:200,
+          json: () => new Promise(resolve => { finishSnapshot = resolve; })};
+        const costResponse = {ok:true, json: async () => [
+          {provider:'claude', daily:[{date:'2026-09-15', totalCost:7}]}]};
+        """)
+        if phase == "body" {
+            context.evaluateScript("""
+            pendingRequests['/dashboard/v1/snapshot'].resolve(snapshotResponse);
+            pendingRequests['/cost'].resolve(costResponse);
+            """)
+            #expect(context.evaluateScript("typeof finishSnapshot")?.toString() == "function")
+        }
+        context.evaluateScript("elements.signOut.listeners.click();")
+        if phase == "body" {
+            context.evaluateScript("finishSnapshot(fixture);")
+        } else if phase == "failure" {
+            context.evaluateScript("pendingRequests['/dashboard/v1/snapshot'].reject(new Error('Synthetic failure'));")
+        } else {
+            context.evaluateScript("""
+            pendingRequests['/dashboard/v1/snapshot'].resolve({ok:true, status:200, json:async()=>fixture});
+            pendingRequests['/cost'].resolve(costResponse);
+            """)
+        }
+        #expect(context.exception == nil)
+        #expect(context.evaluateScript("finished")?.toBool() == true)
+        #expect(context.evaluateScript("storedToken()")?.toString()?.isEmpty == true)
+        #expect(context.evaluateScript("state.snapshot === null")?.toBool() == true)
+        #expect(context.evaluateScript("JSON.stringify(state.costHistories)")?.toString() == "{}")
+        #expect(context.evaluateScript("elements.providers.childElementCount")?.toInt32() == 0)
+        #expect(context.evaluateScript("elements.auth.classList.contains('visible')")?.toBool() == true)
+        #expect(context.evaluateScript("elements.error.classList.contains('visible')")?.toBool() == false)
     }
 
     @Test
@@ -218,11 +308,8 @@ struct CLIServeWebUITests {
             let start = try #require(html.range(of: "<script>"))
             let end = try #require(html.range(of: "</script>"))
             var script = String(html[start.upperBound..<end.lowerBound])
-            let bootstrap = try #require(script.range(of: "const cached = storedSnapshot();", options: .backwards))
-            let fill = try #require(script.range(
-                of: "startProgressiveFill();",
-                range: bootstrap.lowerBound..<script.endIndex))
-            script.replaceSubrange(bootstrap.lowerBound..<fill.upperBound, with: "renderSnapshot(\(fixture));")
+            let bootstrap = try #require(script.range(of: "startProgressiveFill();", options: .backwards))
+            script.replaceSubrange(bootstrap, with: "renderSnapshot(\(fixture));")
             let isolated = """
             (() => {
             const localStorage = {getItem: () => null, setItem() {}, removeItem() {}};
@@ -371,12 +458,9 @@ struct CLIServeWebUITests {
             let start = try #require(html.range(of: "<script>"))
             let end = try #require(html.range(of: "</script>"))
             var script = String(html[start.upperBound..<end.lowerBound])
-            let bootstrap = try #require(script.range(of: "const cached = storedSnapshot();", options: .backwards))
-            let fill = try #require(script.range(
-                of: "startProgressiveFill();",
-                range: bootstrap.lowerBound..<script.endIndex))
+            let bootstrap = try #require(script.range(of: "startProgressiveFill();", options: .backwards))
             try script.replaceSubrange(
-                bootstrap.lowerBound..<fill.upperBound,
+                bootstrap,
                 with:
                 "state.costHistories.claude = \(json(history)); renderSnapshot(\(json(snapshot)));")
             let isolated = """
@@ -398,7 +482,8 @@ struct CLIServeWebUITests {
     private func recordingContext(
         costJSON: String? = nil,
         locale: String? = nil,
-        storageSetup: String? = nil) throws -> JSContext
+        storageSetup: String? = nil,
+        fetchScript: String? = nil) throws -> JSContext
     {
         let context = try #require(JSContext())
         if let locale {
@@ -413,7 +498,9 @@ struct CLIServeWebUITests {
         let root = try #require(Bundle.module.url(forResource: "Fixtures", withExtension: nil))
             .appendingPathComponent("WebUI")
         var dom = try String(contentsOf: root.appendingPathComponent("recording-dom.js"), encoding: .utf8)
-        if let costJSON {
+        if let fetchScript {
+            dom = dom.replacingOccurrences(of: "const fetch = () => new Promise(() => {});", with: fetchScript)
+        } else if let costJSON {
             dom = dom.replacingOccurrences(
                 of: "const fetch = () => new Promise(() => {});",
                 with:
@@ -538,9 +625,14 @@ struct CLIServeWebUITests {
     }
 
     @Test
-    func `web ui progressively paints cached shell and provider snapshots`() {
+    func `web ui progressively paints shell and provider snapshots without persistence`() {
         let html = self.html
-        #expect(html.contains("codexbar.lastSnapshot"))
+        #expect(html.components(separatedBy: "codexbar.lastSnapshot").count == 2)
+        #expect(html.contains(#"localStorage.removeItem("codexbar.lastSnapshot")"#))
+        #expect(html.components(separatedBy: "codexbar.dashboardToken").count == 2)
+        #expect(html.contains(#"localStorage.removeItem("codexbar.dashboardToken")"#))
+        #expect(!html.contains("storedSnapshot"))
+        #expect(!html.contains("persistSnapshot"))
         #expect(html.contains("/dashboard/v1/snapshot?detail=shell"))
         #expect(html.contains("card pending"))
         #expect(html.contains("Promise.allSettled"))

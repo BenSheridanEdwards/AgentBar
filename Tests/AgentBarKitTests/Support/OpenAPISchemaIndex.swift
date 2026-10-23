@@ -1,6 +1,6 @@
 import Foundation
 
-/// Extracts only the enum and object metadata used by the DTO contract tests, not general YAML.
+/// Extracts only the enum, object and operation security metadata used by contract tests, not general YAML.
 /// The checked-in schema uses two-space block mappings, inline scalar lists, and block allOf entries.
 /// Unsupported layouts throw so a formatting change cannot silently weaken the assertions.
 struct OpenAPISchemaIndex: Sendable {
@@ -25,6 +25,7 @@ struct OpenAPISchemaIndex: Sendable {
     }
 
     private let schemas: [String: Field]
+    private let paths: Field?
 
     init(yaml: String) throws {
         let lines = try yaml.components(separatedBy: .newlines).enumerated().compactMap { offset, raw -> Line? in
@@ -36,6 +37,7 @@ struct OpenAPISchemaIndex: Sendable {
             return Line(number: offset + 1, indent: raw.prefix(while: { $0 == " " }).count, text: text)
         }
         let root = try Self.fields(lines, indent: 0)
+        self.paths = root["paths"]
         let components = try Self.requireBlock(root["components"], named: "components")
         let componentFields = try Self.fields(components, indent: 2)
         let schemas = try Self.requireBlock(componentFields["schemas"], named: "components.schemas")
@@ -85,6 +87,44 @@ struct OpenAPISchemaIndex: Sendable {
 
     func objectShape(schema: String) throws -> ObjectShape {
         try self.objectShape(schema: schema, visited: [])
+    }
+
+    /// Keys combine an uppercase HTTP method and path, such as `GET /health`.
+    func operationScopes() throws -> [String: Set<String>] {
+        let paths = try Self.fields(Self.requireBlock(self.paths, named: "paths"), indent: 2)
+        let methods: Set = ["get", "post", "put", "patch", "delete", "head", "options", "trace"]
+        let metadata: Set = ["summary", "description", "parameters", "servers"]
+        var result: [String: Set<String>] = [:]
+        for (path, field) in paths {
+            guard path.hasPrefix("/") else {
+                throw ExtractionError(description: "Unsupported path: \(path)")
+            }
+            let operations = try Self.fields(Self.requireBlock(field, named: path), indent: 4)
+            guard !Set(operations.keys).isDisjoint(with: methods),
+                  Set(operations.keys).isSubset(of: methods.union(metadata))
+            else {
+                throw ExtractionError(description: "Missing or unsupported operations for \(path)")
+            }
+            for (method, operation) in operations where methods.contains(method) {
+                let name = "\(method.uppercased()) \(path)"
+                let fields = try Self.fields(Self.requireBlock(operation, named: name), indent: 6)
+                let security = try Self.requireBlock(fields["security"], named: "\(name).security")
+                var scopes: Set<String> = []
+                for line in security {
+                    guard line.indent == 8, line.text.hasPrefix("- bearerAuth: ") else {
+                        throw ExtractionError(description: "Unsupported bearer security at line \(line.number)")
+                    }
+                    let value = String(line.text.dropFirst("- bearerAuth: ".count))
+                    let requirement = try Self.scalarList(value, allowingScopeSeparator: true)
+                    guard requirement.count == 1 else {
+                        throw ExtractionError(description: "Expected single-scope bearer alternatives for \(name)")
+                    }
+                    scopes.formUnion(requirement)
+                }
+                result[name] = scopes
+            }
+        }
+        return result
     }
 
     private func schema(named name: String) throws -> [Line] {
@@ -198,13 +238,14 @@ struct OpenAPISchemaIndex: Sendable {
             throw ExtractionError(description: "Expected a mapping entry: \(text)")
         }
         let name = String(text[..<colon])
-        guard !name.isEmpty, name.allSatisfy({ $0.isLetter || $0.isNumber || "_$-".contains($0) }) else {
+        let permittedCharacters = name.hasPrefix("/") ? "/{}._-" : "_$-"
+        guard !name.isEmpty, name.allSatisfy({ $0.isLetter || $0.isNumber || permittedCharacters.contains($0) }) else {
             throw ExtractionError(description: "Unsupported mapping key: \(name)")
         }
         return (name, text[text.index(after: colon)...].trimmingCharacters(in: .whitespaces))
     }
 
-    private static func scalarList(_ value: String) throws -> Set<String> {
+    private static func scalarList(_ value: String, allowingScopeSeparator: Bool = false) throws -> Set<String> {
         guard value.hasPrefix("["), value.hasSuffix("]") else {
             throw ExtractionError(description: "Expected an inline scalar list: \(value)")
         }
@@ -213,8 +254,11 @@ struct OpenAPISchemaIndex: Sendable {
         let values = contents.split(separator: ",", omittingEmptySubsequences: false).map {
             Self.unquote($0.trimmingCharacters(in: .whitespaces))
         }
-        guard values.allSatisfy({ !$0.isEmpty && $0.allSatisfy { $0.isLetter || $0.isNumber || "_-".contains($0) } }),
-              Set(values).count == values.count
+        let permittedCharacters = allowingScopeSeparator ? "_:-" : "_-"
+        guard values.allSatisfy({
+            !$0.isEmpty && $0.allSatisfy { $0.isLetter || $0.isNumber || permittedCharacters.contains($0) }
+        }),
+            Set(values).count == values.count
         else {
             throw ExtractionError(description: "Unsupported or duplicate list values: \(value)")
         }

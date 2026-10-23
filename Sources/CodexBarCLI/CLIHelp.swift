@@ -231,26 +231,35 @@ extension CodexBarCLI {
 
         Usage:
           agentbar serve [--host <host>] [--port <port>] [--refresh-interval <seconds>]
-                         [--request-timeout <seconds>]
-                         [--dashboard-token <token>] [--allow-plain-http]
-                         [--identity <redacted|full>] [--all-accounts]
+                         [--request-timeout <seconds>] [--allowed-host <name> ...]
+                         [--token-file <path>] [--allow-plain-http]
+                         [--identity <redacted|full>] [--all-accounts] [--web-ui]
                          [--json-output] [--log-level <trace|verbose|debug|info|warning|error|critical>]
                          [-v|--verbose]
 
         Description:
           Start a foreground HTTP server that exposes existing CLI JSON payloads and a
-          token-gated dashboard snapshot, with a built-in web UI at /. The static web UI
-          is always open; it sends a browser-entered token only when fetching snapshot data.
-          The server binds to 127.0.0.1 by default; `localhost` is normalized to 127.0.0.1.
-          GET /dashboard/v1/snapshot requires "Authorization: Bearer YOUR_TOKEN" and fails
-          closed (401) when no token is configured. Set the token with --dashboard-token or,
-          preferably, the AGENTBAR_SERVE_TOKEN environment variable (argv leaks via ps).
-          Transport is plain HTTP: the token crosses the network in cleartext on every
-          request. A non-loopback --host therefore requires both a dashboard token and
-          --allow-plain-http, which records that you accept that trade-off. On a
-          non-loopback host the token also gates /accounts, /usage, and /cost (account data);
-          / and /health are always open. Use a TLS-terminating reverse proxy for anything
-          beyond a trusted network segment.
+          dashboard snapshot. Every data route, including /health and loopback requests,
+          requires a read token in the "Authorization: Bearer YOUR_TOKEN" header.
+          Startup is refused without a token. Set AGENTBAR_SERVE_TOKEN or pass
+          --token-file PATH. Raw tokens must contain at least 32 characters and grant
+          read access only. A token file may contain a raw token on its first non-empty
+          trimmed line, or schema-version-1 JSON with named, scoped SHA-256 digest records.
+          The file must be a regular file you own, with mode 0600 or stricter, not a symlink,
+          and at most 64 KiB. Environment and file records are merged when both are supplied.
+          The built-in web UI and icons are disabled by default. Pass --web-ui to serve
+          static HTML at / and assets at /icons/* without auth. The page sends a
+          browser-entered token when fetching snapshot data.
+          The default --host tailscale detects exactly one local Tailscale IPv4 address
+          in 100.64.0.0/10 on a utun interface (macOS) or tailscale interface (Linux).
+          An explicit Tailscale IPv4 must also belong to such an interface. For local-only
+          access, pass --host 127.0.0.1 or another 127.0.0.0/8 address; localhost binds 127.0.0.1.
+          Wildcard, LAN, other public and IPv6 binds are refused. The default port is 8765.
+          Repeat --allowed-host NAME to accept MagicDNS Host headers with a Tailscale bind.
+          Names use ASCII letters, digits and hyphens in dot-separated labels, with no leading
+          or trailing hyphens. Names are lowercased; --allowed-host is refused with loopback.
+          Transport is plain HTTP; Tailscale encrypts the link between tailnet peers.
+          The server does not provide TLS. --allow-plain-http is deprecated and has no effect.
           Ordinary snapshots and /accounts discovery follow the app's Hide personal information
           setting unless --identity is set. Redacted discovery hides arbitrary labels and email local parts.
           --all-accounts includes visible Codex profiles and configured token accounts
@@ -263,7 +272,8 @@ extension CodexBarCLI {
           Account discovery reads metadata only and never returns credentials or refreshes usage.
 
         Endpoints:
-          GET /                    Built-in web dashboard
+          GET /                    Built-in web dashboard (requires --web-ui)
+          GET /icons/<name>.svg     Static provider icons (requires --web-ui)
           GET /health
           GET /accounts             Discover Agent Bar-managed accounts
           GET /accounts/<id>        Fetch one account by opaque ID
@@ -275,12 +285,16 @@ extension CodexBarCLI {
           GET /dashboard/v1/snapshot
 
         Examples:
-          agentbar serve
+          # Set AGENTBAR_SERVE_TOKEN before starting the server or making requests.
           agentbar serve --port 8765 --refresh-interval 60 --request-timeout 30
           AGENTBAR_SERVE_TOKEN=YOUR_TOKEN agentbar serve
-          AGENTBAR_SERVE_TOKEN=... agentbar serve --host 0.0.0.0 --allow-plain-http
-          curl http://127.0.0.1:8765/usage?provider=all
-          curl http://127.0.0.1:8765/accounts
+          AGENTBAR_SERVE_TOKEN=YOUR_TOKEN agentbar serve --web-ui
+          agentbar serve --token-file /path/to/private-tokens.json
+          agentbar serve --host tailscale --allowed-host mini.tail1234.ts.net
+          # For the following local requests, start with an explicit loopback bind.
+          agentbar serve --host 127.0.0.1
+          curl -H "Authorization: Bearer $AGENTBAR_SERVE_TOKEN" http://127.0.0.1:8765/usage?provider=all
+          curl -H "Authorization: Bearer $AGENTBAR_SERVE_TOKEN" http://127.0.0.1:8765/accounts
           curl -H "Authorization: Bearer $AGENTBAR_SERVE_TOKEN" \\
             http://127.0.0.1:8765/dashboard/v1/snapshot
         """
@@ -520,8 +534,8 @@ extension CodexBarCLI {
           agentbar codex-accounts <list|promote> [--json] [--pretty]
           agentbar dashboard [--pretty] [--timeout <seconds>] [--output <path>]
           agentbar serve [--host <host>] [--port <port>] [--refresh-interval <seconds>]
-                       [--request-timeout <seconds>]
-                       [--dashboard-token <token>] [--allow-plain-http]
+                       [--request-timeout <seconds>] [--allowed-host <name> ...]
+                       [--token-file <path>] [--allow-plain-http] [--web-ui]
                        [--json-output] [--log-level <trace|verbose|debug|info|warning|error|critical>] [-v|--verbose]
           agentbar config <validate|dump|providers> [--format text|json]
                                         [--json]

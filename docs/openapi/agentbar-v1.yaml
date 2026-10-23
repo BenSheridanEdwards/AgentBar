@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Agent Bar API
-  version: 1.0.0-draft.3
+  version: 1.0.0-draft.4
   summary: Per-account usage, floor state, fallback chains, recommendations, agents, leases, and peers for Agent Bar.
   description: |
     The Agent Bar API is served by `agentbar serve` on each Mac. Every response is produced by the shared
@@ -79,6 +79,7 @@ paths:
                     canSwitchTo: true
         '304': { $ref: '#/components/responses/NotModified' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
   /api/v1/usage:
     get:
       tags: [accounts]
@@ -177,6 +178,7 @@ paths:
                     error: null
         '304': { $ref: '#/components/responses/NotModified' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
   /api/v1/chain:
     get:
       tags: [accounts]
@@ -206,6 +208,7 @@ paths:
                   - { rank: 4, accountKey: opencodego, provider: opencodego, tier: opencodego, allowedNow: true, remainingPercentBinding: 70 }
         '304': { $ref: '#/components/responses/NotModified' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
   /api/v1/recommend:
     get:
       tags: [accounts]
@@ -283,6 +286,7 @@ paths:
                       waitUntil: '2026-10-23T16:40:00Z'
                       handoffRequired: true
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
   /api/v1/accounts/switch:
     post:
       tags: [accounts]
@@ -338,6 +342,7 @@ paths:
                 refusal: null
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422':
@@ -393,6 +398,7 @@ paths:
                     handoffFrom: null
         '304': { $ref: '#/components/responses/NotModified' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
         '410': { $ref: '#/components/responses/CursorExpired' }
   /api/v1/agents/register:
     post:
@@ -421,6 +427,7 @@ paths:
               schema: { $ref: '#/components/schemas/Agent' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
         '403': { $ref: '#/components/responses/Forbidden' }
   /api/v1/agents/heartbeat:
     post:
@@ -443,6 +450,7 @@ paths:
               schema: { $ref: '#/components/schemas/HeartbeatResult' }
               example: { schemaVersion: 1, ok: true, expiresAt: '2026-10-23T14:12:00Z', tier: codex, preferenceRank: 2, shouldSwitch: false, leaseConflict: false }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404':
           description: Unknown agent; re-register
@@ -470,6 +478,7 @@ paths:
               schema: { $ref: '#/components/schemas/LeasesDocument' }
         '304': { $ref: '#/components/responses/NotModified' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
         '410': { $ref: '#/components/responses/CursorExpired' }
     post:
       tags: [leases]
@@ -491,6 +500,7 @@ paths:
               schema: { $ref: '#/components/schemas/Lease' }
               example: { leaseId: lse_7Q2M4K, accountKey: codex-2, machine: mini, agentId: exec-auth-refactor, kind: claim, scope: agent, claimedAt: '2026-10-23T14:02:00Z', expiresAt: '2026-10-23T14:12:00Z' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { $ref: '#/components/responses/Conflict' }
   /api/v1/peers:
@@ -518,6 +528,7 @@ paths:
                     leases: 2
                     fingerprintMismatches: []
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
   /api/v1/peer/state:
     get:
       tags: [peers]
@@ -537,6 +548,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/PeerState' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '410': { $ref: '#/components/responses/CursorExpired' }
   /api/v1/events:
@@ -553,6 +565,7 @@ paths:
             text/event-stream:
               schema: { type: string }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
   /health:
     get:
       tags: [peers]
@@ -571,6 +584,7 @@ paths:
                   ok: { type: boolean }
                   version: { type: string }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
 components:
   securitySchemes:
     bearerAuth:
@@ -622,6 +636,20 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
           example: { schemaVersion: 1, error: insufficient-scope, requiredScope: 'accounts:switch' }
+    TooManyRequests:
+      description: |
+        Request budget exhausted. Read requests allow a burst of 20 per token and refill at 10 per second.
+        Failed authentication allows a burst of 10 per source IPv4 and refills one attempt every six seconds.
+        An exhausted source address is rejected before token authorization.
+      headers:
+        Retry-After:
+          description: Whole seconds to wait before retrying, rounded up
+          required: true
+          schema: { type: integer, minimum: 1 }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { schemaVersion: 1, error: rate-limited }
     BadRequest:
       description: Invalid body or parameters
       content:

@@ -368,7 +368,7 @@ enum DashboardSnapshotBuilder {
 
     /// Redacts every bounded `@` address range, including apostrophes, quoted local parts,
     /// internal domains, and domain literals, so Hide Personal Info cannot leak a second address.
-    private static func redactEmailShapedText(_ text: String, mode: DashboardIdentityMode) -> String {
+    static func redactEmailShapedText(_ text: String, mode: DashboardIdentityMode) -> String {
         guard mode == .redacted else { return text }
         var output = ""
         var cursor = text.startIndex

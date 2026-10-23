@@ -115,12 +115,13 @@ struct CLIServeRouterTests {
             .disallowedHost,
             allowedHosts: allowed)
 
+        // The parser retains .any, but serve's bind policy never selects it.
         let wildcard = try CLILocalHTTPRequest.parse(Data(raw.utf8), allowedHosts: .any).get()
         #expect(wildcard.host == "192.168.1.10:8080")
-        let alternateLoopback = try CLILocalHTTPRequest.parse(
-            Data("GET /usage HTTP/1.1\r\nHost: 127.0.0.2\r\n\r\n".utf8),
-            allowedHosts: CLIServeSecurity.allowedHosts(forBindHost: "127.0.0.2")).get()
-        #expect(alternateLoopback.host == "127.0.0.2")
+        Self.expectParseFailure(
+            raw: "GET /usage HTTP/1.1\r\nHost: 127.0.0.2\r\n\r\n",
+            .disallowedHost,
+            allowedHosts: CLIServeSecurity.allowedHosts(forBindHost: "127.0.0.2"))
         Self.expectParseFailure(
             raw: "GET /usage HTTP/1.1\r\nHost: 192.168.1.10, evil.test\r\n\r\n",
             .disallowedHost,
@@ -175,6 +176,18 @@ struct CLIServeRouterTests {
                 path: "/dashboard/v1/snapshot",
                 queryItems: ["provider": "codex", "detail": "shell"]) ==
                 .dashboardSnapshot(provider: "codex", detail: "shell"))
+    }
+
+    @Test
+    func `every data route declares its API scope and only static assets are public`() {
+        #expect(CLIServeRoute.webUI.apiRoute == nil)
+        #expect(CLIServeRoute.providerIcon(name: "ProviderIcon-claude").apiRoute == nil)
+        #expect(CLIServeRoute.health.apiRoute == .health)
+        #expect(CLIServeRoute.accounts(id: nil).apiRoute == .legacyAccounts)
+        #expect(CLIServeRoute.accounts(id: "x").apiRoute == .legacyAccounts)
+        #expect(CLIServeRoute.usage(provider: nil).apiRoute == .legacyUsage)
+        #expect(CLIServeRoute.cost(provider: nil).apiRoute == .legacyCost)
+        #expect(CLIServeRoute.dashboardSnapshot(provider: nil, detail: nil).apiRoute == .dashboardSnapshot)
     }
 
     @Test
@@ -1534,6 +1547,8 @@ struct CLIServeRouterTests {
             Self.response(#"{"status":"ok"}"#)
         }
         let task = Task {
+            // Also wake the waiter if the socket cannot start in the test environment.
+            defer { listening.signal() }
             try await server.run {
                 listening.signal()
             }
