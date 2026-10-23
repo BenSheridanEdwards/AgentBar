@@ -2,7 +2,7 @@ import CodexBarCore
 import Foundation
 
 /// Machine-local settings: deliberately separate from provider config, sync, and exports.
-struct HTTPServerConfiguration: Codable, Equatable {
+struct HTTPServerConfiguration: Codable, Equatable, Sendable {
     var enabled = false
     var host = "127.0.0.1"
     var port = Int(ProductIdentity.defaultServePort)
@@ -12,6 +12,11 @@ struct HTTPServerConfiguration: Codable, Equatable {
     var allAccounts = false
     var identity = "redacted"
     var allowPlainHTTP = false
+
+    /// The token is a runtime value supplied by HTTPServerTokenStoring, never a file field.
+    private enum CodingKeys: String, CodingKey {
+        case enabled, host, port, refreshInterval, requestTimeout, allAccounts, identity, allowPlainHTTP
+    }
 
     var bindHost: String {
         let trimmed = self.host.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -31,16 +36,17 @@ struct HTTPServerConfiguration: Codable, Equatable {
         guard parts.count == 4, parts.allSatisfy({ UInt8($0).map { String($0) } == String($0) }) else {
             return "Enter localhost or an IPv4 address."
         }
+        let octets = parts.compactMap { UInt8($0) }
+        guard self.isLoopback || (octets[0] == 100 && (64...127).contains(octets[1])) else {
+            return "Agent Bar binds only to a Tailscale IPv4 (100.64.0.0/10) or an explicit loopback address."
+        }
         guard (1...65535).contains(self.port) else { return "Port must be between 1 and 65535." }
         guard self.refreshInterval.isFinite, self.refreshInterval >= 0,
               self.requestTimeout.isFinite, self.requestTimeout >= 0
         else { return "Cache interval and request timeout must be finite, nonnegative seconds." }
         guard ["redacted", "full"].contains(self.identity) else { return "Choose an identity privacy mode." }
-        guard !self.token.isEmpty, self.token.utf8.allSatisfy({ $0 > 32 && $0 < 127 }) else {
-            return "Generate a token or enter a nonempty token without spaces."
-        }
-        guard self.isLoopback || self.allowPlainHTTP else {
-            return "Accept the unencrypted HTTP warning before listening outside this Mac."
+        guard self.token.utf8.count >= 32, self.token.utf8.allSatisfy({ $0 > 32 && $0 < 127 }) else {
+            return "Generate a token or enter at least 32 visible ASCII characters without spaces."
         }
         return nil
     }
@@ -60,7 +66,6 @@ struct HTTPServerConfiguration: Codable, Equatable {
             self.identity,
         ]
         if self.allAccounts { result.append("--all-accounts") }
-        if self.allowPlainHTTP { result.append("--allow-plain-http") }
         return result
     }
 

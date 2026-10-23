@@ -13,7 +13,7 @@ struct CloudSyncSettingsTests {
         let store = fixture.store
 
         #expect(!store.iCloudSyncEnabled)
-        #expect(store.iCloudSyncIncludeSecrets)
+        #expect(!store.iCloudSyncIncludeSecrets)
         #expect(store.iCloudSyncSnapshotsEnabled)
         #expect(store.iCloudSyncShowFleetAccounts)
         #expect(UUID(uuidString: store.iCloudSyncDeviceID) != nil)
@@ -22,6 +22,18 @@ struct CloudSyncSettingsTests {
         store.iCloudSyncIncludeSecrets = false
         #expect(fixture.defaults.bool(forKey: "iCloudSyncEnabled"))
         #expect(!fixture.defaults.bool(forKey: "iCloudSyncIncludeSecrets"))
+    }
+
+    @Test
+    func `explicit secret sync opt in survives settings initialization`() {
+        let defaults = InMemoryUserDefaults()
+        defaults.set(true, forKey: "iCloudSyncIncludeSecrets")
+
+        let store = testSettingsStore(suiteName: "CloudSyncSettingsTests-explicit-secrets", userDefaults: defaults)
+
+        #expect(store.iCloudSyncIncludeSecrets)
+        #expect(defaults.bool(forKey: "iCloudSyncIncludeSecrets"))
+        #expect(!store.iCloudSyncEnabled)
     }
 
     @Test

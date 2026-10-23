@@ -816,10 +816,11 @@ struct StepFunTokenRefreshTests {
 
     @Test
     func `stale cached token falls back to configured env token`() async throws {
-        CookieHeaderCache.store(provider: .stepfun, cookieHeader: "stale-access...stale-refresh", sourceLabel: "test")
-        defer { CookieHeaderCache.clear(provider: .stepfun) }
-
         try await self.withStubProtocol { recorder in
+            CookieHeaderCache.store(
+                provider: .stepfun,
+                cookieHeader: "stale-access...stale-refresh",
+                sourceLabel: "test")
             StepFunStubURLProtocol.handler = { request in
                 let path = request.url?.path ?? ""
                 if path.contains("QueryStepPlanRateLimit") {
@@ -864,10 +865,11 @@ struct StepFunTokenRefreshTests {
 
     @Test
     func `stale cached and env tokens fall back to env login credentials`() async throws {
-        CookieHeaderCache.store(provider: .stepfun, cookieHeader: "stale-access...stale-refresh", sourceLabel: "test")
-        defer { CookieHeaderCache.clear(provider: .stepfun) }
-
         try await self.withStubProtocol { recorder in
+            CookieHeaderCache.store(
+                provider: .stepfun,
+                cookieHeader: "stale-access...stale-refresh",
+                sourceLabel: "test")
             StepFunStubURLProtocol.handler = { request in
                 let path = request.url?.path ?? ""
                 if path.isEmpty || path == "/" {
@@ -1157,6 +1159,8 @@ struct StepFunTokenRefreshTests {
     private func withStubProtocol(
         _ body: (StepFunRequestRecorder) async throws -> Void) async throws
     {
+        let cacheDirectory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: cacheDirectory) }
         let recorder = StepFunRequestRecorder()
         let registered = URLProtocol.registerClass(StepFunStubURLProtocol.self)
         defer {
@@ -1165,7 +1169,14 @@ struct StepFunTokenRefreshTests {
             }
             StepFunStubURLProtocol.handler = nil
         }
-        try await body(recorder)
+        try await CookieHeaderCache.withLegacyBaseURLOverrideForTesting(cacheDirectory) {
+            try await KeychainCacheStore.withServiceOverrideForTesting("stepfun-refresh-\(UUID().uuidString)") {
+                try await KeychainCacheStore.withImplicitTestStoreForTesting {
+                    defer { CookieHeaderCache.clear(provider: .stepfun) }
+                    try await body(recorder)
+                }
+            }
+        }
     }
 
     private static func usageResponse(for request: URLRequest) -> (HTTPURLResponse, Data) {

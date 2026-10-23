@@ -55,7 +55,8 @@ public struct ProviderIntentPayload: Codable, Sendable {
         self.provider = config.id
         self.enabled = config.enabled
         self.extrasEnabled = config.extrasEnabled
-        self.region = config.region
+        // StepFun's region contains its access and refresh tokens, which must stay on this machine.
+        self.region = config.id == .stepfun ? nil : config.region
         self.workspaceID = config.workspaceID
         self.enterpriseHost = config.enterpriseHost
         self.claudeSwapEnabled = config.claudeSwapEnabled
@@ -91,7 +92,9 @@ public struct ProviderIntentPayload: Codable, Sendable {
             result.enabled = self.enabled
         }
         result.extrasEnabled = self.extrasEnabled
-        result.region = self.region
+        if firstPartyProvider != .stepfun {
+            result.region = self.region
+        }
         result.workspaceID = self.workspaceID
         result.enterpriseHost = self.enterpriseHost
         result.claudeSwapEnabled = self.claudeSwapEnabled

@@ -31,21 +31,11 @@ struct HTTPServerSection: View {
                 Text(L("http_server_redacted")).tag("redacted")
                 Text(L("full").localizedCapitalized).tag("full")
             }
-            if !self.draft.isLoopback {
-                Text(L("http_server_warning"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Toggle(L("http_server_plain_http"), isOn: self.$draft.allowPlainHTTP)
-            }
             LabeledContent(L("Status"), value: self.controller.status)
             if let url = self.controller.runningURL {
                 LabeledContent(L("http_server_dashboard")) {
                     Text(url).textSelection(.enabled)
                     Button(L("copy")) { self.copy(url) }
-                }
-                if self.controller.configuration.bindHost == "0.0.0.0" {
-                    Text(L("http_server_wildcard"))
-                        .font(.caption)
                 }
             }
             Button(L("apply")) {

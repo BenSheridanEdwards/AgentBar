@@ -255,7 +255,8 @@ final class SettingsStore {
 
     @ObservationIgnored let userDefaults: UserDefaults
     @ObservationIgnored lazy var httpServer = HTTPServerController(
-        configURL: self.configStore.fileURL.deletingLastPathComponent().appendingPathComponent("http-server.json"))
+        configURL: self.configStore.fileURL.deletingLastPathComponent().appendingPathComponent("http-server.json"),
+        tokenStore: KeychainHTTPServerTokenStore())
     @ObservationIgnored let configStore: CodexBarConfigStore
     @ObservationIgnored let antigravityOAuthCredentialsStore: AntigravityOAuthCredentialsStore
     @ObservationIgnored let keychainAccessPolicy: SettingsStoreKeychainAccessPolicy
@@ -720,7 +721,7 @@ extension SettingsStore {
                 forKey: "agentSessionsHideUnreachableHosts") as? Bool ?? false,
             preferredCurrencyCode: userDefaults.string(forKey: "preferredCurrencyCode") ?? "USD",
             iCloudSyncEnabled: userDefaults.object(forKey: "iCloudSyncEnabled") as? Bool ?? false,
-            iCloudSyncIncludeSecrets: userDefaults.object(forKey: "iCloudSyncIncludeSecrets") as? Bool ?? true,
+            iCloudSyncIncludeSecrets: userDefaults.object(forKey: "iCloudSyncIncludeSecrets") as? Bool ?? false,
             iCloudSyncSnapshotsEnabled: userDefaults.object(forKey: "iCloudSyncSnapshotsEnabled") as? Bool ?? true,
             iCloudSyncShowFleetAccounts: userDefaults.object(forKey: "iCloudSyncShowFleetAccounts") as? Bool ?? true,
             iCloudSyncDeviceID: iCloudSyncDeviceID)

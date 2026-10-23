@@ -4,6 +4,36 @@ import Testing
 @testable import CodexBar
 
 struct SyncModelTests {
+    @Test(arguments: [false, true])
+    func `StepFun region tokens never enter sync payloads`(includeSecrets: Bool) throws {
+        let secret = "synthetic-access...synthetic-refresh"
+        let config = ProviderConfig(id: .stepfun, region: secret)
+        let payload = CloudSyncEngine.providerIntentPayload(config: config, suppressedEnableIntents: [])
+        let encoded = try CanonicalSyncJSON.encode(payload)
+        let json = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        let secrets = try ProviderIntentPayload.secretFields(for: config, includeSecrets: includeSecrets)
+
+        #expect(payload.region == nil)
+        #expect(json["region"] == nil)
+        #expect(try #require(String(bytes: encoded, encoding: .utf8)).contains(secret) == false)
+        #expect(secrets.isEmpty)
+        #expect(config.region == secret)
+    }
+
+    @Test
+    func `StepFun sync preserves local region tokens and ignores legacy remote tokens`() throws {
+        let local = ProviderConfig(id: .stepfun, region: "synthetic-local-access...synthetic-local-refresh")
+        let payload = ProviderIntentPayload(config: ProviderConfig(id: .stepfun))
+        let applied = try payload.applying(to: local, secretFields: [:]) { _, _ in true }
+        #expect(applied.region == local.region)
+
+        let legacy = try CanonicalSyncJSON.decode(
+            ProviderIntentPayload.self,
+            from: #"{"schemaVersion":1,"provider":"stepfun","region":"synthetic-remote-token"}"#)
+        let fromLegacy = try legacy.applying(to: local, secretFields: [:]) { _, _ in true }
+        #expect(fromLegacy.region == local.region)
+    }
+
     @Test
     func `provider intent round trip strips machine local fields and separates secrets`() throws {
         let account = ProviderTokenAccount(
