@@ -122,6 +122,7 @@ public struct AccountPolicyEngine: Sendable {
             unrestricted: provider.unrestricted,
             requiresApproval: provider.requiresApproval,
             claims: claims,
+            claimsOthers: claimsOthers,
             usageFresh: fresh,
             warnings: warnings)
     }
