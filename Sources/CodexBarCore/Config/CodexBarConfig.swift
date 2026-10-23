@@ -394,7 +394,7 @@ public struct ProviderConfig: Codable, Sendable, Identifiable {
         if copy.cookieHeader != nil {
             copy.cookieHeader = "[REDACTED]"
         }
-        // StepFun stores its access and refresh tokens in the region field.
+        // Provider-specific by design: StepFun's region holds access/refresh tokens, so config dumps must redact it.
         if copy.id == .stepfun, copy.region != nil {
             copy.region = "[REDACTED]"
         }

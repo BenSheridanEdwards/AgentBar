@@ -55,7 +55,7 @@ public struct ProviderIntentPayload: Codable, Sendable {
         self.provider = config.id
         self.enabled = config.enabled
         self.extrasEnabled = config.extrasEnabled
-        // StepFun's region contains its access and refresh tokens, which must stay on this machine.
+        // Provider-specific by design: StepFun's region holds access/refresh tokens, so plain sync must exclude it.
         self.region = config.id == .stepfun ? nil : config.region
         self.workspaceID = config.workspaceID
         self.enterpriseHost = config.enterpriseHost
@@ -92,6 +92,7 @@ public struct ProviderIntentPayload: Codable, Sendable {
             result.enabled = self.enabled
         }
         result.extrasEnabled = self.extrasEnabled
+        // Provider-specific by design: StepFun's region holds local access/refresh tokens; ignore incoming sync values.
         if firstPartyProvider != .stepfun {
             result.region = self.region
         }
