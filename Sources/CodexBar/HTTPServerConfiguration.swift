@@ -5,7 +5,7 @@ import Foundation
 struct HTTPServerConfiguration: Codable, Equatable {
     var enabled = false
     var host = "127.0.0.1"
-    var port = 8080
+    var port = Int(ProductIdentity.defaultServePort)
     var token = ""
     var refreshInterval = 60.0
     var requestTimeout = 30.0

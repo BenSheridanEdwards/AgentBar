@@ -41,8 +41,8 @@ public enum KeychainCacheStore {
     }
 
     private static let log = CodexBarLog.logger(LogCategories.keychainCache)
-    private static let cacheService = "com.steipete.codexbar.cache"
-    private static let cacheLabel = "CodexBar Cache"
+    static let cacheService = ProductIdentity.keychainCacheService
+    private static let cacheLabel = ProductIdentity.keychainCacheLabel
     @TaskLocal private static var serviceOverride: String?
     @TaskLocal private static var forceImplicitTestStore = false
     @TaskLocal private static var forceRealKeychainPath = false

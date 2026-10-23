@@ -74,6 +74,10 @@ struct AdvancedPane: View {
 }
 
 extension AdvancedPane {
+    static var cliInstallDestinations: [String] {
+        ProductIdentity.cliInstallLinkPaths
+    }
+
     private func installCLI() async {
         if self.isInstallingCLI {
             return
@@ -81,17 +85,14 @@ extension AdvancedPane {
         self.isInstallingCLI = true
         defer { self.isInstallingCLI = false }
 
-        let helperURL = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/CodexBarCLI")
+        let helperURL = Bundle.main.bundleURL.appendingPathComponent(ProductIdentity.cliHelperRelativePath)
         let fm = FileManager.default
         guard fm.fileExists(atPath: helperURL.path) else {
             self.cliStatus = L("cli_not_found")
             return
         }
 
-        let destinations = [
-            "/usr/local/bin/codexbar",
-            "/opt/homebrew/bin/codexbar",
-        ]
+        let destinations = Self.cliInstallDestinations
 
         var installed: [String] = []
         var conflicts: [String] = []

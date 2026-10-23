@@ -21,8 +21,8 @@ public enum ClaudeOAuthKeychainPromptMode: String, Sendable, Codable, CaseIterab
 }
 
 public enum ClaudeOAuthKeychainPromptPreference {
-    static let releaseApplicationDefaultsDomain = "com.steipete.codexbar"
-    static let debugApplicationDefaultsDomain = "com.steipete.codexbar.debug"
+    static let releaseApplicationDefaultsDomain = ProductIdentity.releaseBundleIdentifier
+    static let debugApplicationDefaultsDomain = ProductIdentity.debugBundleIdentifier
     private static let userDefaultsKey = "claudeOAuthKeychainPromptMode"
 
     static var applicationDefaultsDomain: String {

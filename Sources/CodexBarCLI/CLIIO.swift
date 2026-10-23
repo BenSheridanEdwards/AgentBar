@@ -1,3 +1,4 @@
+import CodexBarCore
 #if canImport(Darwin)
 import Darwin
 #elseif canImport(Glibc)
@@ -34,9 +35,9 @@ extension CodexBarCLI {
 
     static func printVersion() -> Never {
         if let version = currentVersion() {
-            print("CodexBar \(version)")
+            print("\(ProductIdentity.displayName) \(version)")
         } else {
-            print("CodexBar")
+            print(ProductIdentity.displayName)
         }
         Self.platformExit(0)
     }
@@ -173,7 +174,7 @@ extension CodexBarCLI {
     static func normalizedBundleVersion(_ raw: String?) -> String? {
         guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
               !trimmed.isEmpty,
-              trimmed != "CodexBar"
+              !["CodexBar", ProductIdentity.displayName, ProductIdentity.executableName].contains(trimmed)
         else { return nil }
         return trimmed
     }

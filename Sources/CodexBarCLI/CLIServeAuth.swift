@@ -1,3 +1,4 @@
+import CodexBarCore
 import Crypto
 import Foundation
 
@@ -111,7 +112,8 @@ enum CLIServeStartupError: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case let .missingDashboardToken(host):
-            "--dashboard-token (or CODEXBAR_DASHBOARD_TOKEN) is required for non-loopback --host '\(host)'."
+            "--dashboard-token (or \(ProductIdentity.serveTokenEnvironmentKey)) "
+                + "is required for non-loopback --host '\(host)'."
         case let .plainHTTPNotAccepted(host):
             "Refusing to serve the dashboard token over cleartext HTTP on non-loopback --host '\(host)'. "
                 + "Pass --allow-plain-http to accept that the bearer token crosses the network "

@@ -19,7 +19,7 @@ public enum PoeProviderDescriptor {
         apiKeyField: .init(
             id: "poe-api-key",
             title: "API key",
-            subtitle: "Stored in ~/.codexbar/config.json. Get your key from poe.com/api/keys.",
+            subtitle: "Stored in ~/.config/agentbar/config.json. Get your key from poe.com/api/keys.",
             placeholder: nil),
         showsAPIDetail: true,
         availability: .configuredKey)

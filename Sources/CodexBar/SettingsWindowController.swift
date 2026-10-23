@@ -3,7 +3,7 @@ import CodexBarCore
 import SwiftUI
 
 enum SettingsWindowIdentity {
-    static let identifier = "com.steipete.codexbar.settings"
+    static let identifier = ProductIdentity.label("settings")
     static let frameAutosaveName = "CodexBar.SettingsWindow"
 }
 

@@ -52,7 +52,7 @@ struct CodexBarApp: App {
         let storedLevel = CodexBarLog.parseLevel(UserDefaults.standard.string(forKey: "debugLogLevel")) ?? .verbose
         let level = CodexBarLog.parseLevel(env["CODEXBAR_LOG_LEVEL"]) ?? storedLevel
         CodexBarLog.bootstrapIfNeeded(.init(
-            destination: .oslog(subsystem: "com.steipete.codexbar"),
+            destination: .oslog(subsystem: ProductIdentity.logSubsystem),
             level: level,
             json: false))
 
@@ -354,6 +354,7 @@ private func makeUpdaterController() -> UpdaterProviding {
         savedAutoUpdate: (UserDefaults.standard.object(forKey: "autoUpdateEnabled") as? Bool) ?? true)
 }
 #else
+@MainActor
 private func makeUpdaterController() -> UpdaterProviding {
     DisabledUpdaterController()
 }

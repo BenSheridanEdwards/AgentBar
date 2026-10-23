@@ -1,10 +1,11 @@
 import AppKit
+import CodexBarCore
 import Foundation
 import SwiftUI
 
 enum CodexWorkspacesWindowIdentity {
     static let menuItem = "codexWorkspaces"
-    static let window = "com.steipete.codexbar.workspaces"
+    static let window = ProductIdentity.label("workspaces")
 }
 
 @MainActor

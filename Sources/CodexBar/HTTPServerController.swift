@@ -1,3 +1,4 @@
+import CodexBarCore
 import Foundation
 import Observation
 
@@ -18,7 +19,7 @@ final class HTTPServerController {
     init(
         configURL: URL,
         helperURL: URL = Bundle.main.bundleURL
-            .appendingPathComponent("Contents/Helpers/CodexBarCLI"))
+            .appendingPathComponent(ProductIdentity.cliHelperRelativePath))
     {
         self.configURL = configURL
         self.helperURL = helperURL
@@ -92,7 +93,7 @@ final class HTTPServerController {
         process.executableURL = self.helperURL
         process.arguments = self.configuration.arguments
         var environment = ProcessInfo.processInfo.environment
-        environment["CODEXBAR_DASHBOARD_TOKEN"] = self.configuration.token
+        environment[ProductIdentity.serveTokenEnvironmentKey] = self.configuration.token
         process.environment = environment
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = FileHandle.nullDevice
