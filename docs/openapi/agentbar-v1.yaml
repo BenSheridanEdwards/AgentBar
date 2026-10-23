@@ -1,0 +1,1162 @@
+openapi: 3.1.0
+info:
+  title: Agent Bar API
+  version: 1.0.0-draft.3
+  summary: Per-account usage, floor state, fallback chains, recommendations, agents, leases, and peers for Agent Bar.
+  description: |
+    The Agent Bar API is served by `agentbar serve` on each Mac. Every response is produced by the shared
+    `AgentBarService` (Sources/AgentBarKit), the same service behind the menu bar, the `agentbar` CLI JSON output,
+    and the `agentbar` MCP server. See docs/MULTI_ACCOUNT_ARCHITECTURE.md (Draft 2).
+
+    Rules:
+    - Every route requires `Authorization: Bearer <token>`, including loopback requests and `/health`.
+    - Tokens are scoped: `read`, `agents:write`, `accounts:switch`, `peer`. FLEET holds a `read` token only.
+    - Default bind is the Mac's Tailscale IPv4, port 8765 while Agent Bar runs side by side with upstream CodexBar.
+      At cutover (decided by Ben, 2026-10-23; gated on his approval per Mac) Agent Bar moves to upstream's port 8080
+      through config (`serve.port`). Wildcard and LAN binds are refused on either port.
+    - Switches carry `scope: agent | machine`. When omitted, the provider default from config
+      (`switching.defaultScope`) applies; the provisional Codex default is `agent` (PENDING BEN (c)).
+    - Per-role policy (sub-agent chain order, planner `onExhausted: wait | fallback`) is config. Provisional values are
+      marked in docs/MULTI_ACCOUNT_ARCHITECTURE.md (PENDING BEN (a), (b)).
+    - Versioning: changes inside v1 are additive. Every body carries `schemaVersion: 1`. Clients must ignore unknown
+      fields and treat unknown enum values as "other".
+    - Change feed: ETag / If-None-Match on every GET; `?since=` cursors on agents and leases; optional SSE at
+      `/api/v1/events`. Webhooks are not part of v1.
+  license:
+    name: Proprietary. All rights reserved.
+    identifier: LicenseRef-AgentBar-Proprietary
+servers:
+  - url: http://{tailscaleIP}:8765
+    description: Agent Bar on one Mac, bound to its Tailscale IPv4
+    variables:
+      tailscaleIP:
+        default: 100.64.0.1
+        description: The Mac's Tailscale IPv4 (100.64.0.0/10)
+  - url: http://{tailscaleIP}:8080
+    description: Agent Bar on one Mac after cutover (upstream's port, set by `serve.port`), bound to its Tailscale IPv4
+    variables:
+      tailscaleIP:
+        default: 100.64.0.1
+        description: The Mac's Tailscale IPv4 (100.64.0.0/10)
+security:
+  - bearerAuth: [read]
+tags:
+  - name: accounts
+  - name: agents
+  - name: leases
+  - name: peers
+  - name: events
+paths:
+  /api/v1/accounts:
+    get:
+      tags: [accounts]
+      operationId: listAccounts
+      summary: Lean account inventory on this Mac
+      security:
+        - bearerAuth: [read]
+      parameters:
+        - $ref: '#/components/parameters/Provider'
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: Accounts
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccountsDocument' }
+              example:
+                schemaVersion: 1
+                machine: mini
+                revision: 4182
+                accounts:
+                  - accountKey: codex-1
+                    accountId: codex-managed:6F0C2A1E-0000-4000-8000-000000000001
+                    provider: codex
+                    label: Codex 1
+                    isActive: true
+                    credentialState: ok
+                    canSwitchTo: true
+        '304': { $ref: '#/components/responses/NotModified' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/v1/usage:
+    get:
+      tags: [accounts]
+      operationId: getUsage
+      summary: Every account with windows, floor state, preference rank, and claims
+      security:
+        - bearerAuth: [read]
+      parameters:
+        - $ref: '#/components/parameters/Role'
+        - $ref: '#/components/parameters/Agent'
+        - $ref: '#/components/parameters/Provider'
+        - name: include
+          in: query
+          description: Comma-separated extras, the same as the MCP `get_usage` `include` argument
+          style: form
+          explode: false
+          schema:
+            type: array
+            items: { type: string, enum: [agents, chains, peers, leases] }
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: Usage document
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UsageDocument' }
+              example:
+                schemaVersion: 1
+                generatedAt: '2026-10-23T14:02:11Z'
+                machine: mini
+                revision: 4182
+                role: executor
+                roleDefaulted: false
+                policy: { switchFloorPercent: 25, hysteresisPercent: 5, maxUsageAgeSeconds: 600, maxClaimsPerAccount: 2 }
+                accounts:
+                  - accountKey: codex-1
+                    accountId: codex-managed:6F0C2A1E-0000-4000-8000-000000000001
+                    provider: codex
+                    label: Codex 1
+                    tier: codex
+                    isActive: true
+                    canSwitchTo: true
+                    credentialState: ok
+                    windows:
+                      session: { remainingPercent: 22, resetsAt: '2026-10-23T16:40:00Z', windowMinutes: 300 }
+                      weekly: { remainingPercent: 61, resetsAt: '2026-10-27T09:00:00Z', windowMinutes: 10080 }
+                    bindingWindow: session
+                    remainingPercentBinding: 22
+                    floorPercent: 25
+                    atOrBelowFloor: true
+                    exhausted: false
+                    eligibleAt: '2026-10-23T16:40:00Z'
+                    preferenceRank: 1
+                    allowedNow: false
+                    reason: at-floor
+                    unrestricted: false
+                    requiresApproval: false
+                    claims: 1
+                    inUseBy: [mini/exec-auth-refactor]
+                    dataConfidence: exact
+                    measuredAt: '2026-10-23T14:01:30Z'
+                    measuredBy: mini
+                    usageFresh: true
+                    error: null
+                  - accountKey: opencodego
+                    accountId: opencodego-ambient:default
+                    provider: opencodego
+                    label: OpenCode Go
+                    tier: opencodego
+                    isActive: true
+                    canSwitchTo: true
+                    credentialState: ok
+                    windows:
+                      session: { remainingPercent: 91, resetsAt: '2026-10-23T15:30:00Z', windowMinutes: 300 }
+                      weekly: { remainingPercent: 70, resetsAt: '2026-10-26T00:00:00Z', windowMinutes: 10080 }
+                      monthly: { remainingPercent: 88, resetsAt: '2026-11-05T00:00:00Z', windowMinutes: null }
+                    bindingWindow: weekly
+                    remainingPercentBinding: 70
+                    floorPercent: null
+                    atOrBelowFloor: false
+                    exhausted: false
+                    eligibleAt: null
+                    preferenceRank: 4
+                    allowedNow: true
+                    reason: null
+                    unrestricted: true
+                    requiresApproval: false
+                    claims: 0
+                    inUseBy: []
+                    dataConfidence: exact
+                    measuredAt: '2026-10-23T14:01:45Z'
+                    measuredBy: mini
+                    usageFresh: true
+                    error: null
+        '304': { $ref: '#/components/responses/NotModified' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/v1/chain:
+    get:
+      tags: [accounts]
+      operationId: getChain
+      summary: Fallback chain for one role, or every role when `role` is omitted
+      security:
+        - bearerAuth: [read]
+      parameters:
+        - $ref: '#/components/parameters/Role'
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: Chain document
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChainDocument' }
+              example:
+                schemaVersion: 1
+                machine: mini
+                role: executor
+                fallbackChain:
+                  - { rank: 1, accountKey: codex-1, provider: codex, tier: codex, allowedNow: false, remainingPercentBinding: 22 }
+                  - { rank: 2, accountKey: codex-2, provider: codex, tier: codex, allowedNow: true, remainingPercentBinding: 40 }
+                  - { rank: 3, accountKey: grok-1, provider: grok, tier: grok, allowedNow: true, remainingPercentBinding: 80 }
+                  - { rank: 4, accountKey: opencodego, provider: opencodego, tier: opencodego, allowedNow: true, remainingPercentBinding: 70 }
+        '304': { $ref: '#/components/responses/NotModified' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/v1/recommend:
+    get:
+      tags: [accounts]
+      operationId: recommendAccount
+      summary: Next account for a role
+      description: |
+        Read-only. With `agent`, the recommendation is computed for that agent's current account. It counts as that
+        agent's heartbeat only when the token also holds `agents:write`; a `read`-only token (FLEET) never changes the
+        registry, leases, or any account.
+      security:
+        - bearerAuth: [read]
+      parameters:
+        - $ref: '#/components/parameters/Role'
+        - $ref: '#/components/parameters/Agent'
+        - name: current
+          in: query
+          description: accountKey the caller is on
+          schema: { $ref: '#/components/schemas/AccountKey' }
+      responses:
+        '200':
+          description: Recommendation
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RecommendationDocument' }
+              examples:
+                executor:
+                  summary: Executor at the floor moves to the next Codex account
+                  value:
+                    schemaVersion: 1
+                    machine: mini
+                    role: executor
+                    roleDefaulted: false
+                    recommendedNext:
+                      action: switch-account
+                      provider: codex
+                      accountKey: codex-2
+                      preferenceRank: 2
+                      urgency: now
+                      reason: current-at-floor
+                      detail: Codex 1 session is at 22% (floor 25%). Codex 2 has 40% on its binding weekly window.
+                      waitUntil: null
+                      handoffRequired: false
+                plannerWait:
+                  summary: 'Both Claude accounts at the floor, roles.planner.onExhausted = wait'
+                  value:
+                    schemaVersion: 1
+                    machine: mini
+                    role: planner
+                    roleDefaulted: false
+                    recommendedNext:
+                      action: wait
+                      provider: claude
+                      accountKey: claude-1
+                      preferenceRank: 1
+                      urgency: now
+                      reason: planner-wait
+                      detail: Wait until 16:40 (Claude 1 session resets)
+                      waitUntil: '2026-10-23T16:40:00Z'
+                      handoffRequired: false
+                plannerFallback:
+                  summary: 'Both Claude accounts at the floor, roles.planner.onExhausted = fallback (provisional default)'
+                  value:
+                    schemaVersion: 1
+                    machine: mini
+                    role: planner
+                    roleDefaulted: false
+                    recommendedNext:
+                      action: switch-provider
+                      provider: codex
+                      accountKey: codex-2
+                      preferenceRank: 4
+                      urgency: now
+                      reason: planner-fallback
+                      detail: Claude is at the floor until 16:40; plan on Codex 2
+                      waitUntil: '2026-10-23T16:40:00Z'
+                      handoffRequired: true
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/v1/accounts/switch:
+    post:
+      tags: [accounts]
+      operationId: switchAccount
+      summary: Plan (dry run, `read`) or apply (`accounts:switch`) a switch on this Mac
+      description: |
+        `apply: false` (default) needs `read` and has no side effects (no lease, no heartbeat, no registry or account
+        change; an audit line only with `audit.logDryRuns` and only for callers that also hold `agents:write`, never for
+        a `read`-only token). `apply: true` needs `accounts:switch` and claims a lease on the target. FLEET holds only
+        `read`, so it can plan but never apply a switch.
+
+        `scope` chooses what a same-provider switch changes: `agent` (the agent's next process gets its own
+        `CODEX_HOME`, returned in `env`) or `machine` (the Mac's active account, e.g. Codex promote into `~/.codex`,
+        `cswap --switch-to`). When omitted, `switching.defaultScope.<provider>` applies (provisional: codex `agent`,
+        claude `machine`). A provider change is a handoff (`handoffRequired: true`, no credential change, reported as
+        `scope: agent`). An unsupported scope is refused with `refusal.code: scope-unsupported`.
+      security:
+        - bearerAuth: ['accounts:switch']
+        - bearerAuth: [read]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SwitchRequest' }
+            examples:
+              defaultScope:
+                summary: Scope from switching.defaultScope
+                value: { agentId: exec-auth-refactor, target: recommended, apply: true }
+              machineScope:
+                summary: Explicit machine-wide switch
+                value: { agentId: exec-auth-refactor, target: codex-2, scope: machine, apply: true }
+      responses:
+        '200':
+          description: Switch planned or applied
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SwitchResult' }
+              example:
+                schemaVersion: 1
+                applied: true
+                scope: agent
+                scopeSource: default
+                provider: codex
+                from: codex-1
+                to: codex-2
+                env:
+                  CODEX_HOME: /Users/chief/Library/Application Support/Agent Bar/managed-codex-homes/6F0C2A1E-0000-4000-8000-000000000002
+                  unset: [OPENAI_API_KEY]
+                lease: { leaseId: lse_7Q2M4K, expiresAt: '2026-10-23T14:12:00Z' }
+                policy: { targetRemainingBinding: 40, floorPercent: 25, allowed: true }
+                handoffRequired: false
+                warnings: []
+                refusal: null
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422':
+          description: Refused by policy (floor, unknown usage, credential state, unsupported scope)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SwitchResult' }
+  /api/v1/agents:
+    get:
+      tags: [agents]
+      operationId: listAgents
+      summary: Registered agents on this Mac plus read-only replicas from peers
+      security:
+        - bearerAuth: [read]
+      parameters:
+        - name: includeStale
+          in: query
+          schema: { type: boolean, default: false }
+        - $ref: '#/components/parameters/Since'
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: Agents
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentsDocument' }
+              example:
+                schemaVersion: 1
+                machine: mini
+                revision: 4182
+                cursor: c_4182
+                removed: []
+                agents:
+                  - id: exec-auth-refactor
+                    avatar: https://avatars.githubusercontent.com/u/9919?s=64
+                    name: Auth refactor
+                    origin: Claude Code
+                    machine: mini
+                    role: executor
+                    currentTask: Split CLIServeAuth into scoped token checks
+                    planner: { model: claude-opus, provider: claude }
+                    executor: { model: gpt-5-codex, provider: codex }
+                    current: { provider: codex, accountKey: codex-2, accountId: 'codex-managed:6F0C2A1E-0000-4000-8000-000000000002' }
+                    tier: codex
+                    plannerTier: claude
+                    preferenceRank: 2
+                    registeredAt: '2026-10-23T13:40:02Z'
+                    lastHeartbeat: '2026-10-23T14:01:55Z'
+                    expiresAt: '2026-10-23T14:11:55Z'
+                    stale: false
+                    handoffFrom: null
+        '304': { $ref: '#/components/responses/NotModified' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '410': { $ref: '#/components/responses/CursorExpired' }
+  /api/v1/agents/register:
+    post:
+      tags: [agents]
+      operationId: registerAgent
+      summary: Register an agent on this Mac
+      security:
+        - bearerAuth: ['agents:write']
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegisterAgentRequest' }
+            example:
+              id: grok-reviewer-1
+              name: Grok reviewer
+              origin: GrokBot
+              role: executor
+              currentTask: Review PR 12
+              executor: { model: grok-code, provider: grok }
+      responses:
+        '200':
+          description: Stored record
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Agent' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/v1/agents/heartbeat:
+    post:
+      tags: [agents]
+      operationId: heartbeat
+      summary: Renew an agent's TTL and lease; update task and current account
+      security:
+        - bearerAuth: ['agents:write']
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/HeartbeatRequest' }
+            example: { agentId: exec-auth-refactor, currentTask: Running focused tests }
+      responses:
+        '200':
+          description: Heartbeat accepted
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HeartbeatResult' }
+              example: { schemaVersion: 1, ok: true, expiresAt: '2026-10-23T14:12:00Z', tier: codex, preferenceRank: 2, shouldSwitch: false, leaseConflict: false }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: Unknown agent; re-register
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { schemaVersion: 1, error: unknown-agent }
+  /api/v1/leases:
+    get:
+      tags: [leases]
+      operationId: listLeases
+      summary: Live leases from this Mac and peers
+      security:
+        - bearerAuth: [read]
+      parameters:
+        - $ref: '#/components/parameters/Since'
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: Leases
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LeasesDocument' }
+        '304': { $ref: '#/components/responses/NotModified' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '410': { $ref: '#/components/responses/CursorExpired' }
+    post:
+      tags: [leases]
+      operationId: claimLease
+      summary: Claim (or renew) a lease on an account for an agent on this Mac
+      security:
+        - bearerAuth: ['accounts:switch']
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LeaseRequest' }
+            example: { agentId: exec-auth-refactor, accountKey: codex-2 }
+      responses:
+        '200':
+          description: Lease granted
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Lease' }
+              example: { leaseId: lse_7Q2M4K, accountKey: codex-2, machine: mini, agentId: exec-auth-refactor, kind: claim, scope: agent, claimedAt: '2026-10-23T14:02:00Z', expiresAt: '2026-10-23T14:12:00Z' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/peers:
+    get:
+      tags: [peers]
+      operationId: listPeers
+      summary: Peer Macs and their sync state
+      security:
+        - bearerAuth: [read]
+      responses:
+        '200':
+          description: Peers
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PeersDocument' }
+              example:
+                schemaVersion: 1
+                machine: mini
+                peers:
+                  - machine: studio
+                    baseURL: http://100.101.102.103:8765
+                    state: online
+                    lastSeenAt: '2026-10-23T14:01:58Z'
+                    agents: 3
+                    leases: 2
+                    fingerprintMismatches: []
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/v1/peer/state:
+    get:
+      tags: [peers]
+      operationId: getPeerState
+      summary: This Mac's own agents, leases, and usage snapshots, for the paired peer only
+      description: |
+        Requires the `peer` scope and a source IP equal to the configured peer's Tailscale IP. The pulling Mac
+        generates its own `peer` token and this Mac stores only its SHA-256 digest, so no token is copied between Macs.
+      security:
+        - bearerAuth: [peer]
+      parameters:
+        - $ref: '#/components/parameters/Since'
+      responses:
+        '200':
+          description: Peer state
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PeerState' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '410': { $ref: '#/components/responses/CursorExpired' }
+  /api/v1/events:
+    get:
+      tags: [events]
+      operationId: streamEvents
+      summary: Optional server-sent events; refetch the named resource on each event
+      security:
+        - bearerAuth: [read]
+      responses:
+        '200':
+          description: 'SSE stream. Event names: usage, agents, leases, peers, policy. Data: {"revision": n, "changed": [...]}. Comment heartbeat every 15 s.'
+          content:
+            text/event-stream:
+              schema: { type: string }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /health:
+    get:
+      tags: [peers]
+      operationId: health
+      summary: Liveness. Authenticated like every other route.
+      security:
+        - bearerAuth: [read]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  version: { type: string }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: |
+        Scoped API token (at least 32 random bytes) sent only in the Authorization header. Scopes: `read`,
+        `agents:write`, `accounts:switch`, `peer`. The server stores only SHA-256 digests. Required on every route,
+        including loopback.
+  headers:
+    ETag:
+      description: Per-machine revision plus query hash
+      schema: { type: string }
+  parameters:
+    Role:
+      name: role
+      in: query
+      schema: { $ref: '#/components/schemas/Role' }
+    Agent:
+      name: agent
+      in: query
+      description: Agent id on this Mac
+      schema: { type: string }
+    Provider:
+      name: provider
+      in: query
+      schema: { $ref: '#/components/schemas/Provider' }
+    Since:
+      name: since
+      in: query
+      description: Cursor from a previous response; returns only changes since then
+      schema: { type: string }
+    IfNoneMatch:
+      name: If-None-Match
+      in: header
+      schema: { type: string }
+  responses:
+    NotModified:
+      description: Unchanged since the given ETag
+    Unauthorized:
+      description: Missing or invalid bearer token
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { schemaVersion: 1, error: unauthorized }
+    Forbidden:
+      description: Token lacks the required scope, or the operation is disabled
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { schemaVersion: 1, error: insufficient-scope, requiredScope: 'accounts:switch' }
+    BadRequest:
+      description: Invalid body or parameters
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Conflict:
+      description: Lock busy, account in use, or lease cap reached
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { schemaVersion: 1, error: lease-cap, retryAfter: '2026-10-23T14:12:00Z' }
+    CursorExpired:
+      description: The cursor is too old; refetch without `since`
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { schemaVersion: 1, error: cursor-expired }
+  schemas:
+    SchemaVersion:
+      type: integer
+      const: 1
+    Provider:
+      type: string
+      enum: [claude, codex, grok, opencodego]
+    Role:
+      type: string
+      enum: [planner, reviewer, executor, subagent]
+    Tier:
+      type: string
+      description: Fallback tier. Derived from the executor slot's provider for agents.
+      enum: [codex, grok, opencodego, claude, off-chain]
+    AccountKey:
+      type: string
+      pattern: '^[a-z0-9][a-z0-9-]{0,31}$'
+      description: Cross-machine account name, configured identically on both Macs
+    MachineId:
+      type: string
+      pattern: '^[a-z0-9][a-z0-9-]{0,31}$'
+    WindowKind:
+      type: string
+      enum: [session, weekly, monthly, credits]
+    Window:
+      type: object
+      required: [remainingPercent]
+      properties:
+        remainingPercent: { type: [number, 'null'], minimum: 0, maximum: 100 }
+        resetsAt: { type: [string, 'null'], format: date-time }
+        windowMinutes: { type: [integer, 'null'] }
+    Policy:
+      type: object
+      properties:
+        switchFloorPercent: { type: number }
+        hysteresisPercent: { type: number }
+        maxUsageAgeSeconds: { type: integer }
+        maxClaimsPerAccount: { type: integer }
+        roles:
+          type: object
+          description: Per-role settings from `accountPolicy.roles`, keyed by role. Chains are in ChainDocument.
+          propertyNames: { $ref: '#/components/schemas/Role' }
+          additionalProperties: { $ref: '#/components/schemas/RolePolicy' }
+        switching:
+          type: object
+          properties:
+            defaultScope:
+              type: object
+              description: |
+                Scope used when a switch request omits `scope`, keyed by provider. Provisional: codex `agent`
+                (PENDING BEN (c)), claude `machine`, grok `agent`.
+              propertyNames: { $ref: '#/components/schemas/Provider' }
+              additionalProperties: { $ref: '#/components/schemas/SwitchScope' }
+    RolePolicy:
+      type: object
+      properties:
+        onExhausted:
+          type: string
+          enum: [wait, fallback]
+          description: |
+            What happens when no account in the role's chain is eligible. `wait` returns `action: wait` with
+            `waitUntil` set to the earliest reset; `fallback` continues along `fallbackChain`. Planner/reviewer
+            provisional default `fallback` (PENDING BEN (b)).
+        fallbackChain:
+          description: As in config, a role name whose chain is used (e.g. executor), inline chain links, or null (none)
+          oneOf:
+            - { $ref: '#/components/schemas/Role' }
+            - { type: array, items: { type: object } }
+            - { type: 'null' }
+        maxWaitMinutes:
+          type: [integer, 'null']
+          minimum: 1
+          description: With `wait`, fall back instead when the earliest reset is further away than this
+    SwitchScope:
+      type: string
+      enum: [agent, machine]
+      description: |
+        `agent`: the requesting agent's next process gets its own credential home (`CODEX_HOME`). `machine`: the Mac's
+        active account changes (Codex promote into ~/.codex, cswap --switch-to). The machine-wide active account
+        always exists; the menu bar always uses `machine`.
+    AccountSummary:
+      type: object
+      required: [accountKey, accountId, provider, label, isActive, credentialState, canSwitchTo]
+      properties:
+        accountKey: { oneOf: [{ $ref: '#/components/schemas/AccountKey' }, { type: 'null' }] }
+        accountId: { type: string, description: Machine-local opaque id }
+        provider: { $ref: '#/components/schemas/Provider' }
+        label: { type: string }
+        isActive: { type: boolean }
+        credentialState: { type: string, enum: [ok, expired, needsReauth, unknown] }
+        canSwitchTo: { type: boolean }
+    AccountsDocument:
+      type: object
+      required: [schemaVersion, machine, accounts]
+      properties:
+        schemaVersion: { $ref: '#/components/schemas/SchemaVersion' }
+        machine: { $ref: '#/components/schemas/MachineId' }
+        revision: { type: integer }
+        accounts:
+          type: array
+          items: { $ref: '#/components/schemas/AccountSummary' }
+    AccountUsage:
+      allOf:
+        - $ref: '#/components/schemas/AccountSummary'
+        - type: object
+          required: [tier, windows, floorPercent, atOrBelowFloor, exhausted, preferenceRank, allowedNow, unrestricted, requiresApproval, claims]
+          properties:
+            tier: { $ref: '#/components/schemas/Tier' }
+            windows:
+              type: object
+              propertyNames: { $ref: '#/components/schemas/WindowKind' }
+              additionalProperties: { $ref: '#/components/schemas/Window' }
+            bindingWindow:
+              oneOf: [{ $ref: '#/components/schemas/WindowKind' }, { type: 'null' }]
+            remainingPercentBinding: { type: [number, 'null'] }
+            floorPercent: { type: [number, 'null'], description: null means no floor (OpenCode Go by default) }
+            atOrBelowFloor: { type: boolean }
+            exhausted: { type: boolean }
+            eligibleAt: { type: [string, 'null'], format: date-time }
+            preferenceRank: { type: [integer, 'null'], minimum: 1 }
+            allowedNow: { type: boolean }
+            reason:
+              type: [string, 'null']
+              description: 'Why allowedNow is false: at-floor, usage-unknown, claimed, credential, exhausted, hysteresis'
+            unrestricted: { type: boolean }
+            requiresApproval: { type: boolean }
+            claims: { type: integer, minimum: 0 }
+            inUseBy:
+              type: array
+              items: { type: string, description: machine/agentId }
+            dataConfidence: { type: [string, 'null'] }
+            measuredAt: { type: [string, 'null'], format: date-time }
+            measuredBy: { oneOf: [{ $ref: '#/components/schemas/MachineId' }, { type: 'null' }] }
+            usageFresh: { type: boolean }
+            error: { type: [string, 'null'] }
+    UsageDocument:
+      type: object
+      required: [schemaVersion, generatedAt, machine, role, accounts]
+      properties:
+        schemaVersion: { $ref: '#/components/schemas/SchemaVersion' }
+        generatedAt: { type: string, format: date-time }
+        machine: { $ref: '#/components/schemas/MachineId' }
+        revision: { type: integer }
+        role: { $ref: '#/components/schemas/Role' }
+        roleDefaulted: { type: boolean }
+        policy: { $ref: '#/components/schemas/Policy' }
+        policyHash: { type: string }
+        accounts:
+          type: array
+          items: { $ref: '#/components/schemas/AccountUsage' }
+        agents:
+          type: array
+          description: Present only with `include=agents`
+          items: { $ref: '#/components/schemas/Agent' }
+        fallbackChains:
+          type: object
+          description: Present only with `include=chains`; keyed by role
+          propertyNames: { $ref: '#/components/schemas/Role' }
+          additionalProperties:
+            type: array
+            items: { $ref: '#/components/schemas/ChainEntry' }
+        peers:
+          type: array
+          description: Present only with `include=peers`
+          items: { $ref: '#/components/schemas/Peer' }
+        leases:
+          type: array
+          description: Present only with `include=leases`
+          items: { $ref: '#/components/schemas/Lease' }
+    ChainEntry:
+      type: object
+      required: [rank, accountKey, provider, tier]
+      properties:
+        rank: { type: integer, minimum: 1 }
+        accountKey: { $ref: '#/components/schemas/AccountKey' }
+        provider: { $ref: '#/components/schemas/Provider' }
+        tier: { $ref: '#/components/schemas/Tier' }
+        allowedNow: { type: boolean }
+        remainingPercentBinding: { type: [number, 'null'] }
+    ChainDocument:
+      type: object
+      required: [schemaVersion, machine]
+      properties:
+        schemaVersion: { $ref: '#/components/schemas/SchemaVersion' }
+        machine: { $ref: '#/components/schemas/MachineId' }
+        role: { $ref: '#/components/schemas/Role' }
+        fallbackChain:
+          type: array
+          items: { $ref: '#/components/schemas/ChainEntry' }
+        fallbackChains:
+          type: object
+          description: Present when `role` is omitted; keyed by role
+          propertyNames: { $ref: '#/components/schemas/Role' }
+          additionalProperties:
+            type: array
+            items: { $ref: '#/components/schemas/ChainEntry' }
+    Recommendation:
+      type: object
+      required: [action]
+      properties:
+        action: { type: string, enum: [stay, switch-account, switch-provider, wait] }
+        provider: { oneOf: [{ $ref: '#/components/schemas/Provider' }, { type: 'null' }] }
+        accountKey: { oneOf: [{ $ref: '#/components/schemas/AccountKey' }, { type: 'null' }] }
+        preferenceRank: { type: [integer, 'null'] }
+        urgency: { type: string, enum: [none, now, atNextBoundary] }
+        reason:
+          type: string
+          description: 'Machine-readable code, e.g. current-at-floor, chain-preferred, all-exhausted, planner-wait, planner-fallback (and <role>-wait / <role>-fallback for other roles)'
+        detail: { type: string }
+        waitUntil:
+          type: [string, 'null']
+          format: date-time
+          description: |
+            With `action: wait`, when the role should act again (earliest reset in its chain; `accountKey` is the
+            account that frees first). With a `<role>-fallback` reason, informational: when the role's own chain is
+            eligible again.
+        handoffRequired: { type: boolean }
+    RecommendationDocument:
+      type: object
+      required: [schemaVersion, machine, role, recommendedNext]
+      properties:
+        schemaVersion: { $ref: '#/components/schemas/SchemaVersion' }
+        machine: { $ref: '#/components/schemas/MachineId' }
+        role: { $ref: '#/components/schemas/Role' }
+        roleDefaulted: { type: boolean }
+        recommendedNext: { $ref: '#/components/schemas/Recommendation' }
+        fallbackChain:
+          type: array
+          items: { $ref: '#/components/schemas/ChainEntry' }
+    ModelSlot:
+      type: [object, 'null']
+      additionalProperties: false
+      required: [model, provider]
+      properties:
+        model: { type: string, minLength: 1, maxLength: 64 }
+        provider: { $ref: '#/components/schemas/Provider' }
+    Avatar:
+      type: [string, 'null']
+      maxLength: 43800
+      description: https URL (max 2048 chars, no userinfo) or data:image/(png|jpeg|webp);base64 URI, max 32 KiB decoded. SVG is rejected. Checked by magic bytes and re-encoded to a 64x64 PNG.
+      anyOf:
+        - { type: 'null' }
+        - { type: string, pattern: '^https://[^\s@/]+(/[^\s]*)?$', maxLength: 2048 }
+        - { type: string, pattern: '^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$' }
+    CurrentAccount:
+      type: [object, 'null']
+      additionalProperties: false
+      required: [provider]
+      properties:
+        provider: { $ref: '#/components/schemas/Provider' }
+        accountKey: { oneOf: [{ $ref: '#/components/schemas/AccountKey' }, { type: 'null' }] }
+        accountId: { type: [string, 'null'], description: Machine-local; omitted in peer replicas }
+    Agent:
+      type: object
+      additionalProperties: false
+      required: [id, name, origin, machine, role, executor, lastHeartbeat, expiresAt]
+      properties:
+        id: { type: string, pattern: '^[a-z0-9][a-z0-9._-]{0,47}$' }
+        avatar: { $ref: '#/components/schemas/Avatar' }
+        name: { type: string, minLength: 1, maxLength: 64 }
+        origin:
+          type: string
+          minLength: 1
+          maxLength: 32
+          description: Free text, shown as a label
+          examples: [GrokBot, Claude Code, Codex, Hermes, T3 Code]
+        machine: { $ref: '#/components/schemas/MachineId' }
+        role: { $ref: '#/components/schemas/Role' }
+        currentTask: { type: [string, 'null'], maxLength: 140 }
+        planner: { $ref: '#/components/schemas/ModelSlot' }
+        executor: { $ref: '#/components/schemas/ModelSlot' }
+        current: { $ref: '#/components/schemas/CurrentAccount' }
+        tier: { allOf: [{ $ref: '#/components/schemas/Tier' }], readOnly: true }
+        plannerTier:
+          oneOf: [{ $ref: '#/components/schemas/Tier' }, { type: 'null' }]
+          readOnly: true
+        preferenceRank: { type: [integer, 'null'], readOnly: true }
+        registeredAt: { type: string, format: date-time, readOnly: true }
+        lastHeartbeat: { type: string, format: date-time, readOnly: true }
+        expiresAt: { type: string, format: date-time, readOnly: true }
+        stale: { type: boolean, readOnly: true }
+        handoffFrom: { type: [string, 'null'] }
+    AgentsDocument:
+      type: object
+      required: [schemaVersion, machine, agents]
+      properties:
+        schemaVersion: { $ref: '#/components/schemas/SchemaVersion' }
+        machine: { $ref: '#/components/schemas/MachineId' }
+        revision: { type: integer }
+        cursor: { type: string }
+        removed:
+          type: array
+          items: { type: string, description: machine/agentId }
+        agents:
+          type: array
+          items: { $ref: '#/components/schemas/Agent' }
+    RegisterAgentRequest:
+      type: object
+      additionalProperties: false
+      required: [name, origin, role, executor]
+      properties:
+        id: { type: string, pattern: '^[a-z0-9][a-z0-9._-]{0,47}$' }
+        avatar: { $ref: '#/components/schemas/Avatar' }
+        name: { type: string, minLength: 1, maxLength: 64 }
+        origin: { type: string, minLength: 1, maxLength: 32 }
+        role: { $ref: '#/components/schemas/Role' }
+        currentTask: { type: [string, 'null'], maxLength: 140 }
+        planner: { $ref: '#/components/schemas/ModelSlot' }
+        executor: { $ref: '#/components/schemas/ModelSlot' }
+        current: { $ref: '#/components/schemas/CurrentAccount' }
+        pid: { type: integer, description: Local only; never replicated }
+        handoffFrom: { type: string }
+    HeartbeatRequest:
+      type: object
+      additionalProperties: false
+      required: [agentId]
+      properties:
+        agentId: { type: string }
+        currentTask: { type: [string, 'null'], maxLength: 140 }
+        current: { $ref: '#/components/schemas/CurrentAccount' }
+        planner: { $ref: '#/components/schemas/ModelSlot' }
+        executor: { $ref: '#/components/schemas/ModelSlot' }
+    HeartbeatResult:
+      type: object
+      required: [schemaVersion, ok, expiresAt]
+      properties:
+        schemaVersion: { $ref: '#/components/schemas/SchemaVersion' }
+        ok: { type: boolean }
+        expiresAt: { type: string, format: date-time }
+        tier: { $ref: '#/components/schemas/Tier' }
+        preferenceRank: { type: [integer, 'null'] }
+        shouldSwitch: { type: boolean }
+        leaseConflict: { type: boolean }
+    SwitchRequest:
+      type: object
+      additionalProperties: false
+      required: [agentId]
+      properties:
+        agentId: { type: string }
+        target: { type: string, description: 'accountKey, or "recommended"' }
+        provider: { $ref: '#/components/schemas/Provider' }
+        role: { $ref: '#/components/schemas/Role' }
+        scope:
+          allOf: [{ $ref: '#/components/schemas/SwitchScope' }]
+          description: Omitted means `switching.defaultScope.<provider>` from config
+        apply: { type: boolean, default: false }
+        overrideFloor: { type: boolean, default: false }
+        reason: { type: string, maxLength: 200 }
+        allowInUse: { type: boolean, default: false }
+    SwitchResult:
+      type: object
+      required: [schemaVersion, applied, scope]
+      properties:
+        schemaVersion: { $ref: '#/components/schemas/SchemaVersion' }
+        applied: { type: boolean }
+        scope: { $ref: '#/components/schemas/SwitchScope' }
+        scopeSource:
+          type: string
+          enum: [request, default]
+          description: Whether `scope` came from the request or from `switching.defaultScope`
+        provider: { $ref: '#/components/schemas/Provider' }
+        from: { type: [string, 'null'] }
+        to: { type: [string, 'null'] }
+        env:
+          type: [object, 'null']
+          description: 'Environment for the agent''s next process (`scope: agent`; null for `scope: machine`). Returned only to the requesting agent.'
+          properties:
+            CODEX_HOME: { type: string }
+            GROK_HOME: { type: string }
+            unset:
+              type: array
+              items: { type: string }
+        lease:
+          type: [object, 'null']
+          properties:
+            leaseId: { type: string }
+            expiresAt: { type: string, format: date-time }
+        policy:
+          type: object
+          properties:
+            targetRemainingBinding: { type: [number, 'null'] }
+            floorPercent: { type: [number, 'null'] }
+            allowed: { type: boolean }
+        handoffRequired: { type: boolean }
+        warnings:
+          type: array
+          items: { type: string }
+        refusal:
+          type: [object, 'null']
+          properties:
+            code: { type: string, description: 'e.g. at-floor, usage-unknown, live-account-in-use, lease-cap, lock-busy, scope-unsupported' }
+            detail: { type: string }
+    GuardResult:
+      type: object
+      description: |
+        Output of the `guard` MCP tool and `agentbar guard --policy --json`. There is no HTTP route; HTTP callers use
+        `/api/v1/recommend`. Defined here so every surface is validated against one schema.
+      required: [schemaVersion, ok, action]
+      properties:
+        schemaVersion: { $ref: '#/components/schemas/SchemaVersion' }
+        ok: { type: boolean }
+        action: { type: string, enum: [stay, switch-account, switch-provider, wait] }
+        urgency: { type: string, enum: [none, now, atNextBoundary] }
+        reason: { type: string, description: Same codes as Recommendation.reason (e.g. planner-wait, planner-fallback) }
+        detail: { type: string, description: 'Human-readable, e.g. "Wait until 16:40 (Claude 1 session resets)"' }
+        current:
+          type: [object, 'null']
+          properties:
+            accountKey: { oneOf: [{ $ref: '#/components/schemas/AccountKey' }, { type: 'null' }] }
+            remainingBinding: { type: [number, 'null'] }
+            floorPercent: { type: [number, 'null'] }
+        target:
+          type: [object, 'null']
+          properties:
+            accountKey: { $ref: '#/components/schemas/AccountKey' }
+            provider: { $ref: '#/components/schemas/Provider' }
+            handoffRequired: { type: boolean }
+        leaseConflict: { type: boolean }
+        waitUntil: { type: [string, 'null'], format: date-time }
+        warnings:
+          type: array
+          description: 'e.g. opencodego-low (at or below warnPercent), opencodego-exhausted'
+          items: { type: string }
+    Lease:
+      type: object
+      required: [leaseId, accountKey, machine, agentId, kind, claimedAt, expiresAt]
+      properties:
+        leaseId: { type: string }
+        accountKey: { $ref: '#/components/schemas/AccountKey' }
+        machine: { $ref: '#/components/schemas/MachineId' }
+        agentId: { type: string }
+        kind: { type: string, enum: [claim] }
+        scope: { $ref: '#/components/schemas/SwitchScope' }
+        claimedAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+    LeaseRequest:
+      type: object
+      additionalProperties: false
+      required: [agentId, accountKey]
+      properties:
+        agentId: { type: string }
+        accountKey: { $ref: '#/components/schemas/AccountKey' }
+        scope:
+          allOf: [{ $ref: '#/components/schemas/SwitchScope' }]
+          description: Omitted means `switching.defaultScope.<provider>` from config
+    LeasesDocument:
+      type: object
+      required: [schemaVersion, machine, leases]
+      properties:
+        schemaVersion: { $ref: '#/components/schemas/SchemaVersion' }
+        machine: { $ref: '#/components/schemas/MachineId' }
+        revision: { type: integer }
+        cursor: { type: string }
+        removed:
+          type: array
+          items: { type: string }
+        leases:
+          type: array
+          items: { $ref: '#/components/schemas/Lease' }
+    Peer:
+      type: object
+      required: [machine, state]
+      properties:
+        machine: { $ref: '#/components/schemas/MachineId' }
+        baseURL: { type: string }
+        state: { type: string, enum: [online, stale, unpaired] }
+        lastSeenAt: { type: [string, 'null'], format: date-time }
+        agents: { type: integer }
+        leases: { type: integer }
+        fingerprintMismatches:
+          type: array
+          items: { $ref: '#/components/schemas/AccountKey' }
+    PeersDocument:
+      type: object
+      required: [schemaVersion, machine, peers]
+      properties:
+        schemaVersion: { $ref: '#/components/schemas/SchemaVersion' }
+        machine: { $ref: '#/components/schemas/MachineId' }
+        peers:
+          type: array
+          items: { $ref: '#/components/schemas/Peer' }
+    UsageSnapshot:
+      type: object
+      required: [accountKey, principalFingerprint, windows, measuredAt]
+      properties:
+        accountKey: { $ref: '#/components/schemas/AccountKey' }
+        principalFingerprint: { type: string, description: 'HMAC-SHA256(peerSecret, provider:principal), hex' }
+        windows:
+          type: object
+          propertyNames: { $ref: '#/components/schemas/WindowKind' }
+          additionalProperties: { $ref: '#/components/schemas/Window' }
+        measuredAt: { type: string, format: date-time }
+    PeerState:
+      type: object
+      required: [schemaVersion, machine, cursor, agents, leases, usage]
+      properties:
+        schemaVersion: { $ref: '#/components/schemas/SchemaVersion' }
+        machine: { $ref: '#/components/schemas/MachineId' }
+        cursor: { type: string }
+        policyHash: { type: string }
+        agents:
+          type: array
+          items: { $ref: '#/components/schemas/Agent' }
+        removedAgents:
+          type: array
+          items: { type: string }
+        leases:
+          type: array
+          items: { $ref: '#/components/schemas/Lease' }
+        usage:
+          type: array
+          items: { $ref: '#/components/schemas/UsageSnapshot' }
+    Error:
+      type: object
+      required: [schemaVersion, error]
+      properties:
+        schemaVersion: { $ref: '#/components/schemas/SchemaVersion' }
+        error: { type: string }
+        detail: { type: string }
+        requiredScope: { type: string }
+        retryAfter: { type: string, format: date-time }
