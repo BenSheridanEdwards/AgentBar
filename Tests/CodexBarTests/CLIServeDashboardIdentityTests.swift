@@ -38,9 +38,8 @@ struct CLIServeDashboardIdentityTests {
             refreshInterval: 60,
             requestTimeout: 5,
             healthVersion: "0.0.0-test",
-            dashboardAuth: CLIServeDashboardAuth(bearer: "fixture-token"),
-            dashboardIdentityMode: .redacted,
-            bindHost: "127.0.0.1")
+            authorizer: makeServeTestAuthorizer(token: "fixture-token"),
+            dashboardIdentityMode: .redacted)
         let response = await CodexBarCLI.handleServeRequest(CLILocalHTTPRequest(
             method: "GET",
             target: "/dashboard/v1/snapshot",

@@ -178,6 +178,18 @@ struct CLIServeRouterTests {
     }
 
     @Test
+    func `every data route declares its API scope and only static assets are public`() {
+        #expect(CLIServeRoute.webUI.apiRoute == nil)
+        #expect(CLIServeRoute.providerIcon(name: "ProviderIcon-claude").apiRoute == nil)
+        #expect(CLIServeRoute.health.apiRoute == .health)
+        #expect(CLIServeRoute.accounts(id: nil).apiRoute == .legacyAccounts)
+        #expect(CLIServeRoute.accounts(id: "x").apiRoute == .legacyAccounts)
+        #expect(CLIServeRoute.usage(provider: nil).apiRoute == .legacyUsage)
+        #expect(CLIServeRoute.cost(provider: nil).apiRoute == .legacyCost)
+        #expect(CLIServeRoute.dashboardSnapshot(provider: nil, detail: nil).apiRoute == .dashboardSnapshot)
+    }
+
+    @Test
     func `rejects non get methods`() {
         do {
             _ = try CLIServeRouter.route(method: "POST", path: "/usage", queryItems: [:])
@@ -1534,6 +1546,8 @@ struct CLIServeRouterTests {
             Self.response(#"{"status":"ok"}"#)
         }
         let task = Task {
+            // Also wake the waiter if the socket cannot start in the test environment.
+            defer { listening.signal() }
             try await server.run {
                 listening.signal()
             }

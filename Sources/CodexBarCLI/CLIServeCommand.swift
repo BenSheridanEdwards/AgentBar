@@ -1,3 +1,4 @@
+import AgentBarKit
 import CodexBarCore
 import Commander
 import Foundation
@@ -5,6 +6,9 @@ import Foundation
 struct ServeOptions: CommanderParsable {
     @Flag(name: .long("all-accounts"), help: "Include all local accounts in dashboard snapshots")
     var allAccounts: Bool = false
+
+    @Flag(name: .long("web-ui"), help: "Enable the static web dashboard and icons (disabled by default)")
+    var webUIEnabled: Bool = false
 
     @Flag(names: [.short("v"), .long("verbose")], help: "Enable verbose logging")
     var verbose: Bool = false
@@ -31,7 +35,7 @@ struct ServeOptions: CommanderParsable {
 
     @Option(
         name: .long("dashboard-token"),
-        help: "Bearer token for /dashboard/v1/snapshot (prefer AGENTBAR_SERVE_TOKEN)")
+        help: "Read token required for every data route (prefer AGENTBAR_SERVE_TOKEN)")
     var dashboardBearer: String?
 
     @Flag(
@@ -54,6 +58,18 @@ enum CLIServeRoute: Equatable {
     case usage(provider: String?)
     case cost(provider: String?)
     case dashboardSnapshot(provider: String?, detail: String?)
+
+    /// Every data route must declare its authorization scope before a handler can run.
+    var apiRoute: APIRoute? {
+        switch self {
+        case .webUI, .providerIcon: nil
+        case .health: .health
+        case .accounts: .legacyAccounts
+        case .usage: .legacyUsage
+        case .cost: .legacyCost
+        case .dashboardSnapshot: .dashboardSnapshot
+        }
+    }
 }
 
 enum CLIServeRouteError: Error, Equatable {
@@ -133,18 +149,14 @@ struct ServeRuntime {
     let refreshInterval: TimeInterval
     let requestTimeout: TimeInterval
     let healthVersion: String?
-    let dashboardAuth: CLIServeDashboardAuth
+    let authorizer: APIAuthorizer
+    let webUIEnabled: Bool
     /// Identity detail for dashboard snapshots. `nil` means no `--identity` startup
     /// option was given: expanded snapshots are private, while ordinary snapshots
     /// follow the app's "Hide personal information" setting. An explicit `--identity redacted` hides email local
     /// parts from authorized dashboard clients and ignores the app setting.
     let dashboardIdentityMode: DashboardIdentityMode?
     let dashboardAllAccounts: Bool
-    /// True for non-loopback binds: every data route (`/accounts`, `/usage`, `/cost`,
-    /// `/dashboard/v1/snapshot`) then requires the bearer token, so account data
-    /// is never exposed to the network unauthenticated. `/` and `/health` stay open.
-    /// Resolved once at startup from the bind host.
-    let dataRoutesRequireAuth: Bool
 
     init(
         configStore: CodexBarConfigStore,
@@ -154,10 +166,10 @@ struct ServeRuntime {
         refreshInterval: TimeInterval,
         requestTimeout: TimeInterval,
         healthVersion: String?,
-        dashboardAuth: CLIServeDashboardAuth,
+        authorizer: APIAuthorizer,
         dashboardIdentityMode: DashboardIdentityMode? = nil,
         dashboardAllAccounts: Bool = false,
-        bindHost: String)
+        webUIEnabled: Bool = false)
     {
         self.configStore = configStore
         self.cache = cache
@@ -166,10 +178,10 @@ struct ServeRuntime {
         self.refreshInterval = refreshInterval
         self.requestTimeout = requestTimeout
         self.healthVersion = healthVersion
-        self.dashboardAuth = dashboardAuth
+        self.authorizer = authorizer
+        self.webUIEnabled = webUIEnabled
         self.dashboardIdentityMode = dashboardIdentityMode
         self.dashboardAllAccounts = dashboardAllAccounts
-        self.dataRoutesRequireAuth = !CLIServeSecurity.isLoopbackHost(bindHost)
     }
 }
 
@@ -638,9 +650,10 @@ extension CodexBarCLI {
         let host = Self.decodeServeHost(from: values)
         let refreshInterval = Self.decodeServeRefreshInterval(from: values)
         let requestTimeout = Self.decodeServeRequestTimeout(from: values)
+        let environment = ProcessInfo.processInfo.environment
         let tokenResolution = Self.resolveDashboardToken(
             from: values,
-            environment: ProcessInfo.processInfo.environment)
+            environment: environment)
 
         guard let port else {
             Self.exit(
@@ -729,10 +742,12 @@ extension CodexBarCLI {
             refreshInterval: refreshInterval,
             requestTimeout: requestTimeout,
             healthVersion: Self.currentVersion(),
-            dashboardAuth: CLIServeDashboardAuth(bearer: dashboardBearer),
+            authorizer: Self.makeServeAuthorizer(
+                bearer: dashboardBearer,
+                name: environment[Self.dashboardTokenEnvironmentVariable] == nil ? "dashboard-token" : "env"),
             dashboardIdentityMode: dashboardIdentityMode,
             dashboardAllAccounts: values.flags.contains("allAccounts"),
-            bindHost: bindHost)
+            webUIEnabled: Self.decodeServeWebUI(from: values))
         let server = CLILocalHTTPServer(
             host: bindHost,
             port: port,
@@ -748,11 +763,11 @@ extension CodexBarCLI {
 
         do {
             try await server.run {
-                Self.writeStderr("CodexBar server listening on http://\(bindHost):\(port)\n")
+                Self.writeStderr("Agent Bar server listening on http://\(bindHost):\(port)\n")
                 if !CLIServeSecurity.isLoopbackHost(bindHost) {
                     Self.writeStderr(
-                        "Warning: plain HTTP on a non-loopback host; the bearer token gating "
-                            + "/usage, /cost, and /dashboard/v1/snapshot crosses the network "
+                        "Warning: plain HTTP on a non-loopback host; the bearer token for "
+                            + "every data route crosses the network "
                             + "in cleartext on every request.\n")
                 }
             }
@@ -812,6 +827,10 @@ extension CodexBarCLI {
         values.flags.contains("allowPlainHTTP")
     }
 
+    static func decodeServeWebUI(from values: ParsedValues) -> Bool {
+        values.flags.contains("webUIEnabled")
+    }
+
     static func decodeServePort(from values: ParsedValues) -> UInt16? {
         let raw = values.options["port"]?.last
         let parsed: Int
@@ -856,13 +875,6 @@ extension CodexBarCLI {
         runtime: ServeRuntime) async -> CLILocalHTTPResponse
     {
         let startedAt = ContinuousClock().now
-        let requestDeadline = Self.serveRequestDeadline(
-            startedAt: startedAt,
-            requestTimeout: runtime.requestTimeout)
-        let providerTimeout = Self.serveProviderTimeout(requestTimeout: runtime.requestTimeout)
-        let providerDeadline = Self.serveProviderDeadline(
-            startedAt: startedAt,
-            requestTimeout: runtime.requestTimeout)
         let route: CLIServeRoute
         let noStore = request.path == "/accounts" || request.path.hasPrefix("/accounts/") ||
             request.path.hasPrefix("/dashboard/v1/")
@@ -879,23 +891,63 @@ extension CodexBarCLI {
             return noStore ? Self.addingNoStore(response) : response
         }
 
-        switch route {
-        case .webUI:
-            return CLIServeWebUI.response()
-        case let .providerIcon(name):
-            return CLIServeWebUI.iconResponse(name: name)
-                ?? Self.serveError(status: .notFound, message: "not found")
-        case .health:
-            return Self.serveHealthResponse(version: runtime.healthVersion)
-        case let .accounts(id):
-            return Self.serveAccountsRoute(request, id: id, runtime: runtime)
-        case let .usage(provider):
-            // On non-loopback binds every data route requires the bearer token,
-            // checked before any cache access so unauthenticated requests can
-            // neither warm nor read account data.
-            guard !runtime.dataRoutesRequireAuth || runtime.dashboardAuth.authorize(request) else {
-                return Self.serveUnauthorizedResponse()
+        guard let apiRoute = route.apiRoute else {
+            guard runtime.webUIEnabled else {
+                return Self.addingNoStore(Self.serveError(status: .notFound, message: "not found"))
             }
+            switch route {
+            case .webUI:
+                return CLIServeWebUI.response()
+            case let .providerIcon(name):
+                return CLIServeWebUI.iconResponse(name: name)
+                    ?? Self.serveError(status: .notFound, message: "not found")
+            default:
+                return Self.serveError(status: .notFound, message: "not found")
+            }
+        }
+
+        // Authorization precedes every data handler, config read, and cache lookup on every bind.
+        switch runtime.authorizer.authorize(
+            authorizationHeader: request.authorization,
+            requiring: apiRoute.requiredScope)
+        {
+        case let .allowed(principal):
+            return await Self.serveAuthorizedRoute(
+                route,
+                principal: principal,
+                runtime: runtime,
+                startedAt: startedAt)
+        case let .unauthenticated(failure):
+            return Self.serveUnauthorizedResponse(failure: failure)
+        case let .forbidden(_, requiredScope):
+            return Self.serveJSON(
+                ErrorDTO(error: "insufficient-scope", requiredScope: requiredScope.rawValue),
+                status: .forbidden,
+                extraHeaders: [("Cache-Control", "no-store")])
+        }
+    }
+
+    private static func serveAuthorizedRoute(
+        _ route: CLIServeRoute,
+        principal: APIPrincipal,
+        runtime: ServeRuntime,
+        startedAt: ContinuousClock.Instant) async -> CLILocalHTTPResponse
+    {
+        let requestDeadline = Self.serveRequestDeadline(
+            startedAt: startedAt,
+            requestTimeout: runtime.requestTimeout)
+        let providerTimeout = Self.serveProviderTimeout(requestTimeout: runtime.requestTimeout)
+        let providerDeadline = Self.serveProviderDeadline(
+            startedAt: startedAt,
+            requestTimeout: runtime.requestTimeout)
+        switch route {
+        case .webUI, .providerIcon:
+            return Self.serveError(status: .notFound, message: "not found")
+        case .health:
+            return Self.addingNoStore(Self.serveHealthResponse(version: runtime.healthVersion))
+        case let .accounts(id):
+            return Self.serveAccountsRoute(principal: principal, id: id, runtime: runtime)
+        case let .usage(provider):
             let snapshot: CLIServeConfigSnapshot
             let operationKey: String
             do {
@@ -925,9 +977,6 @@ extension CodexBarCLI {
                             providerOperations: runtime.providerOperations))
                 }))
         case let .cost(provider):
-            guard !runtime.dataRoutesRequireAuth || runtime.dashboardAuth.authorize(request) else {
-                return Self.serveUnauthorizedResponse()
-            }
             let now = Date()
             let period = Self.costReportingPeriodFromDefaults()
             let calendar = CostUsageBucketTimeZone.calendar(
@@ -967,7 +1016,7 @@ extension CodexBarCLI {
                 }))
         case let .dashboardSnapshot(provider, rawDetail):
             return await Self.serveDashboardSnapshotRoute(
-                request,
+                principal: principal,
                 provider: provider,
                 rawDetail: rawDetail,
                 runtime: runtime,
@@ -976,9 +1025,9 @@ extension CodexBarCLI {
     }
 
     /// Handles `/dashboard/v1/snapshot`. Split out of ``handleServeRequest`` so the route's
-    /// auth, argument, shell, and cached-snapshot phases stay readable in one place.
+    /// argument, shell, and cached-snapshot phases stay readable in one place after authorization.
     private static func serveDashboardSnapshotRoute(
-        _ request: CLILocalHTTPRequest,
+        principal _: APIPrincipal,
         provider: String?,
         rawDetail: String?,
         runtime: ServeRuntime,
@@ -991,11 +1040,6 @@ extension CodexBarCLI {
         let providerDeadline = Self.serveProviderDeadline(
             startedAt: startedAt,
             requestTimeout: runtime.requestTimeout)
-        // Auth comes first: an unauthenticated request must not warm, read, or
-        // deduplicate against the response cache.
-        guard runtime.dashboardAuth.authorize(request) else {
-            return Self.serveUnauthorizedResponse()
-        }
         // Resolved per request, not at startup: the app's "Hide personal information"
         // and "Usage bars fill" toggles can flip while serve runs. The resolved values join
         // the operation key so a body cached before a toggle cannot be replayed after it.
@@ -1626,14 +1670,14 @@ extension CodexBarCLI {
             usageCacheKeys: response.usageCacheKeys)
     }
 
-    /// 401 for the dashboard routes: advertises the bearer scheme and keeps the
-    /// response out of caches, matching the snapshot responses it guards.
-    static func serveUnauthorizedResponse() -> CLILocalHTTPResponse {
-        self.serveJSON(
-            ServeErrorPayload(error: "unauthorized"),
+    /// All data routes share the same bearer challenge and versioned auth error body.
+    static func serveUnauthorizedResponse(failure: APIAuthFailure = .missing) -> CLILocalHTTPResponse {
+        let challenge = failure == .invalid || failure == .expired ? "Bearer error=\"invalid_token\"" : "Bearer"
+        return self.serveJSON(
+            ErrorDTO(error: "unauthorized"),
             status: .unauthorized,
             extraHeaders: [
-                ("WWW-Authenticate", "Bearer"),
+                ("WWW-Authenticate", challenge),
                 ("Cache-Control", "no-store"),
             ])
     }

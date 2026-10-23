@@ -1,3 +1,4 @@
+import AgentBarKit
 import CodexBarCore
 import Foundation
 
@@ -120,13 +121,10 @@ enum CLIServeAccountDiscovery {
 
 extension CodexBarCLI {
     static func serveAccountsRoute(
-        _ request: CLILocalHTTPRequest,
+        principal _: APIPrincipal,
         id: String?,
         runtime: ServeRuntime) -> CLILocalHTTPResponse
     {
-        guard !runtime.dataRoutesRequireAuth || runtime.dashboardAuth.authorize(request) else {
-            return self.serveUnauthorizedResponse()
-        }
         let config: CodexBarConfig
         let managedAccounts: [ManagedCodexAccount]
         do {

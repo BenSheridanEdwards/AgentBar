@@ -1,11 +1,12 @@
+import AgentBarKit
 import Commander
 import Foundation
 import Testing
 @testable import CodexBarCLI
 @testable import CodexBarCore
 
-/// Unit coverage for the dashboard snapshot auth surface: option decoding, token
-/// resolution, startup validation, and the constant-time bearer-token gate.
+/// Unit coverage for serve auth: option decoding, token resolution, startup
+/// validation, and the scoped bearer-token gate with the CLI's SHA-256 hasher.
 struct CLIServeAuthTests {
     @Test
     func `serve help documents dashboard token transport honestly`() {
@@ -15,12 +16,14 @@ struct CLIServeAuthTests {
         #expect(serve.contains("--host <host>"))
         #expect(serve.contains("--dashboard-token <token>"))
         #expect(serve.contains("--allow-plain-http"))
+        #expect(serve.contains("--web-ui"))
         #expect(serve.contains("GET /dashboard/v1/snapshot"))
         #expect(serve.contains("AGENTBAR_SERVE_TOKEN"))
         #expect(serve.contains("cleartext"))
         #expect(!serve.contains("never traverses the network"))
         #expect(root.contains("--dashboard-token <token>"))
         #expect(root.contains("--allow-plain-http"))
+        #expect(root.contains("--web-ui"))
     }
 
     @Test
@@ -83,14 +86,17 @@ struct CLIServeAuthTests {
             "--host", "0.0.0.0",
             "--dashboard-token", "secret",
             "--allow-plain-http",
+            "--web-ui",
         ])
         let defaults = try parser.parse(arguments: [])
 
         #expect(CodexBarCLI.decodeServeHost(from: values) == "0.0.0.0")
         #expect(CodexBarCLI.decodeServeAllowPlainHTTP(from: values))
+        #expect(CodexBarCLI.decodeServeWebUI(from: values))
         #expect(CodexBarCLI.resolveDashboardToken(from: values, environment: [:]) == .token("secret"))
         #expect(CodexBarCLI.decodeServeHost(from: defaults) == "127.0.0.1")
         #expect(!CodexBarCLI.decodeServeAllowPlainHTTP(from: defaults))
+        #expect(!CodexBarCLI.decodeServeWebUI(from: defaults))
         #expect(CodexBarCLI.resolveDashboardToken(from: defaults, environment: [:]) == .absent)
     }
 
@@ -125,11 +131,15 @@ struct CLIServeAuthTests {
 
     @Test
     func `serve startup validation enforces the token and plain-http matrix`() {
-        // Loopback binds serve regardless of token or acceptance flag.
+        // Loopback binds require a token, regardless of the plain-HTTP acceptance flag.
         #expect(CodexBarCLI.validateServeStartup(
             host: "127.0.0.1",
             hasConfiguredBearer: false,
-            allowPlainHTTP: false) == nil)
+            allowPlainHTTP: false) == .missingDashboardToken(host: "127.0.0.1"))
+        #expect(CodexBarCLI.validateServeStartup(
+            host: "localhost",
+            hasConfiguredBearer: false,
+            allowPlainHTTP: true) == .missingDashboardToken(host: "localhost"))
         #expect(CodexBarCLI.validateServeStartup(
             host: "127.0.0.1",
             hasConfiguredBearer: true,
@@ -156,38 +166,56 @@ struct CLIServeAuthTests {
             allowPlainHTTP: true) == nil)
     }
 
+    @Test(arguments: ["env", "dashboard-token"])
+    func `startup token records grant only read scope`(name: String) {
+        let authorizer = CodexBarCLI.makeServeAuthorizer(bearer: "secret", name: name)
+        let principal = APIPrincipal(name: name, scopes: [.read])
+        for scope in APIScope.allCases {
+            let expected: APIAuthDecision = scope == .read
+                ? .allowed(principal) : .forbidden(principal: principal, requiredScope: scope)
+            #expect(authorizer.authorize(authorizationHeader: "Bearer secret", requiring: scope) == expected)
+        }
+    }
+
     @Test
-    func `dashboard auth compares constant-time digests and fails closed`() {
-        let auth = CLIServeDashboardAuth(bearer: "secret")
-        let unconfigured = CLIServeDashboardAuth(bearer: nil)
+    func `serve authorizer uses SHA256 digests and fails closed`() {
+        let auth = makeServeTestAuthorizer(token: "secret")
+        let unconfigured = makeServeTestAuthorizer(token: nil)
+        let principal = APIPrincipal(name: "fixture", scopes: [.read])
 
         #expect(auth.isConfigured)
         #expect(!unconfigured.isConfigured)
-        #expect(auth.authorize(Self.snapshotRequest(authorization: "Bearer secret")))
-        #expect(auth.authorize(Self.snapshotRequest(authorization: "  bearer secret ")))
-        #expect(!auth.authorize(Self.snapshotRequest(authorization: "Bearer wrong")))
-        #expect(!auth.authorize(Self.snapshotRequest(authorization: "Bearer secret-longer")))
-        #expect(!auth.authorize(Self.snapshotRequest(authorization: "secret")))
-        #expect(!auth.authorize(Self.snapshotRequest(authorization: nil)))
+        #expect(auth.authorize(authorizationHeader: "Bearer secret", requiring: .read) == .allowed(principal))
+        #expect(auth.authorize(authorizationHeader: "  bearer secret ", requiring: .read) == .allowed(principal))
+        #expect(auth.authorize(authorizationHeader: "Bearer wrong", requiring: .read) == .unauthenticated(.invalid))
+        #expect(auth.authorize(authorizationHeader: "Bearer secret-longer", requiring: .read)
+            == .unauthenticated(.invalid))
+        #expect(auth.authorize(authorizationHeader: "secret", requiring: .read) == .unauthenticated(.malformed))
+        #expect(auth.authorize(authorizationHeader: nil, requiring: .read) == .unauthenticated(.missing))
         // Query strings never carry credentials.
-        #expect(!auth.authorize(CLILocalHTTPRequest(
+        let queryRequest = CLILocalHTTPRequest(
             method: "GET",
             target: "/dashboard/v1/snapshot?token=secret",
             host: "localhost",
             path: "/dashboard/v1/snapshot",
             queryItems: ["token": "secret"],
-            authorization: nil)))
-        #expect(!unconfigured.authorize(Self.snapshotRequest(authorization: "Bearer secret")))
+            authorization: nil)
+        #expect(auth.authorize(authorizationHeader: queryRequest.authorization, requiring: .read)
+            == .unauthenticated(.missing))
+        #expect(unconfigured.authorize(authorizationHeader: "Bearer secret", requiring: .read)
+            == .unauthenticated(.notConfigured))
 
-        #expect(CLIServeDashboardAuth.bearerToken(from: "Bearer abc") == "abc")
-        #expect(CLIServeDashboardAuth.bearerToken(from: "Bearer   ") == nil)
-        #expect(CLIServeDashboardAuth.bearerToken(from: "Basic abc") == nil)
-        #expect(CLIServeDashboardAuth.bearerToken(from: nil) == nil)
+        #expect(APIAuthorizer.bearerToken(from: "Bearer abc") == "abc")
+        #expect(APIAuthorizer.bearerToken(from: "Bearer   ") == nil)
+        #expect(APIAuthorizer.bearerToken(from: "Basic abc") == nil)
+        #expect(APIAuthorizer.bearerToken(from: nil) == nil)
 
-        #expect(CLIServeDashboardAuth.constantTimeEquals([1, 2, 3], [1, 2, 3]))
-        #expect(!CLIServeDashboardAuth.constantTimeEquals([1, 2, 3], [1, 2, 4]))
-        #expect(!CLIServeDashboardAuth.constantTimeEquals([1, 2, 3], [1, 2]))
-        #expect(CLIServeDashboardAuth.constantTimeEquals([], []))
+        let hasher = SwiftCryptoTokenHasher()
+        #expect(hasher.digest(of: "abc") == APITokenDigest(
+            hex: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"))
+        #expect(hasher.digest(of: "abc") != hasher.digest(of: "abd"))
+        #expect(hasher.digest(of: "abc") != hasher.digest(of: "ab"))
+        #expect(hasher.digest(of: "").bytes.count == 32)
     }
 
     @Test
@@ -214,16 +242,7 @@ struct CLIServeAuthTests {
         #expect(response.extraHeaders.contains { $0 == ("WWW-Authenticate", "Bearer") })
         #expect(response.extraHeaders.contains { $0 == ("Cache-Control", "no-store") })
         let object = try? JSONSerialization.jsonObject(with: response.body) as? [String: Any]
+        #expect(object?["schemaVersion"] as? Int == 1)
         #expect(object?["error"] as? String == "unauthorized")
-    }
-
-    private static func snapshotRequest(authorization: String?) -> CLILocalHTTPRequest {
-        CLILocalHTTPRequest(
-            method: "GET",
-            target: "/dashboard/v1/snapshot",
-            host: "localhost",
-            path: "/dashboard/v1/snapshot",
-            queryItems: [:],
-            authorization: authorization)
     }
 }
