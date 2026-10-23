@@ -1,0 +1,1882 @@
+---
+summary: "Agent Bar architecture: multi-account usage, a 25% floor with a fallback ranking, agent-safe account switching, an agent registry, one shared core service for the menu bar, MCP, CLI and the /api/v1 HTTP API, two-Mac coordination over Tailscale, security hardening, and side-by-side rollout next to upstream CodexBar."
+read_when:
+  - Designing or reviewing Agent Bar multi-account support across Claude, Codex, Grok, and OpenCode Go
+  - Implementing `agentbar accounts ...`, `agentbar agents ...`, `agentbar guard`, `agentbar mcp`, or `agentbar serve`
+  - Changing the Agent Bar API (/api/v1) or docs/openapi/agentbar-v1.yaml
+  - Changing Agent Bar identity (bundle ID, Keychain prefix, config dir, port, updater) or rolling it out to a Mac
+  - Working on Mac mini / Mac Studio coordination over Tailscale
+---
+
+# Agent Bar - Multi-Account Architecture
+
+| Field | Value |
+| --- | --- |
+| Status | **Draft 2**, proposed; revised 2026-10-23 with Ben's decisions. Policy defaults fixed by Ben are in [Policy](#policy). Decision (d), cutover takes over the `codexbar` name and port, is **DECIDED**. Items marked **PENDING BEN** are in [Open decisions](#open-decisions); each one is a config setting, so Ben's answer changes config, not code. |
+| Product | **Agent Bar**: private, proprietary macOS menu bar app, CLI (`agentbar`), MCP server (`agentbar`), and HTTP API (Agent Bar API, `/api/v1`) |
+| Repository | [BenSheridanEdwards/AgentBar](https://github.com/BenSheridanEdwards/AgentBar) (private). Derived from upstream [steipete/CodexBar](https://github.com/steipete/CodexBar); see [Licensing](#licensing). |
+| API spec | [docs/openapi/agentbar-v1.yaml](openapi/agentbar-v1.yaml) (OpenAPI 3.1). The spec and this document must agree; if they differ, fix both in the same PR. |
+| Date | 2026-10-23 |
+| Supersedes | Draft 1 of this file (the CodexBar-MultiAccount ADR). Builds on upstream [claude-multi-account-and-status-items.md](claude-multi-account-and-status-items.md) and the managed Codex accounts in [codex.md](codex.md) / [cli.md](cli.md#managed-codex-accounts-macos). |
+| Inputs | Ben's requirements (2026-10-23); Security's static review of upstream v0.80.0 (`~/vet/codexbar/summary.md`); the read-only inventory of the Mac mini and Mac Studio; upstream closed-unmerged PRs [#3742](https://github.com/steipete/CodexBar/pull/3742) and [#4738](https://github.com/steipete/CodexBar/pull/4738) (Grok managed accounts) |
+
+Naming rule: this document says **Agent Bar** for the product. It says **CodexBar** only for upstream code, upstream
+state on Ben's Macs, or the upstream app. Swift module names (`CodexBarCore`, `CodexBarCLI`, `CodexBar`) stay until
+the deep rename follow-up; see [Identity](#identity-and-side-by-side-install).
+
+## Table of contents
+
+1. [Summary](#summary)
+2. [Context and requirements](#context-and-requirements)
+3. [Decision](#decision)
+4. [Policy](#policy)
+5. [What upstream has today](#what-upstream-has-today)
+6. [Identity and side-by-side install](#identity-and-side-by-side-install)
+7. [Shared core service layer](#shared-core-service-layer)
+8. [Unified account model](#unified-account-model)
+9. [Policy engine](#policy-engine)
+10. [Agent registry](#agent-registry)
+11. [Switching and switch safety](#switching-and-switch-safety)
+12. [Agent interface (MCP, CLI, guard)](#agent-interface)
+13. [Agent Bar API (/api/v1)](#agent-bar-api-apiv1)
+14. [Two machines over Tailscale](#two-machines-over-tailscale)
+15. [Menu bar](#menu-bar)
+16. [Security hardening](#security-hardening)
+17. [Configuration](#configuration)
+18. [Rollout and coexistence](#rollout-and-coexistence)
+19. [Licensing](#licensing)
+20. [Workstream plan](#workstream-plan)
+21. [Testing and safety rules](#testing-and-safety-rules)
+22. [Open decisions](#open-decisions)
+23. [Risks to verify](#risks-to-verify)
+
+---
+
+## Summary
+
+Agent Bar runs on both of Ben's Macs (Mac mini and Mac Studio). On each Mac it:
+
+- shows usage for **every** signed-in account: Claude ×2, Codex ×2, Grok ×2 (soon 1), and OpenCode Go;
+- keeps every floored account above a **configurable floor (default 25% remaining of the binding window)**, so no
+  account is driven to zero;
+- recommends the next account along a **per-role preference ranking**. For executors: Codex 1, Codex 2, Grok, then
+  OpenCode Go last. This is a ranking, not a block. OpenCode Go is a paid subscription that any agent may use at any
+  time, with no approval and no floor. Whether it ranks first or last for sub-agents is **PENDING BEN** (a) and is a
+  config change either way;
+- tells planners to **wait** for a Claude reset or **fall back** along the chain when both Claude accounts are low,
+  per a per-role `onExhausted` setting (**PENDING BEN** (b));
+- lets agents and Ben switch accounts (from the menu bar, CLI, MCP, or HTTP), safely and with an audit trail. A switch
+  has a `scope`: `agent` (that agent's own `CODEX_HOME`) or `machine` (the Mac's active account). The machine-wide
+  active account always exists; which scope agents use by default is **PENDING BEN** (c);
+- keeps a registry of every agent (avatar, name, origin, machine, current task, planner slot, executor slot, tier),
+  shared between the two Macs over Tailscale;
+- serves one data model through one Swift service (`AgentBarService`) to the menu bar, the `agentbar` CLI, the
+  `agentbar` MCP server, and the versioned Agent Bar API (`/api/v1`), which FLEET reads with a read-only token.
+
+Agent Bar installs next to upstream CodexBar 0.80.0 with its own identity (`agentbar`, port 8765) and never touches
+upstream state. Once Agent Bar has proven itself, and only with Ben's explicit approval, cutover removes upstream from
+`/Applications` and Agent Bar **takes over the `codexbar` CLI name and upstream's serve port 8080** (decided by Ben,
+2026-10-23). Bundle ID, Keychain prefix, and config dir stay Agent Bar's own. A rollback path restores upstream
+CodexBar 0.80.0, its name, and its port.
+
+---
+
+## Context and requirements
+
+### Subscriptions and roles
+
+| Provider | Accounts | Used by | Notes |
+| --- | --- | --- | --- |
+| Claude | 2 | Planner and reviewer agents (Claude Code on Opus) | Multi-account through claude-swap (`cswap`), already enabled on both Macs (`claudeSwapEnabled`) |
+| Codex | 2 | Main executor agents | Upstream managed Codex accounts (per-account `CODEX_HOME`) |
+| Grok | 2, soon 1 | Executor fallback (Grok Build CLI); Grok bots register with origin `GrokBot` | Upstream has token accounts only; managed homes would be new |
+| OpenCode Go | 1, paid | Last-resort executor tier; any agent or sub-agent at any time (first or last for sub-agents: **PENDING BEN** (a)) | Upstream token accounts (`tokenAccounts`) on both Macs |
+
+### Machines (read-only inventory, 2026-10-23)
+
+| | Mac mini | Mac Studio |
+| --- | --- | --- |
+| macOS | 26.7.1 | 15.8 |
+| Upstream app | CodexBar 0.80.0, `/Applications/CodexBar.app`, `com.steipete.codexbar`, direct download / Sparkle (not the Homebrew cask) | Same |
+| `codexbar` on PATH | No (bundled `Contents/Helpers/CodexBarCLI` present) | No |
+| `serve` / LaunchAgent | None listening, none installed | None |
+| Upstream state | `~/.config/codexbar/config.json` (0600) plus backups `config.json.bak-before-cswap`, `config.json.bak-before-ocgo-accounts`; `~/.codexbar/claude-oauth-cache.lock`; `~/Library/Application Support/CodexBar`; prefs `com.steipete.codexbar.plist`; group container `Y5PE65HELJ.com.steipete.codexbar`; Keychain service `com.steipete.codexbar.cache` (seen on the mini) | Same layout |
+| Enabled providers | codex, claude (`claudeSwapEnabled`), opencodego (`tokenAccounts`) | Same |
+
+### Hard constraints
+
+From `AGENTS.md`:
+
+- Never trigger macOS Keychain prompts in tests or background work. Use `KeychainNoUIQuery` and the background
+  `ProviderInteractionContext`. No live provider probes or real-account reads unless Ben asks.
+- Keep provider data siloed: no identity or plan field from one provider is shown on another.
+- Prefer sequential awaits or a drained `withThrowingTaskGroup` over sibling `async let` when one child is optional.
+- `@Observable` models with `@State` / `@Bindable`; test menus through state seams, not live `NSStatusBar`.
+
+From Ben:
+
+- Nothing installs over, or runs against, Ben's real credentials until he approves.
+- Tokens are never copied between machines.
+- FLEET is read-only. Switching stays with the agents (and Ben).
+
+---
+
+## Decision
+
+1. **Own identity, side by side; takeover of name and port at cutover.** Agent Bar ships as
+   `com.bensheridanedwards.agentbar` with its own CLI name (`agentbar`), Keychain prefix, config dir, defaults suite,
+   app group, port (8765), and no upstream updater. All baked-in identity strings move behind one `ProductIdentity`
+   type. Deep module renames come later. At cutover (Ben's approval), Agent Bar adds a `codexbar` alias for its CLI
+   and moves `serve` to upstream's port 8080; bundle ID, Keychain prefix, and config dir do not change (see
+   [Cutover](#cutover-per-mac-with-bens-approval)).
+2. **One shared core service.** `AgentBarService` (new `AgentBarKit` library target) is the only producer of
+   accounts, usage, floor state, chains, recommendations, agents, leases, and peers. The menu bar, CLI JSON, MCP
+   server, and HTTP API are thin adapters over it.
+3. **Provider-neutral account projection plus a pure policy engine.** `AccountInventoryBuilder` projects existing
+   upstream sources into `AccountUsageView`; `AccountPolicyEngine` computes binding window, floor, rank, `allowedNow`,
+   and `recommendedNext`. No I/O, injected clock, exhaustive unit tests.
+4. **Credentials stay where their owners keep them.** Codex and Grok tokens live in per-account CLI homes; Claude in
+   claude-swap. Any secret Agent Bar itself holds goes into per-account Keychain items; config holds metadata and
+   Keychain references only. Refresh tokens Agent Bar stores live in the Keychain only (the CLI-owned `auth.json`
+   exception is in [H5](#verified-findings-and-fixes)). Agent Bar never copies a refresh token to another machine.
+5. **Every switch has a `scope`: `agent` or `machine`.** `scope: agent` starts the agent's next process with its own
+   home (`CODEX_HOME`, later `GROK_HOME`). `scope: machine` rewrites the Mac's active account (Codex promote into
+   `~/.codex`, `cswap --switch-to`) and needs stricter in-use checks. The machine-wide active account always exists
+   (it is what unscoped processes and the menu bar use). Which scope an agent's Codex switch gets when it does not say
+   is the config setting `switching.defaultScope.codex` (provisional `agent`, **PENDING BEN** (c)). Dry-run by
+   default; applied switches take a lock and are audited.
+6. **Agent registry with heartbeat and TTL**, per machine, replicated read-only to the peer Mac over Tailscale.
+7. **Leases with TTL** stop both Macs piling onto the same account.
+8. **Every HTTP route needs a bearer token, including loopback.** Tokens are scoped (`read`, `agents:write`,
+   `accounts:switch`, `peer`), come from env or a 0600 file (never argv), and the server binds the Tailscale IP only by
+   default.
+
+### Consequences
+
+**Positive**
+
+- Agents get one call (`recommend_account` / `guard`) that encodes Ben's floor and ranking, so no agent can burn an
+  account to zero by accident.
+- Every surface shows identical numbers because they share one service and one set of DTOs.
+- Existing upstream switch code (Codex promotion transaction, claude-swap contract) is reused unchanged.
+- Agent Bar can be installed, tested, and rolled back without touching upstream CodexBar until cutover; after
+  cutover, rollback restores upstream from the kept app bundle and its untouched state.
+- Each pending decision ((a) sub-agent ranking, (b) planner wait or fall back, (c) switch scope) is a config value
+  read by the policy engine and switcher, so Ben's answer needs no code change and either answer is tested.
+
+**Costs**
+
+- More usage requests per refresh (one per account). Upstream already caps the Codex menu fan-out at 6; the service
+  reuses one cache with a refresh interval.
+- Fork divergence. New code lives in the fork-only `AgentBarKit` target and `ProductIdentity`, and upstream route
+  shapes stay unchanged, so upstream merges stay manageable.
+- `serve` must read POST bodies for the first time (`CLILocalHTTPServer` reads none today). Mitigations are in
+  [Security hardening](#security-hardening).
+- In-use detection is best-effort. Upstream deliberately does not read other processes' environments
+  ([agent-sessions-design.md](agent-sessions-design.md#privacy-and-safety)), so the registry fills the gap only for
+  cooperating agents.
+
+**Neutral**
+
+- Provider switches (Codex → Grok → OpenCode Go) are task handoffs, not hot swaps. Agent Bar recommends and records
+  them; the agent or its orchestrator starts the new process.
+
+### Alternatives considered
+
+| Alternative | Why not |
+| --- | --- |
+| An Agent Bar vault holding every provider's OAuth refresh tokens and injecting them | Creates a second copy of each refresh token next to the CLI's own copy (rotation hazards), and adds Keychain prompt risk. Rejected. Agent Bar stores in the Keychain only secrets it already owns (API keys, cookies, token accounts, API tokens). |
+| Hot-swapping credentials under running agents | Running CLIs cache identity and may write rotated tokens back (Codex), or change identity mid-run (Claude Code re-reads its Keychain item). Rejected. |
+| Hard-blocking providers outside the chain | Ben's chain is a preference ranking. Blocking would stop sub-agents from using OpenCode Go. Rejected. |
+| Separate per-surface logic (CLI, HTTP, MCP each computing policy) | They would drift. Rejected for one `AgentBarService`. |
+| Shared credentials across the two Macs (sync `auth.json`) | Refresh-token rotation makes two copies invalidate each other and can revoke the whole session. Rejected; each Mac signs in on its own. |
+| A central coordinator on one Mac | One Mac offline would stop the other. Rejected for symmetric peers where each Mac owns its own agents and leases. |
+| Separate per-provider stores and refresh loops (as in #3742/#4738) | Upstream closed #4738 for adding "a separate Grok account store, credential-home lifecycle, refresh loop and menu cache". This design keeps one projection and one principal-bound owner per account. |
+| Policy in each agent's prompt | Not enforceable, drifts, can't see other agents. Rejected. |
+| Hooks (`quota_low`) to drive switching | Edge-triggered; can't answer "what should I use now?". Hooks stay for notifications. |
+
+---
+
+## Policy
+
+Every default here is configurable (see [Configuration](#configuration)).
+
+| # | Decision | Default |
+| --- | --- | --- |
+| P1 | **Floor.** Remaining % of the **binding window**: the tighter (lowest remaining) of the account's session and weekly windows. At or below the floor, an agent must move off that account at its next safe boundary. No floored account may reach zero. | `switchFloorPercent: 25`, per-provider override |
+| P2 | **Executor ranking.** Codex 1 → Codex 2 → Grok → OpenCode Go. Grok is recommended only when both Codex accounts are at or below the floor; OpenCode Go only when Codex and Grok all are. | `roles.executor.chain` |
+| P3 | **Ranking, not a block.** The chain drives `recommend` and automatic fallback only. An explicit choice of any allowed account works. | n/a |
+| P4 | **OpenCode Go is a paid subscription with no restrictions.** Any agent or sub-agent may use it at any time: no approval, no floor, in every role and at any chain position. In the executor chain it ranks last; for sub-agents its position is P6. Its usage is tracked and shown like every other account. **Zero rule:** because it has no floor, P1 cannot stop it reaching zero; instead Agent Bar warns at 10% remaining (menu, `guard` `warnings`) and, at 0, marks it `exhausted` and stops recommending it, while an explicit choice still works. Whether to add a soft OpenCode Go floor is open question Q16. | `providers.opencodego: {unrestricted: true, floorPercent: null, requiresApproval: false, warnPercent: 10}` |
+| P5 | **Planners and reviewers** use Claude 1 → Claude 2 with the 25% floor. When both are at or below the floor, they either **wait** until a Claude window resets or **fall back** along Codex 1 → Codex 2 → Grok → OpenCode Go. **PENDING BEN** (b); both are supported. **Provisional default: `fallback`.** | `roles.planner.onExhausted: "wait" \| "fallback"` (provisional `"fallback"`), `roles.planner.fallbackChain`, optional `maxWaitMinutes` |
+| P6 | **Sub-agents** have their own chain. OpenCode Go ranks either **first** or **last but always allowed** (no approval, no floor). **PENDING BEN** (a); both are supported. **Provisional default: last but always allowed.** | `roles.subagent.chain` (provisional: codex-1 → codex-2 → grok → opencodego) |
+| P7 | **Exhaustion.** If nothing in a role's chain (and, with `onExhausted: "fallback"`, its fallback chain) is usable, `recommend` returns `action: "wait"` with `waitUntil`, the earliest time an account becomes eligible. | n/a |
+| P8 | **Agent registry with heartbeat and TTL**, shown in the menu bar on both Macs. | `agents.ttlSeconds: 600` |
+| P9 | **Leases.** At most 2 agents across both Macs hold a claim on one floored account at a time; claims expire. OpenCode Go has no cap. | `leases.maxClaimsPerAccount: 2`, `leases.ttlSeconds: 600` |
+| P10 | **Switch scope.** Every switch carries `scope: agent` (the agent's own `CODEX_HOME`) or `scope: machine` (rewrite `~/.codex`, the Mac's active account). The machine-wide active account always exists and the menu bar always switches it. When an agent omits `scope`, the provider default applies. **PENDING BEN** (c) for Codex. **Provisional default: Codex `agent`**; Claude `machine` (the only scope claude-swap supports today). | `switching.defaultScope: {codex: "agent", claude: "machine", grok: "agent"}` |
+| P11 | **Name and port at cutover** (**DECIDED**, Ben, 2026-10-23). Before cutover: `agentbar`, port 8765, side by side with upstream. At cutover: Agent Bar takes over `codexbar` (alias to its own CLI) and upstream's port 8080. Bundle ID, Keychain prefix, and config dir stay Agent Bar's. Gated on Ben's explicit approval; rollback kept. | `serve.port` (8765 → 8080 at cutover) |
+
+---
+
+## What upstream has today
+
+Audit of this repository at `07765bf1e` (upstream CodexBar plus the draft 1 doc).
+
+### Managed Codex accounts
+
+| Concern | Today |
+| --- | --- |
+| Registry | `~/Library/Application Support/CodexBar/managed-codex-accounts.json`, `FileManagedCodexAccountStore.defaultURL()` (`Sources/CodexBarCore/ManagedCodexAccountStore.swift:173`), schema v3 |
+| Per-account homes | `managed-codex-homes/<UUID>/auth.json`, created by `ManagedCodexHomeFactory` (`Sources/CodexBar/ManagedCodexAccountService.swift`) / `CLICodexManagedHomeFactory` (`Sources/CodexBarCLI/CLICodexAccountsCommand.swift`) |
+| Atomic writes | `CredentialFileWriter.writePrivate` (`Sources/CodexBarCore/CredentialFileWriter.swift:29`): 0700 staging dir, `O_CREAT\|O_EXCL` 0600 file, fsync, `rename(2)` |
+| Lock | `ManagedCodexAccountLock` (`Sources/CodexBarCore/ManagedCodexAccountLock.swift`): `O_NOFOLLOW`, owner/link checks, `flock(LOCK_EX\|LOCK_NB)`, re-entrant via `@TaskLocal` |
+| Live identity | `DefaultCodexSystemAccountObserver`, `DefaultCodexAccountReconciler`, `CodexIdentityMatcher` |
+| Display selection | `CodexActiveSource` (`Sources/CodexBarCore/Config/CodexActiveSource.swift`). Selecting a menu row changes only this, not `~/.codex/auth.json`. |
+| System switch | `codex-accounts promote` → `CodexAccountPromotionTransaction` (preserve displaced live auth, verify, atomic swap; app restarts the Codex app-server daemon) |
+| All-account usage | App: `refreshCodexVisibleAccountsForMenu` (capped at 6), persisted to `codex-account-snapshots.json`. CLI: `usage --all-accounts`. |
+
+### Claude
+
+| Concern | Today |
+| --- | --- |
+| Ambient OAuth | `ClaudeOAuthCredentialsStore` (`Sources/CodexBarCore/Providers/Claude/ClaudeOAuth/ClaudeOAuthCredentials.swift`): env override → CodexBar cache (`com.steipete.codexbar.cache`) → `~/.claude/.credentials.json` → Claude Code Keychain item (read-only, gated) |
+| Multi-account | Opt-in claude-swap / tcr adapter: `ClaudeSwapAccountReader` (`--list --json`, `--switch-to <slot> --json`), `ClaudeSwapListParser` (schema v1), projection to `ProviderAccountUsageSnapshot` with identity `claude-swap:<slot>` |
+| Usage per account | From `cswap --list --json` (5h, 7d, scoped weekly). Upstream never reads cswap or Claude Code credential storage for this. |
+| Switch | `UsageStore.switchClaudeSwapAccount` (`Sources/CodexBar/Providers/Claude/UsageStore+ClaudeSwapRefresh.swift`): serialized, never cancelled |
+
+### Grok
+
+| Concern | Today |
+| --- | --- |
+| Credentials | `GrokCredentialsStore` (`Sources/CodexBarCore/Providers/Grok/GrokAuth.swift`): `$GROK_HOME/auth.json` or `~/.grok/auth.json`; about 7-day tokens refreshed only by the `grok` CLI |
+| Usage | ACP `_x.ai/billing` over `grok agent stdio` (`Sources/CodexBarCore/Providers/Grok/GrokRPCClient.swift:3-7,82`), then CLI-proxy credits REST, then grok.com. One Credits window. |
+| Multi-account | Pasted token accounts only; no managed homes (both upstream attempts closed) |
+
+### OpenCode Go
+
+| Concern | Today |
+| --- | --- |
+| Credentials | `OPENCODE_API_KEY` / `providers[].apiKey`, opencode.ai cookies, "OpenCode Go accounts" token accounts, stored as **0600 plaintext** in `config.json` |
+| Usage | `GET https://opencode.ai/zen/go/v1/usage` (5-hour / weekly / monthly), Console meters, local SQLite estimate (`dataConfidence: "estimated"`, never treated as real headroom) |
+
+### Agent-facing surfaces
+
+| Surface | Today |
+| --- | --- |
+| `codexbar usage --json` | `[ProviderPayload]` (`Sources/CodexBarCLI/CLIPayloads.swift`), `RateWindow` with computed `remainingPercent` (`Sources/CodexBarCore/UsageFetcher.swift:97`) |
+| `codexbar serve` | GET only: `/`, `/icons/<name>.svg`, `/health`, `/usage`, `/cost`, `/accounts`, `/accounts/<id>`, `/dashboard/v1/snapshot`. No request bodies. Default `127.0.0.1:8080`, IPv4 only. Loopback data routes skip the bearer check (see [Security hardening](#security-hardening)). |
+| `/accounts` | `{schemaVersion: 1, accounts: [{id, provider, source, label, active, identity?}]}`, no usage |
+| `codexbar guard` | `--provider`, `--min-remaining` (10), `--window session\|weekly`; exit 0 / 1 / 69 / 64 (`Sources/CodexBarCLI/CLIGuardCommand.swift`) |
+| Hooks | `quota_low`, `quota_reached`, ... (`Sources/CodexBarCore/Hooks/HookEvent.swift`) |
+| Process discovery | `LocalAgentSessionScanner` (`Sources/CodexBarCore/LocalAgentSessionScanner.swift`): Codex/Claude/Pi processes plus cwd; never reads environments |
+
+### MCP and ACP audit
+
+Searched `Sources/` for `mcp`, `MCP`, `modelcontextprotocol`, `jsonrpc`, `ACP`, and `agent stdio`.
+
+| Finding | Where | What it is |
+| --- | --- | --- |
+| **No MCP server exists.** | n/a | Nothing in `Sources/CodexBarCLI` or `Sources/CodexBar` speaks MCP or registers MCP tools. There is no `mcp` subcommand in `Sources/CodexBarCLI/CLIEntry.swift`. |
+| **No ACP server exists.** | n/a | Upstream never acts as an ACP agent or editor. |
+| ACP **client** for Grok usage | `Sources/CodexBarCore/Providers/Grok/GrokRPCClient.swift:3-7,80-82,105-137` | Newline-delimited JSON-RPC 2.0 to `grok agent stdio`, calling the `_x.ai/billing` extension method |
+| JSON-RPC client for Codex usage | `Sources/CodexBarCore/UsageFetcher.swift:1042` ("JSON-RPC helpers"); `Sources/CodexBarCore/CodexHomeScope.swift`; `Sources/CodexBarCore/Host/Process/RPCChildProcessTeardown.swift` | Talks to `codex app-server` |
+| Claude probe disables MCP | `Sources/CodexBarCore/Providers/Claude/ClaudeCLISession.swift:410-411`; `Sources/CodexBarCore/Providers/Claude/ClaudeUsageFetcher.swift:1187` | Passes `--strict-mcp-config` so user MCP servers don't load during PTY and non-PTY probes |
+| ACP adapter process detection | `Sources/CodexBarCore/AgentSession.swift:408` | Classifies a running `claude-code-acp` process as a Claude session for display; not a protocol implementation |
+| MCP OAuth state | `Sources/CodexBarCore/Providers/Claude/ClaudeOAuth/ClaudeOAuthCredentialModels.swift`, `ClaudeOAuthCredentials+SecurityCLIReader.swift:120,327-370`, `ClaudeOAuthDelegatedRefreshCoordinator.swift:256-271,535-553`; `Sources/CodexBarCore/Providers/Claude/ClaudeProviderDescriptor.swift:700,719` | Detects Claude Code Keychain items holding only `mcpOAuth` (an error case) |
+| MCP tool names in transcripts | `Sources/CodexBarCore/SessionToolActivity.swift:22,35`, `Sources/CodexBarCore/SessionToolActivityParser.swift:36,64,81` | Classifies `mcp` tool calls in session logs for display |
+| z.ai "MCP" quota window | `Sources/CodexBarCore/Providers/Zai/ZaiProviderDescriptor.swift:107,129` | A provider quota label, unrelated to the protocol |
+
+Conclusion: the agent interface is entirely new. See [Agent interface](#agent-interface).
+
+---
+
+## Identity and side-by-side install
+
+Upstream CodexBar 0.80.0 stays installed in `/Applications/CodexBar.app` on both Macs. Agent Bar must never read,
+write, or update anything upstream owns, and must never auto-update from upstream's feed. The only exception is the
+optional, Ben-run `agentbar migrate from-codexbar` ([Rollout](#per-mac-install-mini-first-then-studio) step 5), which
+reads upstream's `config.json` (dry run first) and never writes it or reads upstream's Keychain item. At
+[cutover](#cutover-per-mac-with-bens-approval), with Ben's approval, Agent Bar's rollout script quits upstream, moves
+its app bundle aside (never deletes it), and takes over the `codexbar` name and port 8080; it still never writes
+upstream's config, defaults, group container, or Keychain item, so rollback can restore it.
+
+### Target identity
+
+| Item | Upstream CodexBar | Agent Bar (side by side) | Agent Bar after cutover |
+| --- | --- | --- | --- |
+| App name / bundle | `CodexBar`, `/Applications/CodexBar.app` | `Agent Bar`, `/Applications/Agent Bar.app` (executable `AgentBar`) | Same |
+| Bundle ID (release / debug) | `com.steipete.codexbar` / `.debug` | `com.bensheridanedwards.agentbar` / `.debug` | Same (unchanged) |
+| Widget bundle ID | `com.steipete.codexbar.widget` | `com.bensheridanedwards.agentbar.widget` | Same |
+| CLI command | `codexbar` (helper `Contents/Helpers/CodexBarCLI`) | `agentbar` (helper `Contents/Helpers/agentbar`) | `agentbar` **and** `codexbar`, both links to the same `Contents/Helpers/agentbar` |
+| MCP server name | none | `agentbar` | Same |
+| Keychain service prefix | `com.steipete.codexbar.cache` | `com.bensheridanedwards.agentbar` (`.cache`, `.accounts`, `.api-tokens`, `.peers`) | Same (unchanged) |
+| Config dir | `~/.config/codexbar` (legacy `~/.codexbar`) | `~/.config/agentbar` (no legacy fallback) | Same (unchanged); the `codexbar` alias reads `~/.config/agentbar` too |
+| Application Support / Caches | `~/Library/Application Support/CodexBar`, `.../com.steipete.codexbar`, `~/Library/Caches/CodexBar` | `~/Library/Application Support/Agent Bar`, `~/Library/Caches/Agent Bar` | Same |
+| Defaults suite | `com.steipete.codexbar` | `com.bensheridanedwards.agentbar` | Same |
+| App group | `Y5PE65HELJ.com.steipete.codexbar` | `<Ben's Team ID>.com.bensheridanedwards.agentbar` | Same |
+| CloudKit container | `iCloud.com.steipete.codexbar` | `iCloud.com.bensheridanedwards.agentbar` (sync off by default) | Same |
+| Serve port | 8080 (compiled default) | **8765** (compiled default) | **8080**, set by `serve.port` in config and the LaunchAgent; the compiled default stays 8765 |
+| Updates | Sparkle, `https://raw.githubusercontent.com/steipete/CodexBar/main/appcast.xml`, EdDSA key `AGCY8w5...` | **Off.** No feed, no upstream key. Agent Bar's own feed is a later decision. | Same |
+| Signing | Peter Steinberger Developer ID, Team `Y5PE65HELJ` | Ben's Developer ID (recommended, decision (e)) or ad-hoc for local dev | Same |
+| Log subsystem | `com.steipete.codexbar` | `com.bensheridanedwards.agentbar` | Same |
+
+**Does the takeover force any other identity change? No.** Checked against this tree: the CLI never branches on the
+name it was invoked as (no `argv[0]` / `CommandLine.arguments[0]` use in `Sources/CodexBarCLI`), so a `codexbar` link
+runs exactly the `agentbar` binary. Config, defaults, and Keychain names come from `ProductIdentity`, not from the
+command name, and the Keychain ACL trusts the helper's real path (`Contents/Helpers/agentbar`), which a link does not
+change. The port is a runtime option (`CLIServeCommand.swift:18,822`, `HTTPServerConfiguration.swift:8`), so 8080
+needs a config value, not a rebuild. Bundle ID `com.bensheridanedwards.agentbar`, the Keychain prefix, and
+`~/.config/agentbar` therefore stay. Consequences to accept: a script that runs `codexbar` after cutover gets Agent
+Bar's state and rules (bearer token on every route, Tailscale bind, `AGENTBAR_SERVE_TOKEN` / `AGENTBAR_CONFIG`; the
+upstream `CODEXBAR_CONFIG` and `CODEXBAR_DASHBOARD_TOKEN` stay ignored), and a later `brew install codexbar` (the
+upstream cask) would collide with the alias, so the cutover script refuses to overwrite a `codexbar` it did not
+create.
+
+### Where identity is baked in today
+
+ws/identity routes every item below through one `ProductIdentity` enum
+(`Sources/CodexBarCore/Identity/ProductIdentity.swift`, new) and one `Scripts/product-identity.env` read by the
+packaging scripts. Each step must keep the build green.
+
+**Packaging and release (must change, highest risk of clashing):**
+
+| File:line | What |
+| --- | --- |
+| `Scripts/package_app.sh:18,22` | Default `APP_TEAM_ID=Y5PE65HELJ` and `Developer ID Application: Peter Steinberger (Y5PE65HELJ)` |
+| `Scripts/package_app.sh:278,282` | `BUNDLE_ID="com.steipete.codexbar"` / `.debug` |
+| `Scripts/package_app.sh:279` | `FEED_URL="https://raw.githubusercontent.com/steipete/CodexBar/main/appcast.xml"` → empty |
+| `Scripts/package_app.sh:280` | `AUTO_CHECKS=true` → `false` |
+| `Scripts/package_app.sh:286-289` | Ad-hoc builds already blank the feed and disable checks (keep) |
+| `Scripts/package_app.sh:290,292` | Widget bundle ID and `APP_GROUP_ID` derived from the above |
+| `Scripts/package_app.sh:307` | Release-only branch keyed on the upstream bundle ID and Team ID |
+| `Scripts/package_app.sh:315,324` | App group and `iCloud.${BUNDLE_ID}` entitlements |
+| `Scripts/package_app.sh:367-370` | `CFBundleName`, `CFBundleDisplayName`, `CFBundleExecutable` = `CodexBar` |
+| `Scripts/package_app.sh:377` | `NSHumanReadableCopyright` carries upstream's copyright line; replace with Agent Bar's (upstream notice goes to THIRD_PARTY_NOTICES.md) |
+| `Scripts/package_app.sh:378` | `SUFeedURL` → removed |
+| `Scripts/package_app.sh:379` | `SUPublicEDKey` (upstream key `AGCY8w5vHirVfGGDGc8Szc5iuOqupZSh9pMj/Qs67XI=`) → removed |
+| `Scripts/package_app.sh:380` | `SUEnableAutomaticChecks` → false |
+| `Scripts/package_app.sh:387` | UTType `com.steipete.codexbar.menu-layout-item` (also `Sources/CodexBar/MenuBarLayoutEditor.swift:8`) |
+| `Scripts/package_app.sh:563` | CLI helper installed as `Contents/Helpers/CodexBarCLI` |
+| `Package.swift:207` | `ENABLE_SPARKLE` define. Keep the code path but compile it out for Agent Bar until it has its own feed. |
+| `.github/release.json:2-4,10` | Upstream app name, repo, bundle ID, Sparkle key. Agent Bar must not run upstream's release workflow; replace or disable. |
+| `Scripts/test_package_info_plist.sh`, `Scripts/test_package_signing.sh`, `Scripts/check-release-assets.sh`, `Scripts/compile_and_run.sh`, `Scripts/cloudkit/deploy_schema.sh`, `.github/scripts/verify-macos.py` | Tests and helpers asserting upstream IDs; update with the above |
+
+**Runtime identity (must change to avoid sharing upstream state):**
+
+| File:line | What |
+| --- | --- |
+| `Sources/CodexBarCore/AppGroupSupport.swift:7` | `defaultTeamID = "Y5PE65HELJ"` |
+| `Sources/CodexBarCore/AppGroupSupport.swift:9-10` | Legacy `group.com.steipete.codexbar` IDs (migration source; Agent Bar must not migrate from them) |
+| `Sources/CodexBarCore/AppGroupSupport.swift:43` | Group ID base hardcoded to `\(teamID).com.steipete.codexbar`; derive from bundle ID |
+| `Sources/CodexBarCore/AppGroupSupport.swift:114` | `Application Support/CodexBar` fallback |
+| `Sources/CodexBarCore/KeychainCacheStore.swift:44-45` | Keychain service `com.steipete.codexbar.cache`, label `CodexBar Cache` |
+| `Sources/CodexBarCore/KeychainCacheStore+ApplicationPaths.swift:72` | ACL trusts `Contents/Helpers/CodexBarCLI` |
+| `Sources/CodexBarCore/Providers/Claude/ClaudeOAuth/ClaudeOAuthCredentials.swift:93,99` | Defaults domain `com.steipete.codexbar` for OAuth tombstones |
+| `Sources/CodexBarCore/Providers/Claude/ClaudeOAuth/ClaudeOAuthKeychainPromptMode.swift:24-25` | Release/debug defaults domains |
+| `Sources/CodexBarCore/Providers/Claude/ClaudeOAuth/ClaudeOAuthPendingCacheClearStore.swift:85` | `~/.codexbar` lock directory (the `claude-oauth-cache.lock` seen on the Macs) |
+| `Sources/CodexBarCLI/CLIHelpers.swift:213-214,259` | CLI reads the app's defaults from `com.steipete.codexbar(.debug)` |
+| `Sources/CodexBarCLI/CLIConfigPreferences.swift:69` | `--defaults-domain` help default |
+| `Sources/CodexBarCore/Config/PreferencesDocument.swift:15-16` | Import notification name and defaults domain |
+| `Sources/CodexBarCore/Config/CodexBarConfigStore.swift:146,153,160` | `$XDG_CONFIG_HOME/codexbar`, `~/.config/codexbar`, legacy `~/.codexbar` |
+| `Sources/CodexBarCore/Config/CodexBarConfigStore.swift:28`; `Sources/CodexBarCLI/CLIServeCommand.swift:774`; `Sources/CodexBar/HTTPServerController.swift:95` | **Identity-bearing env vars.** `CODEXBAR_CONFIG` overrides the config path, so an exported value in Ben's shell would point Agent Bar at upstream's `config.json`; `CODEXBAR_DASHBOARD_TOKEN` would share upstream's serve token. Agent Bar reads `AGENTBAR_CONFIG` and `AGENTBAR_SERVE_TOKEN` instead and ignores both upstream names. |
+| `Sources/CodexBar/Sync/CloudSyncEngine.swift:434` | CloudKit container `iCloud.com.steipete.codexbar` |
+| `Sources/CodexBar/Sync/CloudSyncPersistence.swift:157`, `Sources/CodexBar/PlanUtilizationHistoryStore.swift:325`, `Sources/CodexBarCore/OpenAIDashboardModels.swift:426` | `Application Support/com.steipete.codexbar/...` directories |
+| `Application Support/CodexBar` directory name | `Sources/CodexBarCore/ManagedCodexAccountStore.swift:177`, `Sources/CodexBar/ManagedCodexAccountService.swift:73`, `Sources/CodexBarCore/TokenAccounts.swift:227`, `Sources/CodexBarCore/CookieHeaderCache.swift:941`, `Sources/CodexBarCore/Logging/FileLogHandler.swift:11`, `Sources/CodexBarCore/ProviderSessionStoreFile.swift:26`, `Sources/CodexBarCore/Plugins/UserProviderPlugins.swift:85`, `Sources/CodexBarCore/Providers/Claude/ClaudeStatusProbe.swift:1426`, `Sources/CodexBarCore/Providers/Claude/ClaudeSwap/ClaudeSwapRetainedUsageStore.swift:94`, `Sources/CodexBarCore/Providers/Codex/CodexStatusProbeIsolation.swift:14`, `Sources/CodexBarCore/Providers/Codex/CodexOpenAIWorkspaceIdentityCache.swift:94`, `Sources/CodexBar/CodexAccountUsageSnapshotStore.swift:252`, `Sources/CodexBar/UsageStore+TokenCost.swift:763`, `Sources/CodexBar/HistoricalUsagePace.swift:708`, `Sources/CodexBarCore/ProviderStorageFootprint.swift:317`, `Sources/CodexBarCLI/CLICacheCommand.swift:131` |
+| `Caches/CodexBar` directory name | `Sources/CodexBarCore/Plugins/UserProviderPlugins.swift:235`, `Sources/CodexBarCore/PiSessionCostCache.swift:11`, `Sources/CodexBarCore/Vendored/CostUsage/CostUsageClaudeCache.swift:429`, `.../CostUsageStore.swift:241`, `.../ModelsDevPricing.swift:548`, `Sources/CodexBarCore/Vendored/OpenCodexUsage/OpenCodexUsageModels.swift:159`, `Sources/CodexBarCore/Providers/Muse/MuseLocalUsageReader.swift:65-66`, `.../MuseLocalUsageCache.swift:133` |
+| `Sources/CodexBarCLI/CLIServeCommand.swift:18,822`; `Sources/CodexBar/HTTPServerConfiguration.swift:8`; `Sources/CodexBarCLI/CLIHelp.swift:279-285,565` | Compiled default port 8080 → 8765. The cutover move back to 8080 is config only (`serve.port`), never a compiled default. |
+| `Sources/CodexBar/PreferencesAdvancedPane.swift:84,92-93` | "Install CLI" links `/usr/local/bin/codexbar` and `/opt/homebrew/bin/codexbar` → `agentbar` (must not overwrite an existing `codexbar`). Only the cutover step adds the `codexbar` alias. |
+| `Sources/CodexBar/HTTPServerController.swift:21` | Helper path `Contents/Helpers/CodexBarCLI` |
+| `Sources/CodexBarCore/RemoteSessionFetcher.swift:98`, `Sources/CodexBarCore/Providers/Codex/RemoteCodexCostFetcher.swift:158` | **Hardcoded `/Applications/CodexBar.app/Contents/Helpers/CodexBarCLI`.** Side by side, Agent Bar would run upstream's CLI on SSH peers. Must change. |
+| `Sources/CodexBar/InstallOrigin.swift:42` | Homebrew cask name `codexbar`; Agent Bar has no cask |
+
+**Cosmetic (rename in the same pass, harmless if missed):** dispatch-queue and logger labels such as
+`Sources/CodexBar/CodexbarApp.swift:55`, `Sources/CodexBarCore/Logging/CodexBarLog.swift:113`,
+`Sources/CodexBarCore/CodexModelsTelemetry.swift:9`, `Sources/CodexBarCLI/CLIServeHeapTrimmer.swift:14`,
+`Sources/CodexBar/Sync/ConfigFileWatcher.swift:8`, `Sources/CodexBarCore/Host/Process/SubprocessRunner.swift:45`,
+`Sources/CodexBarCore/Plugins/ProviderPluginRuntime.swift:463`, and the remaining `com.steipete.codexbar.*` queue
+labels found by `rg 'com\.steipete\.codexbar' Sources`. Two strings are **hash domain separators, not identity**
+(`Sources/CodexBarCore/Providers/DeepSeek/DeepSeekSettingsReader.swift:69`,
+`.../DeepSeekPlatformBalanceOwner.swift:17`); leave them unchanged so stored hashes stay valid.
+
+**Not renamed in ws/identity:** Swift targets and modules (`CodexBarCore`, `CodexBarCLI`, `CodexBar`,
+`CodexBarWidget`, `CodexBarClaudeWatchdog`), type names, `CODEXBAR_*` environment variables other than the two
+identity-bearing ones above (provider keys, test and debug switches, hook payload names), and user-facing docs for
+upstream providers. A later deep rename can do these; doing them now would make every upstream merge conflict.
+New Agent Bar environment variables use the `AGENTBAR_` prefix. The `codexbar` command name in CLI help and usage
+text (`Sources/CodexBarCLI/CLIHelp.swift`, throughout) is user-facing and is renamed to `agentbar` in this pass.
+
+### Rename order (each step keeps the build green)
+
+1. Add `ProductIdentity` with the **upstream** values and route every runtime site above through it. No behavior
+   change; tests pass unchanged.
+2. Add `Scripts/product-identity.env` and make `package_app.sh`, test scripts, and release checks read it. Still
+   upstream values.
+3. Flip the values to Agent Bar: bundle IDs, names, Keychain prefix, config dir, app support dir, defaults suite, app
+   group, CloudKit container, port 8765, helper name `agentbar`. Remove `SUFeedURL`/`SUPublicEDKey`, set
+   `SUEnableAutomaticChecks` false, compile Sparkle out. Fix the two hardcoded `/Applications/CodexBar.app` paths.
+4. Add a test (`ProductIdentityTests`) asserting no runtime path or Keychain service contains `steipete`,
+   `codexbar` (except the allowlisted hash domains, module names, and non-identity `CODEXBAR_*` variables), that the
+   compiled default port is 8765 and 8080 is not hardcoded as a serve port in the CLI, app, or help text (unrelated
+   literals such as the Antigravity port-detection comment are allowlisted; 8080 is reachable only through `serve.port` /
+   `--port`, for cutover), and that `CODEXBAR_CONFIG` / `CODEXBAR_DASHBOARD_TOKEN` in the environment are ignored.
+5. Disable the upstream release workflow in the fork and remove the upstream key from `.github/release.json`.
+
+---
+
+## Shared core service layer
+
+**`AgentBarService`** is the single producer of every Agent Bar DTO. It lives in a new, fork-only SwiftPM library
+target **`AgentBarKit`** (`Sources/AgentBarKit/`), which depends on `CodexBarCore`. The `CodexBarCLI` and `CodexBar`
+targets depend on it. Putting fork code in its own target keeps upstream files mostly untouched.
+
+```
+Sources/AgentBarKit/
+  Service/AgentBarService.swift        actor AgentBarService: the only entry point
+  Service/AgentBarServiceDependencies.swift  protocols: UsageSource, RegistryStore, LeaseStore, PeerDirectory,
+                                       AccountSwitcher, Clock, MachineIdentity
+  DTO/                                 Codable wire types (AccountDTO, UsageDTO, ChainDTO, RecommendationDTO,
+                                       AgentDTO, LeaseDTO, PeerDTO, SwitchResultDTO, GuardResultDTO, ErrorDTO)
+  Accounts/AccountInventoryBuilder.swift, AccountRef.swift, AccountUsageView.swift
+  Policy/AccountPolicyEngine.swift, AccountPolicy.swift (config decode/validation)
+  Agents/AgentRegistry*.swift, AgentTierResolver.swift
+  Switching/AccountSwitcher.swift, CodexPromoteSwitcher.swift, ClaudeSwapSwitcher.swift, AccountSwitchLock.swift,
+            AccountSwitchAuditLog.swift, AccountInUseDetector.swift
+  Leases/LeaseStore.swift
+  Peers/PeerDirectory.swift, PeerSyncClient.swift
+  Auth/APITokenStore.swift, APIScope.swift
+```
+
+Adapters (thin, no policy logic):
+
+| Surface | Adapter | Location |
+| --- | --- | --- |
+| Menu bar | `AgentBarMenuModel` (`@Observable`), converts DTOs to view state | `Sources/CodexBar/AgentBar/` |
+| CLI JSON | `agentbar accounts\|agents\|guard\|leases\|peers ... --json` encodes DTOs directly | `Sources/CodexBarCLI/AgentBar/` |
+| MCP | `agentbar mcp` (stdio), tools map 1:1 to service methods | `Sources/CodexBarCLI/AgentBar/MCP/` |
+| HTTP | `/api/v1/*` routes in `agentbar serve`, encode DTOs directly | `Sources/CodexBarCLI/AgentBar/API/` |
+
+Service methods (each returns a DTO; the same DTO is the CLI JSON, the MCP tool result, and the HTTP body):
+
+| Method | DTO | CLI | MCP tool | HTTP |
+| --- | --- | --- | --- | --- |
+| `accounts(provider:)` | `AccountsDocument` | `agentbar accounts list --json` | `list_accounts` | `GET /api/v1/accounts` |
+| `usage(role:agent:)` | `UsageDocument` (accounts with windows, floor state, rank) | `agentbar accounts status --json` | `get_usage` | `GET /api/v1/usage` |
+| `chain(role:)` | `ChainDocument` | `agentbar accounts chain --role R --json` | (in `get_usage`) | `GET /api/v1/chain?role=` |
+| `recommend(role:agent:current:)` | `RecommendationDocument` | `agentbar accounts recommend --json` | `recommend_account` | `GET /api/v1/recommend?role=` |
+| `guardCheck(agent:role:provider:)` | `GuardResult` | `agentbar guard --json` | `guard` | (via `recommend`) |
+| `switchAccount(_:)` | `SwitchResult` | `agentbar accounts switch --json` | `switch_account` | `POST /api/v1/accounts/switch` |
+| `register(_:)` / `heartbeat(_:)` | `AgentDTO` | `agentbar agents register\|heartbeat --json` | `register_agent` / `heartbeat` | `POST /api/v1/agents/register\|heartbeat` |
+| `agents(includeStale:)` | `AgentsDocument` | `agentbar agents list --json` | (in `get_usage`) | `GET /api/v1/agents` |
+| `claimLease(_:)` / `leases()` | `LeaseDTO` / `LeasesDocument` | `agentbar leases claim\|list --json` | (implied by `switch_account`) | `POST /api/v1/leases`, `GET /api/v1/leases` |
+| `peers()` | `PeersDocument` | `agentbar peers list --json` | none | `GET /api/v1/peers` |
+
+A drift test (`AgentBarSurfaceParityTests`) runs each method through the CLI encoder, the MCP tool wrapper, and the
+HTTP handler with the same stub dependencies and asserts byte-identical JSON bodies.
+
+---
+
+## Unified account model
+
+Pure, `Sendable`, `Codable` types in `Sources/AgentBarKit/Accounts/`. No credential material.
+
+```swift
+/// Stable reference to one signed-in account on THIS machine; carries no credential material.
+public struct AccountRef: Hashable, Codable, Sendable {
+    public let provider: UsageProvider      // .codex, .claude, .grok, .opencodego
+    public let source: String               // "codex-managed", "codex-system", "claude-swap", "token-account",
+                                            // "grok-managed", "grok-system", "opencodego-ambient"
+    public let opaqueID: String             // UUID, slot number, or token-account UUID
+    public var accountId: String { get }    // "<source>:<opaqueID>"; machine-local
+}
+
+/// Cross-machine name for the same subscription, configured identically on both Macs: "codex-1", "claude-2".
+public struct AccountKey: Hashable, Codable, Sendable { public let rawValue: String }  // ^[a-z0-9][a-z0-9-]{0,31}$
+
+public enum QuotaWindowKind: String, Codable, Sendable { case session, weekly, monthly, credits }
+
+public struct AccountWindowView: Codable, Sendable {
+    public let kind: QuotaWindowKind
+    public let remainingPercent: Double?    // clamp(100 - usedPercent, 0...100); nil when unknown or synthetic
+    public let resetsAt: Date?
+    public let windowMinutes: Int?
+}
+
+public struct AccountUsageView: Codable, Sendable {
+    public let ref: AccountRef
+    public let accountKey: AccountKey?      // nil until mapped in config
+    public let label: String                // alias or ordinal ("Codex 2"), privacy-aware
+    public let isActive: Bool               // the credential a new unscoped process on this Mac will use
+    public let isDisplaySelected: Bool      // upstream's /accounts "active"
+    public let canSwitchTo: Bool
+    public let credentialState: CredentialState   // ok | expired | needsReauth | unknown
+    public let windows: [AccountWindowView]
+    public let dataConfidence: String?
+    public let measuredAt: Date?
+    public let measuredBy: String?          // machine id that measured it (local or peer)
+    public let error: String?               // generic, privacy-safe
+}
+```
+
+**`accountId` vs `accountKey`.** Each Mac has its own sign-ins, so the same Codex subscription has a different
+managed-home UUID on each Mac. `accountId` is local and opaque. `accountKey` is the shared name Ben assigns in config
+(the same on both Macs) and is what peers, leases, FLEET, and the chain use. Agent Bar checks the mapping with a
+**principal fingerprint**: `HMAC-SHA256(peerSecret, provider + ":" + normalizedPrincipal)`, where the principal is
+the account email or user ID already read for display. Peers compare fingerprints, never raw emails. A mismatch shows
+"codex-1 is a different account on Mac Studio" and blocks lease sharing for that key.
+
+**`isActive`** (per Mac):
+
+| Provider | `isActive` means | Determined by |
+| --- | --- | --- |
+| Codex | Identity matches `$CODEX_HOME/auth.json` or `~/.codex/auth.json` | `DefaultCodexSystemAccountObserver` + `CodexIdentityMatcher`; unmatched → synthetic `codex-system:live` |
+| Claude | claude-swap slot with `active: true` | `ClaudeSwapAccountProjection` |
+| Grok | Owner of `~/.grok/auth.json` | `GrokCredentialsStore.load` (`user_id`), matched to managed homes |
+| OpenCode Go | Selected token account or ambient key | Token-account `activeIndex` / env |
+
+**`AccountInventoryBuilder`** (pure) takes managed Codex metadata (no token reads) plus per-account usage outcomes,
+the claude-swap snapshot list, token-account outcomes, later Grok managed-home outcomes, and peer usage snapshots. It
+produces `[AccountUsageView]`. Usage fan-out uses a **drained `withThrowingTaskGroup`**, one child per account; one
+failure becomes `error` on that row only. All fetches use `ProviderInteractionContext.background`, so they never
+prompt.
+
+**Peer usage.** Quotas are account-level, so both Macs measure the same numbers. Each Mac fetches its own accounts
+with its own credentials. When the local measurement is missing or older than `maxUsageAgeSeconds`, the builder uses
+the peer's fresher snapshot for the same `accountKey` (fingerprints must match) and sets `measuredBy` to the peer.
+
+---
+
+## Policy engine
+
+`AccountPolicyEngine` (`Sources/AgentBarKit/Policy/`): pure, no I/O, `now` injected.
+
+### Remaining % and binding window
+
+```
+remaining(w)      = clamp(100 - w.usedPercent, 0, 100), or nil if unknown, synthetic
+                    (RateWindow.isSyntheticPlaceholder), or dataConfidence == "estimated" while a floor applies
+bindingWindows    = policy.bindingWindows(provider)    // default ["session","weekly"]; Grok ["credits"];
+                                                       // OpenCode Go ["session","weekly","monthly"]
+bindingWindow     = argmin over bindingWindows with known remaining (tie: later resetsAt wins)
+remainingBinding  = remaining(bindingWindow)
+floorPercent      = policy.floor(provider)              // 25; nil for OpenCode Go
+atOrBelowFloor    = floorPercent != nil && remainingBinding != nil && remainingBinding <= floorPercent
+exhausted         = remainingBinding != nil && remainingBinding <= 0
+```
+
+Unknown usage (fetch failed, stale, estimated-only) makes a floored account **not eligible**
+(`allowedNow: false`, `reason: "usage-unknown"`). OpenCode Go with unknown usage stays `allowedNow: true` (P4).
+
+**Hysteresis.** An account an agent left at the floor becomes eligible again only when
+`remainingBinding > floorPercent + hysteresisPercent` (default 5, so above 30%) or its binding window has reset.
+
+### Per-account fields
+
+| Field | Rule |
+| --- | --- |
+| `preferenceRank` | 1-based position in the caller role's expanded chain; `null` if not in the chain |
+| `allowedNow` | OpenCode Go (unrestricted): always `true` unless `exhausted`. Floored: `credentialState == ok && remainingBinding known && !atOrBelowFloor && hysteresis satisfied && claims < maxClaimsPerAccount` |
+| `shouldSwitch` | The caller is on this account and it is `atOrBelowFloor` or `exhausted` |
+| `unrestricted`, `requiresApproval` | From provider policy (OpenCode Go: `true`, `false`) |
+| `eligibleAt` | For an account at or below the floor: the latest `resetsAt` among its windows at or below the floor |
+| `claims` | Live, non-expired leases on this `accountKey` across both Macs |
+
+### Roles and chains
+
+A chain is an ordered list of links. A link names account keys or a provider selector:
+
+```jsonc
+{ "accountKey": "codex-1" }
+{ "provider": "grok", "accounts": "all" }      // every mapped Grok account, highest remainingBinding first
+```
+
+Each role has its own settings under `accountPolicy.roles.<role>`:
+
+| Setting | Meaning |
+| --- | --- |
+| `chain` | Ordered links, or the name of another role to copy. Order is `preferenceRank`. |
+| `onExhausted` | `"fallback"` or `"wait"`: what happens when no link in `chain` is eligible. Default `"fallback"` for every role. |
+| `fallbackChain` | Links (or a role name) tried after `chain` when `onExhausted: "fallback"`. Ranks continue after `chain`. |
+| `maxWaitMinutes` | Only with `"wait"`: if the earliest reset in `chain` is further away than this, fall back instead. Default `null` (always wait). |
+
+| Role | Shipped chain | `onExhausted` | Floor | Status |
+| --- | --- | --- | --- | --- |
+| `executor` | codex-1 → codex-2 → grok (all) → opencodego | `fallback` (no fallback chain, so `wait`) | 25 for Codex and Grok; none for OpenCode Go | Fixed (P2) |
+| `subagent` | codex-1 → codex-2 → grok (all) → opencodego, its own explicit list | same as executor | Same | **Provisional**, **PENDING BEN** (a) |
+| `planner` | claude-1 → claude-2 | `fallback` to the executor chain | 25 | **Provisional**, **PENDING BEN** (b) |
+| `reviewer` | `"planner"` (copies planner's chain and settings) | same as planner | 25 | Same as planner |
+
+Callers without a role get `executor`, flagged `roleDefaulted: true`.
+
+**Decision (a) in config: sub-agent ranking.** `roles.subagent.chain` is an explicit list, not an alias of
+`executor`, so flipping OpenCode Go's position only reorders that list:
+
+| Option | `roles.subagent.chain` | Consequences |
+| --- | --- | --- |
+| **Last but always allowed** (provisional default) | codex-1 → codex-2 → grok → opencodego | Sub-agents get Codex models while Codex has headroom and compete with executors for it (the lease cap of 2 per account limits pile-ups). OpenCode Go is used mostly once Codex and Grok are at the floor, so its paid capacity can sit idle. Fewer provider handoffs for sub-agents. A sub-agent may still pick OpenCode Go explicitly at any time. |
+| **First** | opencodego → codex-1 → codex-2 → grok | Codex and Grok headroom is kept for main executors; the paid OpenCode Go subscription does the bulk of sub-agent work. OpenCode Go has no floor, so it reaches zero sooner (warning at 10%); at 0 it is `exhausted` and sub-agents move on to codex-1. Sub-agent output comes from OpenCode Go models, a different quality profile. A sub-agent that fell back to Codex is told to return to OpenCode Go only at its next boundary (`atNextBoundary`, a provider handoff), which in practice is its next spawn. |
+
+In both options OpenCode Go stays `allowedNow: true` unless `exhausted`, needs no approval, and has no floor or lease
+cap. The engine has no OpenCode Go special case for ranking; position comes only from the chain.
+
+**Decision (b) in config: planners when both Claude accounts are low.** `roles.planner.onExhausted`:
+
+| Option | Config | `recommend` / `guard` output | Consequences |
+| --- | --- | --- | --- |
+| **Fall back** (provisional default) | `"onExhausted": "fallback"`, `"fallbackChain": "executor"` | `action: "switch-provider"`, `handoffRequired: true`, target the first eligible of codex-1 → codex-2 → grok → opencodego, `reason: "planner-fallback"`, `waitUntil` = when Claude is eligible again (informational) | Planning keeps going. Plans come from a non-Claude model. Planners take Codex headroom that executors would use (the lease cap and floor still apply). Each fallback is a task handoff with a handoff note. When a Claude window resets, the planner is told to move back at its next boundary. |
+| **Wait** | `"onExhausted": "wait"` (optional `"maxWaitMinutes"`) | `action: "wait"`, `waitUntil` = earliest `eligibleAt` among claude-1/claude-2, `target.accountKey` = the account that frees first, `reason: "planner-wait"`, `detail: "Wait until 16:40 (Claude 1 session resets)"` | Plans stay on Claude/Opus. Planners (and executors waiting on new plans) idle until the reset, which can be days for a weekly window; `maxWaitMinutes` bounds that by falling back when the reset is too far away. No planner traffic on executor accounts. |
+
+Reviewers copy the planner setting unless `roles.reviewer` sets its own `onExhausted`.
+
+### Recommendation algorithm
+
+```
+input: role, inventory, policy, leases, now, current (caller's accountKey, optional)
+1. primary    = expand(policy.chain(role), inventory)                  // assigns preferenceRank 1..n
+   eligibleP  = primary.filter(allowedNow && !exhausted)
+2. if eligibleP non-empty        → candidates = primary
+   else switch policy.onExhausted(role):
+     "fallback"                  → candidates = primary + expand(policy.fallbackChain(role))   // ranks n+1..
+     "wait"                      → resetAt = min(eligibleAt over primary)
+                                   if maxWaitMinutes != nil && resetAt - now > maxWaitMinutes → as "fallback"
+                                   else return "wait", waitUntil = resetAt, reason "<role>-wait",
+                                        target = the primary account with that eligibleAt
+3. eligible   = candidates.filter(allowedNow && !exhausted)
+4. if current ∈ eligible:
+       best = eligible.first
+       best == current           → "stay", urgency "none"
+       best.rank < current.rank  → "switch-account"/"switch-provider", urgency "atNextBoundary"  // move back up
+       else                      → "stay"
+5. else if current is atOrBelowFloor or exhausted:
+       → target eligible.first, urgency "now"
+6. else if eligible non-empty    → eligible.first ("now" if no current)
+7. else                          → "wait", waitUntil = min(eligibleAt over candidates, OpenCode Go reset)
+```
+
+A fallback result (step 2, `"fallback"`) carries `reason: "<role>-fallback"` and an informational `waitUntil`: the
+time the role's own chain becomes eligible again, so the agent knows when step 4 will move it back.
+
+- `urgency: "now"` means **finish the current atomic step** (commit, tool call, test run), then switch. It never
+  means killing a process. The 25% floor exists to absorb that in-flight burn.
+- `switch-account` = same provider. `switch-provider` = task handoff (`handoffRequired: true`).
+- Explicit choices bypass the ranking. A switch to OpenCode Go always succeeds, with no approval (if it is
+  `exhausted`, the result carries an `opencodego-exhausted` warning). A switch to a floored account at or
+  below the floor is refused unless `overrideFloor: true` with a `reason`; the override is audited.
+- Planner fallback to a non-Claude provider is always `switch-provider` with a handoff.
+- `recommend` does not choose a switch `scope`; `switch_account` does (from the request, else
+  `switching.defaultScope.<provider>`). See [Scopes](#scopes).
+
+### Worked example (executor)
+
+| Account | session | weekly | binding | floor | at/below | rank | allowedNow |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| codex-1 (current) | 22 | 61 | session 22 | 25 | yes | 1 | no |
+| codex-2 | 64 | 40 | weekly 40 | 25 | no | 2 | yes |
+| grok-1 | n/a | 80 (credits) | credits 80 | 25 | no | 3 | yes |
+| opencodego | 91 | 70 (monthly 88) | weekly 70 | none | n/a | 4 | yes |
+
+Result: `switch-account` to codex-2, urgency `now`. When codex-2 also reaches 25%, it becomes `switch-provider` to
+grok-1; then OpenCode Go; if OpenCode Go reports 0, `wait` until the earliest `eligibleAt`.
+
+For `role: subagent` with the same numbers: under the provisional chain the result is the same (codex-2). If Ben
+picks "OpenCode Go first", it is `switch-provider` to opencodego (rank 1), urgency `now`.
+
+### Worked example (planner, both Claude accounts low)
+
+claude-1 session 18% (resets 16:40), claude-2 weekly 12% (resets in 3 days); Codex as in the executor example.
+
+| `onExhausted` | Result |
+| --- | --- |
+| `fallback` (provisional) | `switch-provider` to codex-2 (rank 4: claude-1, claude-2, codex-1, codex-2, ...), `handoffRequired: true`, `reason: "planner-fallback"`, `waitUntil: 16:40` (when claude-1 is eligible again) |
+| `wait` | `wait`, `waitUntil: 16:40`, target claude-1, `reason: "planner-wait"`, detail "Wait until 16:40 (Claude 1 session resets)" |
+| `wait`, `maxWaitMinutes: 60`, now 14:02 | 158 minutes to the reset > 60, so it falls back as in the first row |
+
+Hysteresis applies to the reset: claude-1 is eligible at 16:40 because its binding window resets.
+
+---
+
+## Agent registry
+
+### Schema (`agentbar.agent/v1`)
+
+This replaces draft 1's simpler registration. The JSON Schema below is normative; the OpenAPI `Agent` schema mirrors
+it.
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentbar.local/schemas/agent-v1.json",
+  "title": "Agent Bar registered agent",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "name", "origin", "machine", "role", "executor", "lastHeartbeat", "expiresAt"],
+  "properties": {
+    "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,47}$",
+            "description": "Client-chosen stable id, or server-issued agt_<12 base32>. Unique per machine; globally machine/id." },
+    "avatar": {
+      "type": ["string", "null"],
+      "maxLength": 43800,
+      "description": "https URL (≤2048 chars, no userinfo) or data:image/(png|jpeg|webp);base64 URI, ≤32 KiB decoded. SVG rejected.",
+      "anyOf": [
+        { "pattern": "^https://[^\\s@/]+(/[^\\s]*)?$", "maxLength": 2048 },
+        { "pattern": "^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$" }
+      ]
+    },
+    "name": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "origin": { "type": "string", "minLength": 1, "maxLength": 32,
+                "description": "Free text: GrokBot, Claude Code, Codex, Hermes, T3 Code, ..." ,
+                "examples": ["GrokBot", "Claude Code", "Codex", "Hermes", "T3 Code"] },
+    "machine": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,31}$",
+                 "description": "Set by the server from config (machine.id); clients cannot choose it." },
+    "role": { "enum": ["planner", "reviewer", "executor", "subagent"] },
+    "currentTask": { "type": ["string", "null"], "maxLength": 140 },
+    "planner": { "$ref": "#/$defs/modelSlot" },
+    "executor": { "$ref": "#/$defs/modelSlot" },
+    "current": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["provider"],
+      "properties": {
+        "provider": { "enum": ["claude", "codex", "grok", "opencodego"] },
+        "accountKey": { "type": ["string", "null"] },
+        "accountId": { "type": ["string", "null"], "description": "Machine-local; omitted in peer replicas" }
+      }
+    },
+    "tier": { "enum": ["codex", "grok", "opencodego", "claude", "off-chain"], "readOnly": true,
+              "description": "Derived from executor.provider" },
+    "plannerTier": { "enum": ["claude", "codex", "grok", "opencodego", "off-chain", null], "readOnly": true },
+    "preferenceRank": { "type": ["integer", "null"], "readOnly": true },
+    "registeredAt": { "type": "string", "format": "date-time", "readOnly": true },
+    "lastHeartbeat": { "type": "string", "format": "date-time", "readOnly": true },
+    "expiresAt": { "type": "string", "format": "date-time", "readOnly": true },
+    "stale": { "type": "boolean", "readOnly": true },
+    "handoffFrom": { "type": ["string", "null"] }
+  },
+  "$defs": {
+    "modelSlot": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["model", "provider"],
+      "properties": {
+        "model": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "provider": { "enum": ["claude", "codex", "grok", "opencodego"] }
+      }
+    }
+  }
+}
+```
+
+Example (`GET /api/v1/agents` item):
+
+```json
+{
+  "id": "exec-auth-refactor",
+  "avatar": "https://avatars.githubusercontent.com/u/9919?s=64",
+  "name": "Auth refactor",
+  "origin": "Claude Code",
+  "machine": "mini",
+  "role": "executor",
+  "currentTask": "Split CLIServeAuth into scoped token checks",
+  "planner": { "model": "claude-opus", "provider": "claude" },
+  "executor": { "model": "gpt-5-codex", "provider": "codex" },
+  "current": { "provider": "codex", "accountKey": "codex-2", "accountId": "codex-managed:6F0C2A1E-0000-4000-8000-000000000002" },
+  "tier": "codex",
+  "plannerTier": "claude",
+  "preferenceRank": 2,
+  "registeredAt": "2026-10-23T13:40:02Z",
+  "lastHeartbeat": "2026-10-23T14:01:55Z",
+  "expiresAt": "2026-10-23T14:11:55Z",
+  "stale": false,
+  "handoffFrom": null
+}
+```
+
+A Grok bot registers with `"origin": "GrokBot"` and `"executor": {"model": "grok-code", "provider": "grok"}`.
+
+### Validation and sanitising
+
+- All strings: Unicode NFC, control and bidi-override characters stripped, trimmed, then length-checked. Over-long
+  values are rejected (400), not truncated, except `currentTask`, which is truncated to 140 with `…`.
+- `avatar`:
+  - `https` only, no userinfo, ≤ 2048 chars. The app fetches it with an ephemeral `URLSession` (no cookies, no
+    credentials), 5 s timeout, 256 KiB cap.
+  - `data:` URIs must be `image/png`, `image/jpeg`, or `image/webp`, base64, ≤ 32 KiB decoded.
+  - Both kinds are checked by magic bytes (the declared type must match), decoded with ImageIO, and re-encoded to a
+    64×64 PNG. Re-encoding strips metadata. SVG, GIF, HEIC, and anything else are rejected.
+  - A failure shows a monogram, never an error. Setting "Load remote avatars" can turn URL fetching off.
+- `origin` is free text but is shown as a label, never interpreted. `machine` is never client-supplied.
+- Tier is derived, not stored: `AgentTierResolver(role, executor.provider, current, chain)`. The planner slot gets its
+  own `plannerTier` from `planner.provider`.
+
+### Storage, TTL, heartbeats
+
+```
+~/Library/Application Support/Agent Bar/agents/   0700
+    registry.json                                 0600, CredentialFileWriter.writePrivate, flock'd writers
+    registry.json.lock
+    peers/<machine>.json                          0600, read-only replica of each peer's agents (written by sync)
+```
+
+- Each Mac is authoritative for its **own** agents only. Peer replicas are caches, never edited locally.
+- Bounds: 64 local agents, 64 KiB per document (avatars as data URIs count; the replica stores only the re-encoded
+  hash and fetches the image through the peer API).
+- Corrupt documents are renamed to `registry.json.corrupt-<ts>`; agents re-register on their next heartbeat
+  (`unknown-agent` → re-register).
+- `ttlSeconds: 600`; heartbeat every 120 s. `expiresAt = lastHeartbeat + ttl`. Stale agents are hidden from lists
+  (unless `includeStale`), excluded from in-use checks, and pruned after `2 × ttl`. A local `pid` that no longer
+  exists (`kill(pid, 0)` → `ESRCH`) makes the entry stale immediately; nothing is ever signalled.
+- **Implied heartbeats:** `guard`, `recommend_account`, and `switch_account` calls with an agent id refresh
+  `lastHeartbeat` and update `current`, but **only when the caller also holds `agents:write`** (the default for
+  `agentbar mcp` and the CLI). A `read`-only caller such as FLEET gets the same answer with no side effects: it never
+  keeps an agent alive, changes `current`, or touches a lease.
+
+---
+
+## Switching and switch safety
+
+### Principles
+
+1. **Never switch under a running process.** A switch affects the next process.
+2. **One credential, one live home (single writer).** Assume refresh tokens rotate on use (Codex, Claude, Grok; a
+   [risk to verify](#risks-to-verify)). Two copies of one credential invalidate each other.
+3. **Every switch has a scope.** `scope: agent` changes only that agent's next process; `scope: machine` changes the
+   Mac's active account, which every new unscoped process gets. The machine-wide active account always exists, in
+   both answers to (c). Which scope an agent gets when it omits `scope` is config (**PENDING BEN** (c)).
+4. **Dry-run by default; audited when applied.**
+
+### Scopes
+
+| `scope` | Mechanism | Affects | Use |
+| --- | --- | --- | --- |
+| `agent` | `switch_account` returns `env: {CODEX_HOME: ...}` (later `GROK_HOME`) for the agent's next process. `~/.codex` is not touched. | That agent's next process | Codex now; Grok after managed homes. Claude: not supported until the `CLAUDE_CONFIG_DIR` [risk](#risks-to-verify) is verified (refused with `scope-unsupported`) |
+| `machine` | Codex: `CodexAccountPromotionTransaction` rewrites `~/.codex/auth.json` (and restarts the Codex app-server daemon, as upstream does). Claude: `cswap --switch-to <slot> --json`. | Every new unscoped process on this Mac (and running Claude Code after claude-swap's cache interval) | Menu bar switches (always); Claude (always); Codex agents when Ben picks machine-wide or the request says so |
+
+Scope resolution: the request's `scope` if given, else `switching.defaultScope.<provider>` from config. The menu bar
+always uses `machine`. A provider change (Codex → Grok → OpenCode Go, or a planner fallback) changes no credential:
+the result has `handoffRequired: true` and reports `scope: "agent"`, because only that agent is affected. OpenCode Go
+switches are always handoffs.
+
+**Decision (c): what a Codex switch does by default.** Both options are implemented; Ben's answer sets
+`switching.defaultScope.codex`.
+
+| Option | Config | Consequences |
+| --- | --- | --- |
+| **Per agent** (provisional default) | `"codex": "agent"` | Two agents on one Mac can run on Codex 1 and Codex 2 at the same time, so both accounts' headroom is usable in parallel. Switches never disturb other agents, the Codex desktop app, or unscoped `codex`. The orchestrator must pass `env.CODEX_HOME` into the next process. `codex resume` does not cross homes. Single-writer rule: an agent-scoped lease on the Mac's live account is refused and the agent is told to use the default home. More homes refresh tokens (one per managed account). |
+| **Machine-wide** | `"codex": "machine"` | Agents need no env plumbing; every new `codex` process (agents, the desktop app, Ben's shell) follows the switch. Only one Codex account is effectively in use per Mac at a time, so parallel agents can't split across Codex 1 and Codex 2. A switch is refused (exit 75) while any agent or unclaimed `codex` process is on the live account, unless `allowInUse`; with many agents, refusals are frequent. Carries the promote [rotation hazard](#rotation-hazards-that-already-exist-upstream) and the `switch-reverted` post-check on every agent switch. |
+
+Either way, an agent may pass `scope` explicitly (for example a per-agent switch while the default is machine), and
+the machine-wide active account can always be set from the menu bar or `agentbar accounts switch --scope machine`.
+
+### Leases
+
+One lease type covers both needs (single-writer homes on one Mac, and capacity claims across Macs):
+
+```json
+{ "leaseId": "lse_7Q2M4K", "accountKey": "codex-2", "machine": "mini", "agentId": "exec-auth-refactor",
+  "kind": "claim", "scope": "agent", "claimedAt": "2026-10-23T14:02:00Z", "expiresAt": "2026-10-23T14:12:00Z" }
+```
+
+- `switch_account` with `apply: true` claims a lease on the target `accountKey`. Heartbeats renew it. It expires at
+  `expiresAt` if not renewed.
+- **Cap:** at most `maxClaimsPerAccount` (2) live claims per floored account across both Macs. OpenCode Go has no
+  cap. At the cap, the account is `allowedNow: false` for new claimants, with `reason: "claimed"`.
+- **Races:** both Macs may grant a claim before they see each other's. On the next sync, if the cap is exceeded, the
+  earliest `claimedAt` wins (ties: lower machine id). The losing agent gets `leaseConflict: true` on its next
+  heartbeat or guard and re-recommends at its next boundary. Nobody is interrupted mid-step.
+- **Single writer on one Mac:** an agent-scoped lease on X is refused while X is this Mac's live (machine-wide)
+  account; the response tells the agent to use the default home. A machine-scoped promote to X is refused while a live
+  agent holds an agent-scoped lease on X.
+
+### In-use detection
+
+`AccountInUseDetector` (pure over inputs) combines live registry agents and leases, `LocalAgentSessionScanner`
+processes (an unclaimed `codex` process is assumed to use the live home), and Codex app-server daemon pid files.
+
+| Situation | `scope: machine` | `scope: agent` |
+| --- | --- | --- |
+| Nothing on the live account | allowed | allowed |
+| Registered agent on the live account | refused (75) unless `allowInUse` | allowed |
+| Unclaimed provider process detected | refused unless `allowInUse` | allowed |
+| Target holds a live agent-scoped lease | refused | allowed (shares it) |
+
+`allowInUse` never kills or restarts anything except what upstream already restarts (the Codex app-server daemon).
+
+### Locking and audit
+
+- `account-switch.lock` in `~/Library/Application Support/Agent Bar/`, same discipline as `ManagedCodexAccountLock`.
+  Lock order: switch lock → provider lock; both non-blocking, so only `busy`, never deadlock.
+- Registry lock: blocking `flock` with a short retry budget (20 × 25 ms).
+- Audit log `account-switch-audit.jsonl` (0600, rotate at 1 MiB, keep 3). Opaque IDs only: no emails, tokens, home
+  paths, or labels.
+
+```json
+{"ts":"2026-10-23T14:03:02Z","machine":"mini","actor":{"kind":"agent","agentId":"exec-auth-refactor","role":"executor"},
+ "surface":"mcp","action":"switch","scope":"agent","scopeSource":"default","applied":true,"provider":"codex",
+ "from":"codex-1","to":"codex-2","policy":{"fromBinding":22,"toBinding":40,"floor":25,"override":false},
+ "lease":"lse_7Q2M4K","inUse":{"blocking":false},"result":"ok"}
+```
+
+### Rotation hazards that already exist upstream
+
+- After a promote, the target's bytes exist in both `~/.codex/auth.json` and its managed home. While an account is
+  live, Agent Bar must not use its managed home for anything that can refresh. The usage fetch for the live account
+  uses the live home.
+- A running `codex` that refreshes after a promote can write the old account's rotated token over the new one. A
+  machine-wide switch therefore refuses while the live account is in use, and schedules a 10-minute post-check that
+  raises `switch-reverted` if the live fingerprint changes back.
+
+### Provider switches are task handoffs
+
+| State | Transferable? |
+| --- | --- |
+| Repo, branch, worktree, working tree | Yes: same cwd; commit or stash WIP at the boundary |
+| Task, plan, progress, failing tests | Yes: in a handoff note |
+| Transcript | Summary only |
+| Model context, hidden reasoning, approvals, sandbox grants | No |
+| `codex resume` | Same provider; works across accounts with `scope: machine`, not across agent-scoped homes |
+
+Handoff note (written by the outgoing agent, validated by `agentbar agents handoff`):
+
+```markdown
+---
+handoff: agentbar/v1
+fromAgent: exec-auth-refactor
+fromProvider: codex
+toProvider: grok
+reason: all-codex-at-floor
+worktree: /Users/chief/Projects/<repo>/.worktrees/<task>
+branch: feat/xyz
+head: 1a2b3c4
+dirty: false
+createdAt: 2026-10-23T15:10:00Z
+---
+## Task
+## Done so far
+## Next steps
+## Failing tests / commands
+## Notes and decisions
+```
+
+Agent Bar never starts the new agent. The orchestrator does, and the new agent registers with `handoffFrom`.
+
+### Per-provider notes
+
+| Provider | Switch | Credential storage | Risks |
+| --- | --- | --- | --- |
+| Claude | `scope: machine` only: `cswap --switch-to <slot> --json` (exact argv, `ClaudeSwapSwitchParser`, serialized, never cancelled) | claude-swap owns it. Agent Bar stores nothing beyond `claudeSwap*` config keys. | A switch changes identity under running Claude Code after the claude-swap cache interval, so it is refused while a planner/reviewer is on the live slot (unless `allowInUse`). `cswap` may touch the Keychain itself; agent-triggered Claude switches run only from Ben's GUI session. `scope: agent` through `CLAUDE_CONFIG_DIR` is a [risk to verify](#risks-to-verify). |
+| Codex | `scope: agent` (`CODEX_HOME`) or `scope: machine` (promote into `~/.codex`); default from `switching.defaultScope.codex` (provisional `agent`, **PENDING BEN** (c)) | Per-account `CODEX_HOME` owned by the Codex CLI (0700 / 0600). Prefer the CLI's keyring credential store where available (risk to verify). | Running `codex` keeps its identity; external `codex login` ignores Agent Bar's lock; `liveHomeIsManaged` and workspace-mismatch refusals stay. |
+| Grok | `scope: agent` (`GROK_HOME`) after managed homes; `scope: machine` for Grok deferred (Grok goes to 1 account) | Per-account `GROK_HOME` owned by the Grok CLI, following #3742/#4738 lessons: shared projection, principal-bound owner (`user_id`), fail closed, always scrub `GROK_OAUTH_TOKEN` | `grok agent stdio` for usage in a managed home might refresh tokens there; the live account's usage uses the live home. |
+| OpenCode Go | Always a provider handoff (`handoffRequired: true`, no credential change); always succeeds, no floor, no approval | API key in an Agent Bar Keychain item (moved out of plaintext config) | Can reach its limit (no floor by default): it then shows `exhausted`, executors get `wait` or the next eligible account, and agents treat provider 429s as a normal boundary. A floor can be configured. |
+
+---
+
+## Agent interface
+
+### One interface, three transports
+
+The seven tools below are the whole agent interface. They exist as MCP tools (`agentbar mcp`, stdio), as CLI
+subcommands with `--json`, and (where it makes sense) as `/api/v1` routes. All call `AgentBarService`.
+
+**ACP.** Agent Bar is not an agent, so it does not implement the Agent Client Protocol as an agent or editor.
+ACP-speaking harnesses (for example Grok's `grok agent stdio`, Zed) pass MCP servers to the agent when they create a
+session, so they can give agents the `agentbar` MCP server. That covers ACP agents without a second protocol.
+
+**MCP server.** `agentbar mcp` runs over stdio as Ben's user, with the server name `agentbar`. It calls the service
+in-process (no HTTP). Scopes still apply: by default it allows `read` and `agents:write`; `switch_account` with
+`apply: true` needs `agentbar mcp --allow-switch`. The server's MCP `instructions` field carries the switch policy
+text (below), and the resource `agentbar://policy` returns the current policy as JSON. The `instructions` text is
+**generated from the loaded policy** (each role's chain order, `onExhausted`, and `switching.defaultScope`), never
+hardcoded, so Ben's answers to (a), (b), and (c) reach agents without a code change.
+
+Client config example (Claude Code / Codex):
+
+```json
+{ "mcpServers": { "agentbar": { "command": "/Applications/Agent Bar.app/Contents/Helpers/agentbar",
+                                "args": ["mcp", "--allow-switch"] } } }
+```
+
+### Tools
+
+| Tool | Scope | Purpose | CLI |
+| --- | --- | --- | --- |
+| `get_usage` | read | Every account with windows, floor state, rank, claims; optional agents and chains | `agentbar accounts status --json` |
+| `list_accounts` | read | Lean inventory: key, provider, label, active, credential state | `agentbar accounts list --json` |
+| `recommend_account` | read (+ implied heartbeat with `agents:write`) | Next account for a role | `agentbar accounts recommend --json` |
+| `switch_account` | accounts:switch (apply) / read (dry run) | Plan or apply a switch with `scope: agent \| machine`; returns env for `scope: agent` | `agentbar accounts switch [--scope agent\|machine] --json` |
+| `register_agent` | agents:write | Register with the registry schema | `agentbar agents register --json` |
+| `heartbeat` | agents:write | Renew TTL, update task/current account, renew lease | `agentbar agents heartbeat --json` |
+| `guard` | read (+ implied heartbeat with `agents:write`) | Lean pre-run check: ok, or switch with a target | `agentbar guard --policy --json` |
+
+### Tool schemas
+
+```jsonc
+// get_usage
+"input":  { "type": "object", "additionalProperties": false, "properties": {
+            "role": { "enum": ["planner","reviewer","executor","subagent"] },
+            "agentId": { "type": "string" },
+            "include": { "type": "array", "items": { "enum": ["agents","chains","peers","leases"] } },
+            "provider": { "enum": ["claude","codex","grok","opencodego"] } } }
+"output": UsageDocument   // see /api/v1/usage; adds agents/chains/peers/leases when included
+
+// list_accounts
+"input":  { "type": "object", "properties": { "provider": { "enum": ["claude","codex","grok","opencodego"] } } }
+"output": { "schemaVersion": 1, "machine": "mini",
+            "accounts": [ { "accountKey": "codex-1", "accountId": "codex-managed:...", "provider": "codex",
+                            "label": "Codex 1", "isActive": true, "credentialState": "ok", "canSwitchTo": true } ] }
+
+// recommend_account
+"input":  { "type": "object", "properties": {
+            "role": { "enum": ["planner","reviewer","executor","subagent"] },
+            "agentId": { "type": "string" },
+            "current": { "type": "string", "description": "accountKey the caller is on" } } }
+"output": RecommendationDocument  // { schemaVersion, machine, role, roleDefaulted, recommendedNext, fallbackChain }
+
+// switch_account
+"input":  { "type": "object", "additionalProperties": false, "required": ["agentId"], "properties": {
+            "agentId": { "type": "string" },
+            "target": { "type": "string", "description": "accountKey, or \"recommended\"" },
+            "provider": { "enum": ["claude","codex","grok","opencodego"] },
+            "role": { "enum": ["planner","reviewer","executor","subagent"] },
+            "scope": { "enum": ["agent","machine"],
+                       "description": "Omitted: switching.defaultScope.<provider> (provisional codex: agent; claude: machine)" },
+            "apply": { "type": "boolean", "default": false },
+            "overrideFloor": { "type": "boolean", "default": false },
+            "reason": { "type": "string", "maxLength": 200 },
+            "allowInUse": { "type": "boolean", "default": false } } }
+"output": { "schemaVersion": 1, "applied": true, "scope": "agent", "scopeSource": "default", "provider": "codex",
+            "from": "codex-1", "to": "codex-2",
+            "env": { "CODEX_HOME": "/Users/chief/Library/Application Support/Agent Bar/managed-codex-homes/6F0C...",
+                     "unset": ["OPENAI_API_KEY"] },
+            "lease": { "leaseId": "lse_7Q2M4K", "expiresAt": "2026-10-23T14:12:00Z" },
+            "policy": { "targetRemainingBinding": 40, "floorPercent": 25, "allowed": true },
+            "handoffRequired": false, "warnings": [], "refusal": null }
+
+// register_agent
+"input":  { "type": "object", "additionalProperties": false, "required": ["name","origin","role","executor"],
+            "properties": { "id": {...}, "avatar": {...}, "name": {...}, "origin": {...}, "role": {...},
+                            "currentTask": {...}, "planner": {...}, "executor": {...}, "current": {...},
+                            "pid": { "type": "integer" }, "handoffFrom": { "type": "string" } } }
+            // field rules exactly as the registry schema; machine and timestamps are server-set
+"output": Agent   // the stored record, with tier, expiresAt
+
+// heartbeat
+"input":  { "type": "object", "additionalProperties": false, "required": ["agentId"], "properties": {
+            "agentId": { "type": "string" }, "currentTask": { "type": ["string","null"], "maxLength": 140 },
+            "current": { "type": "object" }, "executor": { "type": "object" }, "planner": { "type": "object" } } }
+"output": { "schemaVersion": 1, "ok": true, "expiresAt": "...", "tier": "codex", "preferenceRank": 2,
+            "shouldSwitch": false, "leaseConflict": false }   // HeartbeatResult
+
+// guard
+"input":  { "type": "object", "additionalProperties": false, "required": ["agentId"], "properties": {
+            "agentId": { "type": "string" },
+            "role": { "enum": ["planner","reviewer","executor","subagent"] },
+            "current": { "type": "string", "description": "accountKey; defaults to the agent's registered current" } } }
+"output": { "schemaVersion": 1, "ok": false, "action": "switch-account", "urgency": "now",
+            "current": { "accountKey": "codex-1", "remainingBinding": 22, "floorPercent": 25 },
+            "target": { "accountKey": "codex-2", "provider": "codex", "handoffRequired": false },
+            "leaseConflict": false, "waitUntil": null, "warnings": [] }   // GuardResult in the OpenAPI file
+
+// guard, planner with onExhausted: "wait" (both Claude accounts at the floor)
+"output": { "schemaVersion": 1, "ok": false, "action": "wait", "urgency": "now", "reason": "planner-wait",
+            "current": { "accountKey": "claude-2", "remainingBinding": 12, "floorPercent": 25 },
+            "target": { "accountKey": "claude-1", "provider": "claude", "handoffRequired": false },
+            "waitUntil": "2026-10-23T16:40:00Z", "detail": "Wait until 16:40 (Claude 1 session resets)",
+            "leaseConflict": false, "warnings": [] }
+
+// guard, same state with onExhausted: "fallback"
+"output": { "schemaVersion": 1, "ok": false, "action": "switch-provider", "urgency": "now", "reason": "planner-fallback",
+            "current": { "accountKey": "claude-2", "remainingBinding": 12, "floorPercent": 25 },
+            "target": { "accountKey": "codex-2", "provider": "codex", "handoffRequired": true },
+            "waitUntil": "2026-10-23T16:40:00Z", "detail": "Claude is at the floor until 16:40; plan on Codex 2",
+            "leaseConflict": false, "warnings": [] }
+```
+
+`switch_account` has no `mode` and no `handoff` value: a provider change is detected from the target and reported as
+`handoffRequired: true`. `scope` applies only to same-provider credential switches. An unsupported scope (for
+example `scope: agent` for Claude) is refused with `refusal.code: "scope-unsupported"`. `scopeSource` in the result is
+`request` or `default`, so an agent can tell which rule applied.
+
+### Profiles
+
+**Opus planner (read-heavy).** At session start and before each planning round:
+
+1. `register_agent` with `role: planner`, `planner: {model: "claude-opus", provider: "claude"}`, and the executor slot
+   it intends to use.
+2. `get_usage` with `include: ["agents","chains","leases"]` for the overview: every account on both Macs, who is on
+   what, and how much headroom each tier has.
+3. Plan work so executors land on accounts with headroom: call `recommend_account(role: "executor")` before spawning
+   each executor and pass the result into the executor's launch env.
+4. Policy it must follow (from the MCP `instructions`, generated from config): never push a floored account below
+   its floor; follow each role's chain (executors: Codex 1, Codex 2, Grok, then OpenCode Go; sub-agents: per
+   `roles.subagent.chain`, decision (a)); OpenCode Go is always allowed and needs no approval; switch only at step
+   boundaries; Claude switches are `scope: machine` and refused while another planner is on the live slot.
+5. **When both Claude accounts are low** (`guard` returns `ok: false`): with `onExhausted: "wait"` (`action: "wait"`),
+   finish the current step, record progress, and pause planning until `waitUntil`; with `"fallback"`
+   (`action: "switch-provider"`), write a handoff note and let the orchestrator continue planning on the target
+   provider, moving back to Claude at the next boundary after `waitUntil`. Decision (b) picks which one the config
+   sends; the planner follows `action`, not a hardcoded rule.
+
+**Codex executor (lean).**
+
+1. **Pre-run check:** `guard(agentId)` before each unit of work (task, plan step, sub-agent spawn). Output is small:
+   `ok: true`, or `ok: false` with one target.
+2. **Switch at the floor:** on `ok: false`, finish the current atomic step, then call
+   `switch_account(agentId, target: "recommended", apply: true)` (no `scope`, so the configured default applies).
+   With `scope: "agent"` it gets `env.CODEX_HOME` and starts the next `codex exec` with it; with `scope: "machine"`
+   `env` is null and the next unscoped `codex exec` picks up the new account from `~/.codex`.
+3. **Safe mid-task handoff:** for `handoffRequired: true` (provider change), commit or stash WIP, write the handoff
+   note, exit cleanly, and let the orchestrator start the new provider's CLI with the note. Never kill an in-flight
+   tool call to switch.
+
+CLI loop equivalent:
+
+```sh
+agentbar guard --policy --agent "$AGENT_ID" --role executor --json \
+  || eval "$(agentbar accounts switch --agent "$AGENT_ID" --target recommended --apply --format sh)"
+```
+
+### CLI exit codes
+
+| Command | 0 | 1 | 64 | 69 | 75 |
+| --- | --- | --- | --- | --- | --- |
+| `accounts recommend` / `status` | Computed (including `wait`) | n/a | Bad args | No chain account readable | n/a |
+| `accounts switch` | Planned or applied | Refused by policy | Bad args | Adapter unavailable | Lock busy, account in use, or lease cap |
+| `agents *` | OK | Unknown agent | Bad args | n/a | Registry lock busy |
+| `guard --policy` | ok | switch or wait needed | Bad args | Usage unavailable | n/a |
+
+`agentbar guard` keeps upstream's flags and semantics unless `--policy` is given; with `--policy`, remaining ≤ floor is
+blocked (25% exactly is blocked).
+
+---
+
+## Agent Bar API (/api/v1)
+
+The Agent Bar API is served by `agentbar serve` from `AgentBarService`. The full contract is
+[docs/openapi/agentbar-v1.yaml](openapi/agentbar-v1.yaml). Upstream routes (`/usage`, `/cost`, `/accounts`,
+`/dashboard/v1/snapshot`) keep their shapes for compatibility but now need a `read` token; new features go only into
+`/api/v1`.
+
+### Endpoints
+
+| Method | Path | Scope | Returns |
+| --- | --- | --- | --- |
+| GET | `/api/v1/accounts` | read | `AccountsDocument` |
+| GET | `/api/v1/usage?role=&agent=&include=` | read | `UsageDocument`: accounts with windows, floor state, rank, claims; `include=agents,chains,peers,leases` matches MCP `get_usage` |
+| GET | `/api/v1/chain?role=` | read | `ChainDocument` (one role, or all roles without `role`) |
+| GET | `/api/v1/recommend?role=&agent=&current=` | read | `RecommendationDocument` |
+| GET | `/api/v1/agents?includeStale=&since=` | read | `AgentsDocument` (local and peer agents) |
+| GET | `/api/v1/peers` | read | `PeersDocument` |
+| GET | `/api/v1/leases` | read | `LeasesDocument` |
+| GET | `/api/v1/events` | read | SSE stream of change events (optional) |
+| POST | `/api/v1/agents/register` | agents:write | `Agent` |
+| POST | `/api/v1/agents/heartbeat` | agents:write | `HeartbeatResult` |
+| POST | `/api/v1/accounts/switch` | accounts:switch (`apply: true`); read (dry run) | `SwitchResult` |
+| POST | `/api/v1/leases` | accounts:switch | `Lease` |
+| GET | `/api/v1/peer/state` | peer | `PeerState` (this Mac's agents, leases, usage snapshots) |
+
+### Examples
+
+`GET /api/v1/usage?role=executor`
+
+```json
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-10-23T14:02:11Z",
+  "machine": "mini",
+  "revision": 4182,
+  "role": "executor",
+  "roleDefaulted": false,
+  "policy": { "switchFloorPercent": 25, "hysteresisPercent": 5, "maxUsageAgeSeconds": 600, "maxClaimsPerAccount": 2 },
+  "accounts": [
+    {
+      "accountKey": "codex-1", "accountId": "codex-managed:6F0C2A1E-0000-4000-8000-000000000001",
+      "provider": "codex", "label": "Codex 1", "tier": "codex",
+      "isActive": true, "canSwitchTo": true, "credentialState": "ok",
+      "windows": {
+        "session": { "remainingPercent": 22, "resetsAt": "2026-10-23T16:40:00Z", "windowMinutes": 300 },
+        "weekly":  { "remainingPercent": 61, "resetsAt": "2026-10-27T09:00:00Z", "windowMinutes": 10080 }
+      },
+      "bindingWindow": "session", "remainingPercentBinding": 22,
+      "floorPercent": 25, "atOrBelowFloor": true, "exhausted": false,
+      "eligibleAt": "2026-10-23T16:40:00Z",
+      "preferenceRank": 1, "allowedNow": false, "reason": "at-floor",
+      "unrestricted": false, "requiresApproval": false,
+      "claims": 1, "inUseBy": ["mini/exec-auth-refactor"],
+      "dataConfidence": "exact", "measuredAt": "2026-10-23T14:01:30Z", "measuredBy": "mini", "usageFresh": true,
+      "error": null
+    },
+    {
+      "accountKey": "opencodego", "accountId": "opencodego-ambient:default",
+      "provider": "opencodego", "label": "OpenCode Go", "tier": "opencodego",
+      "isActive": true, "canSwitchTo": true, "credentialState": "ok",
+      "windows": {
+        "session": { "remainingPercent": 91, "resetsAt": "2026-10-23T15:30:00Z", "windowMinutes": 300 },
+        "weekly":  { "remainingPercent": 70, "resetsAt": "2026-10-26T00:00:00Z", "windowMinutes": 10080 },
+        "monthly": { "remainingPercent": 88, "resetsAt": "2026-11-05T00:00:00Z", "windowMinutes": null }
+      },
+      "bindingWindow": "weekly", "remainingPercentBinding": 70,
+      "floorPercent": null, "atOrBelowFloor": false, "exhausted": false, "eligibleAt": null,
+      "preferenceRank": 4, "allowedNow": true, "reason": null,
+      "unrestricted": true, "requiresApproval": false,
+      "claims": 0, "inUseBy": [],
+      "dataConfidence": "exact", "measuredAt": "2026-10-23T14:01:45Z", "measuredBy": "mini", "usageFresh": true,
+      "error": null
+    }
+  ]
+}
+```
+
+`GET /api/v1/chain?role=executor`
+
+```json
+{ "schemaVersion": 1, "machine": "mini", "role": "executor",
+  "fallbackChain": [
+    { "rank": 1, "accountKey": "codex-1", "provider": "codex", "tier": "codex", "allowedNow": false, "remainingPercentBinding": 22 },
+    { "rank": 2, "accountKey": "codex-2", "provider": "codex", "tier": "codex", "allowedNow": true, "remainingPercentBinding": 40 },
+    { "rank": 3, "accountKey": "grok-1", "provider": "grok", "tier": "grok", "allowedNow": true, "remainingPercentBinding": 80 },
+    { "rank": 4, "accountKey": "opencodego", "provider": "opencodego", "tier": "opencodego", "allowedNow": true, "remainingPercentBinding": 70 }
+  ] }
+```
+
+`GET /api/v1/recommend?role=executor&agent=exec-auth-refactor`
+
+```json
+{ "schemaVersion": 1, "machine": "mini", "role": "executor", "roleDefaulted": false,
+  "recommendedNext": { "action": "switch-account", "provider": "codex", "accountKey": "codex-2",
+                       "preferenceRank": 2, "urgency": "now", "reason": "current-at-floor",
+                       "detail": "Codex 1 session is at 22% (floor 25%). Codex 2 has 40% on its binding weekly window.",
+                       "waitUntil": null, "handoffRequired": false } }
+```
+
+`GET /api/v1/agents` returns `{schemaVersion, machine, revision, cursor, agents: [Agent...], removed: []}`.
+`GET /api/v1/peers`:
+
+```json
+{ "schemaVersion": 1, "machine": "mini",
+  "peers": [ { "machine": "studio", "baseURL": "http://100.101.102.103:8765", "state": "online",
+               "lastSeenAt": "2026-10-23T14:01:58Z", "agents": 3, "leases": 2,
+               "fingerprintMismatches": [] } ] }
+```
+
+`POST /api/v1/accounts/switch` body `{"agentId":"exec-auth-refactor","target":"recommended","apply":true}` returns the
+`switch_account` output shown above (scope from `switching.defaultScope`); add `"scope":"machine"` or
+`"scope":"agent"` to choose explicitly. `POST /api/v1/leases` body `{"agentId":"...","accountKey":"codex-2"}` returns a
+`Lease` or `409 {"error":"lease-cap","retryAfter":"..."}`.
+
+### Versioning
+
+- Paths are versioned (`/api/v1`). Every document, result, and error body has `schemaVersion: 1`; the bare `Agent`
+  and `Lease` records returned by register and lease claims follow their own schemas and carry no `schemaVersion`.
+- Within v1, changes are additive only: new optional fields, new endpoints, new enum values documented as such.
+  Clients must ignore unknown fields and treat unknown enum values as "other".
+- A breaking change ships as `/api/v2`, with v1 served alongside for at least one release.
+- The OpenAPI file's `info.version` follows the API (`1.x.y`), not the app version.
+
+### Change feed
+
+- **ETag / If-None-Match** on every GET. The ETag is the per-machine `revision` (monotonic, bumped on any registry,
+  lease, usage, or policy change) plus a hash of the query. `304 Not Modified` when unchanged.
+- **`?since=<cursor>`** on `/api/v1/agents` and `/api/v1/leases` returns only records changed since the cursor, plus
+  `removed` IDs and a new `cursor`. An expired cursor returns `410` and the client refetches in full.
+- **SSE** `GET /api/v1/events` (optional): events `usage`, `agents`, `leases`, `peers`, `policy`, each carrying
+  `{revision, changed: [...]}`. Heartbeat comment every 15 s. Clients refetch the named resource on an event.
+- **Webhooks:** later, not v1.
+
+### Auth and scopes
+
+| Scope | Grants | Typical holder |
+| --- | --- | --- |
+| `read` | All GETs, `/api/v1/events`, dry-run switches, upstream legacy routes. Never has side effects: no implied heartbeats, leases, switches, registry or account changes, and dry runs from a `read`-only token are never audited (even with `audit.logDryRuns`). | FLEET, dashboards, other readers |
+| `agents:write` | `register`, `heartbeat` | Agents and harnesses |
+| `accounts:switch` | Applied switches, lease claims | Agents allowed to switch (never FLEET) |
+| `peer` | `/api/v1/peer/state` | The other Mac's Agent Bar only |
+
+- Every route needs `Authorization: Bearer <token>`, **including loopback** and `/health`. No query-string tokens.
+- Tokens: at least 32 random bytes, created with `agentbar tokens create --name fleet --scope read`, shown once.
+  Stored only as SHA-256 digests with name, scopes, `createdAt`, optional `expiresAt` in the Keychain item
+  `com.bensheridanedwards.agentbar.api-tokens` (the menu lists and revokes them).
+- Default bind: the Mac's Tailscale IPv4 only, port 8765 before cutover and 8080 (upstream's port, via `serve.port`)
+  after [cutover](#cutover-per-mac-with-bens-approval). See [Security hardening](#security-hardening).
+
+### How FLEET uses it
+
+[FLEET](https://github.com/BenSheridanEdwards/FLEET) is Ben's workflow planner. It plans which agents do what; it
+never runs an agent runtime itself.
+
+- FLEET gets a **`read`-only token** for each Mac (`agentbar tokens create --name fleet --scope read`) and reads
+  `/api/v1/usage`, `/chain`, `/recommend`, `/agents`, and `/peers`. It cannot register agents, switch accounts, or
+  claim leases; those calls return 403.
+- It polls with `If-None-Match` (cheap 304s), or subscribes to `/api/v1/events` and refetches on events.
+- It uses headroom (`remainingPercentBinding`, `allowedNow`, `claims`), tiers, and `preferenceRank` to decide which
+  agents to assign and where, for example sending heavy work to the Mac whose executors sit on Codex tier with the
+  most headroom, or marking a plan "will run on OpenCode Go tier".
+- The agents themselves still call `guard` / `switch_account`. FLEET's view can be stale by a refresh interval; the
+  agent's own check is authoritative.
+- Either Mac's API returns both Macs' agents (local plus peer replicas), so FLEET may read from one Mac; reading both
+  avoids depending on one being online.
+
+---
+
+## Two machines over Tailscale
+
+### Sign-in per Mac
+
+Every subscription is signed in **separately on each Mac** with an interactive login on that Mac:
+
+| Provider | Per-Mac sign-in |
+| --- | --- |
+| Codex ×2 | `agentbar codex-accounts add` → `codex login` with that account's Agent Bar `CODEX_HOME` |
+| Claude ×2 | claude-swap on that Mac (`cswap` add/login per slot) |
+| Grok ×2 / 1 | `grok login --device-auth` with that account's `GROK_HOME` (after managed homes) |
+| OpenCode Go | A separate API key per Mac (revocable on its own), entered in the Agent Bar UI on that Mac. If OpenCode allows only one key, reusing it on the second Mac is open question Q17; until Ben decides, only one Mac holds Agent Bar's OpenCode Go usage key, and the other Mac shows OpenCode Go usage from the peer snapshot (same `accountKey`). Agents' own `opencode` CLI login on each Mac is outside Agent Bar and unaffected |
+
+**Why not copy `auth.json`.** OAuth providers commonly rotate refresh tokens: each refresh returns a new refresh token
+and invalidates the old one, and reuse of an old token can be treated as theft and revoke the whole session family.
+With a copied `auth.json`, the first Mac to refresh breaks the other; worse, both may end up logged out. Separate
+logins give each Mac its own token family, so they never interfere. Agent Bar has no command that exports or imports
+tokens.
+
+### Local execution
+
+Agents run on the Mac where they were started and use that Mac's interface: CLI, MCP (stdio), or HTTP on that Mac's
+Tailscale IP. They switch that Mac's accounts only. A planner on the mini can see executors on the Studio (through the
+shared registry) but cannot switch the Studio's accounts.
+
+### What is shared
+
+| Data | Shared? | How |
+| --- | --- | --- |
+| Credentials | **Never** | n/a |
+| Usage | Each Mac measures its own; the peer's fresher snapshot fills gaps for the same `accountKey` | `/api/v1/peer/state` |
+| Agent registry | Each Mac owns its agents; the peer keeps a read-only replica | `/api/v1/peer/state` |
+| Leases | Each Mac owns its leases; caps count both | `/api/v1/peer/state` |
+| Active account | **Per Mac.** Quotas are account-level, so both Macs see the same usage, but each Mac has its own active account. | n/a |
+| Policy | Not synced. Configure the same file on both; the API exposes a `policyHash` so a mismatch shows a warning. | n/a |
+
+### Peer protocol
+
+- Each Mac pulls `GET /api/v1/peer/state?since=<cursor>` from the other every 15 s (and on SSE events when available).
+  Pull-only means no inbound writes: a Mac never writes another Mac's state.
+- **Auth:** a per-peer token with only the `peer` scope. The **pulling** Mac generates its own token
+  (`agentbar peers pair --create`), keeps it in its own Keychain (`com.bensheridanedwards.agentbar.peers`), and
+  displays only its SHA-256 digest. Ben enters that digest on the other Mac (`agentbar peers pair --add-digest`),
+  which stores it like any API token digest. The secret itself never leaves the Mac that uses it, so no token is
+  copied between machines. The server also checks that the request's source IP is the configured peer's Tailscale IP. Checking Tailscale identity through
+  `tailscale whois` is a later extra.
+- **Bind:** the Tailscale IPv4 only. Agent Bar refuses `0.0.0.0`, wildcard, and LAN addresses. Tailnet policy should
+  allow TCP 8765 (8080 after cutover; both while only one Mac has cut over) only between the two Macs (and FLEET's
+  host).
+
+### Offline behavior
+
+| Situation | Behavior |
+| --- | --- |
+| Peer unreachable | This Mac keeps working fully on local data. After 3 failed pulls (about 45 s), the peer is `stale`: its agents show greyed with "last seen". |
+| Peer's leases while offline | Still counted until their own `expiresAt`, never extended. Then they drop, and the account frees up. |
+| Peer's usage snapshots | Used only within `maxUsageAgeSeconds`; then ignored. |
+| Both Macs claim while partitioned | Possible. When they reconnect, the [race rule](#leases) picks one claim; the loser re-recommends at its next boundary. |
+| Split brain on credentials | Not possible: credentials are never shared, and neither Mac writes the other's state. |
+| Peer comes back | Full resync with `since` (or `410` → full fetch); `stale` cleared. |
+
+---
+
+## Menu bar
+
+### Accounts and switching
+
+Each provider shows every account: Claude ×2, Codex ×2, Grok ×2 (soon 1), OpenCode Go. Each row shows its binding
+window remaining %, a floor marker at 25%, reset time, `claims`, and "in use by N agents". Rows have **Switch**, which
+is always `scope: machine` (the Mac's active account), whatever `switching.defaultScope` says; rows also mark which
+account is the machine-wide active one and, per agent, which accounts agents hold through `scope: agent`. The existing Codex "System Account" submenu (`requestCodexSystemPromotionFromMenu`) and
+claude-swap "Switch Account…" both go through one app-side `AccountSwitchCoordinator`, which calls the same service
+method as the CLI, takes `account-switch.lock`, writes the audit log (`actor.kind: "user"`), and confirms if agents are
+on the live account ("2 agents are using Codex 1. Running sessions keep their account. Switch anyway?").
+
+**Pending-decision settings.** Settings → Accounts shows the three pending policy values, each labelled
+"provisional" until Ben decides: sub-agent chain order ((a), with "OpenCode Go first / last" as a one-click reorder of
+`roles.subagent.chain`), planner when Claude is low ((b), "Wait for reset" / "Fall back to Codex, Grok, OpenCode
+Go", plus max wait), and Codex switch default ((c), "Per agent" / "Machine-wide"). They write the same config keys
+as hand edits; there is no separate code path.
+
+**Planner state.** When planners are in a `wait` (decision (b) = wait), the Claude section shows "Planners waiting
+until 16:40 (Claude 1 resets)"; when they have fallen back, it shows "Planners on Codex 2 until Claude resets at
+16:40".
+
+**CLI link.** Settings → Advanced "Install CLI" links `agentbar` only. After cutover it also shows the `codexbar`
+alias status (installed by the cutover script, pointing at this app's helper).
+
+### Agents section
+
+Model seam (pure, testable): `AgentSectionState` in `Sources/CodexBar/AgentBar/AgentSectionState.swift`, built from
+`AgentsDocument` and `UsageDocument` by `AgentSectionState.make(agents:usage:policy:now:hidePersonalInfo:)`.
+
+Each agent row (from both Macs) shows:
+
+- avatar (re-encoded 64 px, monogram fallback), name, origin chip (`GrokBot`, `Claude Code`, ...), machine
+  (`mini` / `studio`);
+- current task (one line, truncated);
+- **planner slot** `claude-opus · Claude` with its tier chip, and **executor slot** `gpt-5-codex · Codex` with its
+  **fallback tier chip** (`Codex tier`, `Grok tier`, `OpenCode Go tier`; the chip names the tier only, since OpenCode
+  Go's rank depends on the role's chain and pending decision (a));
+- the current account (`Codex 2`) with its binding remaining % (red/amber below 10%/50% as in
+  `AccountMenuLayoutPlanner`), its switch scope (`own home` for `scope: agent`, `machine` otherwise), and **its role's**
+  chain from config (for example `Codex 1 › Codex 2 › Grok › OpenCode Go`, or `OpenCode Go › Codex 1 › ...` for
+  sub-agents if Ben picks "first") with the current link highlighted;
+- stale (peer offline / expired) rows greyed with "last seen 3 min ago".
+
+Rows group by machine, then role. The OpenCode Go tier uses an informational style, not an error style. A summary
+line reads like "5 agents · 3 Codex tier · 1 Grok tier · 1 OpenCode Go". An `@Observable AgentBarMenuModel` (owned
+with `@State`) watches the registry directory and the peer replicas (file-system source plus 15 s poll fallback),
+reads off the main actor, and publishes on `@MainActor`. Tests use the state seam only.
+
+---
+
+## Security hardening
+
+Security's static review of upstream v0.80.0 (`~/vet/codexbar/summary.md`) is input data. Each item was checked
+against this repository; line numbers below are for this tree.
+
+### Verified findings and fixes
+
+| # | Finding (verified here) | Agent Bar fix | Cost | Workstream |
+| --- | --- | --- | --- | --- |
+| H1 | **Loopback data routes skip auth.** `dataRoutesRequireAuth = !CLIServeSecurity.isLoopbackHost(bindHost)` (`Sources/CodexBarCLI/CLIServeCommand.swift:172`); `/usage` and `/cost` check only when that flag is set (`:896`, `:928`); `/accounts` likewise (`Sources/CodexBarCLI/CLIServeAccounts.swift:127`). Only `/dashboard/v1/snapshot` always checks (`CLIServeCommand.swift:996`). `/`, `/icons/*`, `/health` are public (`:883-889`). | Require a bearer on **every** route, including loopback and `/health`, and including all new `/api/v1` routes (switch and leases are writes). Fail closed with 401 when no token is configured. Disable the browser web UI (`/`, `/icons/*`) by default. | **Cheap.** One gate before routing. | ws/hardening |
+| H2 | **iCloud sync includes secrets by default.** `iCloudSyncIncludeSecrets ... ?? true` (`Sources/CodexBar/SettingsStore.swift:723`); used at `Sources/CodexBar/Sync/CloudSyncEngine.swift:688,961`; filtered by `Sources/CodexBarCore/Sync/SyncModels.swift:151-154`. | Default `false`. iCloud sync itself stays off by default, and Agent Bar's container is separate. | **Cheap.** One-line default plus a test. | ws/hardening |
+| H3 | **Codex `chatgpt_base_url` can send the bearer anywhere.** `parseChatGPTBaseURL` reads any value from `config.toml` (`Sources/CodexBarCore/Providers/Codex/CodexOAuth/CodexOAuthUsageFetcher.swift:657-672`); `resolveChatGPTBaseURL` prefers it (`:629-634`); `normalizeChatGPTBaseURL` accepts any scheme/host (`:641-654`); resolved for authorized request URLs at `:573,585,604,619`. | Pin to an allowlist: `https://chatgpt.com`, `https://chat.openai.com` (exact host, https only, default port). Any other value is ignored for authorized requests, logged once, and shown as a provider warning ("Ignoring chatgpt_base_url ... not an OpenAI host"). An explicit `codexAllowCustomBaseURL` config escape hatch is an open question, off by default. | **Cheap.** Allowlist plus warning. | ws/hardening |
+| H4 | **Serve token on argv.** `--dashboard-token` (`CLIServeCommand.swift:33-34`) is accepted as a fallback (`:784-798`). The app passes it by env (`Sources/CodexBar/HTTPServerController.swift:95`) but saves the raw token in `http-server.json` (`Sources/CodexBar/SettingsStore.swift:258`, `Sources/CodexBar/HTTPServerConfiguration.swift:76-78`). No token-file option exists. | Tokens come only from `AGENTBAR_SERVE_TOKEN` or `--token-file PATH` (must be a regular file owned by the user, mode `0600` or stricter, not a symlink). `--dashboard-token VALUE` is rejected with an error that points to both. The app keeps its token in the Keychain, not `http-server.json`. Scoped tokens replace the single token (see [Auth and scopes](#auth-and-scopes)). | **Cheap** (env/file); scoped tokens are moderate. | ws/hardening (env/file), ws/api (scopes) |
+| H5 | **Secrets in plaintext config.** Manual keys, cookies, and token accounts persist in 0600 `config.json` (summary item; `Sources/CodexBarCore/Config/CodexBarConfigStore.swift`). | Multi-account storage: provider tokens stay with their CLI owners (per-account homes; claude-swap). Every secret Agent Bar holds (API keys, cookies, token accounts, API and peer tokens) goes in per-account Keychain items under `com.bensheridanedwards.agentbar.*` (`AfterFirstUnlockThisDeviceOnly`, ACL limited to the app and its helper, read with `KeychainNoUIQuery` in background). `config.json` holds account metadata and `keychainRef`s only. **Refresh tokens: Keychain only.** Agent Bar never writes a refresh token to config, logs, the audit log, the registry, peer state, or any file of its own. Gap, stated plainly: the Codex and Grok CLIs keep their own refresh tokens in `auth.json` inside each `CODEX_HOME` / `GROK_HOME`, and a machine-wide Codex promote (`CodexAccountPromotionTransaction`) copies those bytes into `~/.codex/auth.json`. ws/switching switches managed Codex homes to the CLI's keyring credential store if the [risk to verify](#risks-to-verify) confirms it works per home; until then the CLI-owned files are the documented exception, kept 0600 in 0700 homes and never copied off the Mac. | Moderate | ws/core (model), ws/switching (writes) |
+| H6 | **Redaction is partial.** `--identity redacted` does not hide `/usage` identities or `/cost` paths; `LogRedactor` (`Sources/CodexBarCore/Logging/LogRedactor.swift:26-38`) is pattern-based; `config --show-secrets` exports raw secrets. | One `Redaction` policy in `AgentBarService` applied to every DTO (labels, emails, paths) for all surfaces. `/api/v1` never returns emails or home paths except `env.CODEX_HOME` in an applied switch to the requesting agent. `--show-secrets` stays local-terminal only. | Moderate | ws/core, ws/api |
+| H7 | **A bearer can select providers that aren't enabled** via query. | `/api/v1` serves only enabled, mapped accounts. | Cheap | ws/api |
+| H8 | **Dashboard token and snapshots persist in browser localStorage.** | Web UI off by default (H1). If re-enabled later: token in memory only. | Cheap | ws/hardening |
+| H9 | **Plain HTTP; bind defaults to `127.0.0.1:8080`, IPv4 only** (`CLIServeCommand.swift:802,822`; `Sources/CodexBarCLI/CLILocalHTTPServer.swift:339-364`). Non-loopback needs a token and `--allow-plain-http` (`Sources/CodexBarCLI/CLIServeAuth.swift:114-140`). | Default bind = this Mac's Tailscale IPv4 (100.64.0.0/10), port 8765 (8080 after cutover; still the Tailscale IP, never upstream's `127.0.0.1` default). Refuse `0.0.0.0` and non-tailnet, non-loopback addresses. Tailscale encrypts the link, so tailnet addresses don't need `--allow-plain-http`; a token is still required. The Host allowlist (`CLILocalHTTPServer.swift:41,67,117`) adds the Tailscale IP and MagicDNS name. `127.0.0.1` is allowed only when given explicitly (local-only mode). | Moderate | ws/hardening |
+| H10 | **POST bodies are new attack surface.** | At most 16 KiB, `Content-Length` required, no chunked encoding, existing 5 s / 10 s deadlines. `Content-Type: application/json` required. Requests with a non-null `Origin` are rejected. Bearer auth already defeats browser CSRF because browsers can't attach it cross-origin without a preflight, which `serve` never grants. `Cache-Control: no-store` on all responses. | Moderate | ws/api |
+| H11 | **Codesign / Gatekeeper.** Security saw `codesign` "invalid signature" and `spctl` "internal Code Signing error" for upstream on the mini; `/bin/ls` also failed assessment, which suggests the mini's own trust setup. | Agent Bar is signed with Ben's identity (Developer ID recommended, decision (e)) or ad-hoc for dev only, and verified on **each** Mac before first launch (see [Rollout](#rollout-and-coexistence)). Never bypass quarantine or Gatekeeper. | n/a | ws/rollout |
+| H12 | **No rate limit, CSP, or frame protection** (`CLILocalHTTPServer.swift`; bounds are 16 connections at `:302`, `listen(…, 16)` at `:377`). | Later pass: per-token token-bucket rate limiting (e.g. 10 req/s read, 1 req/s switch, 429 with `Retry-After`); `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` on every response. | Later | ws/hardening (later pass) |
+| H13 | Other review items: user plugins, hooks, remote SSH collection, and all-accounts dashboards widen data exposure; the main app has no App Sandbox entitlement. | Plugins, hooks, and remote collection stay off by default in Agent Bar. Fix the hardcoded upstream CLI path in remote collection (see [Identity](#where-identity-is-baked-in-today)). Sandboxing is out of scope (credential file access). | Cheap (defaults) | ws/identity, ws/hardening |
+
+**ws/hardening priority.** H1, H2, H3, and H4 (env/file part) are each a small, local change with unit tests and no
+credential reads. They merge in ws/hardening before any write route (ws/switching, ws/agents) or any rollout to a
+real Mac.
+
+### Standing rules
+
+- Nothing installs over or runs against Ben's real credentials until he approves the rollout step.
+- Tests never prompt the Keychain, never read real accounts, never probe live providers (see
+  [Testing](#testing-and-safety-rules)).
+- Agent Bar never reads upstream's Keychain service `com.steipete.codexbar.cache`.
+
+---
+
+## Configuration
+
+`~/.config/agentbar/config.json` (0600). It keeps upstream's `CodexBarConfig` keys (providers, token-account
+metadata) and adds fork-only keys decoded by `AgentBarKit`. Secrets are never stored here. The file is plain JSON;
+the `//` comments below are annotations for this document only.
+
+```jsonc
+{
+  "version": 1,
+  "providers": [],
+  "machine": { "id": "mini", "displayName": "Mac mini" },
+  "accounts": [
+    { "accountKey": "codex-1", "provider": "codex", "label": "Codex 1",
+      "source": { "kind": "codex-managed", "id": "6F0C2A1E-0000-4000-8000-000000000001" } },
+    { "accountKey": "codex-2", "provider": "codex", "label": "Codex 2",
+      "source": { "kind": "codex-managed", "id": "6F0C2A1E-0000-4000-8000-000000000002" } },
+    { "accountKey": "claude-1", "provider": "claude", "label": "Claude 1", "source": { "kind": "claude-swap", "id": "1" } },
+    { "accountKey": "claude-2", "provider": "claude", "label": "Claude 2", "source": { "kind": "claude-swap", "id": "2" } },
+    { "accountKey": "grok-1", "provider": "grok", "label": "Grok 1", "source": { "kind": "grok-system", "id": "live" } },
+    { "accountKey": "opencodego", "provider": "opencodego", "label": "OpenCode Go",
+      "source": { "kind": "token-account", "id": "B1D9..." },
+      "credentialRef": { "keychainService": "com.bensheridanedwards.agentbar.accounts", "keychainAccount": "opencodego" } }
+  ],
+  "accountPolicy": {
+    "switchFloorPercent": 25,
+    "hysteresisPercent": 5,
+    "maxUsageAgeSeconds": 600,
+    "bindingWindows": ["session", "weekly"],
+    "providers": {
+      "codex":      { "floorPercent": 25 },
+      "claude":     { "floorPercent": 25 },
+      "grok":       { "floorPercent": 25, "bindingWindows": ["credits"] },
+      "opencodego": { "unrestricted": true, "floorPercent": null, "requiresApproval": false, "warnPercent": 10,
+                      "bindingWindows": ["session", "weekly", "monthly"] }
+    },
+    "roles": {
+      "executor": { "chain": [ { "accountKey": "codex-1" }, { "accountKey": "codex-2" },
+                               { "provider": "grok", "accounts": "all" }, { "accountKey": "opencodego" } ] },
+      // PROVISIONAL, PENDING BEN (a): OpenCode Go last but always allowed. "First" = move opencodego to the top.
+      "subagent": { "chain": [ { "accountKey": "codex-1" }, { "accountKey": "codex-2" },
+                               { "provider": "grok", "accounts": "all" }, { "accountKey": "opencodego" } ] },
+      // PROVISIONAL, PENDING BEN (b): "fallback". Alternative: "onExhausted": "wait" (optional "maxWaitMinutes").
+      "planner":  { "chain": [ { "accountKey": "claude-1" }, { "accountKey": "claude-2" } ],
+                    "onExhausted": "fallback", "fallbackChain": "executor", "maxWaitMinutes": null },
+      "reviewer": { "chain": "planner" }
+    },
+    "defaultRole": "executor",
+    "switching": {
+      // PROVISIONAL, PENDING BEN (c) for codex: "agent" (own CODEX_HOME). Alternative: "machine" (rewrite ~/.codex).
+      // claude supports only "machine" today. The machine-wide active account always exists; the menu bar uses it.
+      "defaultScope": { "codex": "agent", "claude": "machine", "grok": "agent" },
+      "dryRunByDefault": true
+    },
+    "agents": { "ttlSeconds": 600, "maxAgents": 64 },
+    "leases": { "ttlSeconds": 600, "maxClaimsPerAccount": 2 },
+    "audit": { "enabled": true, "logDryRuns": false, "maxBytes": 1048576, "keepFiles": 3 }
+  },
+  // 8765 side by side; the cutover script sets 8080 (upstream's port) here and in the LaunchAgent.
+  "serve": { "bind": "tailscale", "port": 8765, "webUI": false },
+  "peers": [ { "machine": "studio", "baseURL": "http://100.101.102.103:8765",
+               "tokenRef": { "keychainService": "com.bensheridanedwards.agentbar.peers", "keychainAccount": "studio" } } ]
+}
+```
+
+Rules:
+
+- `floorPercent: null` is allowed only with `unrestricted: true`. Floors are 0–100; 0 is allowed with a warning.
+- Setting `providers.opencodego.floorPercent` (e.g. 10) keeps it unrestricted but stops recommendations from driving
+  it to zero.
+- `requiresApproval: true` makes applied switches need `approvedBy`; default `false` everywhere.
+- `accountKey`s must match on both Macs; `source` is per Mac.
+- `roles.<role>.onExhausted` is `"wait"` or `"fallback"`; `fallbackChain` is required for `"fallback"` to have an
+  effect, and `maxWaitMinutes` (positive integer or `null`) is read only with `"wait"`.
+- `switching.defaultScope.<provider>` is `"agent"` or `"machine"`. A value the provider can't do (`"agent"` for
+  Claude today) fails `agentbar config validate` and falls back to `"machine"`.
+- The three provisional values ((a), (b), (c)) must be the same on both Macs; they are part of `policyHash`, so a
+  mismatch shows a warning.
+- `serve.port` is any free port; the only values the runbook uses are 8765 (side by side) and 8080 (after cutover).
+- Unknown keys are ignored; invalid values fall back to defaults with an `agentbar config validate` warning.
+
+---
+
+## Rollout and coexistence
+
+### Deployment stages
+
+These are install stages, not a PR plan; the PR plan is the [Workstream plan](#workstream-plan).
+
+1. **Development (side by side).** Agent Bar is built and tested with stubs only. Nothing runs on Ben's real accounts.
+2. **Mac mini, side by side** (after Ben approves). Upstream CodexBar keeps running; Agent Bar runs next to it.
+3. **Mac Studio, side by side** (after the mini is verified and Ben approves).
+4. **Cutover** on each Mac (mini first), once Agent Bar has proven itself in burn-in on that Mac and only with Ben's
+   explicit approval for that Mac: upstream is quit and moved aside, and Agent Bar takes over the `codexbar` name and
+   port 8080 (decision (d), decided 2026-10-23).
+
+### Per-Mac install (mini first, then Studio)
+
+1. **Signing check.** Install the Agent Bar build signed with Ben's Developer ID (notarized) or, for dev, an ad-hoc
+   build. On that Mac run `codesign --verify --deep --strict --verbose=2 "/Applications/Agent Bar.app"`,
+   `spctl --assess --type execute -vv "/Applications/Agent Bar.app"`, and `xcrun stapler validate` (Developer ID
+   only). If system binaries such as `/bin/ls` also fail `spctl`, the Mac's trust setup is broken (Security's mini
+   finding); fix that first and do not bypass Gatekeeper.
+2. **Install** to `/Applications/Agent Bar.app`. Upstream `/Applications/CodexBar.app` is untouched. Don't link
+   `codexbar` on PATH before cutover; link `agentbar` only if Ben wants it.
+3. **First launch** starts with no providers enabled and no reads of upstream state.
+4. **Sign in per account** interactively on this Mac (see [Sign-in per Mac](#sign-in-per-mac)). Assign
+   `accountKey`s matching the other Mac.
+5. **Optional settings import:** `agentbar migrate from-codexbar --dry-run` reads this Mac's
+   `~/.config/codexbar/config.json` and prints what it would copy: enabled providers, `claudeSwapEnabled` and its
+   executable path, menu and display prefs, token-account **labels**. It never copies tokens, never reads upstream's
+   Keychain or `.bak-*` files, and never writes upstream files. `--apply` copies the metadata. For secrets in upstream's
+   plaintext config (OpenCode Go token accounts), `--rewrap-secrets` moves the value into an Agent Bar Keychain item on
+   **this Mac only**, after Ben confirms; re-entering the key is the alternative. Managed Codex homes are not copied
+   (two apps refreshing one token family would collide); sign in again instead.
+6. **Serve:** create tokens (`agentbar tokens create`), write the serve token to a 0600 file, and install the
+   LaunchAgent `com.bensheridanedwards.agentbar.serve` running
+   `"/Applications/Agent Bar.app/Contents/Helpers/agentbar" serve --bind tailscale --port 8765 --token-file ~/.config/agentbar/serve.token`.
+7. **Pair peers** (after both Macs are installed): on each Mac, create its outbound `peer` token and enter only its
+   digest on the other Mac (see [Peer protocol](#peer-protocol)); no token is copied between the Macs.
+8. **Verify:** every account shows usage; `agentbar accounts status --json` and `GET /api/v1/usage` match; a dry-run
+   switch plans correctly; an applied `scope: agent` switch on a test agent works (and, only if Ben wants it tested,
+   a `scope: machine` switch with no agents on the live account); unauthenticated requests get 401; nothing
+   listens on `0.0.0.0` (`lsof -nP -iTCP:8765 -sTCP:LISTEN`).
+9. **Burn-in** for a period Ben chooses, then repeat on the Studio.
+
+During side-by-side running, both apps read the same claude-swap and Codex CLI state. Use only Agent Bar to switch
+accounts, so the two apps don't race.
+
+### Cutover (per Mac, with Ben's approval)
+
+**Decided by Ben, 2026-10-23:** at cutover Agent Bar takes over the `codexbar` CLI name and upstream's serve port
+(8080, upstream's compiled default in `CLIServeCommand.swift:18,822` and `HTTPServerConfiguration.swift:8`, matching
+Security's `127.0.0.1:8080` finding). Agent Bar keeps its bundle ID `com.bensheridanedwards.agentbar`, Keychain
+prefix, and `~/.config/agentbar`; the code does not need them to change (see
+[Target identity](#target-identity)).
+
+**Gate.** Cutover on a Mac runs only after (1) the [verify list](#per-mac-install-mini-first-then-studio) passes and
+burn-in on that Mac is complete, and (2) Ben explicitly approves cutover **for that Mac**. Mini first, then the Studio.
+The steps run from `Scripts/agentbar-rollout/cutover.sh` (dry run by default, prints every action; `--apply` performs
+them). It records what it changed in `~/Library/Application Support/Agent Bar/cutover.json` for rollback.
+
+1. **Pre-checks** (abort on any failure): upstream is version 0.80.0 at `/Applications/CodexBar.app`; nothing but
+   Agent Bar's own server listens on TCP 8080 (`lsof -nP -iTCP:8080 -sTCP:LISTEN`; upstream `serve` is not running on
+   either Mac today); no `codexbar` exists on PATH, or the only one is upstream's own helper link; the other Mac's
+   Agent Bar is reachable (for the peer URL update).
+2. **Quit and remove upstream.** Quit it (`osascript -e 'quit app "CodexBar"'`), remove its login item, and move
+   `/Applications/CodexBar.app` to `~/Applications/Disabled/CodexBar-0.80.0.app`. Never delete it. If a `codexbar`
+   link to upstream's `Contents/Helpers/CodexBarCLI` exists, move it aside and record it.
+3. **Leave upstream state in place**: `~/.config/codexbar` and its `.bak-*` files, `~/.codexbar`,
+   `~/Library/Application Support/CodexBar`, prefs `com.steipete.codexbar`, group container, and Keychain item
+   `com.steipete.codexbar.cache`. Agent Bar still never reads the Keychain item or writes any of these.
+4. **Install the `codexbar` alias.** Create a `codexbar` symlink to
+   `/Applications/Agent Bar.app/Contents/Helpers/agentbar` in the same directory as the `agentbar` link
+   (`/opt/homebrew/bin` or `/usr/local/bin`). The CLI behaves identically under either name. The script refuses to
+   overwrite any `codexbar` it did not record in step 2.
+5. **Move to port 8080.** Set `serve.port: 8080` in `~/.config/agentbar/config.json`, rewrite the LaunchAgent
+   `com.bensheridanedwards.agentbar.serve` with `--port 8080`, and restart it (`launchctl kickstart -k`). The bind stays
+   the Tailscale IP and every route still needs a bearer token.
+6. **Point everything at 8080.** On the other Mac, update `peers[].baseURL` for this Mac to `:8080`. Allow TCP 8080 in
+   the tailnet policy between the two Macs and FLEET's host; keep 8765 allowed until both Macs have cut over, then
+   remove it. Update FLEET's server URL for this Mac. MCP clients are unaffected (stdio).
+7. **Verify:** `codexbar --version` and `agentbar --version` print the same Agent Bar version; `GET /api/v1/usage` on
+   `:8080` with a `read` token returns 200 and without a token 401; nothing listens on 8765 or on `0.0.0.0`; the peer
+   shows `online` on both Macs; FLEET reads this Mac.
+
+### Rollback
+
+Rollback restores upstream CodexBar 0.80.0, its app, its `codexbar` name, and its port; it needs Ben's approval like
+cutover. `Scripts/agentbar-rollout/rollback.sh` reads `cutover.json` (dry run by default):
+
+1. **Stop Agent Bar's server and app.** Unload the LaunchAgent
+   (`launchctl bootout gui/$UID/com.bensheridanedwards.agentbar.serve`) and quit Agent Bar.
+2. **Give back the name.** Remove the `codexbar` alias Agent Bar created (only if it still points at Agent Bar's
+   helper). Restore any upstream `codexbar` link recorded in step 2 of cutover. Before cutover there was none on
+   either Mac, so by default `codexbar` simply disappears from PATH, matching the original inventory.
+3. **Give back the port.** If Agent Bar keeps running side by side, set `serve.port` back to 8765, rewrite and
+   reload its LaunchAgent, and put the peer URL, tailnet rule, and FLEET URL back to `:8765`. 8080 is then free for
+   upstream's own `codexbar serve` default.
+4. **Restore upstream.** Move `~/Applications/Disabled/CodexBar-0.80.0.app` back to `/Applications/CodexBar.app`, re-add
+   its login item, and open it. Its state was never changed, so it resumes as before. To stay on 0.80.0, turn off
+   its automatic update checks before it checks the upstream feed.
+5. Agent Bar's state stays in its own directories and Keychain items; remove them only with Ben's approval.
+
+---
+
+## Licensing
+
+Agent Bar is **private and proprietary**; all rights reserved (see `LICENSE`). It is derived from upstream
+[steipete/CodexBar](https://github.com/steipete/CodexBar). Upstream's copyright and license notice are preserved in
+`THIRD_PARTY_NOTICES.md`, which lands in a separate PR. That PR also replaces the root `LICENSE`, which on this
+branch still carries upstream's text; this document and the README link to `THIRD_PARTY_NOTICES.md` assume it has
+merged first, so merge it before (or with) this document. This document does not change licensing. ws/identity replaces
+upstream's copyright string in the app's Info.plist (`Scripts/package_app.sh:377`) with Agent Bar's, and the
+third-party notice ships with the app.
+
+---
+
+## Workstream plan
+
+Merge order:
+
+```
+ws/identity → ws/core → ws/hardening → ws/switching + ws/agents → ws/menubar + ws/mcp + ws/api → ws/sync + ws/rollout
+```
+
+Every branch: small PRs, focused tests (`make test-fast FILTER=...`), `make check` before handoff, full suite in PR CI.
+No branch reads credentials it doesn't already read today. No branch launches the app against real accounts.
+
+### ws/identity: Agent Bar structure and identity
+
+| | |
+| --- | --- |
+| Scope | Absorb upstream into an Agent Bar structure: `ProductIdentity` (`Sources/CodexBarCore/Identity/`), `Scripts/product-identity.env`, empty `AgentBarKit` library and `AgentBarKitTests` targets in `Package.swift`. Rename user-facing and identity strings in the [rename order](#rename-order-each-step-keeps-the-build-green): app name, bundle IDs, CLI `agentbar`, Keychain prefix, config dir, app support/caches, defaults suite, app group, CloudKit container, port 8765. Remove the upstream Sparkle feed and key. Fix hardcoded `/Applications/CodexBar.app` paths. Disable the upstream release workflow. Plugins, hooks, and remote collection off by default. |
+| Files | Every file in [Where identity is baked in today](#where-identity-is-baked-in-today); `Package.swift`; `.github/` |
+| Tests | `ProductIdentityTests` (no `steipete`/`codexbar` in runtime identity; compiled default port 8765 and no hardcoded 8080, which stays reachable through `serve.port` for cutover); updated `Scripts/test_package_info_plist.sh` asserting no `SUFeedURL`/`SUPublicEDKey`; config-path tests for `~/.config/agentbar` with no legacy fallback |
+| Depends on | Nothing |
+| Done when | A package build has bundle ID `com.bensheridanedwards.agentbar`, no Sparkle feed or upstream key, helper `agentbar`, port 8765, and the grep test passes; build green at every commit |
+
+### ws/core: shared service, account model, policy
+
+| | |
+| --- | --- |
+| Scope | `AgentBarService` with dependency protocols and DTOs; `AccountRef`, `AccountKey`, `AccountUsageView`, `AccountInventoryBuilder`; `AccountPolicy` config (floor 25, binding window, hysteresis, `preferenceRank`, `allowedNow`, OpenCode Go `unrestricted`/`floorPercent: null`/`requiresApproval: false`, per-role `chain` / `onExhausted` / `fallbackChain` / `maxWaitMinutes`, explicit `roles.subagent.chain`, `switching.defaultScope`); pure `AccountPolicyEngine.evaluate` and `recommend`; read-only `agentbar accounts list\|status\|chain\|recommend --json`; `Redaction` policy; `credentialRef` metadata model (no Keychain writes yet). |
+| Files | `Sources/AgentBarKit/{Service,DTO,Accounts,Policy}/`, `Sources/CodexBarCLI/AgentBar/` |
+| Tests | Exhaustive policy tables per role (floored, unfloored, exhausted, unknown, stale, hysteresis, ties, estimated OpenCode Go data, OpenCode Go floor set, claims at cap); **both answers to each pending decision**: sub-agent chain with OpenCode Go last and first (a), planner `onExhausted` `fallback`, `wait`, and `wait` with `maxWaitMinutes` exceeded, asserting `waitUntil`/target/reason (b), and `defaultScope` resolution for `agent`/`machine`/explicit request/`scope-unsupported` (c); inventory builder with fixture snapshots; config decode/validation; `AgentBarSurfaceParityTests` scaffold; wording test that OpenCode Go is described as a paid subscription with no restrictions |
+| Depends on | ws/identity |
+| Done when | `recommend` is pure and fully table-tested; CLI JSON matches the OpenAPI schemas (schema test against `docs/openapi/agentbar-v1.yaml`); no credential reads beyond today's background usage fetches |
+
+### ws/hardening: auth, tokens, defaults
+
+| | |
+| --- | --- |
+| Scope | H1 auth on every route including loopback and `/health`, web UI off; H2 `iCloudSyncIncludeSecrets` default false; H3 `chatgpt_base_url` allowlist plus warning; H4 token from `AGENTBAR_SERVE_TOKEN` or 0600 `--token-file`, reject argv tokens, app token in Keychain; H9 Tailscale bind and wildcard refusal; H8. Later pass (separate PR, same branch): H12 rate limiting, CSP and frame headers. |
+| Files | `Sources/CodexBarCLI/CLIServeCommand.swift`, `CLIServeAuth.swift`, `CLIServeAccounts.swift`, `CLILocalHTTPServer.swift`, `Sources/CodexBar/SettingsStore.swift`, `HTTPServerConfiguration.swift`, `HTTPServerController.swift`, `Sources/CodexBarCore/Providers/Codex/CodexOAuth/CodexOAuthUsageFetcher.swift` |
+| Tests | Router tests: every route 401 without a token on loopback and non-loopback; token-file permission checks (0644 rejected, symlink rejected); argv token rejected; base-URL allowlist table (lookalike hosts, http, ports, userinfo); iCloud default; bind refusal for `0.0.0.0` and LAN IPs |
+| Depends on | ws/core (for the shared token/scope types it later reuses); file-disjoint, so it can be developed in parallel |
+| Done when | H1–H4, H8 and H9 merged with tests; no route serves data without a bearer; H12 tracked as the later-pass PR |
+
+### ws/switching: switches, locks, audit, leases (local)
+
+| | |
+| --- | --- |
+| Scope | `AccountSwitcher` with `CodexPromoteSwitcher` (wraps `CodexAccountPromotionTransaction`), `ClaudeSwapSwitcher` (exact `cswap --switch-to <slot> --json`), OpenCode Go handoff; the `scope: agent | machine` parameter with default from `switching.defaultScope` (`scope: agent` returns `CODEX_HOME`; `scope: machine` promotes into `~/.codex`; both always available); `account-switch.lock`; audit log; `AccountInUseDetector`; local `LeaseStore` with TTL and cap; `agentbar accounts switch` (dry run default) and `agentbar leases`; Agent Bar Keychain items for secrets it owns (H5); Grok managed homes (skippable if Grok drops to one account); post-switch `switch-reverted` check. |
+| Files | `Sources/AgentBarKit/{Switching,Leases}/`, Keychain wrapper using `KeychainNoUIQuery` |
+| Tests | Fake `cswap` executable; temp `CODEX_HOME`s and a temp `~/.codex` with synthetic `auth.json`; the same switch run under `defaultScope.codex` `agent` and `machine`; lock contention; in-use tables per scope; lease cap and race rule; Keychain tests behind a test store (no real SecItem reads) |
+| Depends on | ws/core, ws/hardening |
+| Done when | Dry-run and applied switches work against fixtures; every applied switch is locked and audited |
+
+### ws/agents: registry
+
+| | |
+| --- | --- |
+| Scope | Registry schema (`agentbar.agent/v1`), validation and sanitising (avatar rules), `FileAgentRegistryStore` (flock, atomic writes, TTL, pruning, corrupt-file recovery), `AgentTierResolver`, `agentbar agents register\|heartbeat\|list\|unregister\|handoff --json`, implied heartbeats from guard/recommend/switch. |
+| Files | `Sources/AgentBarKit/Agents/`, `Sources/CodexBarCLI/AgentBar/` |
+| Tests | Schema validation table (lengths, control chars, SVG rejected, data URI over 32 KiB rejected, magic-byte mismatch rejected); TTL with injected clock; two-process lock race; corrupt file recovery |
+| Depends on | ws/core, ws/hardening |
+| Done when | `agentbar agents list --json` matches the OpenAPI `AgentsDocument`; avatar sanitiser re-encodes to PNG |
+
+### ws/menubar
+
+| | |
+| --- | --- |
+| Scope | `AgentBarMenuModel`, `AgentSectionState`, agents section with avatars, both slots, tier, per-role chain, switch scope and usage; per-account rows with floor markers; planner wait/fallback state; `AccountSwitchCoordinator` routing existing promote/cswap menu actions through the service with `scope: machine`; Settings controls for the three provisional values ((a), (b), (c)) writing config |
+| Files | `Sources/CodexBar/AgentBar/`, `StatusItemController+Menu.swift` |
+| Tests | State-seam tests only (`AgentSectionStateTests`), no live `NSMenu`/`NSStatusBar` |
+| Depends on | ws/switching, ws/agents |
+| Done when | Menu state for fixture registries and usage matches expectations; synthetic screenshots for the PR |
+
+### ws/mcp
+
+| | |
+| --- | --- |
+| Scope | `agentbar mcp` stdio server named `agentbar`: the seven tools (`switch_account` with `scope`), `instructions` policy text generated from config, `agentbar://policy` resource, `--allow-switch` |
+| Files | `Sources/CodexBarCLI/AgentBar/MCP/` |
+| Tests | JSON-RPC transcript tests over pipes with stub service; tool schemas validated against the doc; parity test with CLI JSON; `instructions` snapshot for each answer to (a), (b), (c) |
+| Depends on | ws/switching, ws/agents |
+| Done when | Tool outputs are byte-identical to CLI JSON for the same stub state |
+
+### ws/api
+
+| | |
+| --- | --- |
+| Scope | `/api/v1` read routes (accounts, usage, chain, recommend, agents, peers, leases), then write routes (register, heartbeat, switch, leases); scoped tokens (`agentbar tokens create\|list\|revoke`); ETag/`If-None-Match`, `?since=` cursors, optional SSE; bounded POST bodies (H10); H6/H7 |
+| Files | `Sources/CodexBarCLI/AgentBar/API/`, `Sources/AgentBarKit/Auth/`, `CLILocalHTTPServer.swift` (body reads) |
+| Tests | Handler tests without binding sockets; scope matrix (FLEET `read` token gets 403 on every write); ETag/304; cursor/410; OpenAPI conformance test for every example |
+| Depends on | ws/switching, ws/agents, ws/hardening |
+| Done when | Every route in `docs/openapi/agentbar-v1.yaml` is implemented, authenticated, and conformance-tested |
+
+### ws/sync: two Macs
+
+| | |
+| --- | --- |
+| Scope | `PeerDirectory`, `PeerSyncClient` pulling `/api/v1/peer/state`; peer tokens in the Keychain; source-IP check; replicas; cross-Mac lease caps and race rule; principal fingerprints; peer usage fallback; stale marking; `agentbar peers list\|pair` |
+| Files | `Sources/AgentBarKit/Peers/`, API `peer` routes |
+| Tests | Two in-process services with a fake transport: partition, reconnect, lease race, fingerprint mismatch, peer offline with lease expiry |
+| Depends on | ws/api |
+| Done when | Fixture runs show no split-brain writes and correct offline behavior |
+
+### ws/rollout
+
+| | |
+| --- | --- |
+| Scope | Signing setup (Ben's identity or ad-hoc), `agentbar migrate from-codexbar` (dry run default, metadata only, same-Mac Keychain re-wrap with confirmation), LaunchAgent template (port parameter), per-Mac checklist, `cutover.sh` (pre-checks, quit and move upstream aside, `codexbar` alias, move to port 8080, peer/FLEET/tailnet URL updates, `cutover.json` record) and `rollback.sh` (remove alias, restore upstream link and app 0.80.0, port back to 8765); both dry run by default, only move files and links, never delete upstream state |
+| Files | `Scripts/agentbar-rollout/`, `docs/` runbook, `Sources/CodexBarCLI/AgentBar/Migrate/` |
+| Tests | Migration against a synthetic upstream config in a temp home (no real files); dry-run output snapshot; cutover and rollback against a temp home and temp bin dir with a fake `CodexBar.app` (alias created, foreign `codexbar` refused, port rewritten in config and LaunchAgent plist, rollback restores the recorded state); never run against `/Applications` in tests |
+| Depends on | ws/sync (for pairing), ws/hardening, ws/menubar, ws/mcp, ws/api (the verify list exercises all of them) |
+| Done when | Ben approves, then the mini passes the verify list and burn-in; with Ben's separate approval the mini cuts over (name and port); later the Studio |
+
+---
+
+## Testing and safety rules
+
+- **No Keychain prompts, no real accounts, no live probes.** Fixtures, stubs, test Keychain stores,
+  `KeychainNoUIQuery`. Switch tests use a fake `cswap` and temp `CODEX_HOME`s with synthetic `auth.json`.
+- **Never launch or install the app** for validation in these workstreams; use state seams and CLI tests.
+- **Concurrency:** registry lock races, switch while the registry is locked, corrupt registry, lease races across two
+  in-process peers.
+- **Model names** in fixtures: released or clearly fictitious only (`claude-opus`, `gpt-5-codex`, `grok-code`,
+  `opencode`).
+- **Wording:** a test checks OpenCode Go labels say it's a paid subscription with no restrictions, never implying it
+  costs nothing.
+- **App-group / SettingsStore tests** follow the `AGENTS.md` isolation rules; the registry and leases are outside the
+  app group and tests inject their directories.
+- **Spec conformance:** every JSON example in this doc and the OpenAPI file is validated against the OpenAPI schemas
+  in CI.
+
+---
+
+## Open decisions
+
+Ben's decisions of 2026-10-23: (d) is **DECIDED**; (a), (b), and (c) stay **PENDING BEN**, and the design supports
+both answers to each through config, so deciding is a config change, not a code change. (e) stays **PENDING BEN**
+(recommended: Developer ID).
+
+### PENDING BEN
+
+**(a) Sub-agents: does OpenCode Go rank FIRST, or LAST but always allowed?**
+
+| Option | Consequences |
+| --- | --- |
+| **First** | Saves Codex and Grok headroom for main executors; the paid OpenCode Go subscription carries most sub-agent work. With no floor it reaches zero sooner (warning at 10%, then `exhausted` and sub-agents fall to codex-1). Sub-agent output comes from OpenCode Go models. Sub-agents that fell back return to OpenCode Go at their next boundary. |
+| **Last but always allowed** (no approval, no floor) | Sub-agents use Codex first and compete with executors for it (lease cap 2 limits this); OpenCode Go headroom is often unused until Codex and Grok are at the floor. Any sub-agent may still choose OpenCode Go explicitly at any time. |
+
+Config: `accountPolicy.roles.subagent.chain` (order = `preferenceRank`). **Provisional default shipped until Ben
+decides: last but always allowed** (`codex-1 → codex-2 → grok → opencodego`). See
+[Roles and chains](#roles-and-chains).
+
+**(b) Planners when both Claude accounts are low: WAIT or FALL BACK?**
+
+| Option | Consequences |
+| --- | --- |
+| **Wait** until a Claude window resets | Plans stay on Claude/Opus. Planners, and executors waiting for plans, idle until `waitUntil`; for a weekly window that can be days (bounded by optional `maxWaitMinutes`). `recommend`/`guard` return `action: "wait"`, `waitUntil: <reset time>`, target the Claude account that frees first. No planner load on executor accounts. |
+| **Fall back** along Codex 1 → Codex 2 → Grok → OpenCode Go | Planning continues on a non-Claude model, as a provider handoff with a handoff note. Planners consume executor headroom (floor and lease cap still apply). `recommend`/`guard` return `action: "switch-provider"` to the first eligible fallback account, with `waitUntil` showing when Claude frees up so the planner moves back at its next boundary. |
+
+Config: `accountPolicy.roles.planner.onExhausted: "wait" | "fallback"` (plus `fallbackChain`, `maxWaitMinutes`);
+reviewers copy it. **Provisional default: `"fallback"`.** See [Roles and chains](#roles-and-chains).
+
+**(c) Codex switch: MACHINE-WIDE or PER AGENT?**
+
+| Option | Consequences |
+| --- | --- |
+| **Machine-wide** (rewrite `~/.codex`, the Mac's active account) | No env plumbing; every new `codex` (agents, desktop app, Ben's shell) follows. One Codex account in use per Mac at a time, so agents can't split across Codex 1 and 2. Refused while anything is on the live account unless `allowInUse`; carries the promote rotation hazard and `switch-reverted` check. |
+| **Per agent** (its own `CODEX_HOME`) | Agents on one Mac can use Codex 1 and Codex 2 at once; nobody else is disturbed. The orchestrator must pass `env.CODEX_HOME`; `codex resume` doesn't cross homes; an agent can't take an agent-scoped lease on the Mac's live account. |
+
+Either way the machine-wide active account exists and the menu bar switches it. Config:
+`accountPolicy.switching.defaultScope.codex: "agent" | "machine"`; every switch request (MCP `switch_account`,
+`POST /api/v1/accounts/switch`, `agentbar accounts switch --scope`) can carry `scope` explicitly. **Provisional
+default: `"agent"`.** See [Scopes](#scopes).
+
+**(e) Code signing:** Ben's Apple Developer ID, or local builds on his Macs only? **Recommended: Developer ID**
+(notarized, verifiable on both Macs, needed for app groups/CloudKit).
+
+### DECIDED
+
+| # | Decision | Ruling |
+| --- | --- | --- |
+| (d) | At cutover, does Agent Bar take over the `codexbar` command name and upstream's serve port? | **Yes** (Ben, 2026-10-23). Before cutover: `agentbar` and port 8765, side by side. At cutover, once Agent Bar has proven itself and with Ben's explicit approval per Mac: quit and move aside upstream, install a `codexbar` alias to Agent Bar's CLI, move `serve` to upstream's port 8080. Bundle ID, Keychain prefix, and config dir stay Agent Bar's (`com.bensheridanedwards.agentbar`, `~/.config/agentbar`); the code does not require otherwise. Rollback restores upstream CodexBar 0.80.0, its name, and its port. See [Cutover](#cutover-per-mac-with-bens-approval) and [Rollback](#rollback). |
+
+### Other open questions (carried from draft 1, still open)
+
+| # | Question | Proposed default |
+| --- | --- | --- |
+| Q1 | Should `recommend` ever auto-apply a switch, or always return advice? | Advice only; applying needs `switch_account` with `apply: true` |
+| Q3 | Treat the weekly window differently (lower weekly floor), since weekly resets are days away? | Same 25% for both |
+| Q4 | Include OpenCode Go's monthly window in its binding window? | Yes |
+| Q6 | With Grok going to one account, skip machine-wide Grok switching and managed homes? | Yes; read-only usage for one account is enough |
+| Q8 | Agent TTL 600 s, heartbeat 120 s, lease TTL 600 s: right for the longest tool runs? | Yes |
+| Q10 | Enable `requiresApproval` for any provider (e.g. Claude, to protect planner capacity)? Who approves? | Off everywhere |
+| Q11 | Propose the provider-neutral account projection upstream as an issue? | Keep Agent Bar private; at most an upstream issue for the projection idea if Ben wants it |
+| Q12 | `maxClaimsPerAccount` 2 across both Macs: right number? | 2 |
+| Q13 | Allow a custom `chatgpt_base_url` behind an explicit config flag? | No |
+| Q14 | Re-enable the browser dashboard (web UI) later, with an in-memory token? | Off |
+| Q15 | Agent Bar's own update channel (own Sparkle feed and key) after cutover? Must not reuse upstream's `codexbar` cask name, which the cutover alias now occupies. | Later; manual installs until then |
+| Q16 | "No account may ever hit zero" vs OpenCode Go's "no floor": add a soft OpenCode Go floor (e.g. `floorPercent: 5`) that only stops *recommending* it, keeping it unrestricted? | No floor (Ben's rule); warn at 10%, stop recommending at 0 (P4) |
+| Q17 | If OpenCode allows only one API key per subscription, may the same key be entered by hand on both Macs, given "tokens are never copied between machines"? | Ask Ben; until then sign OpenCode Go in on one Mac only |
+
+Resolved since draft 1: draft 1's Q9 (loopback register without a token) is resolved by H1: every route needs a
+token. Draft 1's D1 is now (a); Q2 is now (b); Q7 is now (c); Q5 is now a risk below. (d) was decided by Ben on
+2026-10-23 (takeover of the `codexbar` name and port 8080 at cutover).
+
+---
+
+## Risks to verify
+
+| Risk | Why it matters | How to verify (no real credentials) |
+| --- | --- | --- |
+| Do Codex, Claude, and Grok **rotate refresh tokens** on use (and revoke on reuse)? | Drives the single-writer rule, per-Mac sign-in, and the ban on copying `auth.json` | Provider docs and CLI source; a controlled test only with Ben's approval on a throwaway account |
+| Does **`CLAUDE_CONFIG_DIR`** give Claude Code a separate Keychain entry (and `.credentials.json`)? | If yes, planners could switch per agent like Codex instead of machine-wide via cswap | Claude Code docs/source; a sandboxed test with Ben's approval |
+| Security's **codesign/spctl failure on the mini** (upstream "invalid signature", "internal Code Signing error", `/bin/ls` also failing) | Could block Agent Bar's verification on the mini too, or point to a broken trust setup | Run the [signing check](#per-mac-install-mini-first-then-studio) on the mini with Ben; compare with the Studio |
+| Does the Codex CLI's keyring credential store work with per-account `CODEX_HOME`s (one Keychain entry per home)? Does the Grok CLI have one? | Decides whether "refresh tokens in the Keychain only" ([H5](#verified-findings-and-fixes)) can cover CLI-owned tokens, or stays limited to secrets Agent Bar holds | Codex and Grok CLI docs/source |
+| Does OpenCode allow several API keys per subscription? | Separate per-Mac keys are revocable on their own | OpenCode docs |
+| Can two separate logins to the same account (upstream app and Agent Bar during side by side; or two Macs) coexist? | Some providers cap concurrent sessions | Provider docs; observe during burn-in |
+| Does `cswap --switch-to` ever prompt the Keychain headlessly? | Agent-triggered Claude switches must not prompt | claude-swap source |
+| Ad-hoc builds can't use app groups or CloudKit | Widget snapshot and sync need Developer ID | Check `AppGroupSupport` fallback with an ad-hoc dev build |
+| Is TCP 8080 free on both Macs at cutover, and does anything (scripts, FLEET, tools) already call `codexbar` or `:8080` expecting upstream's unauthenticated loopback behavior? | Cutover moves Agent Bar to 8080 with bearer auth and a Tailscale bind; old callers would get 401 or no route | Cutover pre-checks (`lsof` on 8080, `command -v codexbar`); grep Ben's scripts and FLEET config for `codexbar` / `:8080` |
