@@ -12,6 +12,9 @@ struct AccountPolicyValidationTests {
         #expect(policy.bindingWindows == [.session, .weekly])
         #expect(policy.defaultRole == .executor)
         #expect(policy.switching.dryRunByDefault)
+        #expect(policy.switching.lockTimeoutMilliseconds == 500)
+        #expect(policy.switching.postCheckSeconds == 600)
+        #expect(policy.audit == AuditPolicy(enabled: true, logDryRuns: false, maxBytes: 1_048_576, keepFiles: 3))
         #expect(policy.agents.ttlSeconds == 600)
         #expect(policy.agents.maxAgents == 64)
         #expect(policy.leases.ttlSeconds == 600)
@@ -128,6 +131,59 @@ struct AccountPolicyValidationTests {
         let loaded = AgentBarConfigLoader.validate(config)
         #expect(loaded.config.accountPolicy == .default)
         #expect(loaded.issues.filter { $0.code == .outOfRange }.count == 5)
+    }
+
+    @Test(arguments: [Int.min, -1, 0, 24, 25, 500, 10000, 10001, Int.max])
+    func `lock timeout clamps to the bounded retry budget`(value: Int) throws {
+        let json = """
+        {"machine":{"id":"mini"},"accountPolicy":{"switching":{"lockTimeoutMilliseconds":\(value)}}}
+        """
+        let decoded = try AgentBarConfigLoader.decode(Data(json.utf8))
+        var config = AgentBarConfig.default
+        config.accountPolicy.switching.lockTimeoutMilliseconds = value
+        let validated = AgentBarConfigLoader.validate(config)
+        for loaded in [decoded, validated] {
+            #expect(loaded.config.accountPolicy.switching.lockTimeoutMilliseconds == min(10000, max(25, value)))
+            #expect(loaded.issues.contains {
+                $0.code == .outOfRange && $0.path == "accountPolicy.switching.lockTimeoutMilliseconds"
+            } == !(25...10000).contains(value))
+        }
+    }
+
+    @Test(arguments: [
+        IntegerCase(section: "switching", field: "postCheckSeconds", value: -1, expected: 600, invalid: true),
+        IntegerCase(section: "switching", field: "postCheckSeconds", value: 0, expected: 600, invalid: true),
+        IntegerCase(section: "switching", field: "postCheckSeconds", value: 1, expected: 1, invalid: false),
+        IntegerCase(section: "audit", field: "maxBytes", value: -1, expected: 1_048_576, invalid: true),
+        IntegerCase(section: "audit", field: "maxBytes", value: 4095, expected: 1_048_576, invalid: true),
+        IntegerCase(section: "audit", field: "maxBytes", value: 4096, expected: 4096, invalid: false),
+        IntegerCase(section: "audit", field: "keepFiles", value: -1, expected: 3, invalid: true),
+        IntegerCase(section: "audit", field: "keepFiles", value: 0, expected: 3, invalid: true),
+        IntegerCase(section: "audit", field: "keepFiles", value: 1, expected: 1, invalid: false),
+    ])
+    func `post check and audit limits repair invalid values`(test: IntegerCase) throws {
+        let json = """
+        {"machine":{"id":"mini"},"accountPolicy":{"\(test.section)":{"\(test.field)":\(test.value)}}}
+        """
+        let loaded = try AgentBarConfigLoader.decode(Data(json.utf8))
+        let encoded = try AgentBarJSON.encoder().encode(loaded.config.accountPolicy)
+        let object = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        let section = try #require(object[test.section] as? [String: Any])
+        #expect(section[test.field] as? Int == test.expected)
+        #expect(loaded.issues.contains {
+            $0.code == .outOfRange && $0.path == "accountPolicy.\(test.section).\(test.field)"
+        } == test.invalid)
+    }
+
+    @Test
+    func `programmatic invalid audit and post check values use defaults`() {
+        var config = AgentBarConfig.default
+        config.accountPolicy.switching.postCheckSeconds = 0
+        config.accountPolicy.audit.maxBytes = 4095
+        config.accountPolicy.audit.keepFiles = 0
+        let loaded = AgentBarConfigLoader.validate(config)
+        #expect(loaded.config.accountPolicy == .default)
+        #expect(loaded.issues.filter { $0.code == .outOfRange }.count == 3)
     }
 
     @Test

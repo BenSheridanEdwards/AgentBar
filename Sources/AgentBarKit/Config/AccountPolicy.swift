@@ -127,14 +127,34 @@ public enum SwitchScope: String, Codable, CaseIterable, Sendable {
 public struct SwitchingPolicy: Codable, Hashable, Sendable {
     public var defaultScope: [AccountProvider: SwitchScope]
     public var dryRunByDefault: Bool
+    public var lockTimeoutMilliseconds: Int
+    public var postCheckSeconds: Int
 
     /// Provider-specific by design: Ben's decided default switch scopes (P10, decision (c)).
     public init(
         defaultScope: [AccountProvider: SwitchScope] = [.codex: .agent, .claude: .machine, .grok: .agent],
-        dryRunByDefault: Bool = true)
+        dryRunByDefault: Bool = true,
+        lockTimeoutMilliseconds: Int = 500,
+        postCheckSeconds: Int = 600)
     {
         self.defaultScope = defaultScope
         self.dryRunByDefault = dryRunByDefault
+        self.lockTimeoutMilliseconds = lockTimeoutMilliseconds
+        self.postCheckSeconds = postCheckSeconds
+    }
+}
+
+public struct AuditPolicy: Codable, Hashable, Sendable {
+    public var enabled: Bool
+    public var logDryRuns: Bool
+    public var maxBytes: Int
+    public var keepFiles: Int
+
+    public init(enabled: Bool = true, logDryRuns: Bool = false, maxBytes: Int = 1_048_576, keepFiles: Int = 3) {
+        self.enabled = enabled
+        self.logDryRuns = logDryRuns
+        self.maxBytes = maxBytes
+        self.keepFiles = keepFiles
     }
 }
 
@@ -169,6 +189,7 @@ public struct AccountPolicy: Codable, Hashable, Sendable {
     public var switching: SwitchingPolicy
     public var agents: AgentsPolicy
     public var leases: LeasesPolicy
+    public var audit: AuditPolicy
 
     public static let `default` = AccountPolicy()
 
@@ -182,7 +203,8 @@ public struct AccountPolicy: Codable, Hashable, Sendable {
         defaultRole: AgentRole = .executor,
         switching: SwitchingPolicy = SwitchingPolicy(),
         agents: AgentsPolicy = AgentsPolicy(),
-        leases: LeasesPolicy = LeasesPolicy())
+        leases: LeasesPolicy = LeasesPolicy(),
+        audit: AuditPolicy = AuditPolicy())
     {
         self.switchFloorPercent = switchFloorPercent
         self.hysteresisPercent = hysteresisPercent
@@ -194,6 +216,7 @@ public struct AccountPolicy: Codable, Hashable, Sendable {
         self.switching = switching
         self.agents = agents
         self.leases = leases
+        self.audit = audit
     }
 
     public func providerPolicy(_ p: AccountProvider) -> ProviderPolicy {

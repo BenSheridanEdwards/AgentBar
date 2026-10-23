@@ -91,6 +91,27 @@ public struct CodexBarConfigStore: @unchecked Sendable {
         }
     }
 
+    /// Each value is encoded JSON. Reload and merge under the ordinary config lock so unrelated fields survive.
+    /// An absent or blank file starts with the shared config's version and empty providers array.
+    /// Malformed input or output is never published.
+    package func updateRawJSON(_ update: (inout [String: Data]) throws -> Void) throws {
+        try self.withWriteLock {
+            var values = try [
+                "version": JSONEncoder().encode(CodexBarConfig.currentVersion),
+                "providers": Data("[]".utf8),
+            ]
+            if self.fileManager.fileExists(atPath: self.fileURL.path) {
+                let data = try Data(contentsOf: self.fileURL)
+                if !data.allSatisfy({ $0 == 0x20 || $0 == 0x09 || $0 == 0x0A || $0 == 0x0D }) {
+                    values = try OpaqueConfigJSON.objectValues(in: data)
+                }
+            }
+            try update(&values)
+            let data = try OpaqueConfigJSON.objectData(values)
+            try CredentialFileWriter.writePrivate(data, to: self.fileURL)
+        }
+    }
+
     public func deleteIfPresent() throws {
         guard self.fileManager.fileExists(atPath: self.fileURL.path) else { return }
         try self.withWriteLock {

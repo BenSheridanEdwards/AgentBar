@@ -197,6 +197,10 @@ private struct ConfigValidator {
         self.repairCycles(&result)
         self.roleWarnings(result)
         result.switching = self.switching(policy.switching)
+        result.audit.maxBytes = self.integer(
+            policy.audit.maxBytes, minimum: 4096, default: 1_048_576, path: "\(path).audit.maxBytes")
+        result.audit.keepFiles = self.integer(
+            policy.audit.keepFiles, minimum: 1, default: 3, path: "\(path).audit.keepFiles")
         result.agents.ttlSeconds = self.integer(
             policy.agents.ttlSeconds, minimum: 30, default: 600, path: "\(path).agents.ttlSeconds")
         result.agents.maxAgents = self.integer(
@@ -312,6 +316,15 @@ private struct ConfigValidator {
 
     private mutating func switching(_ policy: SwitchingPolicy) -> SwitchingPolicy {
         var result = policy
+        if !(25...10000).contains(policy.lockTimeoutMilliseconds) {
+            result.lockTimeoutMilliseconds = min(10000, max(25, policy.lockTimeoutMilliseconds))
+            self.issue(
+                "accountPolicy.switching.lockTimeoutMilliseconds",
+                .outOfRange,
+                "Lock timeout must be between 25 and 10000 milliseconds; clamping to the supported range.")
+        }
+        result.postCheckSeconds = self.integer(
+            policy.postCheckSeconds, minimum: 1, default: 600, path: "accountPolicy.switching.postCheckSeconds")
         let capabilities = SwitchCapabilities.current
         for provider in AccountProvider.allCases {
             guard let scope = policy.defaultScope[provider] else { continue }

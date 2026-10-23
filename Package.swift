@@ -97,6 +97,7 @@ let package = Package(
             .executableTarget(
                 name: "CodexBarCLI",
                 dependencies: [
+                    "AgentBarBridge",
                     "AgentBarKit",
                     "CodexBarCore",
                     .product(name: "Commander", package: "Commander"),
@@ -129,11 +130,16 @@ let package = Package(
                 swiftSettings: [
                     .enableUpcomingFeature("StrictConcurrency"),
                 ]),
-            // Agent Bar service layer (ws/core). Intentionally empty until that restructure.
+            // Pure Agent Bar service layer; platform adapters live in AgentBarBridge.
             .target(
                 name: "AgentBarKit",
                 dependencies: [],
                 path: "Sources/AgentBarKit",
+                swiftSettings: [.enableUpcomingFeature("StrictConcurrency")]),
+            .target(
+                name: "AgentBarBridge",
+                dependencies: ["AgentBarKit", "CodexBarCore"],
+                path: "Sources/AgentBarBridge",
                 swiftSettings: [.enableUpcomingFeature("StrictConcurrency")]),
             .testTarget(
                 name: "AgentBarKitTests",
@@ -246,6 +252,7 @@ let package = Package(
         targets.append(.testTarget(
             name: "CodexBarTests",
             dependencies: [
+                "AgentBarBridge",
                 "CodexBar", "CodexBarCore", "CodexBarCLI", "CodexBarCostStoreCrashProbe", "CodexBarWidget",
                 .product(name: "Sparkle", package: "Sparkle"),
             ],

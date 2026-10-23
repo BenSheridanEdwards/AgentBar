@@ -1,0 +1,106 @@
+{
+  "_instructions": "Replace the example UUIDs with this Mac's account IDs. Remove grok-2 if only one Grok account is used. OpenCode Go is a paid subscription, always allowed without a floor, and last in the executor chain.",
+  "version": 1,
+  "providers": [],
+  "secretStorage": "file",
+  "machine": { "id": "mini", "displayName": "Mac mini" },
+  "accounts": [
+    {
+      "accountKey": "codex-1",
+      "provider": "codex",
+      "label": "Codex 1",
+      "source": { "kind": "codex-managed", "id": "6F0C2A1E-0000-4000-8000-000000000001" }
+    },
+    {
+      "accountKey": "codex-2",
+      "provider": "codex",
+      "label": "Codex 2",
+      "source": { "kind": "codex-managed", "id": "6F0C2A1E-0000-4000-8000-000000000002" }
+    },
+    {
+      "accountKey": "claude-1",
+      "provider": "claude",
+      "label": "Claude 1",
+      "source": { "kind": "claude-swap", "id": "1" }
+    },
+    {
+      "accountKey": "claude-2",
+      "provider": "claude",
+      "label": "Claude 2",
+      "source": { "kind": "claude-swap", "id": "2" }
+    },
+    {
+      "accountKey": "grok-1",
+      "provider": "grok",
+      "label": "Grok 1",
+      "source": { "kind": "grok-system", "id": "live" }
+    },
+    {
+      "accountKey": "grok-2",
+      "provider": "grok",
+      "label": "Grok 2",
+      "source": { "kind": "grok-managed", "id": "6F0C2A1E-0000-4000-8000-000000000003" }
+    },
+    {
+      "accountKey": "opencodego",
+      "provider": "opencodego",
+      "label": "OpenCode Go",
+      "source": { "kind": "token-account", "id": "6F0C2A1E-0000-4000-8000-000000000004" }
+    }
+  ],
+  "accountPolicy": {
+    "switchFloorPercent": 25,
+    "hysteresisPercent": 5,
+    "maxUsageAgeSeconds": 600,
+    "bindingWindows": ["session", "weekly"],
+    "providers": {
+      "codex": {},
+      "claude": {},
+      "grok": { "bindingWindows": ["credits"] },
+      "opencodego": {
+        "unrestricted": true,
+        "floorPercent": null,
+        "requiresApproval": false,
+        "warnPercent": 10,
+        "bindingWindows": ["session", "weekly", "monthly"]
+      }
+    },
+    "roles": {
+      "executor": {
+        "chain": [
+          { "accountKey": "codex-1" },
+          { "accountKey": "codex-2" },
+          { "provider": "grok", "accounts": "all" },
+          { "accountKey": "opencodego" }
+        ],
+        "onExhausted": "fallback"
+      },
+      "subagent": {
+        "chain": [
+          { "accountKey": "codex-1" },
+          { "accountKey": "codex-2" },
+          { "provider": "grok", "accounts": "all" },
+          { "accountKey": "opencodego" }
+        ],
+        "onExhausted": "fallback"
+      },
+      "planner": {
+        "chain": [{ "accountKey": "claude-1" }, { "accountKey": "claude-2" }],
+        "onExhausted": "fallback",
+        "fallbackChain": "executor",
+        "maxWaitMinutes": null
+      },
+      "reviewer": { "chain": "planner" }
+    },
+    "defaultRole": "executor",
+    "switching": {
+      "defaultScope": { "codex": "agent", "claude": "machine", "grok": "agent" },
+      "dryRunByDefault": true,
+      "lockTimeoutMilliseconds": 500,
+      "postCheckSeconds": 600
+    },
+    "agents": { "ttlSeconds": 600, "maxAgents": 64 },
+    "leases": { "ttlSeconds": 600, "maxClaimsPerAccount": 2 },
+    "audit": { "enabled": true, "logDryRuns": false, "maxBytes": 1048576, "keepFiles": 3 }
+  }
+}
