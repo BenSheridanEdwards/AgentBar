@@ -22,8 +22,11 @@ struct ServeOptions: CommanderParsable {
     @Option(name: .long("port"), help: "Local HTTP port (default: 8765)")
     var port: Int?
 
-    @Option(name: .long("host"), help: "IPv4 bind address or localhost (default: 127.0.0.1)")
+    @Option(name: .long("host"), help: "Tailscale IPv4 or explicit loopback (default: tailscale auto-detection)")
     var host: String?
+
+    @Option(name: .long("allowed-host"), help: "Allowed MagicDNS hostname for a Tailscale bind (repeatable)")
+    var allowedHosts: [String] = []
 
     @Option(name: .long("refresh-interval"), help: "Response cache TTL in seconds (default: 60)")
     var refreshInterval: Double?
@@ -43,7 +46,7 @@ struct ServeOptions: CommanderParsable {
 
     @Flag(
         name: .long("allow-plain-http"),
-        help: "Accept sending the dashboard token over cleartext HTTP on a non-loopback host")
+        help: "Deprecated compatibility flag; has no effect on the Tailscale or loopback bind policy")
     var allowPlainHTTP: Bool = false
 
     @Option(
@@ -590,7 +593,6 @@ actor CLIServeResponseCache {
 }
 
 private enum CLIServeArgumentError: LocalizedError {
-    case invalidHost
     case invalidPort
     case invalidRefreshInterval
     case invalidRequestTimeout
@@ -599,8 +601,6 @@ private enum CLIServeArgumentError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .invalidHost:
-            "--host must be 'localhost' or an IPv4 address."
         case .invalidPort:
             "--port must be between 1 and 65535."
         case .invalidRefreshInterval:
@@ -647,7 +647,6 @@ extension CodexBarCLI {
     static func runServe(_ values: ParsedValues) async {
         let output = CLIOutputPreferences(format: .json, jsonOnly: true, pretty: false)
         let port = Self.decodeServePort(from: values)
-        let host = Self.decodeServeHost(from: values)
         let refreshInterval = Self.decodeServeRefreshInterval(from: values)
         let requestTimeout = Self.decodeServeRequestTimeout(from: values)
         let environment = ProcessInfo.processInfo.environment
@@ -656,14 +655,6 @@ extension CodexBarCLI {
             Self.exit(
                 code: .failure,
                 message: CLIServeArgumentError.invalidPort.localizedDescription,
-                output: output,
-                kind: .args)
-        }
-
-        guard let host else {
-            Self.exit(
-                code: .failure,
-                message: CLIServeArgumentError.invalidHost.localizedDescription,
                 output: output,
                 kind: .args)
         }
@@ -695,8 +686,16 @@ extension CodexBarCLI {
                 kind: .args)
         }
 
-        let bindHost = CLIServeSecurity.bindHost(host)
-        let allowPlainHTTP = Self.decodeServeAllowPlainHTTP(from: values)
+        let binding: CLIServeBindPolicy.Binding
+        do {
+            binding = try Self.resolveServeBind(from: values)
+        } catch {
+            Self.exit(code: .failure, message: error.localizedDescription, output: output, kind: .args)
+        }
+        let bindHost = binding.host
+        if let notice = Self.servePlainHTTPDeprecationNotice(from: values) {
+            Self.writeStderr("\(notice)\n")
+        }
         guard let decodedIdentityMode = Self.decodeDashboardIdentityMode(from: values) else {
             Self.exit(
                 code: .failure,
@@ -709,17 +708,6 @@ extension CodexBarCLI {
         let dashboardIdentityMode = Self.dashboardIdentityFlagPresent(in: values)
             ? decodedIdentityMode
             : nil
-        if let startupError = Self.validateServeStartup(
-            host: bindHost,
-            hasConfiguredBearer: !tokenRecords.isEmpty,
-            allowPlainHTTP: allowPlainHTTP)
-        {
-            Self.exit(
-                code: .failure,
-                message: startupError.localizedDescription,
-                output: output,
-                kind: .args)
-        }
 
         let heapTrimmer = CLIServeHeapTrimmer.start()
         defer { heapTrimmer?.cancel() }
@@ -743,7 +731,7 @@ extension CodexBarCLI {
         let server = CLILocalHTTPServer(
             host: bindHost,
             port: port,
-            allowedHosts: CLIServeSecurity.allowedHosts(forBindHost: bindHost))
+            allowedHosts: binding.allowedHosts)
         { request in
             await Self.handleServeRequest(request, runtime: runtime)
         }
@@ -755,13 +743,8 @@ extension CodexBarCLI {
 
         do {
             try await server.run {
-                Self.writeStderr("Agent Bar server listening on http://\(bindHost):\(port)\n")
-                if !CLIServeSecurity.isLoopbackHost(bindHost) {
-                    Self.writeStderr(
-                        "Warning: plain HTTP on a non-loopback host; the bearer token for "
-                            + "every data route crosses the network "
-                            + "in cleartext on every request.\n")
-                }
+                let mode = CLIServeSecurity.isLoopbackHost(bindHost) ? "local-only" : "Tailscale"
+                Self.writeStderr("Agent Bar server listening on http://\(bindHost):\(port) (\(mode))\n")
             }
         } catch {
             await Self.shutdownServeRuntime(runtime)
@@ -779,11 +762,32 @@ extension CodexBarCLI {
     }
 
     static func decodeServeHost(from values: ParsedValues) -> String? {
-        let raw = values.options["host"]?.last ?? "127.0.0.1"
+        let raw = values.options["host"]?.last ?? "tailscale"
         let host = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if host == "tailscale" { return host }
         guard !host.isEmpty else { return nil }
         let bindHost = CLIServeSecurity.bindHost(host)
         return CLIServeSecurity.isSupportedIPv4BindHost(bindHost) ? host : nil
+    }
+
+    static func resolveServeBind(
+        from values: ParsedValues,
+        interfaceAddresses: () -> [(name: String, ipv4: String)] = CLIServeBindPolicy.systemInterfaceAddresses)
+        throws -> CLIServeBindPolicy.Binding
+    {
+        guard let host = self.decodeServeHost(from: values) else {
+            throw CLIServeBindPolicy.Error.refusedHost(values.options["host"]?.last ?? "")
+        }
+        return try CLIServeBindPolicy.resolve(
+            host: host,
+            allowedHosts: values.options["allowedHosts"] ?? [],
+            interfaceAddresses: interfaceAddresses)
+    }
+
+    static func servePlainHTTPDeprecationNotice(from values: ParsedValues) -> String? {
+        guard self.decodeServeAllowPlainHTTP(from: values) else { return nil }
+        return "--allow-plain-http is deprecated and has no effect; agentbar serve binds only to Tailscale "
+            + "or explicit loopback. Tailscale encrypts the network link."
     }
 
     static func decodeServeAllowPlainHTTP(from values: ParsedValues) -> Bool {

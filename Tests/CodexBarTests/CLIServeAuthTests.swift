@@ -14,17 +14,23 @@ struct CLIServeAuthTests {
         let root = CodexBarCLI.rootHelp(version: "0.0.0")
 
         #expect(serve.contains("--host <host>"))
+        #expect(serve.contains("default --host tailscale"))
+        #expect(serve.contains("--allowed-host <name> ..."))
         #expect(serve.contains("--token-file <path>"))
         #expect(!serve.contains("--dashboard-token"))
         #expect(serve.contains("--allow-plain-http"))
         #expect(serve.contains("--web-ui"))
         #expect(serve.contains("GET /dashboard/v1/snapshot"))
         #expect(serve.contains("AGENTBAR_SERVE_TOKEN"))
-        #expect(serve.contains("cleartext"))
+        #expect(serve.contains("Transport is plain HTTP"))
+        #expect(serve.contains("Tailscale encrypts the link"))
+        #expect(serve.contains("--allow-plain-http is deprecated and has no effect"))
+        #expect(!serve.contains("--host 0.0.0.0"))
         #expect(!serve.contains("never traverses the network"))
         #expect(root.contains("--token-file <path>"))
         #expect(!root.contains("--dashboard-token"))
         #expect(root.contains("--allow-plain-http"))
+        #expect(root.contains("--allowed-host <name> ..."))
         #expect(root.contains("--web-ui"))
     }
 
@@ -33,7 +39,8 @@ struct CLIServeAuthTests {
         #expect(CodexBarCLI.decodeServeHost(from: ParsedValues(
             positional: [],
             options: [:],
-            flags: [])) == "127.0.0.1")
+            flags: [])) == "tailscale")
+        // Syntax decoding does not authorize a bind; the bind policy rejects wildcards.
         #expect(CodexBarCLI.decodeServeHost(from: ParsedValues(
             positional: [],
             options: ["host": ["0.0.0.0"]],
@@ -67,15 +74,17 @@ struct CLIServeAuthTests {
         #expect(CLIServeSecurity.isLoopbackHost("127.0.0.1"))
         #expect(CLIServeSecurity.isLoopbackHost("127.1.2.3"))
         #expect(CLIServeSecurity.isLoopbackHost("localhost"))
-        #expect(CLIServeSecurity.isLoopbackHost("::1"))
+        #expect(!CLIServeSecurity.isLoopbackHost("::1"))
+        #expect(!CLIServeSecurity.isLoopbackHost("127.0.0.1.evil"))
+        #expect(!CLIServeSecurity.isLoopbackHost("127.01.0.1"))
         #expect(!CLIServeSecurity.isLoopbackHost("0.0.0.0"))
         #expect(!CLIServeSecurity.isLoopbackHost("192.168.1.10"))
 
         #expect(CLIServeSecurity.allowedHosts(forBindHost: "127.0.0.1") == .loopbackOnly)
-        #expect(CLIServeSecurity.allowedHosts(forBindHost: "127.0.0.2") == .loopbackAnd(["127.0.0.2"]))
-        #expect(CLIServeSecurity.allowedHosts(forBindHost: "0.0.0.0") == .any)
-        #expect(CLIServeSecurity.allowedHosts(forBindHost: "192.168.1.10")
-            == .loopbackAnd(["192.168.1.10"]))
+        #expect(CLIServeSecurity.allowedHosts(forBindHost: "127.0.0.2") == .loopbackOnly)
+        #expect(CLIServeSecurity.allowedHosts(forBindHost: "0.0.0.0") == .loopbackOnly)
+        #expect(CLIServeSecurity.allowedHosts(forBindHost: "192.168.1.10") == .loopbackOnly)
+        #expect(CLIServeSecurity.allowedHosts(forBindHost: "100.64.0.1") == .loopbackAnd(["100.64.0.1"]))
     }
 
     @Test
@@ -85,20 +94,20 @@ struct CLIServeAuthTests {
         // drop the flag. Parse real argv instead of hand-building ParsedValues.
         let parser = CommandParser(signature: CommandSignature.describe(ServeOptions()))
         let values = try parser.parse(arguments: [
-            "--host", "0.0.0.0",
+            "--host", "100.64.0.1",
             "--dashboard-token", "secret",
             "--allow-plain-http",
             "--web-ui",
         ])
         let defaults = try parser.parse(arguments: [])
 
-        #expect(CodexBarCLI.decodeServeHost(from: values) == "0.0.0.0")
+        #expect(CodexBarCLI.decodeServeHost(from: values) == "100.64.0.1")
         #expect(CodexBarCLI.decodeServeAllowPlainHTTP(from: values))
         #expect(CodexBarCLI.decodeServeWebUI(from: values))
         #expect(throws: CLIServeTokenError.argvTokenRejected) {
             try CodexBarCLI.resolveServeTokens(from: values, environment: [:])
         }
-        #expect(CodexBarCLI.decodeServeHost(from: defaults) == "127.0.0.1")
+        #expect(CodexBarCLI.decodeServeHost(from: defaults) == "tailscale")
         #expect(!CodexBarCLI.decodeServeAllowPlainHTTP(from: defaults))
         #expect(!CodexBarCLI.decodeServeWebUI(from: defaults))
         #expect(throws: CLIServeTokenError.noTokenConfigured(legacyEnvPresent: false)) {
@@ -106,41 +115,32 @@ struct CLIServeAuthTests {
         }
     }
 
-    @Test
-    func `serve startup validation enforces the token and plain-http matrix`() {
-        // Loopback binds require a token, regardless of the plain-HTTP acceptance flag.
-        #expect(CodexBarCLI.validateServeStartup(
-            host: "127.0.0.1",
-            hasConfiguredBearer: false,
-            allowPlainHTTP: false) == .missingDashboardToken(host: "127.0.0.1"))
-        #expect(CodexBarCLI.validateServeStartup(
-            host: "localhost",
-            hasConfiguredBearer: false,
-            allowPlainHTTP: true) == .missingDashboardToken(host: "localhost"))
-        #expect(CodexBarCLI.validateServeStartup(
-            host: "127.0.0.1",
-            hasConfiguredBearer: true,
-            allowPlainHTTP: false) == nil)
+    @Test(arguments: ["tailscale", "127.0.0.1", "localhost", "100.64.0.1", "0.0.0.0", "192.168.1.10"], [false, true])
+    func `serve startup requires tokens regardless of host or plain-http flag`(
+        host: String,
+        allowPlainHTTP: Bool) throws
+    {
+        let values = ParsedValues(
+            positional: [],
+            options: ["host": [host]],
+            flags: allowPlainHTTP ? ["allowPlainHTTP"] : [])
 
-        // Non-loopback without a token always errors.
-        #expect(CodexBarCLI.validateServeStartup(
-            host: "0.0.0.0",
-            hasConfiguredBearer: false,
-            allowPlainHTTP: false) == .missingDashboardToken(host: "0.0.0.0"))
-        #expect(CodexBarCLI.validateServeStartup(
-            host: "192.168.1.10",
-            hasConfiguredBearer: false,
-            allowPlainHTTP: true) == .missingDashboardToken(host: "192.168.1.10"))
+        #expect(throws: CLIServeTokenError.noTokenConfigured(legacyEnvPresent: false)) {
+            try CodexBarCLI.resolveServeTokens(from: values, environment: [:])
+        }
+        let records = try CodexBarCLI.resolveServeTokens(
+            from: values,
+            environment: [ProductIdentity.serveTokenEnvironmentKey: String(repeating: "a", count: 32)])
+        #expect(records.count == 1)
+        #expect(records.first?.scopes == [.read])
 
-        // Non-loopback with a token requires the explicit plain-HTTP acceptance.
-        #expect(CodexBarCLI.validateServeStartup(
-            host: "0.0.0.0",
-            hasConfiguredBearer: true,
-            allowPlainHTTP: false) == .plainHTTPNotAccepted(host: "0.0.0.0"))
-        #expect(CodexBarCLI.validateServeStartup(
-            host: "0.0.0.0",
-            hasConfiguredBearer: true,
-            allowPlainHTTP: true) == nil)
+        // The compatibility flag can no longer authorize a wildcard or LAN bind,
+        // even when token resolution succeeded.
+        if host == "0.0.0.0" || host == "192.168.1.10" {
+            #expect(throws: CLIServeBindPolicy.Error.refusedHost(host)) {
+                try CodexBarCLI.resolveServeBind(from: values, interfaceAddresses: { [] })
+            }
+        }
     }
 
     @Test(arguments: ["env", "token-file"])

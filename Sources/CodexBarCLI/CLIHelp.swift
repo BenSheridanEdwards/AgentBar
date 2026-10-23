@@ -231,7 +231,7 @@ extension CodexBarCLI {
 
         Usage:
           agentbar serve [--host <host>] [--port <port>] [--refresh-interval <seconds>]
-                         [--request-timeout <seconds>]
+                         [--request-timeout <seconds>] [--allowed-host <name> ...]
                          [--token-file <path>] [--allow-plain-http]
                          [--identity <redacted|full>] [--all-accounts] [--web-ui]
                          [--json-output] [--log-level <trace|verbose|debug|info|warning|error|critical>]
@@ -250,11 +250,16 @@ extension CodexBarCLI {
           The built-in web UI and icons are disabled by default. Pass --web-ui to serve
           static HTML at / and assets at /icons/* without auth. The page sends a
           browser-entered token when fetching snapshot data.
-          The server binds to 127.0.0.1 by default; `localhost` is normalized to 127.0.0.1.
-          Transport is plain HTTP: the token crosses the network in cleartext on every
-          request. A non-loopback --host also requires --allow-plain-http, which records
-          that you accept that trade-off. Use a TLS-terminating reverse proxy for anything
-          beyond a trusted network segment.
+          The default --host tailscale detects exactly one local Tailscale IPv4 address
+          in 100.64.0.0/10 on a utun interface (macOS) or tailscale interface (Linux).
+          An explicit Tailscale IPv4 must also belong to such an interface. For local-only
+          access, pass --host 127.0.0.1 or another 127.0.0.0/8 address; localhost binds 127.0.0.1.
+          Wildcard, LAN, other public and IPv6 binds are refused. The default port is 8765.
+          Repeat --allowed-host NAME to accept MagicDNS Host headers with a Tailscale bind.
+          Names use ASCII letters, digits and hyphens in dot-separated labels, with no leading
+          or trailing hyphens. Names are lowercased; --allowed-host is refused with loopback.
+          Transport is plain HTTP; Tailscale encrypts the link between tailnet peers.
+          The server does not provide TLS. --allow-plain-http is deprecated and has no effect.
           Ordinary snapshots and /accounts discovery follow the app's Hide personal information
           setting unless --identity is set. Redacted discovery hides arbitrary labels and email local parts.
           --all-accounts includes visible Codex profiles and configured token accounts
@@ -285,7 +290,9 @@ extension CodexBarCLI {
           AGENTBAR_SERVE_TOKEN=YOUR_TOKEN agentbar serve
           AGENTBAR_SERVE_TOKEN=YOUR_TOKEN agentbar serve --web-ui
           agentbar serve --token-file /path/to/private-tokens.json
-          AGENTBAR_SERVE_TOKEN=... agentbar serve --host 0.0.0.0 --allow-plain-http
+          agentbar serve --host tailscale --allowed-host mini.tail1234.ts.net
+          # For the following local requests, start with an explicit loopback bind.
+          agentbar serve --host 127.0.0.1
           curl -H "Authorization: Bearer $AGENTBAR_SERVE_TOKEN" http://127.0.0.1:8765/usage?provider=all
           curl -H "Authorization: Bearer $AGENTBAR_SERVE_TOKEN" http://127.0.0.1:8765/accounts
           curl -H "Authorization: Bearer $AGENTBAR_SERVE_TOKEN" \\
@@ -527,7 +534,7 @@ extension CodexBarCLI {
           agentbar codex-accounts <list|promote> [--json] [--pretty]
           agentbar dashboard [--pretty] [--timeout <seconds>] [--output <path>]
           agentbar serve [--host <host>] [--port <port>] [--refresh-interval <seconds>]
-                       [--request-timeout <seconds>]
+                       [--request-timeout <seconds>] [--allowed-host <name> ...]
                        [--token-file <path>] [--allow-plain-http] [--web-ui]
                        [--json-output] [--log-level <trace|verbose|debug|info|warning|error|critical>] [-v|--verbose]
           agentbar config <validate|dump|providers> [--format text|json]
