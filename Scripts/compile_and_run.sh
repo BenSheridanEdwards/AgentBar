@@ -148,10 +148,21 @@ acquire_lock() {
 trap cleanup EXIT INT TERM
 
 kill_claude_probes() {
-  # CodexBar spawns `claude /usage` + `/status` in a PTY; if we kill the app mid-probe we can orphan them.
-  pkill -f "claude (/status|/usage) --allowed-tools" 2>/dev/null || true
+  # Stop only Agent Bar's probe children before killing their parent processes.
+  local app_pids pid
+  app_pids="$(
+    pgrep -f "${APP_PROCESS_PATTERN}" || true
+    pgrep -f "${DEBUG_PROCESS_PATTERN}" || true
+    pgrep -f "${RELEASE_PROCESS_PATTERN}" || true
+    pgrep -x "$AGENTBAR_EXECUTABLE_NAME" || true
+  )"
+  for pid in ${app_pids}; do
+    pkill -P "${pid}" -f 'claude (/status|/usage)' 2>/dev/null || true
+  done
   sleep 0.2
-  pkill -9 -f "claude (/status|/usage) --allowed-tools" 2>/dev/null || true
+  for pid in ${app_pids}; do
+    pkill -9 -P "${pid}" -f 'claude (/status|/usage)' 2>/dev/null || true
+  done
 }
 
 kill_all_codexbar() {
@@ -223,8 +234,8 @@ acquire_lock
 
 # 2) Kill all running CodexBar instances (debug, release, bundled).
 log "==> Killing existing CodexBar instances"
-kill_all_codexbar
 kill_claude_probes
+kill_all_codexbar
 
 # 2.5) Optionally delete keychain entries to avoid permission prompts with adhoc signing
 # (adhoc signature changes on every build, making old keychain entries inaccessible)

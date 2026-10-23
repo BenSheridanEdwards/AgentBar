@@ -9,7 +9,7 @@
 ## Build, Test, Run
 - Dev loop: `./Scripts/compile_and_run.sh` kills old instances, builds, packages, relaunches `CodexBar.app`, and confirms it stays running; add `--test` for the sharded full suite.
 - Quick build/test: `swift build` (debug) or `swift build -c release`; `make test` for the sharded full suite.
-- Package locally: `./Scripts/package_app.sh` to refresh `CodexBar.app`, then restart with `pkill -x AgentBar || pkill -f "Agent Bar.app/Contents/MacOS/AgentBar" || true; open -n "$PWD/Agent Bar.app"`.
+- Package locally: `./Scripts/package_app.sh` to refresh `Agent Bar.app`, then restart with `pkill -x AgentBar || pkill -f "Agent Bar.app/Contents/MacOS/AgentBar" || true; open -n "$PWD/Agent Bar.app"`.
 - Release publication is owned by `.github/workflows/release.yml`; use its default dry-run dispatch to rehearse. Repo build/signing stays in `Scripts/sign-and-notarize.sh`; see `docs/RELEASING.md`.
 
 ## Coding Style & Naming

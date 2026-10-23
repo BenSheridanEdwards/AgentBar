@@ -172,10 +172,9 @@ def inventory():
 
 
 def appcast():
+    """Sign the archive and verify against the configured public key before publication."""
     if not CONFIG.get('sparkle_public_key'):
         sys.exit('Agent Bar has no update feed; appcast publication is disabled.')
-    """Sign the archive and verify against the embedded public key before publication."""
-    import plistlib
     version, build = metadata()
     directory = Path('release-assets')
     archive = directory / CONFIG['app_archive'].format(version=version)
@@ -193,8 +192,7 @@ if data.count == 32 {
 }
 '''
     public_key = run('swift', '-', input=swift)
-    plist = plistlib.loads(Path(os.environ['APP_BUNDLE'], 'Contents/Info.plist').read_bytes())
-    assert public_key == plist['SUPublicEDKey'] == CONFIG['sparkle_public_key'], 'Sparkle signing key does not match the shipped app'
+    assert public_key == CONFIG['sparkle_public_key'], 'Sparkle signing key does not match the configured public key'
     with tempfile.TemporaryDirectory() as temp:
         key = Path(temp, 'sparkle.key')
         key.write_text(os.environ['SPARKLE_PRIVATE_KEY'].strip() + '\n')

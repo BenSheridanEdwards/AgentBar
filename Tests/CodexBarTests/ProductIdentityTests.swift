@@ -253,7 +253,6 @@ struct ProductIdentityTests {
         "Sources/CodexBarCore/Providers/Claude/ClaudeAdminAPIUsageFetcher.swift": [#""CodexBar/"#],
         "Sources/CodexBarCore/Providers/Ollama/OllamaUsageFetcher.swift": [#""CodexBar/"#],
         "Scripts/test_package_info_plist.sh": ["SUFeedURL", "SUPublicEDKey"],
-        "Scripts/test_live_update.sh": ["SUFeedURL"],
         "Scripts/test_repository_size.sh": [#"/Applications/CodexBar\.app"#],
     ]
 
