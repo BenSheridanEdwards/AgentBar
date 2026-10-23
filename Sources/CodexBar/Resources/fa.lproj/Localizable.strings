@@ -450,7 +450,7 @@
 "version_format" = "نسخه %@";
 "vertex_ai_login_instructions" = "برای پیگیری Vertex AI استفاده، با Google Cloud.\n\n1 احراز هویت کنید. ترمینال باز\n2. اجرا: gcloud auth application-default login\n3. دستورالعمل های مرورگر را دنبال کنید تا in\n4 را امضا کنید. پروژه ات را تنظیم کن: gcloud config set project PROJECT_ID\n\nOpen Terminal را همین حالا؟";
 "workspaceID is set but only opencode, opencodego, and deepgram support workspaceID." = "workspaceID فعال است اما فقط opencode، opencodego و deepgram از workspaceID پشتیبانی می کنند.";
-"© 2026 Peter Steinberger. MIT License." = "© ۲۰۲۶ پیتر استاینبرگر. MIT مجوز.";
+"© 2026 Ben Sheridan-Edwards. All rights reserved." ="© ۲۰۲۶ Ben Sheridan-Edwards. تمامی حقوق محفوظ است.";
 
 /* General Pane */
 "section_system" = "سیستم";
@@ -743,7 +743,7 @@
 "update_channel" = "به روزرسانی کانال";
 "check_for_updates" = "به روزرسانی ها را بررسی کنید...";
 "updates_unavailable" = "به روزرسانی ها در این نسخه در دسترس نیستند.";
-"copyright" = "© ۲۰۲۶ پیتر استاینبرگر. MIT مجوز.";
+"copyright" = "© ۲۰۲۶ Ben Sheridan-Edwards. تمامی حقوق محفوظ است.";
 
 /* Debug Pane */
 "use_javascriptcore_plugin_engine" = "استفاده از JavaScriptCore برای افزونه‌های ارائه‌دهنده";

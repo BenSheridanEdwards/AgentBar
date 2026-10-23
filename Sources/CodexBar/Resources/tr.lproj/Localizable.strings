@@ -448,7 +448,7 @@
 "version_format" = "Sürüm %@";
 "vertex_ai_login_instructions" = "Vertex AI kullanımını izlemek için Google Cloud ile kimlik doğrulaması yapın.\n\n1. Terminal'i açın\n2. Şunu çalıştırın: gcloud auth application-default login\n3. Tarayıcıdaki adımları takip ederek oturum açın\n4. Projenizi ayarlayın: gcloud config set project PROJECT_ID\n\nTerminal şimdi açılsın mı?";
 "workspaceID is set but only opencode, opencodego, and deepgram support workspaceID." = "workspaceID ayarlandı, ancak yalnızca opencode, opencodego ve deepgram workspaceID destekler.";
-"© 2026 Peter Steinberger. MIT License." = "© 2026 Peter Steinberger. MIT Lisansı.";
+"© 2026 Ben Sheridan-Edwards. All rights reserved." ="© 2026 Ben Sheridan-Edwards. Tüm hakları saklıdır.";
 
 /* General Pane */
 "section_system" = "Sistem";
@@ -743,7 +743,7 @@
 "update_channel" = "Güncelleme kanalı";
 "check_for_updates" = "Güncellemeleri denetle…";
 "updates_unavailable" = "Bu derlemede güncellemeler kullanılamıyor.";
-"copyright" = "© 2026 Peter Steinberger. MIT Lisansı.";
+"copyright" = "© 2026 Ben Sheridan-Edwards. Tüm hakları saklıdır.";
 
 /* Debug Pane */
 "use_javascriptcore_plugin_engine" = "Sağlayıcı eklentileri için JavaScriptCore kullan";

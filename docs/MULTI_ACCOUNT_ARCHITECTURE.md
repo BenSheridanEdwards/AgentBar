@@ -12,7 +12,7 @@ read_when:
 | Field | Value |
 | --- | --- |
 | Status | **Proposed**. Policy defaults fixed by Ben (see [Fixed policy decisions](#fixed-policy-decisions)); open questions listed at the end. |
-| Fork | [BenSheridanEdwards/CodexBar-MultiAccount](https://github.com/BenSheridanEdwards/CodexBar-MultiAccount), downstream of [steipete/CodexBar](https://github.com/steipete/CodexBar) (MIT) |
+| Fork | [BenSheridanEdwards/CodexBar-MultiAccount](https://github.com/BenSheridanEdwards/CodexBar-MultiAccount), downstream of [steipete/CodexBar](https://github.com/steipete/CodexBar) |
 | Date | 2026-10-23 |
 | Supersedes | Nothing. Extends [claude-multi-account-and-status-items.md](claude-multi-account-and-status-items.md) and the managed Codex account design in [codex.md](codex.md) / [cli.md](cli.md#managed-codex-accounts-macos). |
 | Prior art | Upstream closed-unmerged PRs [#3742](https://github.com/steipete/CodexBar/pull/3742) and [#4738](https://github.com/steipete/CodexBar/pull/4738) (Grok managed accounts) |

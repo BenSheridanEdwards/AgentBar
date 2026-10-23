@@ -465,7 +465,7 @@
 "version_format" = "버전 %@";
 "vertex_ai_login_instructions" = "Vertex AI 사용량을 추적하려면 Google Cloud로 인증하세요.\n\n1. 터미널 열기\n2. 실행: gcloud auth application-default login\n3. 브라우저 안내에 따라 로그인\n4. 프로젝트 설정: gcloud config set project PROJECT_ID\n\n지금 터미널을 여시겠습니까?";
 "workspaceID is set but only opencode, opencodego, and deepgram support workspaceID." = "workspaceID가 설정되었지만 opencode, opencodego, deepgram만 workspaceID를 지원합니다.";
-"© 2026 Peter Steinberger. MIT License." = "© 2026 Peter Steinberger. MIT License.";
+"© 2026 Ben Sheridan-Edwards. All rights reserved." ="© 2026 Ben Sheridan-Edwards. 모든 권리 보유.";
 "section_system" = "시스템";
 "section_usage" = "사용량";
 "section_refreshing" = "새로 고침";
@@ -723,7 +723,7 @@
 "update_channel" = "업데이트 채널";
 "check_for_updates" = "업데이트 확인…";
 "updates_unavailable" = "이 빌드에서는 업데이트를 사용할 수 없습니다.";
-"copyright" = "© 2026 Peter Steinberger. MIT License.";
+"copyright" = "© 2026 Ben Sheridan-Edwards. 모든 권리 보유.";
 "use_javascriptcore_plugin_engine" = "제공자 플러그인에 JavaScriptCore 사용";
 "use_javascriptcore_plugin_engine_subtitle" = "호환성 롤백 전용입니다. 적용하려면 CodexBar를 재시작하세요. CODEXBAR_PLUGIN_ENGINE이 이 설정보다 우선합니다.";
 "section_logging" = "로깅";
