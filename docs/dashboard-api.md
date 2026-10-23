@@ -1,19 +1,19 @@
 ---
 summary: "Dashboard-v1 snapshot contract for one-shot CLI and HTTP clients, including serve auth and transport."
 read_when:
-  - "Building a dashboard or adapter against CodexBar"
-  - "Using codexbar dashboard from scripts"
-  - "Configuring --dashboard-token, --host, or --allow-plain-http"
+  - "Building a dashboard or adapter against Agent Bar"
+  - "Using agentbar dashboard from scripts"
+  - "Configuring --token-file, --host, --allowed-host, or --web-ui"
   - "Reviewing the serve auth or transport security model"
 ---
 
 # Dashboard v1 Snapshot
 
-CodexBar exposes one versioned, display-oriented snapshot contract through two transports:
+Agent Bar exposes one versioned, display-oriented snapshot contract through two transports:
 
 ```bash
 # One JSON document on stdout, then exit
-codexbar dashboard
+agentbar dashboard
 ```
 
 ```text
@@ -24,20 +24,31 @@ Authorization: Bearer YOUR_TOKEN
 
 Both transports use the same producer and schema-v1 payload. The one-shot command starts no server and needs no token.
 
-The HTTP route is gated by a static bearer token and **fails closed**: without a configured token every request answers `401`. The token is only ever read from the `Authorization` header — a query-string parameter named `token` is never accepted. Every response on the dashboard route — including all `401`s and error responses — carries `Cache-Control: no-store`.
+Every HTTP data route requires a bearer token with the `read` scope, including on loopback: `/health`, `/accounts`,
+`/accounts/<id>`, `/usage`, `/cost`, and `/dashboard/v1/snapshot`. Startup is refused when no token is configured,
+and the authorizer also fails closed. Tokens are accepted only in the `Authorization` header; a query parameter
+named `token` is never accepted. Authorization runs before config reads, provider work, or response-cache access.
 
-On the default loopback bind, `/usage` and `/cost` are unchanged and unauthenticated. On a **non-loopback** bind the same token gates **all data routes**: `/usage`, `/cost`, and `/dashboard/v1/snapshot` each require `Authorization: Bearer YOUR_TOKEN`, so account data never leaves the machine unauthenticated. `/` and `/health` are always open; neither response contains account data.
+Every response, including static assets and errors, carries `Cache-Control: no-store` and the security headers
+[described below](#browser-security-headers). The HTTP server defaults to the machine's Tailscale IPv4 on port 8765;
+local-only clients must select `--host 127.0.0.1` explicitly.
 
 ## Built-in web UI
 
-`GET /` serves a self-contained web dashboard that polls `/dashboard/v1/snapshot`. The static HTML is always unauthenticated, including on non-loopback binds, because it contains no account data. When the snapshot route returns `401`, the page asks for the dashboard token, stores it in the browser under the localStorage key `codexbar.dashboardToken`, and sends it in the `Authorization` header on each snapshot request. The token is never added to the URL.
+The web UI is **off by default**: `/` and `/icons/*` return `404`. Pass `--web-ui` to serve the static HTML and
+embedded provider icons without authentication. These assets contain no account data. The page asks for a token
+when the snapshot route returns `401` and sends it in the `Authorization` header for each data request, never in a URL.
 
-The browser keeps the last successfully merged snapshot in localStorage under `codexbar.lastSnapshot` and paints that data immediately on the next load, preserving the identity detail served by the configured mode. It then fetches the config-only shell and streams concurrent per-provider snapshot updates into the page as they finish. Signing out clears both the token and cached snapshot.
+The token and snapshots live only in page memory. Reloading requires entering the token again and starts with no
+saved account data. At load the page removes the legacy localStorage keys `codexbar.dashboardToken` and
+`codexbar.lastSnapshot` from the current origin. It then fetches the config-only shell and streams concurrent
+per-provider snapshot updates into the page as they finish. A snapshot `401` clears displayed data; signing out
+clears both the in-memory token and snapshot.
 
 Usage labels and bar widths follow the app's **Usage bars fill** preference through `host.usageBarsShowUsed`: `true`
 shows used percentages; `false` shows remaining percentages. On macOS the server reads the preference for each request,
 so changes apply without restarting `serve`. The default is remaining when no preference exists, including on Linux;
-older browser-cached snapshots without this field also use remaining. Earlier web dashboards always showed used
+older server payloads without this field also use remaining. Earlier web dashboards always showed used
 percentages. The numeric `usedPercent` and `remainingPercent` fields retain their existing meanings.
 
 The **Usage display** control defaults to **Follow server**. **Used** and **Remaining** override labels and bar widths
@@ -45,19 +56,20 @@ only in this browser, persisted under `codexbar.dashboard.usageDisplay` in local
 removes the override. Unknown values or unavailable storage fall back to the server preference on load; if saving
 fails, selections still work for the current page. Warning and critical levels always use consumption, regardless
 of display mode. This preference does not change the API payload, identity policy, or provider data.
-The same control works for Linux servers and older cached snapshots without a host fill hint or remaining percentage;
+The same control works for Linux servers and older server payloads without a host fill hint or remaining percentage;
 **Follow server** still defaults to remaining, deriving it from consumption when needed. The control adds no external assets.
 
-The UI does not change the transport threat model: `codexbar serve` is plain HTTP. Off-loopback, a token typed into the page transits the network in cleartext like every other request unless a TLS-terminating reverse proxy protects the connection.
+The UI uses the same transport as API clients: HTTP on an explicit loopback bind or over Tailscale. Tailscale
+encrypts traffic between peers; Agent Bar does not terminate TLS itself.
 
 ## One-shot command semantics
 
-- `codexbar dashboard` reads enabled providers from CodexBar config, emits them in stable order, and carries configured
+- `agentbar dashboard` reads enabled providers from Agent Bar config, emits them in stable order, and carries configured
   ordering through each row's `display.sortKey`.
 - Identity defaults to full account emails. Pass `--identity redacted` to hide email local parts. Provider failures stay
   in their rows without discarding healthy rows.
-- `codexbar serve` differs on one point: without `--identity` it follows the app's "Hide personal information" setting
-  per request, so the web UI matches the menu UI. `codexbar dashboard` always defaults to full identity.
+- `agentbar serve` differs on one point: without `--identity` it follows the app's "Hide personal information" setting
+  per request, so the web UI matches the menu UI. `agentbar dashboard` always defaults to full identity.
 - A valid full, partial, empty, or all-error snapshot exits `0`. Command-wide setup or encoding failure writes a
   diagnostic to stderr and exits non-zero without writing a substitute document to stdout.
 - Stdout contains exactly one JSON document plus a trailing newline. `--pretty` changes formatting only;
@@ -69,9 +81,9 @@ The UI does not change the transport threat model: `codexbar serve` is plain HTT
 
 ## Optional live multi-account snapshots
 
-`codexbar serve --all-accounts` fetches visible Codex accounts/profile homes and configured token accounts into
+`agentbar serve --all-accounts` fetches visible Codex accounts/profile homes and configured token accounts into
 `providers[].accounts[]`. Without this flag, managed Codex entries still come from saved metadata and usage as
-specified below. One-shot `codexbar dashboard` keeps that saved-account behavior. Claude-swap remains authoritative
+specified below. One-shot `agentbar dashboard` keeps that saved-account behavior. Claude-swap remains authoritative
 when enabled, including empty results and whole-adapter failures; unused Claude token accounts are not fetched.
 
 Expanded snapshots default to no identity, neutral numbered account labels, and generic account/provider/adapter
@@ -102,59 +114,90 @@ transport behavior are unchanged. No account creation, selection or credential-s
 ## Configuring the token
 
 ```bash
-# Generate a strong token
-openssl rand -hex 32
+# Generate 32 random bytes as a 64-character hexadecimal token without putting it in argv
+export AGENTBAR_SERVE_TOKEN="$(openssl rand -hex 32)"
+agentbar serve --identity redacted
 
-# Preferred: environment variable (argv leaks via `ps`)
-CODEXBAR_DASHBOARD_TOKEN=YOUR_TOKEN codexbar serve
-
-# Also accepted, but visible in the process list
-codexbar serve --dashboard-token YOUR_TOKEN
+# Local-only server with the optional dashboard
+agentbar serve --host 127.0.0.1 --web-ui --identity redacted
 ```
 
-- `CODEXBAR_DASHBOARD_TOKEN` wins over `--dashboard-token` when both are set.
-- Empty or whitespace-only tokens are startup errors, not a silent no-auth mode.
-- Rotate the token by restarting `serve` with a new value.
-- `--host` accepts `localhost` or an IPv4 address; the socket layer does not support IPv6 binds.
+Alternatively, use `agentbar serve --token-file /path/to/serve-token`. The file must be a regular file owned by the
+current user, with no group or other permissions (0600 or 0400), no symlink, and at most 64 KiB. These checks apply
+both to raw-token files and to JSON files holding only digests, because editing a digest file can grant access.
 
-## Threat model — read before binding beyond loopback
+- `AGENTBAR_SERVE_TOKEN` supplies a single `read` token named `env`.
+- A raw token file uses its first non-empty trimmed line as a `read` token named `token-file`.
+- Raw tokens must contain at least 32 characters after trimming. Generate at least 32 random bytes; the minimum
+  character count does not measure entropy.
+- A JSON token file has `schemaVersion: 1` and a non-empty `tokens` array. Each record contains `name`,
+  `digest: "sha256:<64 hex characters>"`, `scopes`, ISO-8601 `createdAt`, and optional `expiresAt`. It stores no raw
+  token. Known scopes are `read`, `agents:write`, `accounts:switch`, and `peer`; all currently served data routes
+  require `read`. The additional scopes reserve access rules for future routes, not implemented write endpoints.
+- Environment and file records may be combined. Names and digests must be unique across both sources. Invalid
+  records or unknown scopes refuse startup.
+- `--dashboard-token` is rejected because it exposes the token in process arguments. `CODEXBAR_DASHBOARD_TOKEN`
+  is ignored; it is not a fallback.
+- Records are loaded at startup. Rotate or revoke tokens by changing the source and restarting `serve`.
 
-Transport is **plain HTTP**. There is no TLS in `codexbar serve`, which means:
+The app-managed server stores its token in Agent Bar's Keychain item and supplies it to the helper through
+`AGENTBAR_SERVE_TOKEN`; saved HTTP server JSON excludes the token. Legacy JSON tokens are removed only after a
+successful migration to the Keychain.
 
-- The bearer token crosses the network **in cleartext on every request**. Anyone who can observe the path (same Wi-Fi, ARP spoofing, a compromised switch, your ISP on a routed path) can capture the token and replay it until the server restarts with a new one.
-- The response bodies — plan labels, usage percentages, cost figures, and account emails — cross the network in cleartext too. On non-loopback binds, pass `--identity redacted` to hide email local parts unless clients need full identity. Pin the flag rather than relying on the app's privacy setting, which a later GUI change can flip back.
-- Because non-loopback binds gate `/accounts`, `/accounts/<id>`, `/usage`, `/cost`, and `/dashboard/v1/snapshot` behind the same token, a passive observer sees your account data but an active client without the token gets `401` on every data route. Only the account-free static UI at `/` and `/health` are unauthenticated off-loopback.
+## Bind policy and transport
 
-Deployments, from safest to least safe:
+The default is `--host tailscale`, port `8765`. Auto-detection requires exactly one IPv4 address in `100.64.0.0/10`
+on a `utun*` interface on macOS or a `tailscale*` interface on Linux. If none is found, startup fails with guidance
+to start Tailscale or select loopback. If multiple addresses are found, pass the intended address explicitly.
 
-1. **Loopback only (default).** `codexbar serve` binds `127.0.0.1`; nothing leaves the machine. Rejects non-loopback `Host` headers, so browser-based DNS-rebinding attacks cannot reach it either.
-2. **TLS-terminating reverse proxy.** Keep the loopback bind and put a proxy in front. Caddy example:
+| `--host` value | Behavior |
+| --- | --- |
+| `tailscale` (default) | Auto-detect one Tailscale IPv4 address. |
+| An explicit `100.64.0.0/10` address | Must be assigned to a matching Tailscale interface on this machine. |
+| `localhost` or `127.0.0.0/8` | Explicit local-only bind; `localhost` resolves to `127.0.0.1`. |
+| Wildcard, LAN, link-local, other public addresses, or IPv6 | Refused. |
 
-   ```caddyfile
-   dashboard.example.com {
-       handle /dashboard/v1/* {
-           reverse_proxy 127.0.0.1:8080 {
-               header_up Host 127.0.0.1
-           }
-       }
-       respond 404
-   }
-   ```
+A Tailscale bind accepts `Host` headers for its bound IPv4 and loopback names. Add repeatable
+`--allowed-host mini.tail1234.ts.net` options for MagicDNS names clients will use. Names must contain only ASCII
+letters, digits and hyphens separated by dots, with no scheme, port or path; they are normalized to lowercase.
+A loopback bind accepts only loopback Host values and rejects `--allowed-host`. Other Host values receive `403`.
+`--allowed-host` changes the Host allowlist, not which interface receives connections.
 
-   Caddy provisions certificates automatically. The route matcher exposes only the authenticated dashboard API, while the upstream `Host` rewrite satisfies the loopback server's rebinding check. The token travels inside TLS from the client to the proxy and only crosses the loopback interface in cleartext.
-3. **Trusted network segment, cleartext accepted.** Bind a LAN address directly:
+`--allow-plain-http` is accepted only for compatibility: it is a no-op with a deprecation notice, and never permits
+a wildcard or LAN bind. HTTP over Tailscale relies on the overlay's encryption; Agent Bar itself has no TLS.
+Restrict tailnet access to intended clients and do not expose the listener through public forwarding or Funnel.
+Environment variables and private token files still depend on the security of the local account.
 
-   ```bash
-   CODEXBAR_DASHBOARD_TOKEN=... codexbar serve --host 0.0.0.0 --allow-plain-http --identity redacted
-   ```
+Bearer holders can read account metadata, usage and costs. Pin `--identity redacted` when full identity is not
+needed instead of relying on the app's privacy setting, which can change while the server runs. Redaction retains
+email domains and plan labels; it is not an anonymity guarantee. The server compares the presented SHA-256 digest
+against every configured record with constant-time digest comparison.
 
-   A non-loopback `--host` refuses to start without a token, and refuses to start without `--allow-plain-http` — passing that flag is the explicit, operational acceptance that cleartext bearer transport is fine on this network. Account emails are included in dashboard responses unless redacted, and an absent flag follows a GUI setting that can change, so pin `--identity redacted` for these deployments. The token gates all data routes, and the server logs a one-line warning at startup.
+## Browser security headers
 
-The server compares tokens in constant time (fixed-length SHA-256 digest comparison), so timing does not leak a matching prefix. That protects the comparison, not the transport: on plain HTTP the token is still readable in transit.
+Every HTTP response, including icons, auth failures, `404`, `405`, `429`, and parser errors, includes:
 
-## Auth failures
+```text
+Cache-Control: no-store
+X-Content-Type-Options: nosniff
+X-Frame-Options: DENY
+Referrer-Policy: no-referrer
+```
 
-Missing, malformed, or wrong credentials produce:
+Data and error responses use this Content Security Policy:
+
+```text
+default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'
+```
+
+The enabled dashboard HTML instead allows its exact inline script and style through SHA-256 hashes computed from
+the rendered content, same-origin images plus `data:` images, and same-origin fetches. It retains
+`default-src 'none'`, `frame-ancestors 'none'`, `base-uri 'none'`, and `form-action 'none'`, with no `unsafe-inline`
+or external assets. Only the non-sensitive usage-display preference persists in localStorage.
+
+## Auth failures and rate limits
+
+Missing or malformed credentials produce:
 
 ```text
 HTTP/1.1 401 Unauthorized
@@ -162,8 +205,21 @@ WWW-Authenticate: Bearer
 Cache-Control: no-store
 Content-Type: application/json; charset=utf-8
 
-{"error":"unauthorized"}
+{"schemaVersion":1,"error":"unauthorized"}
 ```
+
+A wrong or expired token also returns `401`, with `WWW-Authenticate: Bearer error="invalid_token"`. A valid token
+without `read` returns `403` with `{"schemaVersion":1,"error":"insufficient-scope","requiredScope":"read"}`.
+These responses also carry the browser security headers above.
+
+Authenticated requests share a budget per token name: a burst of 20, refilling at 10 requests per second. Failed
+authentication has a separate budget per source IPv4: a burst of 10, refilling one attempt every six seconds. An
+exhausted source-address budget is checked before token authorization, so even a valid token from that address
+must wait. The address comes from the socket, not forwarded headers.
+
+An exhausted budget returns `429 Too Many Requests`, `Retry-After: <seconds>` (rounded up), and
+`{"schemaVersion":1,"error":"rate-limited"}`. Clients should wait for the indicated delay before retrying. These
+limits bound request floods; they do not add a socket send timeout or eliminate slow-client availability risks.
 
 ## Account discovery
 
@@ -196,7 +252,7 @@ An empty inventory returns `accounts: []`; an unknown ID returns `404` with
 `{"error":"account not found"}`. Unreadable or unsupported stores return a generic `500` error
 without exposing paths or silently returning an incomplete inventory.
 
-These endpoints share the non-loopback bearer gate used by `/usage` and `/cost`; authorization runs
+These endpoints require the same `read` bearer scope as `/usage` and `/cost` on every bind; authorization runs
 before storage is read. All account responses, including errors, carry `Cache-Control: no-store`.
 Each request reads current config and managed-account metadata without collecting usage, accessing
 managed credential files, migrating storage, or changing selections. Tokens, cookies, private paths,
@@ -213,25 +269,39 @@ also include saved usage and adapter errors.
 Snapshot requests share the serve cache and coordination machinery used by `/usage` and `/cost`:
 
 - Responses are cached for `--refresh-interval` seconds, keyed by the loaded provider config, so toggling providers does not require a restart.
-- Dashboard response keys also include the resolved identity mode and usage-bar fill preference, preventing a cached
-  response for the other mode from overriding current host metadata.
+- Usage, cost, and dashboard response keys include the resolved identity mode, so a cached full-identity body
+  cannot be replayed after switching to redacted. Dashboard keys also include the usage-bar fill preference.
 - Concurrent cache misses coalesce into one fetch; `--request-timeout` bounds each request with `504 Gateway Timeout`.
 - Slow builds keep running past the request deadline; the finished result is committed to the response cache and handed to any same-config request already waiting, so a 504 first load self-heals on retry (the built-in web UI retries automatically).
-- Authorization is checked before the cache, so unauthenticated requests can neither warm nor read it.
+- Authorization and rate limits are checked before the cache, so unauthenticated requests can neither warm nor read it.
+- `read` is an API permission, not a promise of side-effect-free collection. Normal usage fetches can refresh
+  credentials, write caches, or invoke provider helpers. The metadata-only account routes and snapshot shell avoid
+  those provider fetches.
+
+The same identity setting also covers legacy `/usage` and `/cost` responses. Redacted usage removes account labels
+and organizations, masks email local parts, removes the OpenAI dashboard email, and scrubs email-shaped text in
+diagnostics and errors. Redacted cost removes project/source paths and scrubs email-shaped text in their names;
+ordinary project names remain visible. This is not a general secret scrubber for arbitrary provider error text.
+
+`/health` retains the legacy `{"status":"ok","version":"…"}` shape (version when available). The proposed
+`{ok, version}` contract in [the draft v1 OpenAPI spec](openapi/agentbar-v1.yaml) belongs to the later API work.
 
 ### Snapshot query parameters
 
-- `provider=<id>` returns a snapshot containing only the selected provider row. Provider names are validated like `/usage`; unknown providers return `400` with the normal JSON error shape.
+- `provider=<id>` returns a snapshot containing only the selected enabled provider row. Unknown providers return
+  `400`; a selection containing only disabled providers returns `403` with `{"error":"provider not enabled"}`.
+  `all` and `both` intersect their provider sets with enabled providers. This boundary also applies to `/usage` and
+  `/cost`; it does not filter the metadata-only `/accounts` inventory. Tokens have no per-provider restrictions.
 - `detail=full` is the default and returns the complete snapshot. `detail=shell` returns schema-v1 host metadata plus config-derived provider rows containing only `id`, `name`, `enabled`, and `display`; it performs no provider fetches or cost scans. Other detail values return `400`.
 - `detail=shell&provider=<id>` is supported and returns the config-only shell for that provider.
 
 ### Stale responses and background refresh
 
-After a fresh usage or cost cache entry expires, `codexbar serve` may answer immediately with its last-good response while rebuilding that same route and configuration in the background. Dashboard snapshots instead wait for a rebuild after the normal refresh interval, including when returning to a previously cached used/remaining mode. Concurrent refresh triggers still coalesce, and a slow rebuild commits even if it outlives the initiating request deadline. Failed rebuilds retain the existing bounded last-good fallback. Clients can use `generatedAt` together with `staleAfterSeconds` to decide how to present freshness. Caching is disabled when `--refresh-interval 0`.
+After a fresh usage or cost cache entry expires, `agentbar serve` may answer immediately with its last-good response while rebuilding that same route and configuration in the background. Dashboard snapshots instead wait for a rebuild after the normal refresh interval, including when returning to a previously cached used/remaining mode. Concurrent refresh triggers still coalesce, and a slow rebuild commits even if it outlives the initiating request deadline. Failed rebuilds retain the existing bounded last-good fallback. Clients can use `generatedAt` together with `staleAfterSeconds` to decide how to present freshness. Caching is disabled when `--refresh-interval 0`.
 
 ## Payload
 
-The snapshot is a stable display contract, not a raw dump of provider internals. Without `--all-accounts`, identity defaults to full account emails and plan labels. Pass `--identity redacted` to replace email local parts with `redacted` while keeping domains and plan labels. On `codexbar serve` an absent `--identity` follows the app's "Hide personal information" setting instead of the full default.
+The snapshot is a stable display contract, not a raw dump of provider internals. Without `--all-accounts`, identity defaults to full account emails and plan labels. Pass `--identity redacted` to replace email local parts with `redacted` while keeping domains and plan labels. On `agentbar serve` an absent `--identity` follows the app's "Hide personal information" setting instead of the full default.
 
 ```json
 {
@@ -294,17 +364,17 @@ is an additive schema-v1 extension: other provider rows and Claude rows without 
 shape. An account's `label` preserves its alias or disambiguated email/organization label, falling back to its slot label. The web dashboard prefers this projected label over the raw identity email; `identity` is present
 whenever claude-swap reports an email, independently of whether that account's usage fetch succeeds. Both fields follow
 the dashboard identity mode: full by default, or redacted with `--identity redacted`.
-When managed Codex accounts exist, the Codex row uses the same array on both `codexbar dashboard` and
+When managed Codex accounts exist, the Codex row uses the same array on both `agentbar dashboard` and
 `GET /dashboard/v1/snapshot`. Entries follow the managed account store's order and have stable
 `codex-managed:<uuid>` IDs, independent of email, workspace labels, and the current selection. `active` identifies
-the managed account selected in CodexBar config; system and profile-home selections leave all managed entries inactive.
+the managed account selected in Agent Bar config; system and profile-home selections leave all managed entries inactive.
 The ambient Codex row remains available separately.
 
 Codex account windows, pace, plan, and `updatedAt` come from the app's last saved account usage, matched to the
 managed UUID, email, and selected workspace. This projection reads only account metadata and saved usage: it does
 not read credentials, refresh accounts, or switch authentication. Missing or mismatched usage leaves the account
 visible with empty windows, null pace/update time, and an account-local diagnostic. Saved refresh failures use a
-fixed diagnostic instead of exporting raw errors that may contain private paths. Refresh the account in CodexBar
+fixed diagnostic instead of exporting raw errors that may contain private paths. Refresh the account in Agent Bar
 to update its saved usage. No managed accounts means no `accounts` field. The shared identity mode applies to every
 account email and label, including email addresses embedded in workspace labels.
 
@@ -369,13 +439,13 @@ A managed Codex entry in redacted mode (other account fields use the same shapes
 - `schemaVersion`: Dashboard API schema version.
 - `generatedAt`: Snapshot generation timestamp.
 - `staleAfterSeconds`: Client-side staleness hint.
-- `host.codexBarVersion`: CodexBar version when available.
+- `host.codexBarVersion`: Agent Bar version when available; the legacy field name is retained.
 - `host.refreshIntervalSeconds`: HTTP response cache interval, or `0` for the one-shot command.
 - `host.usageBarsShowUsed`: Display hint for usage labels and bar widths (`true`: used; `false`: remaining). Defaults
   to false when the app preference is absent. This is an additive schema-v1 field; raw quota percentages do not change.
 - `providers[].id`: Provider identifier.
 - `providers[].name`: Provider display name.
-- `providers[].enabled`: Whether the provider is enabled in CodexBar config.
+- `providers[].enabled`: Whether the provider is enabled in Agent Bar config.
 - `providers[].source`: Source used for the provider data.
 - `providers[].status`: Provider service status when available (`level`: `ok` | `warning` | `critical` | `unknown`).
 - `providers[].identity`: Account email and plan label, or `null`; the email local part is hidden only in redacted mode.
@@ -388,7 +458,7 @@ A managed Codex entry in redacted mode (other account fields use the same shapes
   menu, which hides an untouched Antigravity model family. Only the producer can set this: a zero `usedPercent` also
   stands for a lane whose usage the provider never reported, and the payload does not carry that distinction.
 - `providers[].credits`: Remaining credits or balance when available.
-  Grok's purchased wallet is currently exposed by `codexbar usage --provider grok --json` and `/usage` as
+  Grok's purchased wallet is currently exposed by `agentbar usage --provider grok --json` and `/usage` as
   `usage.providerCost.balance` with `currencyCode: "USD"`, not by this dashboard projection. It is separate from
   the included quota: zero is a known balance, absence is unknown, and balance-only `used`/`limit` values of zero
   do not establish spend or a budget. See [Grok](grok.md#purchased-credits-in-cli-json).
