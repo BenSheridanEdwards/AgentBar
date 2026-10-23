@@ -167,7 +167,12 @@ struct OpenAPIConformanceTests {
                 RolePolicyDTO(onExhausted: .fallback, fallbackChain: .links([.account(key("codex-1"))])),
                 RolePolicyDTO(onExhausted: .wait),
             ]
-        case .error: return [ErrorDTO(error: "invalid-request", detail: "Fixture validation error")]
+        case .error:
+            return [
+                ErrorDTO(error: "invalid-request", detail: "Fixture validation error"),
+                ErrorDTO(error: "insufficient-scope", requiredScope: "accounts:switch"),
+                ErrorDTO(error: "rate-limited", retryAfter: Fixtures.now),
+            ]
         }
     }
 
