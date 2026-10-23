@@ -487,6 +487,23 @@ struct SwitchPlannerTests {
         }
     }
 
+    @Test(arguments: [
+        (SwitchRefusalCode.leaseConflict, "lease-conflict", 75),
+        (.guiSessionRequired, "gui-session-required", 1),
+        (.adapterFailed, "adapter-failed", 69),
+        (.switcherUnavailable, "switcher-unavailable", 69),
+    ])
+    func `switch execution refusals have stable codes and exit statuses`(
+        _ code: SwitchRefusalCode,
+        _ raw: String,
+        _ exitCode: Int) throws
+    {
+        #expect(code.rawValue == raw)
+        #expect(code.exitCode == exitCode)
+        let data = try AgentBarJSON.encoder().encode(code)
+        #expect(try AgentBarJSON.decoder().decode(SwitchRefusalCode.self, from: data) == code)
+    }
+
     @Test
     func `switch refusals use stable wire codes`() throws {
         let refusal = SwitchRefusal(code: .overrideReasonRequired, detail: "A reason is required")

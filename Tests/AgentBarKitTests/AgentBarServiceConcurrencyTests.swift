@@ -79,7 +79,7 @@ private actor SuspendedFirstClaimSource: ClaimSource {
     private var continuation: CheckedContinuation<ClaimSnapshot, Never>?
     private var waitingForSuspension: CheckedContinuation<Void, Never>?
 
-    func claims(now _: Date) async -> ClaimSnapshot {
+    func claims(now _: Date, caller _: AgentID?) async -> ClaimSnapshot {
         self.calls += 1
         guard self.calls == 1 else { return .none }
         return await withCheckedContinuation { continuation in

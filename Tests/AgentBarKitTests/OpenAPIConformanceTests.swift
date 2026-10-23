@@ -30,6 +30,7 @@ struct OpenAPIConformanceTests {
         EnumCase("AccountSummary", CredentialState.self, property: "credentialState"),
         EnumCase("RolePolicy", OnExhausted.self, property: "onExhausted"),
         EnumCase("SwitchResult", ScopeSource.self, property: "scopeSource"),
+        EnumCase("Lease", Lease.Kind.self, property: "kind"),
     ]
 
     @Test(arguments: Self.enums)
@@ -56,6 +57,8 @@ struct OpenAPIConformanceTests {
         case heartbeatResult = "HeartbeatResult"
         case switchResult = "SwitchResult"
         case guardResult = "GuardResult"
+        case lease = "Lease"
+        case leasesDocument = "LeasesDocument"
         case policy = "Policy"
         case rolePolicy = "RolePolicy"
         case error = "Error"
@@ -160,6 +163,7 @@ struct OpenAPIConformanceTests {
         case .heartbeatResult: return [HeartbeatResult(agent: agent, shouldSwitch: true)]
         case .switchResult: return try Self.switchResults(outcome: outcome)
         case .guardResult: return [GuardResult(outcome: outcome)]
+        case .lease, .leasesDocument: return Self.leaseFixtures(for: schema)
         case .policy: return [PolicyDTO(policy: .default)]
         case .rolePolicy:
             return [
@@ -189,6 +193,27 @@ struct OpenAPIConformanceTests {
             accounts: views,
             current: key("claude-2"),
             now: Fixtures.now))
+    }
+
+    private static func lease() -> Lease {
+        Lease(
+            leaseId: LeaseID(rawValue: "lse_7Q2M4K")!,
+            accountKey: key("codex-2"),
+            machine: Fixtures.mini,
+            agentId: AgentID(rawValue: "fixture-agent")!,
+            scope: .agent,
+            claimedAt: Fixtures.now,
+            expiresAt: Fixtures.now.addingTimeInterval(600))
+    }
+
+    private static func leaseFixtures(for schema: ObjectSchema) -> [any Encodable] {
+        if schema == .lease { return [self.lease()] }
+        return [LeasesDocument(
+            machine: Fixtures.mini,
+            leases: [self.lease()],
+            revision: 3,
+            cursor: "fixture-cursor",
+            removed: [LeaseID(rawValue: "lse_000002")!])]
     }
 
     private static func agent(evaluation: PolicyEvaluation) throws -> AgentDTO {

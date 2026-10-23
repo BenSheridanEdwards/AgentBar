@@ -220,7 +220,7 @@ struct AgentBarServiceTests {
     }
 
     @Test
-    func `switch results pass through adapter environment lease and warnings`() async throws {
+    func `switch results pass through adapter environment and warnings with the service lease`() async throws {
         let expiry = Fixtures.now.addingTimeInterval(600)
         let switcher = RecordingSwitcher(outcome: SwitchOutcome(
             env: SwitchEnvironment(codexHome: "/synthetic/codex-home", unset: ["LEGACY_TEST_HOME"]),
@@ -236,7 +236,8 @@ struct AgentBarServiceTests {
         #expect(result.applied)
         #expect(result.env?.CODEX_HOME == "/synthetic/codex-home")
         #expect(result.env?.unset == ["LEGACY_TEST_HOME"])
-        #expect(result.lease?.leaseId == "lease-fixture")
+        #expect(try LeaseID(rawValue: #require(result.lease?.leaseId)) != nil)
+        #expect(result.lease?.leaseId != "lease-fixture")
         #expect(result.lease?.expiresAt == expiry)
         #expect(result.policy?.targetRemainingBinding == 40)
         #expect(result.policy?.floorPercent == 25)
@@ -531,9 +532,10 @@ struct AgentBarServiceTests {
             counts: [key("codex-2"): 2],
             heldByCaller: held ? [key("codex-2")] : []))
         let fixture = ServiceFixture(claims: claims)
-        let result = try await fixture.service.recommend(current: key("codex-1"))
+        let result = try await fixture.service.recommend(agentID: ServiceFixture.id, current: key("codex-1"))
         #expect(result.recommendedNext.accountKey == key(held ? "codex-2" : "grok-1"))
         #expect(await claims.instants == [Fixtures.now])
+        #expect(await claims.callers == [ServiceFixture.id])
     }
 
     private static func jsonObject(_ value: some Encodable) throws -> [String: Any] {

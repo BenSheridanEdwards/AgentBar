@@ -50,14 +50,16 @@ actor RecordingSwitcher: AccountSwitcher {
 
 actor RecordingClaimSource: ClaimSource {
     private(set) var instants: [Date] = []
+    private(set) var callers: [AgentID?] = []
     let snapshot: ClaimSnapshot
 
     init(_ snapshot: ClaimSnapshot = .none) {
         self.snapshot = snapshot
     }
 
-    func claims(now: Date) async -> ClaimSnapshot {
+    func claims(now: Date, caller: AgentID?) async -> ClaimSnapshot {
         self.instants.append(now)
+        self.callers.append(caller)
         return self.snapshot
     }
 }
@@ -73,7 +75,7 @@ struct ServiceFixture: Sendable {
         config: AgentBarConfig = Fixtures.standardConfig,
         usage: StubUsageSource = StubUsageSource(),
         switcher: any AccountSwitcher = UnavailableAccountSwitcher(),
-        claims: any ClaimSource = NoClaims(),
+        claims: (any ClaimSource)? = nil,
         clock: ManualClock = ManualClock())
     {
         self.clock = clock

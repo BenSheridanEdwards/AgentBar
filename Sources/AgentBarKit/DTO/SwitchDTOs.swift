@@ -115,7 +115,8 @@ public struct SwitchResult: Codable, Hashable, Sendable {
         plan: SwitchPlan,
         applied: Bool,
         outcome: SwitchOutcome? = nil,
-        refusal: SwitchRefusal? = nil)
+        refusal: SwitchRefusal? = nil,
+        warnings: [PolicyWarning] = [])
     {
         self.schemaVersion = AgentBarKit.schemaVersion
         self.applied = applied
@@ -139,7 +140,7 @@ public struct SwitchResult: Codable, Hashable, Sendable {
             floorPercent: plan.floorPercent,
             allowed: true)
         self.handoffRequired = plan.handoffRequired
-        self.warnings = Self.uniqueWarnings(plan.warnings.map(\.rawValue) + (outcome?.warnings ?? []))
+        self.warnings = Self.uniqueWarnings((plan.warnings + warnings).map(\.rawValue) + (outcome?.warnings ?? []))
         self.refusal = refusal
     }
 
@@ -149,7 +150,8 @@ public struct SwitchResult: Codable, Hashable, Sendable {
         intent: SwitchIntent,
         outcome: RecommendationOutcome,
         policy: AccountPolicy,
-        capabilities: SwitchCapabilities = .current)
+        capabilities: SwitchCapabilities = .current,
+        additionalWarnings: [PolicyWarning] = [])
     {
         let targetKey: AccountKey? = switch intent.target {
         case let .account(key): key
@@ -159,7 +161,7 @@ public struct SwitchResult: Codable, Hashable, Sendable {
         let provider = target?.provider ?? request.provider
         var scope = intent.scope ?? provider.flatMap(policy.defaultScope(for:)) ?? .agent
         var handoff = false
-        var warnings = outcome.warnings.map(\.rawValue)
+        var warnings = (outcome.warnings + additionalWarnings).map(\.rawValue)
         if let provider {
             let resolution = SwitchScopeResolver.resolve(
                 requested: intent.scope,

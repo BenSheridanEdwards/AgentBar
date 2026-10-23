@@ -3,6 +3,9 @@ import Foundation
 public enum SwitchRefusalCode: String, Codable, CaseIterable, Sendable {
     case atFloor = "at-floor"
     case usageUnknown = "usage-unknown"
+    case leaseConflict = "lease-conflict"
+    case guiSessionRequired = "gui-session-required"
+    case adapterFailed = "adapter-failed"
     case leaseCap = "lease-cap"
     case lockBusy = "lock-busy"
     case liveAccountInUse = "live-account-in-use"
@@ -13,6 +16,15 @@ public enum SwitchRefusalCode: String, Codable, CaseIterable, Sendable {
     case overrideReasonRequired = "override-reason-required"
     case credential
     case switcherUnavailable = "switcher-unavailable"
+
+    public var exitCode: Int32 {
+        switch self {
+        case .leaseCap, .leaseConflict, .lockBusy, .liveAccountInUse: 75
+        case .switcherUnavailable, .adapterFailed: 69
+        case .unknownTarget: 64
+        default: 1
+        }
+    }
 }
 
 public struct SwitchRefusal: Error, Hashable, Codable, Sendable {

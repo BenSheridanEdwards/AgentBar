@@ -66,10 +66,14 @@ public struct GuardResult: Codable, Hashable, Sendable {
     public let waitUntil: Date?
     public let warnings: [PolicyWarning]
 
-    public init(outcome: RecommendationOutcome) {
+    public init(
+        outcome: RecommendationOutcome,
+        leaseConflict: Bool = false,
+        warnings: [PolicyWarning] = [])
+    {
         let recommendation = outcome.recommendation
         self.schemaVersion = AgentBarKit.schemaVersion
-        self.ok = recommendation.action == .stay
+        self.ok = recommendation.action == .stay && !leaseConflict
         self.action = recommendation.action
         self.urgency = recommendation.urgency
         self.reason = recommendation.reason
@@ -86,9 +90,9 @@ public struct GuardResult: Codable, Hashable, Sendable {
         } else {
             self.target = nil
         }
-        self.leaseConflict = false
+        self.leaseConflict = leaseConflict
         self.waitUntil = recommendation.waitUntil
-        self.warnings = outcome.warnings
+        self.warnings = Array(Set(outcome.warnings + warnings)).sorted { $0.rawValue < $1.rawValue }
     }
 
     private enum CodingKeys: String, CodingKey {

@@ -1,0 +1,144 @@
+import AgentBarKit
+import Foundation
+import Testing
+
+struct AccountInUseDetectorTests {
+    private static let caller = AgentID(rawValue: "caller")!
+    private static let other = AgentID(rawValue: "other")!
+
+    enum Situation: CaseIterable, Sendable {
+        case nothing
+        case otherRegistered
+        case callerRegistered
+        case unclaimedProcess
+        case targetAgentLease
+        case callerTargetAgentLease
+        case targetMachineLease
+        case unrelatedActivity
+        case combined
+    }
+
+    enum Mode: CaseIterable {
+        case machine, agent, handoff
+    }
+
+    @Test(arguments: Situation.allCases, [false, true])
+    func `in use rules preserve machine safety across scopes and overrides`(
+        _ situation: Situation,
+        _ allowInUse: Bool) throws
+    {
+        for mode in Mode.allCases {
+            let plan = try self.plan(mode: mode, allowInUse: allowInUse)
+            let verdict = AccountInUseDetector.verdict(
+                plan: plan,
+                caller: Self.caller,
+                inputs: self.inputs(situation))
+            let hasAgentLease = [.targetAgentLease, .callerTargetAgentLease, .combined].contains(situation)
+            let hasLiveUse = [.otherRegistered, .unclaimedProcess, .combined].contains(situation)
+            let blocks = mode == .machine && (hasAgentLease || (hasLiveUse && !allowInUse))
+            #expect(verdict.blocking == blocks, "\(situation), \(mode), override \(allowInUse)")
+            if mode != .machine {
+                #expect(verdict.reasons.isEmpty)
+            } else {
+                #expect(verdict.reasons.contains("target-agent-lease") == hasAgentLease)
+                let registered = situation == .otherRegistered || situation == .combined
+                #expect(verdict.reasons.contains("live-account-in-use") == registered)
+                let process = situation == .unclaimedProcess || situation == .combined
+                #expect(verdict.reasons.contains("unclaimed-provider-process") == process)
+            }
+        }
+    }
+
+    @Test
+    func `unclaimed process blocks even when live account cannot be resolved`() throws {
+        let plan = try self.plan(mode: .machine, allowInUse: false)
+        let verdict = AccountInUseDetector.verdict(
+            plan: plan,
+            caller: Self.caller,
+            inputs: InUseInputs(unclaimedProcesses: [.codex: 1]))
+        #expect(verdict.blocking)
+        #expect(verdict.reasons == ["unclaimed-provider-process"])
+    }
+
+    @Test
+    func `nonpositive process counts are not activity`() throws {
+        let plan = try self.plan(mode: .machine, allowInUse: false)
+        for count in [-1, 0] {
+            let verdict = AccountInUseDetector.verdict(
+                plan: plan,
+                caller: Self.caller,
+                inputs: InUseInputs(unclaimedProcesses: [.codex: count]))
+            #expect(!verdict.blocking)
+            #expect(verdict.reasons.isEmpty)
+        }
+    }
+
+    private func plan(mode: Mode, allowInUse: Bool) throws -> SwitchPlan {
+        let current = mode == .handoff ? key("claude-1") : key("codex-1")
+        let outcome = Fixtures.policyEngine().recommend(PolicyInput(
+            accounts: Fixtures.workedInventory,
+            current: current,
+            now: Fixtures.now))
+        return try SwitchPlanner.plan(
+            SwitchIntent(
+                agentID: Self.caller,
+                target: .account(key("codex-2")),
+                scope: mode == .agent ? .agent : .machine,
+                allowInUse: allowInUse,
+                from: current),
+            outcome: outcome,
+            policy: .default).get()
+    }
+
+    private func inputs(_ situation: Situation) -> InUseInputs {
+        var agents: [AgentRecord] = []
+        var leases: [Lease] = []
+        var processes: [AccountProvider: Int] = [:]
+        switch situation {
+        case .nothing: break
+        case .otherRegistered: agents = [self.agent(Self.other, current: "codex-1")]
+        case .callerRegistered: agents = [self.agent(Self.caller, current: "codex-1")]
+        case .unclaimedProcess: processes = [.codex: 1]
+        case .targetAgentLease: leases = [self.lease(agent: Self.other, scope: .agent)]
+        case .callerTargetAgentLease: leases = [self.lease(agent: Self.caller, scope: .agent)]
+        case .targetMachineLease: leases = [self.lease(agent: Self.other, scope: .machine)]
+        case .unrelatedActivity:
+            agents = [self.agent(Self.other, current: "codex-2")]
+            leases = [self.lease(agent: Self.other, scope: .agent, account: "codex-1")]
+            processes = [.grok: 2]
+        case .combined:
+            agents = [self.agent(Self.other, current: "codex-1")]
+            leases = [self.lease(agent: Self.other, scope: .agent)]
+            processes = [.codex: 2]
+        }
+        return InUseInputs(
+            liveAccount: [.codex: key("codex-1")],
+            agents: agents,
+            leases: leases,
+            unclaimedProcesses: processes)
+    }
+
+    private func agent(_ id: AgentID, current: String) -> AgentRecord {
+        AgentRecord(
+            id: id,
+            registration: AgentRegistration(
+                name: "Synthetic agent",
+                origin: "test",
+                role: .executor,
+                current: CurrentAccount(provider: .codex, accountKey: key(current))),
+            machine: Fixtures.mini,
+            now: Fixtures.now,
+            ttlSeconds: 600)
+    }
+
+    private func lease(agent: AgentID, scope: SwitchScope, account: String = "codex-2") -> Lease {
+        Lease(
+            leaseId: LeaseID(rawValue: "lse_000001")!,
+            accountKey: key(account),
+            machine: Fixtures.mini,
+            agentId: agent,
+            scope: scope,
+            claimedAt: Fixtures.now,
+            expiresAt: Fixtures.now.addingTimeInterval(600))
+    }
+}

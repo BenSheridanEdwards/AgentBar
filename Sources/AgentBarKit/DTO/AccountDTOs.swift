@@ -195,6 +195,7 @@ public struct UsageDocument: Codable, Sendable {
     public let accounts: [AccountUsageDTO]
     public let agents: [AgentDTO]?
     public let fallbackChains: [AgentRole: [ChainEntry]]?
+    public let warnings: [PolicyWarning]?
 
     public init(
         generatedAt: Date,
@@ -203,7 +204,8 @@ public struct UsageDocument: Codable, Sendable {
         policy: AccountPolicy,
         accounts: [AccountUsageDTO],
         agents: [AgentDTO]? = nil,
-        fallbackChains: [AgentRole: [ChainEntry]]? = nil)
+        fallbackChains: [AgentRole: [ChainEntry]]? = nil,
+        warnings: [PolicyWarning] = [])
     {
         self.schemaVersion = AgentBarKit.schemaVersion
         self.generatedAt = generatedAt
@@ -214,5 +216,6 @@ public struct UsageDocument: Codable, Sendable {
         self.accounts = accounts
         self.agents = agents
         self.fallbackChains = fallbackChains
+        self.warnings = warnings.isEmpty ? nil : warnings
     }
 }
