@@ -2,6 +2,10 @@
 
 > Every AI coding limit, in your menu bar.
 
+> **Fork note:** This is Ben Sheridan-Edwards' multi-account fork ([CodexBar-MultiAccount](https://github.com/BenSheridanEdwards/CodexBar-MultiAccount))
+> of [steipete/CodexBar](https://github.com/steipete/CodexBar). All upstream attribution and the MIT license are unchanged.
+> The multi-account and agent account-switching design is in [docs/MULTI_ACCOUNT_ARCHITECTURE.md](docs/MULTI_ACCOUNT_ARCHITECTURE.md).
+
 [![Latest release](https://img.shields.io/github/v/release/steipete/CodexBar?style=flat-square&color=0a0a0c)](https://github.com/steipete/CodexBar/releases/latest)
 [![macOS 14+](https://img.shields.io/badge/macOS-14%2B-0a0a0c?style=flat-square)](https://github.com/steipete/CodexBar/releases/latest)
 [![Linux desktop](https://img.shields.io/badge/Linux-Qt_6-1793d1?style=flat-square)](Integrations/Linux/README.md)
