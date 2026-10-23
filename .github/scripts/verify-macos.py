@@ -19,9 +19,8 @@ assert plist['CFBundleIdentifier'] == config['bundle_id']
 assert plist['CFBundleShortVersionString'] == version['MARKETING_VERSION']
 assert plist['CFBundleVersion'] == version['BUILD_NUMBER']
 assert plist['LSMinimumSystemVersion'] == config['minimum_macos']
-assert plist['SUPublicEDKey'] == config['sparkle_public_key']
-assert plist['SUFeedURL'] == f'https://raw.githubusercontent.com/{config["repository"]}/main/appcast.xml'
-main = app / 'Contents/MacOS' / config['app']
+assert 'SUFeedURL' not in plist and 'SUPublicEDKey' not in plist
+main = app / 'Contents/MacOS' / plist['CFBundleExecutable']
 required = set(config['architectures'])
 assert set(subprocess.check_output(['lipo', '-archs', str(main)], text=True).split()) == required
 limit = tuple(map(int, config['minimum_macos'].split('.')))
@@ -39,26 +38,30 @@ for path in app.rglob('*'):
         minima = deployment_targets(load)
         assert minima, f'{path}: no deployment target for {arch}'
         assert all(tuple(map(int, m.split('.')[:2])) <= limit for m in minima), f'{path}: deployment target exceeds {limit}: {minima}'
-subprocess.run(['codesign', '--verify', '--deep', '--strict', '-R', f'=anchor apple generic and certificate leaf[subject.OU] = "Y5PE65HELJ" and identifier "{config["bundle_id"]}"', str(app)], check=True)
+subprocess.run(['codesign', '--verify', '--deep', '--strict', '-R', f'=anchor apple generic and certificate leaf[subject.OU] = "{os.environ["AGENTBAR_RELEASE_TEAM_ID"]}" and identifier "{config["bundle_id"]}"', str(app)], check=True)
 subprocess.run(['spctl', '--assess', '--type', 'execute', '--verbose=2', str(app)], check=True)
 subprocess.run(['xcrun', 'stapler', 'validate', str(app)], check=True)
 # Verify the separately shipped dSYM belongs to this exact app executable.
 with tempfile.TemporaryDirectory() as temp:
     archive = Path('release-assets') / config['dsym_archive'].format(version=version['MARKETING_VERSION'])
     subprocess.run(['ditto', '-x', '-k', str(archive), temp], check=True)
-    dwarf = Path(temp, config['app'] + '.dSYM/Contents/Resources/DWARF', config['app'])
+    dwarf = Path(temp, 'CodexBar.dSYM/Contents/Resources/DWARF/CodexBar')
     def uuids(path):
         return set(re.findall(r'UUID: ([A-Fa-f0-9-]+) \(([^)]+)\)', subprocess.check_output(['dwarfdump', '--uuid', str(path)], text=True)))
     assert uuids(main) and uuids(main) == uuids(dwarf), 'dSYM UUID mismatch'
-if config['app'] == 'CodexBar':
+if config['app'] == 'Agent Bar':
     env = dict(os.environ, CODEXBAR_RESOURCE_SMOKE='1')
     for arch in sorted(required):
-        result = subprocess.run(['arch', '-' + arch, str(app / 'Contents/Helpers/CodexBarCLI')], env=env, text=True, capture_output=True, timeout=30)
+        result = subprocess.run(['arch', '-' + arch, str(app / 'Contents/Helpers/agentbar')], env=env, text=True, capture_output=True, timeout=30)
         assert result.returncode == 0 and 'CODEXBAR_RESOURCE_SMOKE_OK' in result.stdout, f'Bundled CLI resources failed for {arch}'
-    # The upstream packager owns the release capabilities; ensure they survived signing.
+    # The packager owns the release capabilities; ensure they survived signing.
     entitlements = plistlib.loads(subprocess.check_output(['codesign', '-d', '--entitlements', ':-', str(app)], stderr=subprocess.DEVNULL))
-    assert entitlements['com.apple.developer.icloud-container-identifiers'] == ['iCloud.com.steipete.codexbar']
-    assert (app / 'Contents/embedded.provisionprofile').is_file()
+    if os.environ.get('AGENTBAR_CLOUDKIT_TEAM_ID'):
+        assert entitlements['com.apple.developer.icloud-container-identifiers'] == [f"iCloud.{config['bundle_id']}"]
+        assert (app / 'Contents/embedded.provisionprofile').is_file()
+    else:
+        assert 'com.apple.developer.icloud-container-identifiers' not in entitlements
+        assert not (app / 'Contents/embedded.provisionprofile').exists()
     assert (app / 'Contents/PlugIns/CodexBarWidget.appex').is_dir()
 assert os.environ.get('CI') == 'true', 'Launch verification is only for a fresh CI runner'
 for arch in sorted(required):

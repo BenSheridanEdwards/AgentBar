@@ -14,13 +14,13 @@ start-debug:
 
 start-release:
 	./Scripts/package_app.sh release
-	pkill -x CodexBar || pkill -f CodexBar.app || true
-	cd /Users/steipete/Projects/codexbar && open -n /Users/steipete/Projects/codexbar/CodexBar.app
+	pkill -x AgentBar || pkill -f "Agent Bar.app/Contents/MacOS/AgentBar" || true
+	open -n "$(CURDIR)/Agent Bar.app"
 
 restart: start
 
 stop:
-	pkill -x CodexBar || pkill -f CodexBar.app || true
+	pkill -x AgentBar || pkill -f "Agent Bar.app/Contents/MacOS/AgentBar" || true
 
 check lint:
 	./Scripts/lint.sh $(if $(filter Linux,$(shell uname -s)),lint-linux,lint)

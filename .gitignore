@@ -3,6 +3,7 @@ xcuserdata/
 .swiftpm/xcode/xcshareddata/
 .codexbar/config.json
 *.env
+!Scripts/product-identity.env
 *.local
 
 # Build products
@@ -12,6 +13,8 @@ DerivedData
 # Bundles / artifacts
 # Main app bundle (any variation)
 CodexBar.app/
+Agent Bar.app/
+Agent Bar *.app/
 CodexBar *.app/
 CodexBar_*.app/
 Codexbar.app/

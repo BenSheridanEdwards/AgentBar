@@ -3,6 +3,7 @@
 
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -32,15 +33,15 @@ case "$tool" in
     ;;
   ditto)
     if [[ "$FAIL_TOOL" == symlink-app ]]; then
-      ln -s "$EXISTING_APP" "${!#}/CodexBar.app"
+      ln -s "$EXISTING_APP" "${!#}/Agent Bar.app"
     elif [[ "$FAIL_TOOL" != missing-app ]]; then
-      mkdir -p "${!#}/CodexBar.app"
+      mkdir -p "${!#}/Agent Bar.app"
     fi
     ;;
   codesign)
     [[ "$*" == '--verify --deep --strict --all-architectures --verbose=2 '* ]] || exit 1
     [[ -d "${!#}" ]] || exit 1
-    if [[ "$FAIL_TOOL" == wrong-signer && "$*" == *'certificate leaf[subject.OU] = "Y5PE65HELJ"'* ]]; then
+    if [[ "$FAIL_TOOL" == wrong-signer && "$*" == *'certificate leaf[subject.OU] = "TESTTEAM01"'* ]]; then
       exit 42
     fi
     ;;
@@ -49,6 +50,7 @@ esac
             stub.chmod(0o755)
             for name in ("mac-release", "curl", "ditto", "codesign"):
                 (root / name).symlink_to(stub)
+            (root / "python3").symlink_to(sys.executable)
             scratch = root / "scratch"
             scratch.mkdir()
             existing_app = root / "Existing.app"
@@ -62,6 +64,7 @@ esac
                     "CHECK_LOG": str(log),
                     "FAIL_TOOL": failure,
                     "ARCHES": arches,
+                    "AGENTBAR_RELEASE_TEAM_ID": "TESTTEAM01",
                     "EXISTING_APP": str(existing_app),
                 },
                 capture_output=True,
@@ -78,8 +81,8 @@ esac
         self.assertIn("/v0.0.1/CodexBar-macos-universal-0.0.1.zip", calls)
         self.assertIn("ditto <-x> <-k> <--norsrc>", calls)
         self.assertIn("codesign <--verify> <--deep> <--strict> <--all-architectures>", calls)
-        self.assertIn('<--test-requirement> <=anchor apple generic and identifier "com.steipete.codexbar"', calls)
-        self.assertIn('certificate leaf[subject.OU] = "Y5PE65HELJ"', calls)
+        self.assertIn('<--test-requirement> <=anchor apple generic and identifier "com.bensheridanedwards.agentbar"', calls)
+        self.assertIn('certificate leaf[subject.OU] = "TESTTEAM01"', calls)
         self.assertIn("certificate 1[field.1.2.840.113635.100.6.2.6] exists", calls)
         self.assertIn("certificate leaf[field.1.2.840.113635.100.6.1.13] exists", calls)
 

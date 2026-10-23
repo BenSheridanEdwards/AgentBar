@@ -6,6 +6,7 @@ umask 077
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
+source "$ROOT/Scripts/product-identity.env"
 
 log() { printf '[verify-claude-ownership] %s\n' "$*"; }
 fail() {
@@ -14,9 +15,9 @@ fail() {
 }
 
 ARTIFACT="$(mktemp -d "${TMPDIR:-/tmp}/codexbar-claude-ownership.XXXXXX")"
-APP_BUNDLE="$ROOT/CodexBar.app"
-CLI="$APP_BUNDLE/Contents/Helpers/CodexBarCLI"
-APP="$APP_BUNDLE/Contents/MacOS/CodexBar"
+APP_BUNDLE="$ROOT/$AGENTBAR_APP_BUNDLE_NAME"
+CLI="$APP_BUNDLE/Contents/Helpers/$AGENTBAR_CLI_NAME"
+APP="$APP_BUNDLE/Contents/MacOS/$AGENTBAR_EXECUTABLE_NAME"
 LIVE_TIMEOUT_SECONDS="${CODEXBAR_VERIFY_LIVE_TIMEOUT_SECONDS:-45}"
 
 write_source_snapshot() {
@@ -174,7 +175,7 @@ log "Phase 2 passed"
 log "Phase 3: bounded app-Auto owner-mediated fetch plus process and unified-log audit"
 VERIFIER_HELPER_SOURCE="$ARTIFACT/verifier-helper.c"
 VERIFIER_HELPER="$ARTIFACT/CodexBarOwnershipVerifierHelper"
-cat >"$VERIFIER_HELPER_SOURCE" <<'EOF'
+cat >"$VERIFIER_HELPER_SOURCE" <<EOF
 #include <errno.h>
 #include <os/log.h>
 #include <stdio.h>
@@ -192,7 +193,7 @@ int main(int argc, char *argv[]) {
         return 71;
     }
     if (argc == 3 && strcmp(argv[1], "--log-canary") == 0) {
-        os_log_t logger = os_log_create("com.steipete.codexbar.verifier", "visibility");
+        os_log_t logger = os_log_create("$AGENTBAR_LOG_SUBSYSTEM.verifier", "visibility");
         os_log_with_type(logger, OS_LOG_TYPE_DEFAULT, "%{public}s", argv[2]);
         usleep(200000);
         return 0;
@@ -242,7 +243,7 @@ set +e
   -u CODEXBAR_CLAUDE_OAUTH_CLIENT_ID \
   -u CODEXBAR_CLAUDE_SECURITY_CLI_KEYCHAIN \
   -u CODEXBAR_SUPPRESS_TEST_KEYCHAIN_ACCESS \
-  CODEXBAR_CONFIG="$ISOLATED_CONFIG" \
+  AGENTBAR_CONFIG="$ISOLATED_CONFIG" \
   CODEXBAR_DISABLE_KEYCHAIN_ACCESS=1 \
   CLAUDE_CLI_PATH="$CLAUDE_BIN" \
   DISABLE_AUTOUPDATER=1 \
@@ -356,7 +357,7 @@ if ! rg -Fq "$LOG_CANARY" "$UNIFIED_LOG"; then
   fail "Unified-log visibility canary was not observable; zero events would not be meaningful."
 fi
 
-ATTRIBUTION_PATTERN="CodexBarCLI|\\($CLI_PID\\)|\\[$CLI_PID:|pid[=: ]+$CLI_PID"
+ATTRIBUTION_PATTERN="$AGENTBAR_CLI_NAME|\\($CLI_PID\\)|\\[$CLI_PID:|pid[=: ]+$CLI_PID"
 while read -r security_pid _; do
   [[ "$security_pid" =~ ^[0-9]+$ ]] || continue
   ATTRIBUTION_PATTERN+="|\\($security_pid\\)|\\[$security_pid:|pid[=: ]+$security_pid"

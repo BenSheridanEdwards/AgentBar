@@ -1,9 +1,8 @@
+# Disabled for Agent Bar: no feed or signing identity yet.
 name: Release
 run-name: Release ${{ inputs.tag || github.ref_name }}${{ inputs.dry_run && ' (dry run)' || '' }}
 
 on:
-  push:
-    tags: ['v*']
   workflow_dispatch:
     inputs:
       dry_run:
@@ -26,6 +25,7 @@ env:
 
 jobs:
   validate:
+    if: vars.AGENTBAR_RELEASE_ENABLED == 'true'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -131,8 +131,8 @@ jobs:
           mkdir -p release-assets "$RUNNER_TEMP/extracted"
           cp "CodexBar-macos-universal-${MARKETING_VERSION}.zip" "CodexBar-macos-universal-${MARKETING_VERSION}.dSYM.zip" release-assets/
           ditto -x -k "release-assets/CodexBar-macos-universal-${MARKETING_VERSION}.zip" "$RUNNER_TEMP/extracted"
-          python3 .github/scripts/verify-macos.py "$RUNNER_TEMP/extracted/CodexBar.app"
-          export APP_BUNDLE="$RUNNER_TEMP/extracted/CodexBar.app"
+          python3 .github/scripts/verify-macos.py "$RUNNER_TEMP/extracted/Agent Bar.app"
+          export APP_BUNDLE="$RUNNER_TEMP/extracted/Agent Bar.app"
           export SPARKLE_SIGN_UPDATE="$RUNNER_TEMP/sparkle-bin/bin/sign_update"
           test -x "$SPARKLE_SIGN_UPDATE"
           python3 .github/scripts/release.py appcast

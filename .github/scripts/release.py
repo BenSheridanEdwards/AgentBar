@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
 import xml.etree.ElementTree as ET
 
@@ -171,6 +172,8 @@ def inventory():
 
 
 def appcast():
+    if not CONFIG.get('sparkle_public_key'):
+        sys.exit('Agent Bar has no update feed; appcast publication is disabled.')
     """Sign the archive and verify against the embedded public key before publication."""
     import plistlib
     version, build = metadata()
