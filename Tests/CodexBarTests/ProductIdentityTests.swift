@@ -178,14 +178,20 @@ struct ProductIdentityTests {
     }
 
     @Test
-    func `serve token ignores CODEXBAR_DASHBOARD_TOKEN`() {
+    func `serve token ignores CODEXBAR_DASHBOARD_TOKEN`() throws {
         let values = ParsedValues(positional: [], options: [:], flags: [])
-        #expect(CodexBarCLI.resolveDashboardToken(
-            from: values, environment: ["CODEXBAR_DASHBOARD_TOKEN": "upstream"]) == .absent)
-        #expect(CodexBarCLI.resolveDashboardToken(
-            from: values, environment: ["AGENTBAR_SERVE_TOKEN": "t"]) == .token("t"))
-        #expect(CodexBarCLI.resolveDashboardToken(
-            from: values, environment: ["AGENTBAR_SERVE_TOKEN": " "]) == .empty(source: "AGENTBAR_SERVE_TOKEN"))
+        #expect(throws: CLIServeTokenError.noTokenConfigured(legacyEnvPresent: true)) {
+            try CodexBarCLI.resolveServeTokens(
+                from: values, environment: ["CODEXBAR_DASHBOARD_TOKEN": "upstream"])
+        }
+        let token = String(repeating: "t", count: 32)
+        let records = try CodexBarCLI.resolveServeTokens(
+            from: values, environment: ["AGENTBAR_SERVE_TOKEN": token])
+        #expect(records.count == 1)
+        #expect(records.first?.digest == SwiftCryptoTokenHasher().digest(of: token))
+        #expect(throws: CLIServeTokenError.tokenTooShort(source: "AGENTBAR_SERVE_TOKEN")) {
+            try CodexBarCLI.resolveServeTokens(from: values, environment: ["AGENTBAR_SERVE_TOKEN": " "])
+        }
     }
 
     @Test

@@ -35,8 +35,11 @@ struct ServeOptions: CommanderParsable {
 
     @Option(
         name: .long("dashboard-token"),
-        help: "Read token required for every data route (prefer AGENTBAR_SERVE_TOKEN)")
+        help: "Unsupported: use AGENTBAR_SERVE_TOKEN or --token-file PATH")
     var dashboardBearer: String?
+
+    @Option(name: .long("token-file"), help: "Private token file owned by you (mode 0600, no symlinks)")
+    var tokenFile: String?
 
     @Flag(
         name: .long("allow-plain-http"),
@@ -591,7 +594,6 @@ private enum CLIServeArgumentError: LocalizedError {
     case invalidPort
     case invalidRefreshInterval
     case invalidRequestTimeout
-    case emptyDashboardToken(source: String)
     case invalidProvider(String)
     case invalidDashboardDetail(String)
 
@@ -605,8 +607,6 @@ private enum CLIServeArgumentError: LocalizedError {
             "--refresh-interval must be zero or greater."
         case .invalidRequestTimeout:
             "--request-timeout must be zero or greater."
-        case let .emptyDashboardToken(source):
-            "\(source) must not be empty or whitespace."
         case let .invalidProvider(provider):
             "Unknown provider '\(provider)'."
         case let .invalidDashboardDetail(detail):
@@ -651,9 +651,6 @@ extension CodexBarCLI {
         let refreshInterval = Self.decodeServeRefreshInterval(from: values)
         let requestTimeout = Self.decodeServeRequestTimeout(from: values)
         let environment = ProcessInfo.processInfo.environment
-        let tokenResolution = Self.resolveDashboardToken(
-            from: values,
-            environment: environment)
 
         guard let port else {
             Self.exit(
@@ -687,16 +684,13 @@ extension CodexBarCLI {
                 kind: .args)
         }
 
-        let dashboardBearer: String?
-        switch tokenResolution {
-        case .absent:
-            dashboardBearer = nil
-        case let .token(bearer):
-            dashboardBearer = bearer
-        case let .empty(source):
+        let tokenRecords: [APITokenRecord]
+        do {
+            tokenRecords = try Self.resolveServeTokens(from: values, environment: environment)
+        } catch {
             Self.exit(
                 code: .failure,
-                message: CLIServeArgumentError.emptyDashboardToken(source: source).localizedDescription,
+                message: error.localizedDescription,
                 output: output,
                 kind: .args)
         }
@@ -717,7 +711,7 @@ extension CodexBarCLI {
             : nil
         if let startupError = Self.validateServeStartup(
             host: bindHost,
-            hasConfiguredBearer: dashboardBearer != nil,
+            hasConfiguredBearer: !tokenRecords.isEmpty,
             allowPlainHTTP: allowPlainHTTP)
         {
             Self.exit(
@@ -742,9 +736,7 @@ extension CodexBarCLI {
             refreshInterval: refreshInterval,
             requestTimeout: requestTimeout,
             healthVersion: Self.currentVersion(),
-            authorizer: Self.makeServeAuthorizer(
-                bearer: dashboardBearer,
-                name: environment[Self.dashboardTokenEnvironmentVariable] == nil ? "dashboard-token" : "env"),
+            authorizer: APIAuthorizer(records: tokenRecords, hasher: SwiftCryptoTokenHasher()),
             dashboardIdentityMode: dashboardIdentityMode,
             dashboardAllAccounts: values.flags.contains("allAccounts"),
             webUIEnabled: Self.decodeServeWebUI(from: values))
@@ -784,33 +776,6 @@ extension CodexBarCLI {
         await runtime.costOperations.shutdown()
         await ProviderCLISessionLifecycle.shutdownPersistentSessions()
         TTYCommandRunner.terminateActiveProcessesForAppShutdown()
-    }
-
-    static let dashboardTokenEnvironmentVariable = ProductIdentity.serveTokenEnvironmentKey
-
-    enum CLIServeDashboardTokenResolution: Equatable {
-        case absent
-        case token(String)
-        /// The named source supplied an empty or whitespace-only token.
-        case empty(source: String)
-    }
-
-    /// Resolves the dashboard token, preferring the environment variable over
-    /// `--dashboard-token` (a token in argv leaks through `ps`). Empty or
-    /// whitespace-only values are startup errors rather than silent no-token modes.
-    static func resolveDashboardToken(
-        from values: ParsedValues,
-        environment: [String: String]) -> CLIServeDashboardTokenResolution
-    {
-        if let raw = environment[dashboardTokenEnvironmentVariable] {
-            let bearer = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-            return bearer.isEmpty
-                ? .empty(source: Self.dashboardTokenEnvironmentVariable)
-                : .token(bearer)
-        }
-        guard let raw = values.options["dashboardBearer"]?.last else { return .absent }
-        let bearer = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        return bearer.isEmpty ? .empty(source: "--dashboard-token") : .token(bearer)
     }
 
     static func decodeServeHost(from values: ParsedValues) -> String? {

@@ -14,14 +14,16 @@ struct CLIServeAuthTests {
         let root = CodexBarCLI.rootHelp(version: "0.0.0")
 
         #expect(serve.contains("--host <host>"))
-        #expect(serve.contains("--dashboard-token <token>"))
+        #expect(serve.contains("--token-file <path>"))
+        #expect(!serve.contains("--dashboard-token"))
         #expect(serve.contains("--allow-plain-http"))
         #expect(serve.contains("--web-ui"))
         #expect(serve.contains("GET /dashboard/v1/snapshot"))
         #expect(serve.contains("AGENTBAR_SERVE_TOKEN"))
         #expect(serve.contains("cleartext"))
         #expect(!serve.contains("never traverses the network"))
-        #expect(root.contains("--dashboard-token <token>"))
+        #expect(root.contains("--token-file <path>"))
+        #expect(!root.contains("--dashboard-token"))
         #expect(root.contains("--allow-plain-http"))
         #expect(root.contains("--web-ui"))
     }
@@ -93,40 +95,15 @@ struct CLIServeAuthTests {
         #expect(CodexBarCLI.decodeServeHost(from: values) == "0.0.0.0")
         #expect(CodexBarCLI.decodeServeAllowPlainHTTP(from: values))
         #expect(CodexBarCLI.decodeServeWebUI(from: values))
-        #expect(CodexBarCLI.resolveDashboardToken(from: values, environment: [:]) == .token("secret"))
+        #expect(throws: CLIServeTokenError.argvTokenRejected) {
+            try CodexBarCLI.resolveServeTokens(from: values, environment: [:])
+        }
         #expect(CodexBarCLI.decodeServeHost(from: defaults) == "127.0.0.1")
         #expect(!CodexBarCLI.decodeServeAllowPlainHTTP(from: defaults))
         #expect(!CodexBarCLI.decodeServeWebUI(from: defaults))
-        #expect(CodexBarCLI.resolveDashboardToken(from: defaults, environment: [:]) == .absent)
-    }
-
-    @Test
-    func `dashboard token resolution prefers the environment and rejects blanks`() {
-        let flagValues = ParsedValues(
-            positional: [],
-            options: ["dashboardBearer": [" flag-token "]],
-            flags: [])
-        let emptyValues = ParsedValues(positional: [], options: [:], flags: [])
-        let envOverride = Dictionary(uniqueKeysWithValues: [
-            (CodexBarCLI.dashboardTokenEnvironmentVariable, "ENV_VALUE"),
-        ])
-
-        #expect(CodexBarCLI.resolveDashboardToken(
-            from: emptyValues,
-            environment: [:]) == .absent)
-        #expect(CodexBarCLI.resolveDashboardToken(
-            from: flagValues,
-            environment: [:]) == .token("flag-token"))
-        #expect(CodexBarCLI.resolveDashboardToken(
-            from: flagValues,
-            environment: envOverride) == .token("ENV_VALUE"))
-        #expect(CodexBarCLI.resolveDashboardToken(
-            from: emptyValues,
-            environment: ["AGENTBAR_SERVE_TOKEN": "  "])
-            == .empty(source: "AGENTBAR_SERVE_TOKEN"))
-        #expect(CodexBarCLI.resolveDashboardToken(
-            from: ParsedValues(positional: [], options: ["dashboardBearer": [""]], flags: []),
-            environment: [:]) == .empty(source: "--dashboard-token"))
+        #expect(throws: CLIServeTokenError.noTokenConfigured(legacyEnvPresent: false)) {
+            try CodexBarCLI.resolveServeTokens(from: defaults, environment: [:])
+        }
     }
 
     @Test
@@ -166,7 +143,7 @@ struct CLIServeAuthTests {
             allowPlainHTTP: true) == nil)
     }
 
-    @Test(arguments: ["env", "dashboard-token"])
+    @Test(arguments: ["env", "token-file"])
     func `startup token records grant only read scope`(name: String) {
         let authorizer = CodexBarCLI.makeServeAuthorizer(bearer: "secret", name: name)
         let principal = APIPrincipal(name: name, scopes: [.read])

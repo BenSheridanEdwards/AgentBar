@@ -71,7 +71,7 @@ enum CLIServeStartupError: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case let .missingDashboardToken(host):
-            "--dashboard-token (or \(ProductIdentity.serveTokenEnvironmentKey)) "
+            "\(ProductIdentity.serveTokenEnvironmentKey) or --token-file PATH "
                 + "is required for agentbar serve on --host '\(host)', including loopback."
         case let .plainHTTPNotAccepted(host):
             "Refusing to serve the dashboard token over cleartext HTTP on non-loopback --host '\(host)'. "

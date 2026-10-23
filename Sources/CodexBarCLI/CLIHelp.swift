@@ -232,7 +232,7 @@ extension CodexBarCLI {
         Usage:
           agentbar serve [--host <host>] [--port <port>] [--refresh-interval <seconds>]
                          [--request-timeout <seconds>]
-                         [--dashboard-token <token>] [--allow-plain-http]
+                         [--token-file <path>] [--allow-plain-http]
                          [--identity <redacted|full>] [--all-accounts] [--web-ui]
                          [--json-output] [--log-level <trace|verbose|debug|info|warning|error|critical>]
                          [-v|--verbose]
@@ -242,7 +242,11 @@ extension CodexBarCLI {
           dashboard snapshot. Every data route, including /health and loopback requests,
           requires a read token in the "Authorization: Bearer YOUR_TOKEN" header.
           Startup is refused without a token. Set AGENTBAR_SERVE_TOKEN or pass
-          --dashboard-token (prefer the environment variable because argv leaks via ps).
+          --token-file PATH. Raw tokens must contain at least 32 characters and grant
+          read access only. A token file may contain a raw token on its first non-empty
+          trimmed line, or schema-version-1 JSON with named, scoped SHA-256 digest records.
+          The file must be a regular file you own, with mode 0600 or stricter, not a symlink,
+          and at most 64 KiB. Environment and file records are merged when both are supplied.
           The built-in web UI and icons are disabled by default. Pass --web-ui to serve
           static HTML at / and assets at /icons/* without auth. The page sends a
           browser-entered token when fetching snapshot data.
@@ -280,6 +284,7 @@ extension CodexBarCLI {
           agentbar serve --port 8765 --refresh-interval 60 --request-timeout 30
           AGENTBAR_SERVE_TOKEN=YOUR_TOKEN agentbar serve
           AGENTBAR_SERVE_TOKEN=YOUR_TOKEN agentbar serve --web-ui
+          agentbar serve --token-file /path/to/private-tokens.json
           AGENTBAR_SERVE_TOKEN=... agentbar serve --host 0.0.0.0 --allow-plain-http
           curl -H "Authorization: Bearer $AGENTBAR_SERVE_TOKEN" http://127.0.0.1:8765/usage?provider=all
           curl -H "Authorization: Bearer $AGENTBAR_SERVE_TOKEN" http://127.0.0.1:8765/accounts
@@ -523,7 +528,7 @@ extension CodexBarCLI {
           agentbar dashboard [--pretty] [--timeout <seconds>] [--output <path>]
           agentbar serve [--host <host>] [--port <port>] [--refresh-interval <seconds>]
                        [--request-timeout <seconds>]
-                       [--dashboard-token <token>] [--allow-plain-http] [--web-ui]
+                       [--token-file <path>] [--allow-plain-http] [--web-ui]
                        [--json-output] [--log-level <trace|verbose|debug|info|warning|error|critical>] [-v|--verbose]
           agentbar config <validate|dump|providers> [--format text|json]
                                         [--json]

@@ -12,6 +12,8 @@ import urllib.request
 
 
 def verify(binary, root):
+    serve_token = "synthetic-dashboard-test-token-0123456789"
+
     def jwt(value):
         return base64.urlsafe_b64encode(json.dumps(value).encode()).decode().rstrip("=")
 
@@ -61,6 +63,7 @@ for line in sys.stdin:
     environment = {
         "HOME": str(root), "CFFIXED_USER_HOME": str(root), "CODEX_HOME": str(root / "empty"),
         "AGENTBAR_CONFIG": str(config), "CODEX_CLI_PATH": str(stub), "PATH": "/usr/bin:/bin",
+        "AGENTBAR_SERVE_TOKEN": serve_token,
         "SHELL": "/bin/sh", "CODEXBAR_SUPPRESS_TEST_KEYCHAIN_ACCESS": "1",
         "CODEXBAR_DISABLE_KEYCHAIN_ACCESS": "1", "CODEXBAR_TEST_SESSION_FILE_ISOLATION": "1",
         "CODEXBAR_TEST_CODEX_FILE_ISOLATION": "1",
@@ -77,7 +80,7 @@ for line in sys.stdin:
         if mode in ["full", "redacted"]:
             options += ["--identity", mode]
         server = subprocess.Popen(
-            [binary, "serve", "--port", str(port), "--dashboard-token", "synthetic-test-token",
+            [binary, "serve", "--port", str(port),
              "--request-timeout", "30", *options],
             env=environment, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
         )
@@ -89,7 +92,7 @@ for line in sys.stdin:
                 raise AssertionError("unauthenticated snapshot accepted")
             except urllib.error.HTTPError as error:
                 assert error.code == 401 and error.headers["Cache-Control"] == "no-store"
-            request = urllib.request.Request(url, headers={"Authorization": "Bearer synthetic-test-token"})
+            request = urllib.request.Request(url, headers={"Authorization": f"Bearer {serve_token}"})
             with urllib.request.urlopen(request, timeout=45) as response:
                 assert response.status == 200 and response.headers["Cache-Control"] == "no-store"
                 body = response.read().decode()
@@ -115,7 +118,10 @@ for line in sys.stdin:
             else:
                 email = "profile-b@example.test" if mode == "full" else "redacted@example.test"
                 assert row["identity"]["accountEmail"] == email
-            with urllib.request.urlopen(f"http://127.0.0.1:{port}/usage", timeout=45) as response:
+            usage_request = urllib.request.Request(
+                f"http://127.0.0.1:{port}/usage", headers={"Authorization": f"Bearer {serve_token}"},
+            )
+            with urllib.request.urlopen(usage_request, timeout=45) as response:
                 assert len(json.load(response)) == 2
             print(f"PASS {mode} HTTP: 2 live accounts, selected usage, stable IDs, privacy, auth, no-store, raw usage")
         finally:
