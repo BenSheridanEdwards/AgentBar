@@ -225,8 +225,10 @@ struct OpenAPIConformanceTests {
                 plan: plan,
                 applied: true,
                 outcome: SwitchOutcome(
-                    env: ["CODEX_HOME": "fixture/codex", "GROK_HOME": "fixture/grok"],
-                    unsetEnv: ["OPENAI_API_KEY"],
+                    env: SwitchEnvironment(
+                        codexHome: "fixture/codex",
+                        grokHome: "fixture/grok",
+                        unset: ["OPENAI_API_KEY"]),
                     leaseID: "fixture-lease",
                     leaseExpiresAt: Fixtures.now.addingTimeInterval(600),
                     warnings: ["fixture-warning"])),

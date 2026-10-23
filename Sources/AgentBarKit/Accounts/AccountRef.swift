@@ -10,6 +10,7 @@ public enum AccountSourceKind: String, Codable, CaseIterable, Sendable {
     case opencodegoAmbient = "opencodego-ambient"
 
     public func supports(_ provider: AccountProvider) -> Bool {
+        // Provider-specific by design: each upstream account source belongs to exactly one provider.
         switch self {
         case .codexManaged, .codexSystem: provider == .codex
         case .claudeSwap: provider == .claude

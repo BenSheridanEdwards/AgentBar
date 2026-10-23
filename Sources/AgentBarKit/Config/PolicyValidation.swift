@@ -312,21 +312,21 @@ private struct ConfigValidator {
 
     private mutating func switching(_ policy: SwitchingPolicy) -> SwitchingPolicy {
         var result = policy
+        let capabilities = SwitchCapabilities.current
         for provider in AccountProvider.allCases {
             guard let scope = policy.defaultScope[provider] else { continue }
             let path = "accountPolicy.switching.defaultScope.\(provider.rawValue)"
-            switch provider {
-            case .codex: break
-            case .claude where scope != .machine:
-                result.defaultScope[provider] = .machine
-                self.issue(path, .scopeUnsupported, "Claude currently supports machine scope only; using machine.")
-            case .grok where scope != .agent:
-                result.defaultScope[provider] = .agent
-                self.issue(path, .scopeUnsupported, "Grok currently supports agent scope only; using agent.")
-            case .opencodego:
+            if capabilities.isHandoffOnly(provider) {
                 result.defaultScope.removeValue(forKey: provider)
-                self.issue(path, .scopeIgnored, "OpenCode Go uses handoffs; ignoring its default scope.")
-            default: break
+                self.issue(path, .scopeIgnored, "\(provider.displayName) uses handoffs; ignoring its default scope.")
+            } else if !capabilities.supports(scope, for: provider) {
+                let supported = capabilities.preferredScope(for: provider)
+                result.defaultScope[provider] = supported
+                self.issue(
+                    path,
+                    .scopeUnsupported,
+                    "\(provider.displayName) currently supports \(supported.rawValue) scope only; " +
+                        "using \(supported.rawValue).")
             }
         }
         return result

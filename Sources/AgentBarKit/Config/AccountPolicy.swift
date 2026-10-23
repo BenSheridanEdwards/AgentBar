@@ -128,6 +128,7 @@ public struct SwitchingPolicy: Codable, Hashable, Sendable {
     public var defaultScope: [AccountProvider: SwitchScope]
     public var dryRunByDefault: Bool
 
+    /// Provider-specific by design: Ben's decided default switch scopes (P10, decision (c)).
     public init(
         defaultScope: [AccountProvider: SwitchScope] = [.codex: .agent, .claude: .machine, .grok: .agent],
         dryRunByDefault: Bool = true)
@@ -216,6 +217,7 @@ public struct AccountPolicy: Codable, Hashable, Sendable {
         self.switching.defaultScope[p]
     }
 
+    /// Provider-specific by design: Ben's shipped provider policy and chains (P1–P6).
     static let defaultProviders: [AccountProvider: ProviderPolicy] = [
         .codex: ProviderPolicy(),
         .claude: ProviderPolicy(),

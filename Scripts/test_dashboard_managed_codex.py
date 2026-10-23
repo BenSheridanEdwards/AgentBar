@@ -75,7 +75,7 @@ def verify(binary, root):
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
     server = subprocess.Popen(
-        [binary, "serve", "--port", str(port), "--identity", "redacted",
+        [binary, "serve", "--host", "127.0.0.1", "--port", str(port), "--identity", "redacted",
          "--request-timeout", "60"],
         env=environment, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
     )
@@ -123,7 +123,7 @@ def verify(binary, root):
 
 
 def main():
-    binaries = list(pathlib.Path(".build").glob("*/debug/CodexBarCLI"))
+    binaries = sorted({path.resolve() for path in [*pathlib.Path(".build").glob("*/debug/CodexBarCLI"), *pathlib.Path(".build").glob("debug/CodexBarCLI")]})
     if len(binaries) != 1:
         raise SystemExit("Expected one local debug CodexBarCLI build.")
     with tempfile.TemporaryDirectory(prefix="codex-dashboard-fixture-") as folder:

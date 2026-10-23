@@ -223,8 +223,7 @@ struct AgentBarServiceTests {
     func `switch results pass through adapter environment lease and warnings`() async throws {
         let expiry = Fixtures.now.addingTimeInterval(600)
         let switcher = RecordingSwitcher(outcome: SwitchOutcome(
-            env: ["CODEX_HOME": "/synthetic/codex-home"],
-            unsetEnv: ["LEGACY_TEST_HOME"],
+            env: SwitchEnvironment(codexHome: "/synthetic/codex-home", unset: ["LEGACY_TEST_HOME"]),
             leaseID: "lease-fixture",
             leaseExpiresAt: expiry,
             warnings: ["adapter-warning"]))

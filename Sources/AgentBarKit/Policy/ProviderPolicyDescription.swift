@@ -3,6 +3,7 @@ import Foundation
 public enum ProviderPolicyDescription: Sendable {
     public static func summary(for provider: AccountProvider, policy: AccountPolicy) -> String {
         let settings = policy.providerPolicy(provider)
+        // Provider-specific by design: OpenCode Go is described as a paid subscription (P4 wording rule).
         var parts = [provider.displayName + (provider == .opencodego ? ": paid subscription" : "")]
         if settings.unrestricted {
             parts.append("no restrictions")

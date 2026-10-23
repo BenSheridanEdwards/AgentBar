@@ -57,9 +57,9 @@ public struct SwitchEnvDTO: Codable, Hashable, Sendable {
     public let unset: [String]
 
     public init(outcome: SwitchOutcome) {
-        self.CODEX_HOME = outcome.env?["CODEX_HOME"]
-        self.GROK_HOME = outcome.env?["GROK_HOME"]
-        self.unset = outcome.unsetEnv
+        self.CODEX_HOME = outcome.env?.codexHome
+        self.GROK_HOME = outcome.env?.grokHome
+        self.unset = outcome.env?.unset ?? []
     }
 }
 
@@ -124,7 +124,7 @@ public struct SwitchResult: Codable, Hashable, Sendable {
         self.provider = plan.provider
         self.from = plan.from
         self.to = plan.to
-        if plan.scope == .agent, let outcome, outcome.env != nil || !outcome.unsetEnv.isEmpty {
+        if plan.scope == .agent, let outcome, outcome.env != nil {
             self.env = SwitchEnvDTO(outcome: outcome)
         } else {
             self.env = nil

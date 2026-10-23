@@ -159,8 +159,10 @@ struct DTOEncodingTests {
             plan: plan,
             applied: true,
             outcome: SwitchOutcome(
-                env: ["CODEX_HOME": "fixture/codex", "GROK_HOME": "fixture/grok", "OTHER": "omitted"],
-                unsetEnv: ["OPENAI_API_KEY"],
+                env: SwitchEnvironment(
+                    codexHome: "fixture/codex",
+                    grokHome: "fixture/grok",
+                    unset: ["OPENAI_API_KEY"]),
                 warnings: ["notice", "notice"]))
         #expect(result.warnings == ["notice"])
         let object = try self.object(result)

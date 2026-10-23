@@ -76,6 +76,25 @@ struct SwitchScopeResolverTests {
         #expect(decision == test.decision)
     }
 
+    @Test(arguments: AccountProvider.allCases, [
+        FallbackCase(scopes: [.agent], expected: .agent),
+        FallbackCase(scopes: [.machine], expected: .machine),
+        FallbackCase(scopes: [.agent, .machine], expected: .agent),
+    ])
+    func `missing configured scopes follow injected capabilities for every provider`(
+        provider: AccountProvider,
+        test: FallbackCase)
+    {
+        let capabilities = SwitchCapabilities(supportedScopes: [provider: test.scopes])
+        let decision = SwitchScopeResolver.resolve(
+            requested: nil,
+            from: provider,
+            to: provider,
+            policy: SwitchingPolicy(defaultScope: [:]),
+            capabilities: capabilities)
+        #expect(decision == .credentialSwitch(scope: test.expected, source: .default))
+    }
+
     @Test(arguments: SwitchScope.allCases, [SwitchScope?.none, .agent, .machine])
     func `all provider changes are handoffs under either Codex default`(
         codexDefault: SwitchScope,
@@ -186,6 +205,11 @@ struct SwitchScopeResolverTests {
     struct CapabilityCase: Sendable {
         let provider: AccountProvider
         let scopes: Set<SwitchScope>
+    }
+
+    struct FallbackCase: Sendable {
+        let scopes: Set<SwitchScope>
+        let expected: SwitchScope
     }
 
     struct ScopeCase: Sendable {
