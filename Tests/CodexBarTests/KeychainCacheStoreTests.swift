@@ -576,9 +576,9 @@ struct KeychainCacheStoreTests {
 
     @Test
     func `cache ACL trusts bundled app and CLI helper`() {
-        let root = URL(fileURLWithPath: "/Applications/CodexBar.app")
-        let executable = root.appendingPathComponent("Contents/MacOS/CodexBar")
-        let helper = root.appendingPathComponent("Contents/Helpers/CodexBarCLI")
+        let root = URL(fileURLWithPath: ProductIdentity.installedAppPath)
+        let executable = root.appendingPathComponent("Contents/MacOS/\(ProductIdentity.executableName)")
+        let helper = root.appendingPathComponent(ProductIdentity.cliHelperRelativePath)
         let existing = Set([
             root.path,
             executable.path,
@@ -598,9 +598,9 @@ struct KeychainCacheStoreTests {
 
     @Test
     func `cache preflight inspects only the invoking executable`() {
-        let root = URL(fileURLWithPath: "/Applications/CodexBar.app")
-        let executable = root.appendingPathComponent("Contents/MacOS/CodexBar")
-        let helper = root.appendingPathComponent("Contents/Helpers/CodexBarCLI")
+        let root = URL(fileURLWithPath: ProductIdentity.installedAppPath)
+        let executable = root.appendingPathComponent("Contents/MacOS/\(ProductIdentity.executableName)")
+        let helper = root.appendingPathComponent(ProductIdentity.cliHelperRelativePath)
 
         let currentPaths = KeychainCacheStore.invokingApplicationPathsForCacheAccess(
             executableURL: executable,

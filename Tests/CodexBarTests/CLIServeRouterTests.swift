@@ -248,7 +248,7 @@ struct CLIServeRouterTests {
         #expect(CodexBarCLI.decodeServePort(from: ParsedValues(
             positional: [],
             options: [:],
-            flags: [])) == 8080)
+            flags: [])) == 8765)
 
         #expect(CodexBarCLI.decodeServeRefreshInterval(from: ParsedValues(
             positional: [],
@@ -307,7 +307,7 @@ struct CLIServeRouterTests {
         let root = CodexBarCLI.rootHelp(version: "0.0.0")
 
         #expect(serve.contains("--request-timeout <seconds>"))
-        #expect(serve.contains("codexbar serve --port 8080 --refresh-interval 60 --request-timeout 30"))
+        #expect(serve.contains("agentbar serve --port 8765 --refresh-interval 60 --request-timeout 30"))
         #expect(serve.contains("GET /accounts"))
         #expect(serve.contains("GET /accounts/<id>"))
         #expect(serve.contains("Account IDs are stable opaque identifiers"))

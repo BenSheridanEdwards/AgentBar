@@ -1,3 +1,4 @@
+import CodexBarCore
 import Foundation
 import Testing
 @testable import CodexBar
@@ -79,7 +80,7 @@ struct LocalizationBundleTests {
         <plist version="1.0">
         <dict>
             <key>CFBundleExecutable</key><string>CodexBar</string>
-            <key>CFBundleIdentifier</key><string>com.steipete.codexbar.tests</string>
+            <key>CFBundleIdentifier</key><string>\(ProductIdentity.releaseBundleIdentifier).tests</string>
             <key>CFBundleName</key><string>CodexBar</string>
             <key>CFBundlePackageType</key><string>APPL</string>
         </dict>

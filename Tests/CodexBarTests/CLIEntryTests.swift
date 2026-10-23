@@ -14,7 +14,7 @@ final class CLIEntryTests: XCTestCase {
     func test_rootHelpAdvertisesDashboardSnapshotCommand() {
         let help = CodexBarCLI.rootHelp(version: "0.0.0")
 
-        XCTAssertTrue(help.contains("codexbar dashboard [--pretty] [--timeout <seconds>] [--output <path>]"))
+        XCTAssertTrue(help.contains("agentbar dashboard [--pretty] [--timeout <seconds>] [--output <path>]"))
     }
 
     func test_dashboardCommandIsRegisteredAndParsesOptions() throws {
@@ -353,7 +353,7 @@ final class CLIEntryTests: XCTestCase {
                 executableURL: executableURL,
                 argv0: "install/bin/CodexBarCLI",
                 currentDirectoryURL: workingDirectoryURL),
-            "CodexBar 8.7.6\n")
+            "Agent Bar 8.7.6\n")
 
         let symlinkURL = linksURL.appendingPathComponent("codexbar")
         try FileManager.default.createSymbolicLink(
@@ -364,7 +364,7 @@ final class CLIEntryTests: XCTestCase {
                 executableURL: symlinkURL,
                 argv0: "codexbar",
                 currentDirectoryURL: workingDirectoryURL),
-            "CodexBar 8.7.6\n")
+            "Agent Bar 8.7.6\n")
     }
 
     func test_cliVersionPrefersAdjacentVersionOverStandaloneBundleName() throws {
@@ -917,7 +917,7 @@ extension CLIEntryTests {
             "HOME": home.path,
             "CFFIXED_USER_HOME": home.path,
             "CODEX_HOME": home.appendingPathComponent(".codex").path,
-            "CODEXBAR_CONFIG": home.appendingPathComponent("config.json").path,
+            CodexBarConfigStore.pathEnvironmentKey: home.appendingPathComponent("config.json").path,
             "CODEXBAR_SUPPRESS_TEST_KEYCHAIN_ACCESS": "1",
         ]) { _, override in override }.merging(environment) { _, override in override }
 

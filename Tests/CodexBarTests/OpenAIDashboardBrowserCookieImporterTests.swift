@@ -52,12 +52,23 @@ struct OpenAIDashboardBrowserCookieImporterTests {
         let hint = OpenAIDashboardBrowserCookieImporter.browserProfileAccessHint(
             for: .chrome,
             issue: .accessDenied,
-            processName: "CodexBarCLI",
-            executablePath: "/Applications/CodexBar.app/Contents/Helpers/CodexBarCLI")
+            processName: "agentbar",
+            executablePath: "/Applications/Agent Bar.app/Contents/Helpers/agentbar")
 
         #expect(hint.contains("macOS denied Chrome profile access"))
-        #expect(hint.contains("CodexBarCLI (/Applications/CodexBar.app/Contents/Helpers/CodexBarCLI)"))
+        #expect(hint.contains("agentbar (/Applications/Agent Bar.app/Contents/Helpers/agentbar)"))
         #expect(hint.contains("Full Disk Access"))
+    }
+
+    @Test
+    func `profile denial supports the unbundled SwiftPM CLI`() {
+        let hint = OpenAIDashboardBrowserCookieImporter.browserProfileAccessHint(
+            for: .chrome,
+            issue: .accessDenied,
+            processName: "CodexBarCLI",
+            executablePath: "/tmp/build/CodexBarCLI")
+
+        #expect(hint.contains("CodexBarCLI (/tmp/build/CodexBarCLI)"))
     }
 
     @Test
@@ -65,18 +76,18 @@ struct OpenAIDashboardBrowserCookieImporterTests {
         let hint = OpenAIDashboardBrowserCookieImporter.browserProfileAccessHint(
             for: .chrome,
             issue: .accessDenied,
-            processName: "CodexBar",
-            executablePath: "/Applications/CodexBar.app/Contents/MacOS/CodexBar")
+            processName: "AgentBar",
+            executablePath: "/Applications/Agent Bar.app/Contents/MacOS/AgentBar")
 
-        #expect(hint.contains("CodexBar.app (/Applications/CodexBar.app)"))
+        #expect(hint.contains("Agent Bar.app (/Applications/Agent Bar.app)"))
     }
 
     @Test
     func `browser cookie timeout remains distinct from permission denial`() {
         let error = OpenAIDashboardBrowserCookieImporter.browserCookieLoadTimeoutError(
             for: .chrome,
-            processName: "CodexBarCLI",
-            executablePath: "/Applications/CodexBar.app/Contents/Helpers/CodexBarCLI")
+            processName: "agentbar",
+            executablePath: "/Applications/Agent Bar.app/Contents/Helpers/agentbar")
 
         if case .browserCookieLoadTimedOut = error {
             // Expected: a shared deadline does not prove macOS denied access.
@@ -85,7 +96,7 @@ struct OpenAIDashboardBrowserCookieImporterTests {
         }
         #expect(error.localizedDescription.contains("Chrome did not finish before the web timeout"))
         #expect(!error.localizedDescription.contains("access denied"))
-        #expect(error.localizedDescription.contains("CodexBarCLI"))
+        #expect(error.localizedDescription.contains("agentbar"))
         #expect(error.localizedDescription.contains("Keychain prompt"))
         #expect(error.localizedDescription.contains("Full Disk Access"))
     }

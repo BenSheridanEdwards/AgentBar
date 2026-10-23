@@ -35,7 +35,7 @@ struct ClinePassProviderTests {
             let displayed = ProviderSettingsFieldDescriptor(
                 id: field.id,
                 title: field.title,
-                subtitle: stage == "before" ? "Stored in ~/.codexbar/config.json. Paste a ClinePass API key."
+                subtitle: stage == "before" ? "Stored in ~/.config/agentbar/config.json. Paste a ClinePass API key."
                     : field.subtitle,
                 kind: field.kind,
                 placeholder: field.placeholder,

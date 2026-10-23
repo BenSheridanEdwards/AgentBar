@@ -518,7 +518,9 @@ struct CursorCostRefreshRetryTests {
         }
 
         override func removeItem(at url: URL) throws {
-            let expected = self.root.appendingPathComponent("CodexBar/cost-usage", isDirectory: true)
+            let expected = self.root.appendingPathComponent(
+                "\(ProductIdentity.supportDirectoryName)/cost-usage",
+                isDirectory: true)
             guard url.standardizedFileURL == expected.standardizedFileURL else {
                 throw CocoaError(.fileWriteNoPermission)
             }

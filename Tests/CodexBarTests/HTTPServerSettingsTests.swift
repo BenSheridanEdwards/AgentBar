@@ -97,10 +97,10 @@ struct HTTPServerSettingsTests {
         // Synthetic helper binds no ports, reads no provider data, and terminates on SIGTERM.
         let script = """
         #!/bin/sh
-        test "$CODEXBAR_DASHBOARD_TOKEN" = "synthetic-token" || exit 17
+        test "$AGENTBAR_SERVE_TOKEN" = "synthetic-token" || exit 17
         case "$*" in *synthetic-token*) exit 18;; esac
         echo $$ >> '\(receipt.path)'
-        echo 'CodexBar server listening on http://127.0.0.1:8080' >&2
+        echo 'CodexBar server listening on http://127.0.0.1:8765' >&2
         exec /bin/sleep 60
         """
         try script.write(to: helper, atomically: true, encoding: .utf8)
@@ -113,7 +113,7 @@ struct HTTPServerSettingsTests {
         try config.save(to: directory.appendingPathComponent("http-server.json"))
         await controller.startSaved()
         try await self.waitForStatus("Running", controller)
-        #expect(controller.runningURL == "http://127.0.0.1:8080/")
+        #expect(controller.runningURL == "http://127.0.0.1:8765/")
         await controller.apply(config)
         try await self.waitForStatus("Running", controller)
         config.enabled = false
@@ -167,7 +167,7 @@ struct HTTPServerSettingsTests {
         #!/bin/sh
         trap '' TERM
         echo $$ > '\(receipt.path)'
-        echo 'CodexBar server listening on http://127.0.0.1:8080' >&2
+        echo 'CodexBar server listening on http://127.0.0.1:8765' >&2
         exec /bin/sleep 60
         """.write(to: helper, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
