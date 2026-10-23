@@ -108,7 +108,7 @@ public struct SwitchResult: Codable, Hashable, Sendable {
     public let lease: SwitchLeaseDTO?
     public let policy: SwitchPolicyDTO?
     public let handoffRequired: Bool
-    public let warnings: [String]
+    public private(set) var warnings: [String]
     public let refusal: SwitchRefusal?
 
     public init(
@@ -201,6 +201,12 @@ public struct SwitchResult: Codable, Hashable, Sendable {
     private static func uniqueWarnings(_ warnings: [String]) -> [String] {
         var seen: Set<String> = []
         return warnings.filter { seen.insert($0).inserted }
+    }
+
+    func appendingWarning(_ warning: PolicyWarning) -> Self {
+        var result = self
+        result.warnings = Self.uniqueWarnings(result.warnings + [warning.rawValue])
+        return result
     }
 
     private enum CodingKeys: String, CodingKey {

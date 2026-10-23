@@ -41,13 +41,11 @@ extension AgentBarService {
         switch planning {
         case let .failure(refusal):
             let result = self.refused(refusal, context: context, snapshot: snapshot)
-            await self.finish(result, context: context, snapshot: snapshot, audit: intent.apply)
-            return result
+            return await self.finish(result, context: context, snapshot: snapshot, audit: intent.apply)
         case let .success(plan):
             guard intent.apply, !plan.isNoOp else {
                 let result = SwitchResult(plan: plan, applied: false, warnings: snapshot.warnings)
-                await self.finish(result, context: context, snapshot: snapshot, audit: false)
-                return result
+                return await self.finish(result, context: context, snapshot: snapshot, audit: false)
             }
             do {
                 return try await self.dependencies.locks.withSwitchLock(
@@ -58,8 +56,7 @@ extension AgentBarService {
                 }
             } catch {
                 let result = SwitchResult(plan: plan, applied: false, refusal: error, warnings: snapshot.warnings)
-                await self.finish(result, context: context, snapshot: snapshot, audit: true)
-                return result
+                return await self.finish(result, context: context, snapshot: snapshot, audit: true)
             }
         }
     }
@@ -90,8 +87,7 @@ extension AgentBarService {
                 applied: false,
                 refusal: SwitchRefusal(code: .adapterFailed, detail: "Usage observations are unavailable"),
                 warnings: initial.warnings)
-            await self.finish(result, context: context, snapshot: initial, audit: true)
-            return result
+            return await self.finish(result, context: context, snapshot: initial, audit: true)
         }
         let outcome = snapshot.recommend(role: context.intent.role, current: context.intent.from)
         let planning = SwitchPlanner.plan(
@@ -103,8 +99,7 @@ extension AgentBarService {
         switch planning {
         case let .failure(refusal):
             let result = self.refused(refusal, context: context, snapshot: snapshot)
-            await self.finish(result, context: context, snapshot: snapshot, audit: true)
-            return result
+            return await self.finish(result, context: context, snapshot: snapshot, audit: true)
         case let .success(value): plan = value
         }
         if let provider = context.request.provider, provider != plan.provider {
@@ -115,13 +110,11 @@ extension AgentBarService {
                     code: .unknownTarget,
                     detail: "Recommended provider changed; request a new plan"),
                 warnings: snapshot.warnings)
-            await self.finish(result, context: context, snapshot: snapshot, audit: true)
-            return result
+            return await self.finish(result, context: context, snapshot: snapshot, audit: true)
         }
         guard !plan.isNoOp else {
             let result = SwitchResult(plan: plan, applied: false, warnings: snapshot.warnings)
-            await self.finish(result, context: context, snapshot: snapshot, audit: false)
-            return result
+            return await self.finish(result, context: context, snapshot: snapshot, audit: false)
         }
         return await self.perform(plan, context: context, snapshot: snapshot)
     }
@@ -182,8 +175,7 @@ extension AgentBarService {
                 code: .adapterFailed, detail: "Account switching state is unavailable")
             result = SwitchResult(plan: plan, applied: false, refusal: refusal, warnings: warnings)
         }
-        await self.finish(result, context: context, snapshot: snapshot, audit: true, blocking: blocking)
-        return result
+        return await self.finish(result, context: context, snapshot: snapshot, audit: true, blocking: blocking)
     }
 
     private func claim(_ plan: SwitchPlan, scope: SwitchScope, snapshot: Snapshot) async throws(SwitchRefusal)
@@ -251,14 +243,19 @@ extension AgentBarService {
     }
 
     private func finish(
-        _ result: SwitchResult, context: ApplyContext, snapshot: Snapshot, audit: Bool, blocking: Bool = false) async
+        _ result: SwitchResult,
+        context: ApplyContext,
+        snapshot: Snapshot,
+        audit: Bool,
+        blocking: Bool = false) async -> SwitchResult
     {
+        var result = result
         let policy = snapshot.config.accountPolicy
         if policy.audit.enabled, audit || policy.audit.logDryRuns, let provider = result.provider {
             let fromBinding = result.from.flatMap {
                 snapshot.evaluate(role: context.intent.role).evaluation(for: $0)?.remainingPercentBinding
             }
-            await self.dependencies.audit.append(SwitchAuditRecord(
+            let recorded = await self.dependencies.audit.appendReportingFailure(SwitchAuditRecord(
                 ts: self.dependencies.clock.now(),
                 machine: snapshot.config.machine.id,
                 actor: context.actor,
@@ -279,8 +276,10 @@ extension AgentBarService {
                 inUse: .init(blocking: blocking),
                 result: result.refusal.map { .refused($0.code) } ?? .ok,
                 warnings: result.warnings))
+            if !recorded { result = result.appendingWarning(PolicyWarning("audit-unavailable")) }
         }
         let phase: SwitchPhase = result.refusal.map { .refused($0.code) } ?? (result.applied ? .applied : .planned)
         self.emit(SwitchEvent(at: self.dependencies.clock.now(), phase: phase, result: result))
+        return result
     }
 }

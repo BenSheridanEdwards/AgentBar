@@ -75,10 +75,11 @@ extension AgentBarService {
         let updates = await self.dependencies.postChecks.mutate { checks in
             Self.evaluatePostChecks(checks, observed: stored, live: live, now: now)
         }
+        var warnings = Set(updates.warnings)
         for check in updates.changed {
             let reverted = check.lastWarning == PolicyWarning("switch-reverted")
             if config.accountPolicy.audit.enabled {
-                await self.dependencies.audit.append(SwitchAuditRecord(
+                let recorded = await self.dependencies.audit.appendReportingFailure(SwitchAuditRecord(
                     ts: now,
                     machine: config.machine.id,
                     actor: .init(kind: .cli),
@@ -92,6 +93,7 @@ extension AgentBarService {
                     to: check.expected,
                     result: reverted ? .reverted : .diverged,
                     warnings: [check.lastWarning!.rawValue]))
+                if !recorded { warnings.insert(PolicyWarning("audit-unavailable")) }
             }
             self.emit(SwitchEvent(at: now, phase: reverted ? .reverted : .diverged, accountKey: check.expected))
         }
@@ -99,7 +101,7 @@ extension AgentBarService {
             // The previously applied switch is observed again; clear the reducer's reversion alert.
             self.emit(SwitchEvent(at: now, phase: .applied, accountKey: key))
         }
-        return updates.warnings
+        return warnings.sorted { $0.rawValue < $1.rawValue }
     }
 
     private struct PostCheckUpdates: Sendable {

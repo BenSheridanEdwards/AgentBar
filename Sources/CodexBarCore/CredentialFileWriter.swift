@@ -15,6 +15,7 @@ package enum CredentialFileWriter {
     #if DEBUG
     @TaskLocal static var beforeWriteForTesting: (@Sendable (URL) throws -> Void)?
     @TaskLocal static var beforePublishForTesting: (@Sendable (URL) throws -> Void)?
+    @TaskLocal package static var beforeDescriptorPublishForTesting: (@Sendable () throws -> Void)?
     #endif
 
     /// Atomically write `data` to `url` as an owner-only (`0600`) file. The bytes are written to a
@@ -72,6 +73,60 @@ package enum CredentialFileWriter {
                 url.path.withCString { dst in rename(src, dst) }
             }
             guard renamed == 0 else { throw Self.posixError(errno, path: url.path) }
+        } catch {
+            if handleOpen { try? handle.close() }
+            throw error
+        }
+    }
+
+    /// The supplied directory descriptor pins the destination even if its pathname is replaced.
+    /// Staging and publication remain relative to descriptors and never traverse a symlink.
+    package static func writePrivate(
+        _ data: Data,
+        toFileName name: String,
+        inDirectory directory: Int32,
+        beforePublish: (() throws -> Void)? = nil) throws
+    {
+        guard !name.isEmpty, name != ".", name != "..", !name.contains("/"), !name.contains("\0") else {
+            throw self.posixError(EINVAL, path: "Agent Bar state file")
+        }
+        var status = stat()
+        guard fstat(directory, &status) == 0,
+              status.st_mode & mode_t(S_IFMT) == mode_t(S_IFDIR), status.st_uid == getuid(),
+              status.st_mode & mode_t(0o077) == 0
+        else { throw Self.posixError(EACCES, path: "Agent Bar state directory") }
+
+        let stagingName = ".agentbar-staged-\(UUID().uuidString)"
+        guard mkdirat(directory, stagingName, mode_t(0o700)) == 0 else {
+            throw Self.posixError(errno, path: stagingName)
+        }
+        defer { _ = unlinkat(directory, stagingName, AT_REMOVEDIR) }
+        let stagingDirectory = openat(directory, stagingName, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW)
+        guard stagingDirectory >= 0 else { throw Self.posixError(errno, path: stagingName) }
+        defer { _ = close(stagingDirectory) }
+        guard fchmod(stagingDirectory, mode_t(0o700)) == 0 else {
+            throw Self.posixError(errno, path: stagingName)
+        }
+        let descriptor = openat(
+            stagingDirectory, name, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, mode_t(0o600))
+        guard descriptor >= 0 else { throw Self.posixError(errno, path: name) }
+        defer { _ = unlinkat(stagingDirectory, name, 0) }
+        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        var handleOpen = true
+        do {
+            guard fchmod(descriptor, mode_t(0o600)) == 0 else { throw Self.posixError(errno, path: name) }
+            try handle.write(contentsOf: data)
+            try handle.synchronize()
+            try handle.close()
+            handleOpen = false
+
+            #if DEBUG
+            try self.beforeDescriptorPublishForTesting?()
+            #endif
+            try beforePublish?()
+            guard renameat(stagingDirectory, name, directory, name) == 0 else {
+                throw Self.posixError(errno, path: name)
+            }
         } catch {
             if handleOpen { try? handle.close() }
             throw error

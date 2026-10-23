@@ -145,6 +145,32 @@ public struct SwitchAuditRecord: Codable, Hashable, Sendable {
         self.warnings = warnings.filter(Self.isWarningCode)
     }
 
+    private enum CodingKeys: String, CodingKey {
+        case ts, machine, actor, surface, action, scope, scopeSource, applied, provider, from, to
+        case policy, lease, inUse, result, warnings
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(self.ts, forKey: .ts)
+        try container.encode(self.machine, forKey: .machine)
+        try container.encode(self.actor, forKey: .actor)
+        try container.encode(self.surface, forKey: .surface)
+        try container.encode(self.action, forKey: .action)
+        try container.encode(self.scope, forKey: .scope)
+        try container.encode(self.scopeSource, forKey: .scopeSource)
+        try container.encode(self.applied, forKey: .applied)
+        try container.encode(self.provider, forKey: .provider)
+        try container.encodeIfPresent(self.from, forKey: .from)
+        try container.encodeIfPresent(self.to, forKey: .to)
+        try container.encode(self.policy, forKey: .policy)
+        try container.encodeIfPresent(self.lease, forKey: .lease)
+        try container.encode(self.inUse, forKey: .inUse)
+        try container.encode(self.result, forKey: .result)
+        // Decoding bypasses the public initializer; validate again at the persistence boundary.
+        try container.encode(self.warnings.filter(Self.isWarningCode), forKey: .warnings)
+    }
+
     private static func isWarningCode(_ value: String) -> Bool {
         let bytes = value.utf8
         guard !bytes.isEmpty, bytes.count <= 64, !value.hasPrefix("sk-") else { return false }
@@ -155,6 +181,15 @@ public struct SwitchAuditRecord: Codable, Hashable, Sendable {
 public protocol SwitchAuditing: Sendable {
     /// Audit failures must never turn a completed credential switch into a failed switch.
     func append(_ record: SwitchAuditRecord) async
+    /// Reports whether the append succeeded so callers can attach a warning without failing the switch.
+    func appendReportingFailure(_ record: SwitchAuditRecord) async -> Bool
+}
+
+extension SwitchAuditing {
+    public func appendReportingFailure(_ record: SwitchAuditRecord) async -> Bool {
+        await self.append(record)
+        return true
+    }
 }
 
 public actor InMemorySwitchAuditLog: SwitchAuditing {
