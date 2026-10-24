@@ -14,8 +14,14 @@ info:
     - Every route requires `Authorization: Bearer <token>`, including loopback requests and `/health`.
       Missing, malformed, invalid or expired credentials return 401 with `WWW-Authenticate: Bearer`;
       invalid or expired credentials add `error="invalid_token"` to the challenge. A valid token lacking the
-      route's scope returns 403 `insufficient-scope` with `requiredScope`, before the body is acted on.
+      route's scope returns 403 `insufficient-scope` with `requiredScope` while its rate budget remains,
+      before the body is acted on.
       Unknown paths return 404 and unsupported methods return 405 before authentication; neither exposes data.
+    - Static web UI assets are opt-in with `--web-ui`. Like every route, `/` and `/icons/*` require a bearer
+      token with `read` scope; an anonymous request receives 401. With `--web-ui` off, authorized requests
+      receive 404. A plain browser tab cannot open the dashboard. Browser access from the app’s Preferences
+      through a session mechanism, never a token in the URL, is planned for a later release. Request tokens
+      are accepted only in the Authorization header, never query parameters such as `token` or `access_token`.
     - Tokens use wire scopes `read`, `agents:write`, `accounts:switch`, `peer`. The tokens CLI accepts aliases
       `register` for `agents:write` and `switch` for `accounts:switch`, always includes `read`, and refuses `peer`.
       FLEET holds `read` only. Both dry runs and applied account switches require `accounts:switch`;
@@ -39,7 +45,9 @@ info:
       own ETags. Usage includes `generatedAt`, so it rarely returns 304.
     - Poll no faster than `--refresh-interval` (default 60 seconds). Reads and agent writes share the usage cache;
       an applied account switch fetches fresh usage. The read budget is a burst of 20 requests per token,
-      refilling at 10 per second; switches, including dry runs, allow one per second. A 429 carries `Retry-After`.
+      refilling at 10 per second; switches, including dry runs, allow one per second. Valid tokens consume the
+      principal’s bucket for the route’s required scope even for 403 insufficient-scope refusals. An exhausted
+      bucket returns 429 with `Retry-After`.
     - A nonempty `since` cursor on agents and leases currently returns 410; refetch without `since`.
       An empty `?since=` is an invalid query and returns 400.
       Peer sync, lease claims and `/api/v1/events` are planned and return 501 after authentication and scope checks.
@@ -87,8 +95,8 @@ info:
     ```
 
     Omit `If-None-Match` on the first poll; replace `<etag>` with the prior ETag value on later polls.
-    FLEET receives 403 on every write, including a switch dry run, 410 for a nonempty agents/leases cursor,
-    and 501 for peers or events after authentication. Use port 8080 only after that Mac's configured cutover.
+    FLEET receives 403 on writes, including a switch dry run, while its rate budget remains; exhaustion returns 429.
+    It receives 410 for a nonempty agents/leases cursor and 501 for peers or events after authentication. Use port 8080 only after that Mac's configured cutover.
   license:
     name: Proprietary. All rights reserved.
     identifier: LicenseRef-AgentBar-Proprietary
@@ -475,7 +483,7 @@ paths:
                 from: codex-1
                 to: codex-2
                 env:
-                  CODEX_HOME: /Users/chief/Library/Application Support/Agent Bar/managed-codex-homes/6F0C2A1E-0000-4000-8000-000000000002
+                  CODEX_HOME: /Users/fixture-user/Library/Application Support/Agent Bar/managed-codex-homes/6F0C2A1E-0000-4000-8000-000000000002
                   unset: [OPENAI_API_KEY]
                 lease: { leaseId: lse_7Q2M4K, expiresAt: '2026-10-23T14:12:00Z' }
                 policy: { targetRemainingBinding: 40, floorPercent: 25, allowed: true }

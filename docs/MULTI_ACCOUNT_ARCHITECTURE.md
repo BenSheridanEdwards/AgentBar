@@ -155,9 +155,10 @@ From Ben:
    default; applied switches take a lock and are audited.
 6. **Agent registry with heartbeat and TTL**, per machine, replicated read-only to the peer Mac over Tailscale.
 7. **Leases with TTL** stop both Macs piling onto the same account.
-8. **Every HTTP data route needs a bearer token, including loopback and `/health`.** Tokens are scoped (`read`, `agents:write`,
-   `accounts:switch`, `peer`), come from env or a 0600 file (never argv), and the server binds the Tailscale IP only by
-   default. The optional `--web-ui` serves only its static HTML and icons without a token; it is off by default.
+8. **Every HTTP route needs a bearer token, including loopback, `/health` and static web UI assets.** Tokens are
+   scoped (`read`, `agents:write`, `accounts:switch`, `peer`), come from env or a 0600 file (never argv), and the
+   server binds the Tailscale IP only by default. The optional `--web-ui` is off by default; its static HTML and
+   icons require `read` scope too.
 
 ### Consequences
 
@@ -1096,7 +1097,7 @@ fromAgent: exec-auth-refactor
 fromProvider: codex
 toProvider: grok
 reason: all-codex-at-floor
-worktree: /Users/chief/Projects/<repo>/.worktrees/<task>
+worktree: /Users/fixture-user/Projects/<repo>/.worktrees/<task>
 branch: feat/xyz
 head: 1a2b3c4
 dirty: false
@@ -1198,7 +1199,7 @@ Client config example (Claude Code / Codex):
             "allowInUse": { "type": "boolean", "default": false } } }
 "output": { "schemaVersion": 1, "applied": true, "scope": "agent", "scopeSource": "default", "provider": "codex",
             "from": "codex-1", "to": "codex-2",
-            "env": { "CODEX_HOME": "/Users/chief/Library/Application Support/Agent Bar/managed-codex-homes/6F0C...",
+            "env": { "CODEX_HOME": "/Users/fixture-user/Library/Application Support/Agent Bar/managed-codex-homes/6F0C...",
                      "unset": ["OPENAI_API_KEY"] },
             "lease": { "leaseId": "lse_7Q2M4K", "expiresAt": "2026-10-23T14:12:00Z" },
             "policy": { "targetRemainingBinding": 40, "floorPercent": 25, "allowed": true },
@@ -1472,9 +1473,12 @@ legacy and v1 routes. Scopes are independent; the token CLI always includes `rea
 | `accounts:switch` (CLI alias `switch`) | Dry-run and applied switches; standalone lease claims authorize then return 501. | Agents allowed to switch (never FLEET) |
 | `peer` | `/api/v1/peer/state` authorizes then returns 501; token CLI refuses this scope until ws/sync. | Future peer pairing |
 
-- Every data route needs `Authorization: Bearer <token>`, **including loopback** and `/health`. Query-string
-  tokens are never accepted. Startup without a configured token is refused; the authorizer also fails closed.
-  `--web-ui` explicitly enables unauthenticated static `/` and `/icons/*`; without it those paths return 404.
+- Every route needs `Authorization: Bearer <token>`, **including loopback**, `/health` and static web UI assets.
+  Query-string tokens are never accepted. Startup without a configured token is refused; the authorizer also fails closed.
+  `--web-ui` is opt-in: `/` and `/icons/*` require a bearer token with `read` scope, and anonymous requests receive 401.
+  Without `--web-ui`, authorized requests to those paths return 404. A plain browser tab cannot open the dashboard.
+  Browser access from the app’s Preferences through a session mechanism, never a token in the URL, is planned
+  for a later release.
 - **Token sources:** `serve` automatically loads the token store and merges it with `AGENTBAR_SERVE_TOKEN` and
   `--token-file PATH`. Env/raw-file tokens grant only `read`; JSON files contain named SHA-256 digest records with
   scopes, `createdAt` and optional `expiresAt`. External token files must be regular, owned by the effective user,
@@ -1501,7 +1505,8 @@ legacy and v1 routes. Scopes are independent; the token CLI always includes `rea
 - Missing, malformed, invalid or expired tokens receive 401 with `WWW-Authenticate: Bearer`; invalid/expired
   tokens add `error="invalid_token"`. Missing scopes receive 403 with `error: "insufficient-scope"` and
   `requiredScope`. All these errors carry `schemaVersion: 1`.
-- Authenticated reads share a bucket per principal name: burst 20, refill 10 requests/second. Failed authentication
+- Authenticated requests, including 403 insufficient-scope refusals, use a bucket per principal name and the
+  route’s required scope. Reads allow burst 20, refill 10 requests/second. Failed authentication
   is limited per source IPv4: burst 10, refill one attempt every six seconds. An exhausted address is checked
   before authorization, even for a subsequent valid token. Limits return 429 with `Retry-After` in whole seconds
   and `{ "schemaVersion": 1, "error": "rate-limited" }`. Agent writes use burst 20/refill 10 per second;
@@ -1540,7 +1545,8 @@ never runs an agent runtime itself.
 - Base URL: `http://<mac's Tailscale IPv4>:8765/api/v1`. A MagicDNS name works when the server is started with
   `--allowed-host NAME`. The approved cutover changes `serve.port` to 8080 and FLEET's URL to match.
 - Read `/usage`, `/chain`, `/recommend`, `/agents`, `/accounts`, `/leases` and `/version` under that base URL.
-  Every write returns 403 for this token, including dry-run switches; use `GET /api/v1/recommend` to plan.
+  Writes return 403 for this token, including dry-run switches, or 429 when the rate budget is exhausted.
+  Use `GET /api/v1/recommend` to plan.
 - Poll no faster than `--refresh-interval` (default 60 s). Send the previous ETag in `If-None-Match` and retain
   the previous body on 304, but expect `/usage`'s `generatedAt` to change its ETag often. Read rate limits are
   burst 20/refill 10 per second; honor `Retry-After` on 429.
@@ -1686,7 +1692,7 @@ and commit references identify what `ws/hardening` and `ws/switching` implement.
 
 | # | Finding before hardening | Current fix and remaining work | Status / commit | Owner |
 | --- | --- | --- | --- | --- |
-| H1 | Loopback `/usage`, `/cost` and `/accounts` skipped auth; `/health` and browser assets were public. | Central scope gate before config/cache reads on all data routes, including `/health`, on every bind. Startup requires a token and the authorizer fails closed. `--web-ui` is off by default; when enabled, only static HTML/icons are public. | **Done for current routes**, `75d496471`; scope types/table `8833ac858`. Future handlers must use that table. | ws/hardening; ws/api for new routes |
+| H1 | Loopback `/usage`, `/cost` and `/accounts` skipped auth; `/health` and browser assets were public. | Central scope gate before config/cache reads on every route, including `/health`, on every bind. Startup requires a token and the authorizer fails closed. `--web-ui` is off by default; when enabled, static HTML/icons also require a `read` bearer token. | **Done for current routes**, `75d496471`; scope types/table `8833ac858`. Future handlers must use that table. | ws/hardening; ws/api for new routes |
 | H2 | iCloud include-secrets defaulted to true. | Both sync and include-secrets default to false. Explicitly stored true remains true; existing synced data is not removed. | **Done**, `a23b6e9bd` | ws/hardening |
 | H3 | Codex `chatgpt_base_url` could send the bearer to an arbitrary initial host. | Authorized usage, reset-credit, workspace-balance, spend-control and PAT URL builders accept only exact `chatgpt.com` or `chat.openai.com`, HTTPS, port absent/443, no userinfo/query/fragment. Invalid overrides fall back to the default and log once without logging the supplied value. No escape hatch. | **URL policy done**, `0e670071b`; provider UI warning deferred. | ws/hardening; ws/menubar for warning UI |
 | H4 | `--dashboard-token` exposed argv/history; app saved its token in `http-server.json`; no scoped records or token file. | Env/private token files only; argv tokens rejected. Named SHA-256 records support scopes and expiry. `tokens create\|list\|revoke` manages the 0600 digest file in a 0700 directory; serve reloads it per request. App helper token remains in its separate Keychain item; legacy JSON migrates only after a successful store write, preserving the original on failure. | **Done**, hardening plus ws/api token lifecycle/file store. | ws/hardening; ws/api |
@@ -1697,7 +1703,7 @@ and commit references identify what `ws/hardening` and `ws/switching` implement.
 | H9 | Wildcard/LAN binds were possible; HTTP had no TLS. | CLI defaults to Tailscale IPv4 auto-detection; explicit loopback is allowed. Explicit 100.64.0.0/10 addresses require a matching tunnel interface. Wildcard, LAN, other public addresses and IPv6 are refused. MagicDNS names need `--allowed-host`; `--allow-plain-http` is a deprecated no-op. Tailscale supplies link encryption; built-in TLS remains out of scope. | **Done**, `01ae8e744`; port 8765 was already set by ws/identity. | ws/hardening; ws/rollout for later port cutover |
 | H10 | POST bodies add attack surface. | Transport cap 64 KiB, checked from `Content-Length` before body read; implemented POST handlers cap switch/unregister at 16 KiB and register/heartbeat at 64 KiB. Length is required (411); transfer encoding is refused (400); reads retain 5-second idle/10-second total deadlines. `Expect: 100-continue` is supported. Strict JSON, JSON content type (415), and same-origin checks (403); no CORS grants. Scope checks precede handler decoding and side effects. | **Done**, ws/api; socket validation belongs to the orchestrator. | ws/api |
 | H11 | Security saw upstream codesign/spctl failures on the mini, including `/bin/ls` assessment trouble. | Verify Agent Bar signing and Gatekeeper acceptance on each Mac before launch. Developer ID decision remains separate. Never bypass quarantine or Gatekeeper. | **Deferred**; hardening does not establish installation clearance. | ws/rollout |
-| H12 | No token rate limiting, failed-auth throttling, CSP or frame protection. | Read/agent writes burst 20/refill 10 per second; switches burst 1/refill 1 per second, including dry runs. Failed-auth burst 10/refill one per six seconds per IPv4; exhausted IPs are checked before auth. 429 includes `Retry-After`. Every response has `no-store`, nosniff, frame denial, no-referrer, CSP and CORP `same-origin`; HTML also has COOP `same-origin` and permits only hashed scripts/styles, same-origin fetches/images and data images. | **Done**, hardening `588056bbc` plus ws/api headers and write limits. | ws/hardening; ws/api |
+| H12 | No token rate limiting, failed-auth throttling, CSP or frame protection. | Read/agent writes burst 20/refill 10 per second; switches burst 1/refill 1 per second, including dry runs. Valid tokens use the bucket for the route’s required scope even for 403 insufficient-scope refusals. Failed-auth burst 10/refill one per six seconds per IPv4; exhausted IPs are checked before auth. 429 includes `Retry-After`. Every response has `no-store`, nosniff, frame denial, no-referrer, CSP and CORP `same-origin`; HTML also has COOP `same-origin` and permits only hashed scripts/styles, same-origin fetches/images and data images. | **Done**, hardening `588056bbc` plus ws/api headers and write limits. | ws/hardening; ws/api |
 | H13 | Plugins, hooks, remote SSH and all-accounts broaden exposure; app has no App Sandbox. | Retain ws/identity defaults and Agent Bar remote-helper paths. Review enabling these features separately; App Sandbox is out of scope. | **Outside this PR**; ws/identity baseline unchanged. | ws/identity; ws/rollout review |
 
 **Implemented:** shared auth/scopes, data-route H1–H4, H6–H10 and H12, plus StepFun dump/sync fixes and the
@@ -2059,7 +2065,7 @@ No branch reads credentials it doesn't already read today. No branch launches th
 | Status | Implemented through the nine ws/api commits; no live account/server rollout implied. |
 | Scope | `/api/v1` accounts, usage, chain, recommend, agents, leases and version; authenticated `/health`; register/heartbeat/unregister and switch (both dry run and apply require `accounts:switch`); token create/list/revoke with live store reload; shared CLI/HTTP redaction, status mapping and usage cache; bounded POSTs; ETag/304; `serve.port` precedence. Unmapped accounts follow the CLI contract. |
 | Files | `Sources/AgentBarKit/API/`, `Auth/`, `DTO/AgentBarRedaction.swift`, service leases/cache/status seams; `Sources/AgentBarBridge/State/FileAPITokenStore.swift`; `Sources/CodexBarCLI/AgentBar/API/`, tokens CLI, `CLIServe*.swift`, `CLILocalHTTPServer.swift`; API/CLI/dashboard docs and OpenAPI. |
-| Tests | In-process behavioral router/CLI parity tests; scope matrix (FLEET `read` gets 403 on every write, including switch dry runs); ETag/304 and `since`/410; schema-driven contract/identity-leak tests; strict body/framing, private store/reload and port tests. Final filter: `OpenAPIConformanceTests\|APIRouteScopeTests\|AgentBarAPIContractTests\|ProductIdentityTests\|ProviderArchitectureGatekeeperTests\|ProcessEnvironmentStorageTests`, then `make check`; orchestrator owns socket tests and background full suite. |
+| Tests | In-process behavioral router/CLI parity tests; scope matrix (FLEET `read` gets 403 on writes, including switch dry runs, while its rate budget remains); ETag/304 and `since`/410; schema-driven contract/identity-leak tests; strict body/framing, private store/reload and port tests. Final filter: `OpenAPIConformanceTests\|APIRouteScopeTests\|AgentBarAPIContractTests\|ProductIdentityTests\|ProviderArchitectureGatekeeperTests\|ProcessEnvironmentStorageTests`, then `make check`; orchestrator owns socket tests and background full suite. |
 | Depends on | ws/switching, ws/agents, ws/hardening |
 | Done when | Implemented routes and authorized 501 deferrals match OpenAPI; build, focused tests and checks pass without real credentials, sockets or app launch. |
 | Deferrals | Peers, peer-state, SSE and peer tokens belong to ws/sync; standalone lease claim awaits a core claim operation. These routes authorize then return 501. Incremental cursors/revisions are not emitted; nonempty `since` returns 410. Token menu controls and deployment/cutover remain separate work. |
@@ -2169,7 +2175,7 @@ default: `"agent"`, its own `CODEX_HOME`.** Machine-wide remains supported. See 
 | Q11 | Propose the provider-neutral account projection upstream as an issue? | Keep Agent Bar private; at most an upstream issue for the projection idea if Ben wants it |
 | Q12 | `maxClaimsPerAccount` 2 across both Macs: right number? | 2 |
 | Q13 | Allow a custom `chatgpt_base_url` behind an explicit config flag? | No |
-| Q14 | Keep the browser dashboard with an in-memory token? | Decided: off by default; `--web-ui` explicitly enables static assets, with authenticated data fetches (D6). |
+| Q14 | Keep the browser dashboard with an in-memory token? | Decided: off by default; `--web-ui` enables static assets requiring a `read` bearer token, as do data fetches. Plain browser access awaits a session mechanism from Preferences in a later release; tokens never go in URLs. |
 | Q15 | Agent Bar's own update channel (own Sparkle feed and key) after cutover? Must not reuse upstream's `codexbar` cask name, which the cutover alias now occupies. | Later; manual installs until then |
 | Q16 | "No account may ever hit zero" vs OpenCode Go's "no floor": add a soft OpenCode Go floor (e.g. `floorPercent: 5`) that only stops *recommending* it, keeping it unrestricted? | No floor (Ben's rule); warn at 10%, stop recommending at 0 (P4) |
 | Q17 | If OpenCode allows only one API key per subscription, may the same key be entered by hand on both Macs, given "tokens are never copied between machines"? | Ask Ben; until then sign OpenCode Go in on one Mac only |

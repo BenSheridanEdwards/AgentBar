@@ -429,7 +429,9 @@ extension ServeSettings {
 
     public func encode(to encoder: any Encoder) throws {
         var object = self.reservedFields
-        object["port"] = .integer(self.port)
+        if let port = self.configuredPort {
+            object["port"] = .integer(port)
+        }
         try ConfigJSON.object(object).encode(to: encoder)
     }
 }

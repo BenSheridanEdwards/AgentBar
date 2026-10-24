@@ -184,6 +184,31 @@ struct CLIServeRawHTTPTests {
     }
 
     @Test
+    func `enabled web UI rejects anonymous and query token requests with JSON on the wire`() async throws {
+        try await Self.withServeRuntime(token: Self.serveToken, webUI: true, body: { port in
+            for path in ["/", "/icons/ProviderIcon-claude.svg"] {
+                for query in ["", "?token=\(Self.serveToken)", "?access_token=\(Self.serveToken)"] {
+                    let response = try await Self.rawExchange(
+                        port: port,
+                        request: "GET \(path)\(query) HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+
+                    #expect(response.statusLine == "HTTP/1.1 401 Unauthorized")
+                    #expect(response.headerValue("WWW-Authenticate") == "Bearer")
+                    #expect(response.headerValue("Content-Type") == "application/json; charset=utf-8")
+                    try Self.expectTransportError(response, code: "unauthorized")
+                    let object = try #require(
+                        JSONSerialization.jsonObject(with: Data(response.body.utf8)) as? [String: Any])
+                    #expect(Set(object.keys) == ["schemaVersion", "error"])
+                    Self.expectSecurityHeaders(response)
+                    #expect(!response.body.lowercased().contains("<html"))
+                    #expect(!response.body.lowercased().contains("<svg"))
+                    #expect(!response.body.contains(Self.serveToken))
+                }
+            }
+        })
+    }
+
+    @Test
     func `enabled web UI returns authorized static HTML with no-store`() async throws {
         try await Self.withServeRuntime(token: Self.serveToken, webUI: true, body: { port in
             let response = try await Self.rawExchange(
@@ -194,6 +219,7 @@ struct CLIServeRawHTTPTests {
             #expect(response.statusLine == "HTTP/1.1 200 OK")
             #expect(response.headerValue("Content-Type") == "text/html; charset=utf-8")
             Self.expectSecurityHeaders(response, contentSecurityPolicy: CLIServeWebUI.contentSecurityPolicy)
+            #expect(response.headerValues("Cross-Origin-Opener-Policy") == ["same-origin"])
             #expect(response.body.contains("CodexBar Dashboard"))
             #expect(response.body.contains("/dashboard/v1/snapshot"))
 
@@ -211,12 +237,14 @@ struct CLIServeRawHTTPTests {
     func `web UI and icons are disabled by default`() async throws {
         try await Self.withServeRuntime(token: Self.serveToken, body: { port in
             for path in ["/", "/icons/ProviderIcon-claude.svg"] {
-                let response = try await Self.rawExchange(
-                    port: port,
-                    request: "GET \(path) HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+                for authorization in ["", "Authorization: Bearer \(Self.serveToken)\r\n"] {
+                    let response = try await Self.rawExchange(
+                        port: port,
+                        request: "GET \(path) HTTP/1.1\r\nHost: 127.0.0.1\r\n\(authorization)\r\n")
 
-                #expect(response.statusLine == "HTTP/1.1 404 Not Found")
-                Self.expectSecurityHeaders(response)
+                    #expect(response.statusLine == "HTTP/1.1 404 Not Found")
+                    Self.expectSecurityHeaders(response)
+                }
             }
         })
     }

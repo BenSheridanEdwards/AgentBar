@@ -25,16 +25,25 @@ struct AccountPolicyDecodingTests {
         let encoded = try AgentBarJSON.encoder().encode(loaded.config)
         let object = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
         let serve = try #require(object["serve"] as? [String: Any])
-        #expect(serve["port"] as? Int == 8765)
+        #expect(serve["port"] == nil)
+        #expect(loaded.config.serve.port == 8765)
+        #expect(try AgentBarConfigLoader.decode(encoded).config.serve.port == 8765)
     }
 
-    @Test
-    func `absent serve settings encode the default port`() throws {
-        let loaded = try self.load(#"{"machine":{"id":"mini"}}"#)
+    @Test(arguments: ["", #", "serve":{}"#, #", "serve":{"bind":"tailscale","webUI":false}"#])
+    func `absent serve ports stay absent across config rewrites`(serveJSON: String) throws {
+        let loaded = try self.load(#"{"machine":{"id":"mini"}\#(serveJSON)}"#)
         let encoded = try AgentBarJSON.encoder().encode(loaded.config)
         let object = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
         let serve = try #require(object["serve"] as? [String: Any])
-        #expect(serve["port"] as? Int == 8765)
+        #expect(serve["port"] == nil)
+        if serveJSON.contains("bind") {
+            #expect(serve["bind"] as? String == "tailscale")
+            #expect(serve["webUI"] as? Bool == false)
+        }
+        let decoded = try AgentBarConfigLoader.decode(encoded)
+        #expect(decoded.config.serve.port == 8765)
+        #expect(try AgentBarJSON.encoder().encode(decoded.config) == encoded)
         #expect(loaded.issues.isEmpty)
     }
 

@@ -46,18 +46,18 @@ public struct APIGate: Sendable {
         case let .failure(failure):
             return self.unauthorized(failure, remoteKey: request.remoteKey)
         case let .success(principal):
+            guard let limiter = self.limiters.authenticated[scope] else {
+                return .rejected(.error(status: 500, code: "internal-error"))
+            }
+            if case let .limited(seconds) = limiter.take(key: principal.name) {
+                return self.rateLimited(seconds: seconds)
+            }
             guard case .allowed = authorizer.authorize(principal, requiring: scope) else {
                 return .rejected(.error(
                     status: 403,
                     code: "insufficient-scope",
                     requiredScope: scope.rawValue,
                     headers: [("Cache-Control", "no-store")]))
-            }
-            guard let limiter = self.limiters.authenticated[scope] else {
-                return .rejected(.error(status: 500, code: "internal-error"))
-            }
-            if case let .limited(seconds) = limiter.take(key: principal.name) {
-                return self.rateLimited(seconds: seconds)
             }
             return .allowed(principal)
         }

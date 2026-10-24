@@ -64,7 +64,11 @@ struct CLIServeRateLimitTests {
                 #expect(await fixture.request().status == .ok)
                 #expect(await fixture.request(token: "no-read").status == .forbidden)
             }
-            #expect(await fixture.request(token: "no-read").status == .forbidden)
+            let limited = await fixture.request(token: "no-read")
+            #expect(limited.status == .tooManyRequests)
+            #expect(ServeSecurityFixture.header("Retry-After", in: limited) == "1")
+            let error = try JSONDecoder().decode(ErrorDTO.self, from: limited.body)
+            #expect(error == ErrorDTO(error: "rate-limited"))
             #expect(await fixture.request(token: "second").status == .ok)
             #expect(await fixture.request(token: "wrong").status == .unauthorized)
         }

@@ -388,8 +388,11 @@ extension CodexBarCLI {
           The file must be a regular file you own, with mode 0600 or stricter, not a symlink,
           and at most 64 KiB. Environment and file records are merged when both are supplied.
           The built-in web UI and icons are disabled by default. Pass --web-ui to serve
-          static HTML at / and assets at /icons/* without auth. The page sends a
-          browser-entered token when fetching snapshot data.
+          static HTML at / and assets at /icons/*. Like every route, these assets
+          require a bearer token with read scope; anonymous requests get 401.
+          A plain browser tab cannot open the dashboard. Browser access from the app's
+          Preferences through a session mechanism, never a token in the URL, is planned
+          for a later release.
           The default --host tailscale detects exactly one local Tailscale IPv4 address
           in 100.64.0.0/10 on a utun interface (macOS) or tailscale interface (Linux).
           An explicit Tailscale IPv4 must also belong to such an interface. For local-only

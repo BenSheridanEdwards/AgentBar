@@ -139,7 +139,9 @@ struct AgentBarAPIRedactionLeakTests {
             response = await handler.handle(request)
             #expect(try APILeakMarkers.leaks(in: response).isEmpty)
         }
-        #expect(response.status == (credential.authenticated && !credential.scopes.contains(.read) ? 403 : 429))
+        #expect(response.status == 429)
+        #expect(response.headers.contains { $0.0 == "Retry-After" })
+        #expect(try AgentBarJSON.decoder().decode(ErrorDTO.self, from: response.body).error == "rate-limited")
     }
 }
 

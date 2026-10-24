@@ -12,6 +12,18 @@ struct CLIServeScopeGateTests {
     private static let invalidToken = String(repeating: "w", count: 32)
     private static let now = Date(timeIntervalSince1970: 1000)
 
+    @Test
+    func `serve help explains authenticated web assets and planned browser access`() {
+        let help = CodexBarCLI.serveHelp(version: "0.0.0-test")
+        #expect(help.contains("require a bearer token with read scope"))
+        #expect(help.contains("anonymous requests get 401"))
+        #expect(help.contains("plain browser tab"))
+        #expect(help.contains("Preferences"))
+        #expect(help.contains("never a token in the URL"))
+        #expect(!help.contains("without auth"))
+        #expect(!help.contains("browser-entered token"))
+    }
+
     @Test(arguments: CLIServeScopeGateTests.dataPaths)
     func `every data route rejects missing malformed and invalid tokens before reading config`(
         path: String) async throws
@@ -120,20 +132,26 @@ struct CLIServeScopeGateTests {
     @Test(arguments: ["/", "/icons/ProviderIcon-claude.svg"])
     func `static web routes are disabled by default and require read when enabled`(path: String) async throws {
         try await Self.withRuntime(rawConfigJSON: "{not json") { runtime, fileManager in
-            let response = await Self.request(path, runtime: runtime)
-            #expect(response.status == .notFound)
-            #expect(Self.header("WWW-Authenticate", in: response) == nil)
-            #expect(fileManager.configChecks == 0)
+            for authorization in [nil, "Bearer \(Self.token)"] {
+                let response = await Self.request(path, authorization: authorization, runtime: runtime)
+                #expect(response.status == .notFound)
+                #expect(Self.header("WWW-Authenticate", in: response) == nil)
+                #expect(fileManager.configChecks == 0)
+            }
         }
         try await Self.withRuntime(webUIEnabled: true, rawConfigJSON: "{not json") { runtime, fileManager in
             let anonymous = await Self.request(path, runtime: runtime)
-            #expect(anonymous.status == .unauthorized)
-            #expect(Self.header("WWW-Authenticate", in: anonymous) == "Bearer")
+            try Self.expectUnauthorizedStaticResponse(anonymous)
             let response = await Self.request(path, authorization: "Bearer \(Self.token)", runtime: runtime)
             #expect(response.status == .ok)
             #expect(response.contentType == (path == "/" ? "text/html; charset=utf-8" : "image/svg+xml"))
             #expect(!response.body.isEmpty)
             #expect(Self.header("WWW-Authenticate", in: response) == nil)
+            #expect(Self.header("Cache-Control", in: response) == "no-store")
+            if path == "/" {
+                #expect(Self.header("Content-Security-Policy", in: response) == CLIServeWebUI.contentSecurityPolicy)
+                #expect(Self.header("Cross-Origin-Opener-Policy", in: response) == "same-origin")
+            }
             #expect(fileManager.configChecks == 0)
         }
         try await Self.withRuntime(
@@ -144,6 +162,22 @@ struct CLIServeScopeGateTests {
             let error = try JSONDecoder().decode(ErrorDTO.self, from: response.body)
             #expect(error == ErrorDTO(error: "insufficient-scope", requiredScope: "read"))
             #expect(fileManager.configChecks == 0)
+        }
+    }
+
+    @Test(arguments: ["/", "/icons/ProviderIcon-claude.svg"])
+    func `valid tokens in URL queries never authorize enabled web routes`(path: String) async throws {
+        try await Self.withRuntime(webUIEnabled: true, rawConfigJSON: "{not json") { runtime, fileManager in
+            for name in ["token", "access_token"] {
+                let raw = "GET \(path)?\(name)=\(Self.token) HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n"
+                let request = try CLILocalHTTPRequest.parse(Data(raw.utf8)).get()
+                let response = await CodexBarCLI.handleServeRequest(request, runtime: runtime)
+
+                try Self.expectUnauthorizedStaticResponse(response)
+                let body = try #require(String(bytes: response.body, encoding: .utf8))
+                #expect(!body.contains(Self.token))
+                #expect(fileManager.configChecks == 0)
+            }
         }
     }
 
@@ -166,6 +200,20 @@ struct CLIServeScopeGateTests {
                 #expect(fileManager.configChecks == 0)
             }
         }
+    }
+
+    private static func expectUnauthorizedStaticResponse(_ response: CLILocalHTTPResponse) throws {
+        #expect(response.status == .unauthorized)
+        #expect(response.contentType == "application/json; charset=utf-8")
+        #expect(self.header("WWW-Authenticate", in: response) == "Bearer")
+        #expect(self.header("Cache-Control", in: response) == "no-store")
+        let error = try JSONDecoder().decode(ErrorDTO.self, from: response.body)
+        #expect(error == ErrorDTO(error: "unauthorized"))
+        let object = try #require(JSONSerialization.jsonObject(with: response.body) as? [String: Any])
+        #expect(Set(object.keys) == ["schemaVersion", "error"])
+        let body = try #require(String(bytes: response.body, encoding: .utf8)).lowercased()
+        #expect(!body.contains("<html"))
+        #expect(!body.contains("<svg"))
     }
 
     private static func authorizer(scopes: Set<APIScope>, expiresAt: Date? = nil) -> APIAuthorizer {

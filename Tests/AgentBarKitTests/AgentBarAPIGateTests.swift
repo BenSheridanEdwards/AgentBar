@@ -91,16 +91,61 @@ struct AgentBarAPIGateTests {
     }
 
     @Test
-    func `scope refusals precede the principal budget`() async throws {
+    func `scope refusals exhaust the required scope budget without spending the read budget`() async throws {
         let handler = Self.handler()
-        for _ in 0..<25 {
-            let refused = await handler.handle(APIRequest(
-                method: "GET", path: "/api/v1/peer/state", authorization: "Bearer " + Self.token("read")))
+        let request = APIRequest(
+            method: "GET", path: "/api/v1/peer/state", authorization: "Bearer " + Self.token("read"))
+        for _ in 0..<20 {
+            let refused = await handler.handle(request)
             #expect(refused.status == 403)
             #expect(try AgentBarJSON.decoder().decode(ErrorDTO.self, from: refused.body).requiredScope == "peer")
         }
+        let limited = await handler.handle(request)
+        #expect(limited.status == 429)
+        #expect(limited.headers.first { $0.0 == "Retry-After" }?.1 == "1")
+        #expect(try AgentBarJSON.decoder().decode(ErrorDTO.self, from: limited.body).error == "rate-limited")
         #expect(await handler.handle(APIRequest(
             method: "GET", path: "/health", authorization: "Bearer " + Self.token("read"))).status == 200)
+    }
+
+    @Test(arguments: [APIScope.agentsWrite, .accountsSwitch])
+    func `read tokens exhaust write route budgets on scope refusals and refill`(scope: APIScope) async throws {
+        let clock = ManualClock()
+        let handler = Self.handler(clock: clock)
+        let switches = scope == .accountsSwitch
+        let path = switches ? "/api/v1/accounts/switch" : "/api/v1/agents/register"
+        let body = switches
+            ? Data(#"{"agentId":"fixture-agent","target":"recommended","apply":true}"#.utf8)
+            : try AgentBarJSON.encoder().encode(ServiceFixture.request())
+        let request = APIRequest(
+            method: "POST",
+            path: path,
+            authorization: "Bearer " + Self.token("read"),
+            contentType: "application/json",
+            body: body)
+        for _ in 0..<(switches ? 1 : 20) {
+            let refused = await handler.handle(request)
+            #expect(refused.status == 403)
+            #expect(try AgentBarJSON.decoder().decode(ErrorDTO.self, from: refused.body) == ErrorDTO(
+                error: "insufficient-scope", requiredScope: scope.rawValue))
+        }
+        let limited = await handler.handle(request)
+        #expect(limited.status == 429)
+        #expect(limited.headers.first { $0.0 == "Retry-After" }?.1 == "1")
+        #expect(try AgentBarJSON.decoder().decode(ErrorDTO.self, from: limited.body) == ErrorDTO(error: "rate-limited"))
+        let siblingPath = switches ? "/api/v1/leases" : "/api/v1/agents/heartbeat"
+        #expect(await handler.handle(APIRequest(
+            method: "POST", path: siblingPath, authorization: "Bearer " + Self.token("read"))).status == 429)
+        let agents = await handler.handle(APIRequest(
+            path: "/api/v1/agents", authorization: "Bearer " + Self.token("read")))
+        #expect(agents.status == 200)
+        #expect(try AgentBarJSON.decoder().decode(AgentsDocument.self, from: agents.body).agents.isEmpty)
+        let otherPrincipal = await handler.handle(APIRequest(
+            method: "POST", path: path, authorization: "Bearer " + Self.token("register")))
+        #expect(otherPrincipal.status == (switches ? 403 : 415))
+        clock.advance(by: switches ? 1 : 0.1)
+        #expect(await handler.handle(request).status == 403)
+        #expect(await handler.handle(request).status == 429)
     }
 
     @Test

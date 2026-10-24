@@ -31,6 +31,11 @@ extension AgentBarAPIWriteRouteTests {
             let error = try AgentBarJSON.decoder().decode(ErrorDTO.self, from: response.body)
             #expect(error.error == "insufficient-scope")
             #expect(error.requiredScope == "accounts:switch")
+            let limited = try await handler.handle(fixture.request(apply: apply))
+            #expect(limited.status == 429)
+            #expect(limited.headers.contains { $0 == "Retry-After" && $1 == "1" })
+            #expect(try AgentBarJSON.decoder().decode(ErrorDTO.self, from: limited.body).error == "rate-limited")
+            fixture.clock.advance(by: 1)
         }
         var malformed = try fixture.request()
         malformed.body = Data("invalid json".utf8)

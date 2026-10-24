@@ -67,21 +67,23 @@ struct CLIServeAPIWriteRouteTests {
         #expect(!FileManager.default.fileExists(atPath: world.paths.audit.path))
     }
 
-    @Test
-    func `register scope cannot dry run or apply an account switch`() async throws {
+    @Test(arguments: [false, true])
+    func `register scope cannot dry run or apply an account switch`(apply: Bool) async throws {
         let world = try ServeAPIWriteWorld()
         defer { world.remove() }
         _ = try await world.cliRuntime().service.register(world.registrationRequest())
         let before = try Data(contentsOf: world.paths.agentRegistry)
         let runtime = world.runtime(scopes: [.read, .agentsWrite])
-        for apply in [false, true] {
-            let body = try AgentBarJSON.encoder().encode(SwitchRequest(
-                agentId: "worker", target: "grok-2", apply: apply))
-            let response = await world.post("accounts/switch", body: body, runtime: runtime)
-            #expect(response.status == .forbidden)
-            let error = try AgentBarJSON.decoder().decode(ErrorDTO.self, from: response.body)
-            #expect(error.requiredScope == "accounts:switch")
-        }
+        let body = try AgentBarJSON.encoder().encode(SwitchRequest(
+            agentId: "worker", target: "grok-2", apply: apply))
+        let response = await world.post("accounts/switch", body: body, runtime: runtime)
+        #expect(response.status == .forbidden)
+        let error = try AgentBarJSON.decoder().decode(ErrorDTO.self, from: response.body)
+        #expect(error.requiredScope == "accounts:switch")
+        let limited = await world.post("accounts/switch", body: body, runtime: runtime)
+        #expect(limited.status == .tooManyRequests)
+        #expect(Self.header("Retry-After", limited) == "1")
+        #expect(try AgentBarJSON.decoder().decode(ErrorDTO.self, from: limited.body).error == "rate-limited")
         #expect(try Data(contentsOf: world.paths.agentRegistry) == before)
         #expect(!FileManager.default.fileExists(atPath: world.paths.leases.path))
         #expect(!FileManager.default.fileExists(atPath: world.paths.audit.path))

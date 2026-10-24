@@ -28,8 +28,8 @@ The dashboard and legacy reads require a bearer token with the `read` scope, inc
 `/accounts`, `/accounts/<id>`, `/usage`, `/cost`, and `/dashboard/v1/snapshot`. The same server also exposes the
 [Agent Bar v1 API](openapi/agentbar-v1.yaml) for FLEET and agents, with scoped writes as described below.
 Startup is refused when no token is configured, and the authorizer also fails closed. Tokens are accepted only
-in the `Authorization` header; a query parameter named `token` is never accepted. Authorization runs before
-config reads, provider work, or response-cache access.
+in the `Authorization` header; query parameters such as `token` and `access_token` are never accepted.
+Authorization runs before config reads, provider work, or response-cache access.
 
 Every response, including static assets and errors, carries `Cache-Control: no-store` and the security headers
 [described below](#browser-security-headers). The HTTP server defaults to the machine's Tailscale IPv4 on port 8765;
@@ -52,8 +52,8 @@ secret store. This defaults to `read` only. The API uses the same AgentBarKit se
 | `GET /api/v1/peer/state` | `peer` | Deferred: `501` after authorization; an ordinary read token gets `403`. |
 | `POST /api/v1/leases` | `accounts:switch` | Deferred lease claim: `501` after authorization. |
 
-Read-only clients plan with `GET /api/v1/recommend`; FLEET's token receives `403` on every write, including a
-switch dry run, and cannot register or switch accounts. Recommend does not heartbeat for a read-only principal;
+Read-only clients plan with `GET /api/v1/recommend`; FLEET's token receives `403` on writes, including a
+switch dry run, or `429` when the rate budget is exhausted. It cannot register or switch accounts. Recommend does not heartbeat for a read-only principal;
 an `agents:write` principal may heartbeat. Reads may still refresh provider credentials/caches, persist floor
 latches, and evaluate post-check audit state; they do not authorize account switching or agent registration.
 
@@ -86,10 +86,13 @@ not disable v1 redaction.
 
 ## Built-in web UI
 
-The web UI is **off by default**: `/` and `/icons/*` return `404`. Pass `--web-ui` to serve the static HTML and
-embedded provider icons without authentication. These assets contain no account data. The page asks for a token
-when the snapshot route returns `401` and sends it in the `Authorization` header for each data request, never in a URL.
+The web UI is **off by default**: authorized requests to `/` and `/icons/*` return `404`. Pass `--web-ui` to
+enable these static assets. Like every route, they require a bearer token with `read` scope; an anonymous
+request receives `401` with a JSON error rather than HTML or an icon. A plain browser tab cannot open the dashboard.
+Browser access from the app’s Preferences, using a session mechanism and never a token in the URL, is planned
+for a later release.
 
+When loaded by an authenticated client, the page sends its data-request token in the `Authorization` header.
 The token and snapshots live only in page memory. Reloading requires entering the token again and starts with no
 saved account data. At load the page removes the legacy localStorage keys `codexbar.dashboardToken` and
 `codexbar.lastSnapshot` from the current origin. It then fetches the config-only shell and streams concurrent
@@ -193,7 +196,7 @@ Alternative startup sources are supported:
 export AGENTBAR_SERVE_TOKEN="$(openssl rand -hex 32)"
 agentbar serve --identity redacted
 
-# Local-only server with the optional dashboard
+# Local-only server with optional static dashboard assets (read bearer required)
 agentbar serve --host 127.0.0.1 --web-ui --identity redacted
 ```
 
@@ -321,14 +324,15 @@ Content-Type: application/json; charset=utf-8
 ```
 
 A wrong or expired token also returns `401`, with `WWW-Authenticate: Bearer error="invalid_token"`. A valid token
-without the route's scope returns `403` with `{"schemaVersion":1,"error":"insufficient-scope","requiredScope":"read"}`
-for reads, or `requiredScope: "agents:write"`, `"accounts:switch"`, or `"peer"` for the corresponding route.
+without the route's scope returns `403` while its rate budget remains, with
+`{"schemaVersion":1,"error":"insufficient-scope","requiredScope":"read"}` for reads, or
+`requiredScope: "agents:write"`, `"accounts:switch"`, or `"peer"` for the corresponding route.
 These responses also carry the browser security headers above.
 
-Authenticated requests share a budget per token name and required scope: reads, agent writes and peer operations
-allow a burst of 20, refilling at 10 requests per second. Switch-scoped requests, including dry runs, allow a burst
-of 1, refilling at 1 request per second. Failed authentication has a separate budget per source IPv4: a burst of
-10, refilling one attempt every six seconds. An exhausted source-address budget is checked before token
+Authenticated requests, including `403 insufficient-scope` refusals, share a budget per token name and the
+route’s required scope: reads, agent writes and peer operations allow a burst of 20, refilling at 10 requests
+per second. Switch-scoped requests, including dry runs, allow a burst of 1, refilling at 1 request per second.
+Failed authentication has a separate budget per source IPv4: a burst of 10, refilling one attempt every six seconds. An exhausted source-address budget is checked before token
 authorization, so even a valid token from that address
 must wait. The address comes from the socket, not forwarded headers.
 

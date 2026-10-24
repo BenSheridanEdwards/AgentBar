@@ -29,6 +29,20 @@ struct CLIServePortConfigTests {
         #expect(warnings.isEmpty)
     }
 
+    @Test(arguments: ["{}", #"{"serve":{}}"#, #"{"serve":{"bind":"tailscale","webUI":false}}"#])
+    func `rewriting a config without a port keeps the default startup source`(json: String) throws {
+        let decoded = try AgentBarConfigLoader.decode(Data(json.utf8))
+        let encoded = try AgentBarJSON.encoder().encode(decoded.config)
+        var warnings: [String] = []
+        let result = try CodexBarCLI.resolveServePort(
+            from: self.values([]),
+            loadConfig: { try AgentBarConfigLoader.decode(encoded) },
+            warning: { warnings.append($0) })
+        #expect(result.port == 8765)
+        #expect(result.source == .default)
+        #expect(warnings.isEmpty)
+    }
+
     @Test
     func `unreadable config warns and uses the default without exposing its error`() throws {
         var warnings: [String] = []
