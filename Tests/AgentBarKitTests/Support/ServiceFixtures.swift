@@ -104,10 +104,10 @@ struct ServiceFixture: Sendable {
             name: "Auth refactor",
             origin: "Test runner",
             role: role,
-            executor: ModelSlot(model: "fixture-model", provider: provider),
+            executor: ModelSlotRequest(model: "fixture-model", provider: provider),
             id: self.id.rawValue,
             currentTask: "Refactor authentication",
-            planner: ModelSlot(model: "fixture-planner", provider: .claude),
+            planner: ModelSlotRequest(model: "fixture-planner", provider: .claude),
             current: current.map { CurrentAccountRequest(provider: provider, accountKey: $0) },
             pid: 12345)
     }

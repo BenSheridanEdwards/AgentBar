@@ -916,14 +916,16 @@ components:
       properties:
         model: { type: string, minLength: 1, maxLength: 64 }
         provider: { $ref: '#/components/schemas/Provider' }
+        accountKey: { oneOf: [{ $ref: '#/components/schemas/AccountKey' }, { type: 'null' }] }
     Avatar:
       type: [string, 'null']
       maxLength: 43800
-      description: https URL (max 2048 chars, no userinfo) or data:image/(png|jpeg|webp);base64 URI, max 32 KiB decoded. SVG is rejected. Checked by magic bytes and re-encoded to a 64x64 PNG.
+      description: One emoji grapheme (max 16 scalars), https URL (max 2048 chars, no userinfo), or data:image/(png|jpeg|webp);base64 URI (max 32 KiB decoded). Raw input is limited to 43800 UTF-8 bytes. Inline image magic bytes must match the declared type. The registry never fetches, decodes, re-encodes, or reads avatar files.
       anyOf:
         - { type: 'null' }
         - { type: string, pattern: '^https://[^\s@/]+(/[^\s]*)?$', maxLength: 2048 }
         - { type: string, pattern: '^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$' }
+        - { type: string, minLength: 1, maxLength: 16, description: One emoji grapheme }
     CurrentAccount:
       type: [object, 'null']
       additionalProperties: false
@@ -931,7 +933,7 @@ components:
       properties:
         provider: { $ref: '#/components/schemas/Provider' }
         accountKey: { oneOf: [{ $ref: '#/components/schemas/AccountKey' }, { type: 'null' }] }
-        accountId: { type: [string, 'null'], description: Machine-local; omitted in peer replicas }
+        accountId: { type: [string, 'null'], minLength: 1, maxLength: 128, pattern: '^[!-~]+$', description: Printable ASCII without whitespace; machine-local and omitted in peer replicas }
     Agent:
       type: object
       additionalProperties: false
@@ -986,11 +988,11 @@ components:
         name: { type: string, minLength: 1, maxLength: 64 }
         origin: { type: string, minLength: 1, maxLength: 32 }
         role: { $ref: '#/components/schemas/Role' }
-        currentTask: { type: [string, 'null'], maxLength: 140 }
+        currentTask: { type: [string, 'null'], maxLength: 4096, description: 'At most 4096 raw UTF-8 bytes; sanitised and truncated to 140 with …' }
         planner: { $ref: '#/components/schemas/ModelSlot' }
         executor: { $ref: '#/components/schemas/ModelSlot' }
         current: { $ref: '#/components/schemas/CurrentAccount' }
-        pid: { type: integer, description: Local only; never replicated }
+        pid: { type: integer, minimum: 2, maximum: 2147483647, description: Local only; never replicated }
         handoffFrom: { type: string }
     HeartbeatRequest:
       type: object
@@ -998,7 +1000,7 @@ components:
       required: [agentId]
       properties:
         agentId: { type: string }
-        currentTask: { type: [string, 'null'], maxLength: 140 }
+        currentTask: { type: [string, 'null'], maxLength: 4096, description: 'At most 4096 raw UTF-8 bytes; sanitised and truncated to 140 with …' }
         current: { $ref: '#/components/schemas/CurrentAccount' }
         planner: { $ref: '#/components/schemas/ModelSlot' }
         executor: { $ref: '#/components/schemas/ModelSlot' }

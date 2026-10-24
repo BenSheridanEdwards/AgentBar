@@ -4,6 +4,127 @@ import Testing
 
 struct AgentRegistrationValidatorTests {
     @Test(arguments: [
+        "name", "origin", "planner.model", "executor.model", "id", "handoffFrom",
+        "planner.accountKey", "executor.accountKey", "current.accountKey", "current.accountId",
+    ])
+    func `raw short fields are byte bounded before sanitizing`(_ field: String) {
+        for raw in [String(repeating: "\u{0000}", count: 1025), String(repeating: "é", count: 513)] {
+            var request = Self.request()
+            Self.setRaw(raw, field: field, request: &request)
+            #expect(throws: RegistrationIssue.invalid(field: field, code: "too-long")) {
+                try AgentRegistrationValidator.validate(request)
+            }
+            var heartbeat = HeartbeatRequest(agentId: "exec-1")
+            switch field {
+            case "id": heartbeat.agentId = raw
+            case "planner.model", "planner.accountKey": heartbeat.planner = .some(request.planner)
+            case "executor.model", "executor.accountKey": heartbeat.executor = .some(request.executor)
+            case "current.accountKey", "current.accountId": heartbeat.current = .some(request.current)
+            default: continue
+            }
+            #expect(throws: RegistrationIssue.invalid(field: field == "id" ? "agentId" : field, code: "too-long")) {
+                try AgentRegistrationValidator.validate(heartbeat)
+            }
+        }
+    }
+
+    @Test(arguments: ["name", "origin", "planner.model", "executor.model", "id", "handoffFrom", "current.accountKey"])
+    func `raw short field cap is inclusive`(_ field: String) throws {
+        var request = Self.request()
+        Self.setRaw("a" + String(repeating: "\u{0000}", count: 1023), field: field, request: &request)
+        _ = try AgentRegistrationValidator.validate(request)
+    }
+
+    @Test(arguments: [String(repeating: "\u{0000}", count: 4097), String(repeating: "é", count: 2049)])
+    func `raw tasks are byte bounded before normalization or truncation`(_ raw: String) {
+        var request = Self.request()
+        request.currentTask = raw
+        #expect(throws: RegistrationIssue.invalid(field: "currentTask", code: "too-long")) {
+            try AgentRegistrationValidator.validate(request)
+        }
+        #expect(throws: RegistrationIssue.invalid(field: "currentTask", code: "too-long")) {
+            try AgentRegistrationValidator.validate(HeartbeatRequest(agentId: "exec-1", currentTask: .some(raw)))
+        }
+    }
+
+    @Test(arguments: [String(repeating: "x", count: 4096), String(repeating: "é", count: 2048)])
+    func `tasks at the raw byte cap truncate to one hundred forty scalars`(_ raw: String) throws {
+        var request = Self.request()
+        request.currentTask = raw
+        let expected = String(String.UnicodeScalarView(raw.unicodeScalars.prefix(139))) + "…"
+        #expect(try AgentRegistrationValidator.validate(request).currentTask == expected)
+        let heartbeat = try AgentRegistrationValidator.validate(HeartbeatRequest(
+            agentId: "exec-1", currentTask: .some(raw)))
+        #expect(heartbeat.currentTask == .some(expected))
+    }
+
+    @Test
+    func `registration checks raw avatar bytes before stripping controls`() {
+        var request = Self.request()
+        request.avatar = String(repeating: "\u{0000}", count: 43801)
+        #expect(throws: RegistrationIssue.invalid(field: "avatar", code: "avatar-too-long")) {
+            try AgentRegistrationValidator.validate(request)
+        }
+    }
+
+    @Test(arguments: [
+        (String(repeating: "a", count: 128), nil),
+        (String(repeating: "a", count: 129), "too-long"),
+        ("", "pattern"), ("a b", "pattern"), ("a\tb", "pattern"), ("aéb", "pattern"),
+        ("a\u{001B}b", "pattern"), (" account ", "pattern"), ("a\u{202E}b", "pattern"),
+    ] as [(String, String?)])
+    func `account identifiers require bounded printable ASCII without whitespace`(
+        _ raw: String,
+        _ code: String?) throws
+    {
+        var request = Self.request()
+        request.current = CurrentAccountRequest(provider: .codex, accountId: raw)
+        let heartbeat = HeartbeatRequest(agentId: "exec-1", current: .some(request.current))
+        if let code {
+            #expect(throws: RegistrationIssue.invalid(field: "current.accountId", code: code)) {
+                try AgentRegistrationValidator.validate(request)
+            }
+            #expect(throws: RegistrationIssue.invalid(field: "current.accountId", code: code)) {
+                try AgentRegistrationValidator.validate(heartbeat)
+            }
+        } else {
+            #expect(try AgentRegistrationValidator.validate(request).current?.accountId == raw)
+            #expect(try AgentRegistrationValidator.validate(heartbeat).current == .some(CurrentAccount(
+                provider: .codex, accountId: raw)))
+        }
+    }
+
+    @Test(arguments: [Int32.min, -1, 0, 1, 2, Int32.max])
+    func `process identifiers exclude reserved and negative values`(_ pid: Int32) throws {
+        var request = Self.request()
+        request.pid = pid
+        if pid < 2 {
+            #expect(throws: RegistrationIssue.invalid(field: "pid", code: "range")) {
+                try AgentRegistrationValidator.validate(request)
+            }
+        } else {
+            #expect(try AgentRegistrationValidator.validate(request).pid == pid)
+        }
+    }
+
+    @Test(arguments: ["planner", "executor"])
+    func `raw slot account keys decode before reporting field specific validation errors`(_ field: String) throws {
+        var object = try Self.requestObject()
+        object[field] = ["model": "test-model", "provider": "codex", "accountKey": "Codex 1"]
+        let request = try AgentBarJSON.decoder().decode(
+            RegisterAgentRequest.self, from: JSONSerialization.data(withJSONObject: object))
+        #expect(throws: RegistrationIssue.invalid(field: "\(field).accountKey", code: "pattern")) {
+            try AgentRegistrationValidator.validate(request)
+        }
+        object = try ["agentId": "exec-1", field: #require(object[field])]
+        let heartbeat = try AgentBarJSON.decoder().decode(
+            HeartbeatRequest.self, from: JSONSerialization.data(withJSONObject: object))
+        #expect(throws: RegistrationIssue.invalid(field: "\(field).accountKey", code: "pattern")) {
+            try AgentRegistrationValidator.validate(heartbeat)
+        }
+    }
+
+    @Test(arguments: [
         ("  x  ", "x"), ("a\u{202E}b", "ab"), ("e\u{301}", "é"),
         (" \t\na\u{0000}\u{007F}\u{0085}b\r ", "ab"),
         ("e\u{0000}\u{301}", "é"), ("👩‍💻", "👩‍💻"),
@@ -134,12 +255,12 @@ struct AgentRegistrationValidatorTests {
     func `optional registration fields and nested text are sanitized`() throws {
         var request = Self.request()
         request.origin = "  Grok\u{202E}Bot  "
-        request.planner = ModelSlot(model: "  test-planner\u{0000}  ", provider: .claude)
-        request.executor = ModelSlot(model: "  test-executor  ", provider: .grok)
+        request.planner = ModelSlotRequest(model: "  test-planner\u{0000}  ", provider: .claude)
+        request.executor = ModelSlotRequest(model: "  test-executor  ", provider: .grok)
         request.current = CurrentAccountRequest(
             provider: .grok,
             accountKey: " grok-1\u{202E} ",
-            accountId: "  grok-managed:e\u{301}\u{0000}  ")
+            accountId: "grok-managed:fixture")
         request.avatar = "  https://avatars.githubusercontent.com/u/9919?s=64  "
         request.pid = 42
         let registration = try AgentRegistrationValidator.validate(request)
@@ -150,7 +271,7 @@ struct AgentRegistrationValidatorTests {
         #expect(registration.current == CurrentAccount(
             provider: .grok,
             accountKey: key("grok-1"),
-            accountId: "grok-managed:é"))
+            accountId: "grok-managed:fixture"))
         #expect(registration.avatar == "https://avatars.githubusercontent.com/u/9919?s=64")
         #expect(registration.pid == 42)
         request.current = CurrentAccountRequest(provider: .opencodego)
@@ -208,7 +329,7 @@ struct AgentRegistrationValidatorTests {
             }
         } else if state == "value" {
             object["currentTask"] = "  " + String(repeating: "x", count: 200) + "  "
-            object["current"] = ["provider": "codex", "accountKey": " codex-2 ", "accountId": " local\u{202E} "]
+            object["current"] = ["provider": "codex", "accountKey": " codex-2 ", "accountId": "local"]
             object["planner"] = ["model": " test-planner ", "provider": "claude"]
             object["executor"] = ["model": " test-executor ", "provider": "codex"]
         }
@@ -247,7 +368,7 @@ struct AgentRegistrationValidatorTests {
     @Test(arguments: ["planner", "executor"])
     func `heartbeat model validation matches registration limits`(_ field: String) {
         for (model, code) in [("", "empty"), (String(repeating: "x", count: 65), "too-long")] {
-            let slot = ModelSlot(model: model, provider: .codex)
+            let slot = ModelSlotRequest(model: model, provider: .codex)
             var request = HeartbeatRequest(agentId: "exec-1")
             if field == "planner" {
                 request.planner = .some(slot)
@@ -301,8 +422,22 @@ struct AgentRegistrationValidatorTests {
         switch field {
         case "name": request.name = text
         case "origin": request.origin = text
-        case "planner.model": request.planner = ModelSlot(model: text, provider: .claude)
-        default: request.executor = ModelSlot(model: text, provider: .codex)
+        case "planner.model": request.planner = ModelSlotRequest(model: text, provider: .claude)
+        default: request.executor = ModelSlotRequest(model: text, provider: .codex)
+        }
+    }
+
+    private static func setRaw(_ text: String, field: String, request: inout RegisterAgentRequest) {
+        switch field {
+        case "id": request.id = text
+        case "handoffFrom": request.handoffFrom = text
+        case "planner.accountKey":
+            request.planner = ModelSlotRequest(model: "test-model", provider: .claude, accountKey: text)
+        case "executor.accountKey":
+            request.executor = ModelSlotRequest(model: "test-model", provider: .codex, accountKey: text)
+        case "current.accountKey": request.current = CurrentAccountRequest(provider: .codex, accountKey: text)
+        case "current.accountId": request.current = CurrentAccountRequest(provider: .codex, accountId: text)
+        default: self.setText(text, field: field, request: &request)
         }
     }
 

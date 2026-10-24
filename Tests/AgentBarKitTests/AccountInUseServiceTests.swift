@@ -26,7 +26,7 @@ struct AccountInUseServiceTests {
             name: "Synthetic agent",
             origin: "Test runner",
             role: .executor,
-            executor: ModelSlot(model: "fixture-model", provider: .codex),
+            executor: ModelSlotRequest(model: "fixture-model", provider: .codex),
             id: id,
             current: CurrentAccountRequest(provider: .codex, accountId: liveMapping.ref.accountId)))
         let agentID = try #require(AgentID(rawValue: id))

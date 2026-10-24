@@ -726,14 +726,16 @@ it.
   "required": ["id", "name", "origin", "machine", "role", "executor", "lastHeartbeat", "expiresAt"],
   "properties": {
     "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,47}$",
-            "description": "Client-chosen stable id, or server-issued agt_<12 base32>. Unique per machine; globally machine/id." },
+            "description": "Client-chosen stable id, or server-issued agt-<12 base32>. Unique per machine; globally machine/id." },
     "avatar": {
       "type": ["string", "null"],
       "maxLength": 43800,
-      "description": "https URL (≤2048 chars, no userinfo) or data:image/(png|jpeg|webp);base64 URI, ≤32 KiB decoded. SVG rejected.",
+      "description": "One emoji grapheme (≤16 scalars), https URL (≤2048 chars, no userinfo), or data:image/(png|jpeg|webp);base64 URI (≤32 KiB decoded). Raw input ≤43800 UTF-8 bytes.",
       "anyOf": [
+        { "type": "null" },
         { "pattern": "^https://[^\\s@/]+(/[^\\s]*)?$", "maxLength": 2048 },
-        { "pattern": "^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$" }
+        { "pattern": "^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$" },
+        { "type": "string", "minLength": 1, "maxLength": 16, "description": "One emoji grapheme" }
       ]
     },
     "name": { "type": "string", "minLength": 1, "maxLength": 64 },
@@ -752,8 +754,9 @@ it.
       "required": ["provider"],
       "properties": {
         "provider": { "enum": ["claude", "codex", "grok", "opencodego"] },
-        "accountKey": { "type": ["string", "null"] },
-        "accountId": { "type": ["string", "null"], "description": "Machine-local; omitted in peer replicas" }
+        "accountKey": { "type": ["string", "null"], "pattern": "^[a-z0-9][a-z0-9-]{0,31}$" },
+        "accountId": { "type": ["string", "null"], "minLength": 1, "maxLength": 128, "pattern": "^[!-~]+$",
+                       "description": "Printable ASCII without whitespace; machine-local and omitted in peer replicas" }
       }
     },
     "tier": { "enum": ["codex", "grok", "opencodego", "claude", "off-chain"], "readOnly": true,
@@ -773,7 +776,8 @@ it.
       "required": ["model", "provider"],
       "properties": {
         "model": { "type": "string", "minLength": 1, "maxLength": 64 },
-        "provider": { "enum": ["claude", "codex", "grok", "opencodego"] }
+        "provider": { "enum": ["claude", "codex", "grok", "opencodego"] },
+        "accountKey": { "type": ["string", "null"], "pattern": "^[a-z0-9][a-z0-9-]{0,31}$" }
       }
     }
   }
@@ -809,15 +813,26 @@ A Grok bot registers with `"origin": "GrokBot"` and `"executor": {"model": "grok
 
 ### Validation and sanitising
 
-- All strings: Unicode NFC, control and bidi-override characters stripped, trimmed, then length-checked. Over-long
-  values are rejected (400), not truncated, except `currentTask`, which is truncated to 140 with `…`.
+- Raw UTF-8 byte caps are checked before sanitising: 1024 bytes for short text (`id`, `name`, `origin`, slot `model`
+  and `accountKey`, current `accountKey` and `accountId`, and `handoffFrom`); 4096 bytes for `currentTask`; 43,800 bytes
+  for `avatar`. Over-cap input is rejected (400), before Unicode normalisation or scanning for control characters.
+- Display strings use Unicode NFC, strip control and bidi-override characters, trim, then enforce scalar limits:
+  `name` and slot `model` ≤ 64, `origin` ≤ 32. Within its raw cap, `currentTask` is truncated to 140 scalars with `…`.
+  Registration and heartbeat request schemas permit up to 4096 characters, with the stricter UTF-8 byte cap enforced
+  by validation; the response schema stays at 140. Other over-long values are rejected, not truncated.
+- Slot `accountKey` is optional and uses the same account-key pattern as `current.accountKey`; nil is omitted when
+  encoded. `current.accountId`, when present, must contain 1…128 printable ASCII scalars (`0x21…0x7E`), with no
+  whitespace or control characters. A local registration `pid` must be in `2…2147483647` and is never replicated.
 - `avatar`:
-  - `https` only, no userinfo, ≤ 2048 chars. The app fetches it with an ephemeral `URLSession` (no cookies, no
-    credentials), 5 s timeout, 256 KiB cap.
-  - `data:` URIs must be `image/png`, `image/jpeg`, or `image/webp`, base64, ≤ 32 KiB decoded.
-  - Both kinds are checked by magic bytes (the declared type must match), decoded with ImageIO, and re-encoded to a
-    64×64 PNG. Re-encoding strips metadata. SVG, GIF, HEIC, and anything else are rejected.
-  - A failure shows a monogram, never an error. Setting "Load remote avatars" can turn URL fetching off.
+  - One emoji grapheme, at most 16 scalars. The first scalar must have emoji presentation, be an emoji followed by
+    VS16, or form a regional-indicator pair. All scalars must be emoji, ZWJ, VS16, or emoji tag characters.
+  - `https` only, no userinfo, ≤ 2048 chars. File paths, `file:` URLs, relative paths, and `~` expansion are rejected.
+  - `data:` URIs must be `image/png`, `image/jpeg`, or `image/webp`, canonical base64, ≤ 32 KiB decoded; magic bytes
+    must match the declared type. SVG, GIF, HEIC, and anything else are rejected.
+  - The registry validates references and bounded inline bytes only; it never fetches, decodes, re-encodes, or reads
+    avatar files. ImageIO decoding and metadata-stripping re-encoding to 64×64 PNG belong to the future menu-bar
+    render path. That path must fetch with an ephemeral `URLSession` (no cookies or credentials), a 5 s timeout and
+    a 256 KiB cap, allow remote loading to be disabled, and show a monogram on rendering failure.
 - `origin` is free text but is shown as a label, never interpreted. `machine` is never client-supplied.
 - Tier is derived, not stored: `AgentTierResolver(role, executor.provider, current, chain)`. The planner slot gets its
   own `plannerTier` from `planner.provider`.

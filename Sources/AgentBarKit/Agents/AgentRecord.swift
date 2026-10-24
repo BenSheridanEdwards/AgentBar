@@ -3,10 +3,12 @@ import Foundation
 public struct ModelSlot: Codable, Hashable, Sendable {
     public let model: String
     public let provider: AccountProvider
+    public let accountKey: AccountKey?
 
-    public init(model: String, provider: AccountProvider) {
+    public init(model: String, provider: AccountProvider, accountKey: AccountKey? = nil) {
         self.model = model
         self.provider = provider
+        self.accountKey = accountKey
     }
 }
 

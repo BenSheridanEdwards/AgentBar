@@ -5,14 +5,37 @@ public enum AvatarValidator {
     public enum Kind: Equatable, Sendable {
         case https
         case dataURI(mime: String, byteCount: Int)
+        case emoji
     }
 
     public static func validate(_ value: String) throws(RegistrationIssue) -> Kind {
-        guard value.unicodeScalars.count <= 43800 else { throw self.issue("avatar-too-long") }
+        guard value.utf8.prefix(AgentRegistryLimits.rawAvatarBytes + 1).count <= AgentRegistryLimits.rawAvatarBytes
+        else { throw self.issue("avatar-too-long") }
         if value.hasPrefix("data:") {
             return try self.validateDataURI(value)
         }
-        return try self.validateHTTPS(value)
+        if value.unicodeScalars.contains(where: \.isASCII) {
+            return try self.validateHTTPS(value)
+        }
+        return try self.validateEmoji(value)
+    }
+
+    private static func validateEmoji(_ value: String) throws(RegistrationIssue) -> Kind {
+        let scalars = Array(value.unicodeScalars.prefix(AgentRegistryLimits.emojiMaxScalars + 1))
+        guard scalars.count <= AgentRegistryLimits.emojiMaxScalars,
+              value.count == 1,
+              let first = scalars.first
+        else { throw self.issue("avatar-emoji") }
+        let hasEmojiPresentation = first.properties.isEmojiPresentation ||
+            (first.properties.isEmoji && scalars.dropFirst().first?.value == 0xFE0F)
+        let isRegionalPair = scalars.count == 2 && scalars.allSatisfy { (0x1F1E6...0x1F1FF).contains($0.value) }
+        guard hasEmojiPresentation || isRegionalPair,
+              scalars.allSatisfy({ scalar in
+                  scalar.properties.isEmoji || scalar.value == 0x200D || scalar.value == 0xFE0F ||
+                      (0xE0020...0xE007F).contains(scalar.value)
+              })
+        else { throw self.issue("avatar-emoji") }
+        return .emoji
     }
 
     private static func validateHTTPS(_ value: String) throws(RegistrationIssue) -> Kind {

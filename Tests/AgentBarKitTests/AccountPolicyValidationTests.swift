@@ -97,9 +97,13 @@ struct AccountPolicyValidationTests {
         IntegerCase(section: "agents", field: "ttlSeconds", value: 5, expected: 600, invalid: true),
         IntegerCase(section: "agents", field: "ttlSeconds", value: 29, expected: 600, invalid: true),
         IntegerCase(section: "agents", field: "ttlSeconds", value: 30, expected: 30, invalid: false),
+        IntegerCase(section: "agents", field: "ttlSeconds", value: 86400, expected: 86400, invalid: false),
+        IntegerCase(section: "agents", field: "ttlSeconds", value: 86401, expected: 600, invalid: true),
         IntegerCase(section: "agents", field: "maxAgents", value: 0, expected: 64, invalid: true),
         IntegerCase(section: "agents", field: "maxAgents", value: 1, expected: 1, invalid: false),
-        IntegerCase(section: "agents", field: "maxAgents", value: 1024, expected: 1024, invalid: false),
+        IntegerCase(section: "agents", field: "maxAgents", value: 64, expected: 64, invalid: false),
+        IntegerCase(section: "agents", field: "maxAgents", value: 65, expected: 64, invalid: true),
+        IntegerCase(section: "agents", field: "maxAgents", value: 1024, expected: 64, invalid: true),
         IntegerCase(section: "agents", field: "maxAgents", value: 1025, expected: 64, invalid: true),
         IntegerCase(section: "leases", field: "ttlSeconds", value: 29, expected: 600, invalid: true),
         IntegerCase(section: "leases", field: "ttlSeconds", value: 30, expected: 30, invalid: false),
@@ -131,6 +135,26 @@ struct AccountPolicyValidationTests {
         let loaded = AgentBarConfigLoader.validate(config)
         #expect(loaded.config.accountPolicy == .default)
         #expect(loaded.issues.filter { $0.code == .outOfRange }.count == 5)
+    }
+
+    @Test(arguments: [
+        (30, 1, 30, 1), (86400, 64, 86400, 64),
+        (86401, 65, 600, 64), (Int.max, Int.max, 600, 64),
+    ])
+    func `programmatic agent limits enforce upper bounds`(
+        _ ttlSeconds: Int, _ maxAgents: Int, _ expectedTTL: Int, _ expectedMaxAgents: Int)
+    {
+        var config = AgentBarConfig.default
+        config.accountPolicy.agents = AgentsPolicy(ttlSeconds: ttlSeconds, maxAgents: maxAgents)
+        let loaded = AgentBarConfigLoader.validate(config)
+        #expect(loaded.config.accountPolicy.agents.ttlSeconds == expectedTTL)
+        #expect(loaded.config.accountPolicy.agents.maxAgents == expectedMaxAgents)
+        #expect(loaded.issues.contains {
+            $0.code == .outOfRange && $0.path == "accountPolicy.agents.ttlSeconds"
+        } == (ttlSeconds != expectedTTL))
+        #expect(loaded.issues.contains {
+            $0.code == .outOfRange && $0.path == "accountPolicy.agents.maxAgents"
+        } == (maxAgents != expectedMaxAgents))
     }
 
     @Test(arguments: [Int.min, -1, 0, 24, 25, 500, 10000, 10001, Int.max])
