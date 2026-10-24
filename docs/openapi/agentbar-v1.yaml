@@ -419,6 +419,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
         '409':
           description: Switch refused by a lease conflict, account in use or busy lock; registry conflicts use Error
           headers:
@@ -528,6 +529,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
         '409': { $ref: '#/components/responses/RegistryConflict' }
         '411': { $ref: '#/components/responses/LengthRequired' }
         '413': { $ref: '#/components/responses/PayloadTooLarge' }
@@ -557,6 +559,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
         '404':
           description: Unknown agent; re-register
           content:
@@ -598,6 +601,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
         '404':
           description: No registry record or local lease exists for the agent
           content:
@@ -658,9 +662,11 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Lease' }
               example: { leaseId: lse_7Q2M4K, accountKey: codex-2, machine: mini, agentId: exec-auth-refactor, kind: claim, scope: agent, claimedAt: '2026-10-23T14:02:00Z', expiresAt: '2026-10-23T14:12:00Z' }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
         '409': { $ref: '#/components/responses/Conflict' }
         '411': { $ref: '#/components/responses/LengthRequired' }
         '413': { $ref: '#/components/responses/PayloadTooLarge' }
@@ -691,6 +697,7 @@ paths:
                     agents: 3
                     leases: 2
                     fingerprintMismatches: []
+        '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '405': { $ref: '#/components/responses/MethodNotAllowed' }
@@ -715,6 +722,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/PeerState' }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '405': { $ref: '#/components/responses/MethodNotAllowed' }
@@ -735,6 +743,7 @@ paths:
           content:
             text/event-stream:
               schema: { type: string }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '405': { $ref: '#/components/responses/MethodNotAllowed' }
@@ -1390,7 +1399,7 @@ components:
         ok: { type: boolean }
         action: { type: string, enum: [stay, switch-account, switch-provider, wait] }
         urgency: { type: string, enum: [none, now, atNextBoundary] }
-        reason: { type: string, description: Same codes as Recommendation.reason (e.g. planner-wait, planner-fallback) }
+        reason: { type: string, description: 'Same codes as Recommendation.reason (e.g. planner-wait, planner-fallback)' }
         detail: { type: string, description: 'Human-readable, e.g. "Wait until 16:40 (Claude 1 session resets)"' }
         current:
           type: [object, 'null']

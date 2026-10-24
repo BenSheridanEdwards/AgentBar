@@ -83,6 +83,26 @@ struct OpenAPIConformanceTests {
         }
     }
 
+    @Test(arguments: ObjectSchema.allCases)
+    func `populated DTO values satisfy the complete OpenAPI schema`(_ schema: ObjectSchema) throws {
+        let validator = try OpenAPIValidator(index: OpenAPISchemaIndex.load())
+        for value in try Self.fixtures(for: schema) {
+            let violations = try validator.validate(json: Self.object(value), schema: schema.rawValue)
+            #expect(violations.isEmpty, "\(schema.rawValue): \(violations)")
+        }
+    }
+
+    @Test func `all documented examples validate against their declared schemas`() throws {
+        let index = try OpenAPISchemaIndex.load()
+        let examples = try index.examples()
+        #expect(!examples.isEmpty)
+        let validator = OpenAPIValidator(index: index)
+        for example in examples {
+            let violations = try validator.validate(json: example.value.json, schema: example.schema)
+            #expect(violations.isEmpty, "\(example.location): \(violations)")
+        }
+    }
+
     @Test func `account usage inherits summary properties and requirements through allOf`() throws {
         let index = try OpenAPISchemaIndex.load()
         let summary = try index.objectShape(schema: "AccountSummary")
