@@ -95,7 +95,8 @@ extension CodexBarCLI {
             dto = error.dto
             switch error {
             case .invalidRequest, .unknownAgent: code = 64
-            case .registryFull, .usageUnavailable: code = 69
+            case .registryBusy: code = 75
+            case .registryFull, .registryUnavailable, .usageUnavailable: code = 69
             }
         } else if error is AccountsCommandError {
             code = 64

@@ -47,7 +47,7 @@ struct AgentBarCLIRuntime: Sendable {
             environment: homes.baseEnvironment,
             callerPID: callerPID,
             registeredPIDs: {
-                let records = await registry.list(includeStale: false)
+                let records = await (try? registry.list(includeStale: false)) ?? []
                 return Set(records.filter { $0.machine == machine }.compactMap(\.pid))
             })
         let dependencies = AgentBarServiceDependencies(

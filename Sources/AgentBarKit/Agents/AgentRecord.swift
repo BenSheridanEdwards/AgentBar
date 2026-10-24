@@ -105,6 +105,13 @@ public struct AgentRecord: Codable, Hashable, Sendable {
     public let registeredAt: Date
     public var lastHeartbeat: Date
     public var expiresAt: Date
+    /// Read-time process status only; never persisted or used to move the prune deadline.
+    public internal(set) var processExited = false
+
+    private enum CodingKeys: String, CodingKey {
+        case id, avatar, name, origin, machine, role, currentTask, planner, executor, current
+        case pid, handoffFrom, registeredAt, lastHeartbeat, expiresAt
+    }
 
     public init(
         id: AgentID,
@@ -132,6 +139,16 @@ public struct AgentRecord: Codable, Hashable, Sendable {
     }
 
     public func isStale(at now: Date) -> Bool {
-        now >= self.expiresAt
+        self.processExited || now >= self.expiresAt
+    }
+
+    /// Provider-only slots are descriptive; only slots with an account identify actual use.
+    public var accountUses: [(provider: AccountProvider, accountKey: AccountKey?)] {
+        var uses: [(provider: AccountProvider, accountKey: AccountKey?)] = []
+        if let current = self.current { uses.append((current.provider, current.accountKey)) }
+        for slot in [self.planner, self.executor].compactMap(\.self) {
+            if let key = slot.accountKey { uses.append((slot.provider, key)) }
+        }
+        return uses
     }
 }

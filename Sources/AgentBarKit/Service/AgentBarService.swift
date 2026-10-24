@@ -59,10 +59,15 @@ public actor AgentBarService {
         provider: AccountProvider? = nil,
         include: Set<UsageInclude> = []) async throws(AgentBarServiceError) -> UsageDocument
     {
-        let agent = await self.registeredAgent(agentID)
-        let records = await self.dependencies.registry.list(includeStale: false)
+        let agent = try await self.registeredAgent(agentID)
+        let records: [AgentRecord]?
+        do {
+            records = try await self.dependencies.registry.list(includeStale: false)
+        } catch {
+            records = nil
+        }
         let snapshot = try await self.refresh(caller: agentID)
-        let liveRecords = snapshot.visibleRecords(records, includeStale: false)
+        let liveRecords = snapshot.visibleRecords(records ?? [], includeStale: false)
         let evaluation = snapshot.evaluate(role: role ?? agent?.role)
         let accounts = evaluation.accounts.filter { provider == nil || $0.provider == provider }.map { account in
             AccountUsageDTO(
@@ -75,9 +80,9 @@ public actor AgentBarService {
             evaluation: evaluation,
             policy: snapshot.config.accountPolicy,
             accounts: accounts,
-            agents: include.contains(.agents) ? liveRecords.map { snapshot.agentDTO($0) } : nil,
+            agents: include.contains(.agents) && records != nil ? liveRecords.map { snapshot.agentDTO($0) } : nil,
             fallbackChains: include.contains(.chains) ? snapshot.chains : nil,
-            warnings: snapshot.warnings)
+            warnings: snapshot.warnings + (records == nil ? [PolicyWarning("registry-unavailable")] : []))
     }
 
     public func chain(role: AgentRole?) async throws(AgentBarServiceError) -> ChainDocument {
@@ -96,7 +101,7 @@ public actor AgentBarService {
         agentID: AgentID? = nil,
         current: AccountKey? = nil) async throws(AgentBarServiceError) -> RecommendationDocument
     {
-        let agent = await self.registeredAgent(agentID)
+        let agent = try await self.registeredAgent(agentID)
         let snapshot = try await self.refresh(caller: agentID)
         let outcome = snapshot.recommend(role: role ?? agent?.role, current: current ?? agent?.current?.accountKey)
         return RecommendationDocument(machine: snapshot.config.machine.id, outcome: outcome)
@@ -107,7 +112,7 @@ public actor AgentBarService {
         role: AgentRole? = nil,
         current: AccountKey? = nil) async throws(AgentBarServiceError) -> GuardResult
     {
-        let agent = await self.registeredAgent(agentID)
+        let agent = try await self.registeredAgent(agentID)
         guard agent != nil || current != nil else { throw .unknownAgent(agentID) }
         let snapshot = try await self.refresh(caller: agentID)
         let conflict = try await self.leaseConflict(caller: agentID, snapshot: snapshot)
@@ -140,7 +145,7 @@ public actor AgentBarService {
         } catch {
             throw AgentBarServiceError(error)
         }
-        guard await self.dependencies.registry.agent(heartbeat.agentID) != nil else {
+        guard try await self.registeredAgent(heartbeat.agentID) != nil else {
             throw .unknownAgent(heartbeat.agentID)
         }
         let snapshot = try await self.refresh(caller: heartbeat.agentID)
@@ -160,7 +165,12 @@ public actor AgentBarService {
     }
 
     public func agents(includeStale: Bool = false) async throws(AgentBarServiceError) -> AgentsDocument {
-        let records = await self.dependencies.registry.list(includeStale: includeStale)
+        let records: [AgentRecord]
+        do {
+            records = try await self.dependencies.registry.list(includeStale: includeStale)
+        } catch {
+            throw AgentBarServiceError(error)
+        }
         let snapshot = try await self.refresh()
         let visible = snapshot.visibleRecords(records, includeStale: includeStale)
         return AgentsDocument(machine: snapshot.config.machine.id, agents: visible.map { snapshot.agentDTO($0) })
@@ -168,9 +178,13 @@ public actor AgentBarService {
 
     public func policy() -> PolicyDTO { PolicyDTO(policy: self.config.accountPolicy) }
 
-    func registeredAgent(_ id: AgentID?) async -> AgentRecord? {
+    func registeredAgent(_ id: AgentID?) async throws(AgentBarServiceError) -> AgentRecord? {
         guard let id else { return nil }
-        return await self.dependencies.registry.agent(id)
+        do {
+            return try await self.dependencies.registry.agent(id)
+        } catch {
+            throw AgentBarServiceError(error)
+        }
     }
 
     func refresh(caller: AgentID? = nil) async throws(AgentBarServiceError) -> Snapshot {

@@ -13,7 +13,7 @@ extension AgentBarService {
         if let reason, reason.unicodeScalars.count > 200 {
             throw .invalidRequest(field: "reason", code: "too-long")
         }
-        let agent = await self.registeredAgent(id)
+        let agent = try await self.registeredAgent(id)
         let snapshot = try await self.refresh(caller: id)
         let intent = SwitchIntent(
             agentID: id,
@@ -126,7 +126,7 @@ extension AgentBarService {
         let result: SwitchResult
         do {
             let live = await self.dependencies.liveAccounts.liveAccounts(mappings: snapshot.config.accounts)
-            let records = await self.dependencies.registry.list(includeStale: false)
+            let records = try await self.dependencies.registry.list(includeStale: false)
             let processes = await self.dependencies.inUse.unclaimedProcesses()
             let leases = try await self.loadLeases(now: self.dependencies.clock.now())
             let inputs = InUseInputs(
@@ -174,8 +174,11 @@ extension AgentBarService {
                     warnings.append(PolicyWarning("lease-rollback-failed"))
                 }
             }
+            let registryBusy = (error as? RegistryError) == .busy
             let refusal = (error as? SwitchRefusal) ?? SwitchRefusal(
-                code: .adapterFailed, detail: "Account switching state is unavailable")
+                code: registryBusy ? .lockBusy : .adapterFailed,
+                detail: registryBusy ? "Agent registry is busy; retry shortly" :
+                    "Account switching state is unavailable")
             result = SwitchResult(plan: plan, applied: false, refusal: refusal, warnings: warnings)
         }
         return await self.finish(result, context: context, snapshot: snapshot, audit: true, blocking: blocking)

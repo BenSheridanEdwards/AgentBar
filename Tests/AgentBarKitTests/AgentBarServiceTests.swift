@@ -526,6 +526,104 @@ struct AgentBarServiceTests {
         }
     }
 
+    @Test(arguments: [RegistryError.busy, .unavailable])
+    func `registry read failures refuse applied machine switches without invoking the adapter`(
+        _ error: RegistryError) async throws
+    {
+        let switcher = RecordingSwitcher()
+        let leases = InMemoryLeaseStore()
+        let service = AgentBarService(
+            config: Fixtures.standardConfig,
+            dependencies: AgentBarServiceDependencies(
+                usage: StubUsageSource(),
+                registry: FailingAgentRegistryStore(error, failLookup: false),
+                switcher: switcher,
+                clock: ManualClock(),
+                leases: leases))
+        let result = try await service.switchAccount(
+            SwitchRequest(agentId: ServiceFixture.id.rawValue, target: "codex-2", scope: .machine, apply: true),
+            current: key("codex-1"))
+        #expect(!result.applied)
+        #expect(result.refusal?.code == (error == .busy ? .lockBusy : .adapterFailed))
+        #expect(result.refusal?.code.exitCode == (error == .busy ? 75 : 69))
+        #expect(await switcher.plans.isEmpty)
+        #expect(await leases.leases(now: Fixtures.now).isEmpty)
+    }
+
+    @Test(arguments: [RegistryError.busy, .unavailable], [false, true])
+    func `usage omits unavailable agent expansions and warns without losing account usage`(
+        _ error: RegistryError,
+        _ includeAgents: Bool) async throws
+    {
+        let service = Self.service(registry: FailingAgentRegistryStore(error))
+        let result = try await service.usage(include: includeAgents ? [.agents, .chains] : [])
+        #expect(result.agents == nil)
+        #expect(try (Self.jsonObject(result))["agents"] == nil)
+        #expect(try #require(result.warnings).contains(PolicyWarning("registry-unavailable")))
+        #expect(!result.accounts.isEmpty)
+        let hasNoInUseAgents = result.accounts.allSatisfy(\.inUseBy.isEmpty)
+        #expect(hasNoInUseAgents)
+        #expect((result.fallbackChains != nil) == includeAgents)
+        #expect(result.accounts.first { $0.accountKey == key("codex-2") }?.remainingPercentBinding == 40)
+    }
+
+    @Test(arguments: [RegistryError.busy, .unavailable], [
+        ServiceOperation.usage, .recommend, .guardCheck, .switchAccount, .heartbeat, .agents,
+    ])
+    func `registry lookup failures propagate their service errors`(
+        _ error: RegistryError,
+        _ operation: ServiceOperation) async throws
+    {
+        let switcher = RecordingSwitcher()
+        let service = Self.service(registry: FailingAgentRegistryStore(error), switcher: switcher)
+        do {
+            switch operation {
+            case .usage: _ = try await service.usage(agentID: ServiceFixture.id, include: [.agents])
+            case .recommend: _ = try await service.recommend(agentID: ServiceFixture.id)
+            case .guardCheck: _ = try await service.guardCheck(agentID: ServiceFixture.id)
+            case .switchAccount:
+                _ = try await service.switchAccount(SwitchRequest(agentId: ServiceFixture.id.rawValue, apply: true))
+            case .heartbeat: _ = try await service.heartbeat(HeartbeatRequest(agentId: ServiceFixture.id.rawValue))
+            case .agents: _ = try await service.agents()
+            default: Issue.record("Unexpected operation")
+            }
+            Issue.record("Registry failures must surface")
+        } catch let failure {
+            #expect(failure == (error == .busy ? .registryBusy : .registryUnavailable))
+            #expect(failure.dto.error == (error == .busy ? "registry-busy" : "registry-unavailable"))
+        }
+        #expect(await switcher.plans.isEmpty)
+    }
+
+    @Test(arguments: [RegistryError.busy, .unavailable, .recordTooLarge(maxBytes: 65536)])
+    func `registration write failures map into service errors`(_ error: RegistryError) async throws {
+        let service = Self.service(registry: FailingAgentRegistryStore(error))
+        do {
+            _ = try await service.register(ServiceFixture.request())
+            Issue.record("Registry writes must surface failures")
+        } catch let failure {
+            let expected: AgentBarServiceError = switch error {
+            case .busy: .registryBusy
+            case .unavailable: .registryUnavailable
+            default: .invalidRequest(field: "agent", code: "too-large")
+            }
+            #expect(failure == expected)
+        }
+    }
+
+    @Test(arguments: [RegistryError.busy, .unavailable])
+    func `heartbeat write failures map after a successful agent lookup`(_ error: RegistryError) async throws {
+        let record = try await ServiceFixture().register()
+        let service = Self.service(registry: FailingAgentRegistryStore(
+            error, failLookup: false, lookupResult: record))
+        do {
+            _ = try await service.heartbeat(HeartbeatRequest(agentId: ServiceFixture.id.rawValue))
+            Issue.record("Registry writes must surface failures")
+        } catch let failure {
+            #expect(failure == (error == .busy ? .registryBusy : .registryUnavailable))
+        }
+    }
+
     @Test(arguments: [false, true])
     func `claims use the injected instant and respect caller held capacity`(_ held: Bool) async throws {
         let claims = RecordingClaimSource(ClaimSnapshot(
@@ -540,6 +638,16 @@ struct AgentBarServiceTests {
 
     private static func jsonObject(_ value: some Encodable) throws -> [String: Any] {
         try #require(JSONSerialization.jsonObject(with: AgentBarJSON.encoder().encode(value)) as? [String: Any])
+    }
+
+    private static func service(
+        registry: any AgentRegistryStoring,
+        switcher: any AccountSwitcher = UnavailableAccountSwitcher()) -> AgentBarService
+    {
+        AgentBarService(
+            config: Fixtures.standardConfig,
+            dependencies: AgentBarServiceDependencies(
+                usage: StubUsageSource(), registry: registry, switcher: switcher, clock: ManualClock()))
     }
 
     private static var invalidSwitchRequests: [(SwitchRequest, String, String)] {

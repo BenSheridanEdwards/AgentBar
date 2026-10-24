@@ -10,6 +10,21 @@ import Testing
 @Suite(.serialized, CodexCredentialFixtures())
 @MainActor
 struct CLIAccountsSwitchCommandTests {
+    @Test(arguments: [
+        (AgentBarServiceError.registryBusy, Int32(75), "registry-busy"),
+        (AgentBarServiceError.registryUnavailable, Int32(69), "registry-unavailable"),
+    ])
+    func `registry failures use distinct retryable and unavailable exit codes`(
+        error: AgentBarServiceError, exitCode: Int32, wireCode: String) throws
+    {
+        let output = CodexBarCLI.accountsSwitchError(error, format: .json, pretty: false)
+        let dto = try AgentBarJSON.decoder().decode(ErrorDTO.self, from: Data(output.stdout.utf8))
+        #expect(output.exitCode == exitCode)
+        #expect(output.stderr.isEmpty)
+        #expect(dto.error == wireCode)
+        #expect(dto.detail == error.dto.detail)
+    }
+
     @Test
     func `switch arguments preserve the service request and separate current account`() throws {
         let request = try Self.request([
