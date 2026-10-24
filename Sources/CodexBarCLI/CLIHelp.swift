@@ -74,6 +74,27 @@ extension CodexBarCLI {
         """
     }
 
+    static func mcpHelp(version: String) -> String {
+        """
+        Agent Bar \(version)
+
+        Usage:
+          agentbar mcp [--allow-switch | --no-allow-switch] [--read-only]
+                       [--refresh-interval <seconds>]
+
+        Description:
+          Serve Agent Bar tools to local agents over MCP stdio. Stdout contains only JSON-RPC messages;
+          diagnostics go to stderr. The server exits when stdin closes.
+          The default grant includes read and agents:write. --read-only permits reads and switch dry runs.
+          Applying a switch requires --allow-switch or config mcp.allowSwitch=true.
+          --no-allow-switch overrides config and disables switch apply. Flags take precedence over config.
+          --read-only and --allow-switch cannot be combined. Grants are fixed at startup; restart to reload.
+          --refresh-interval sets the usage cache interval in seconds (default 60; 0 disables the cache).
+          Applied switches always fetch fresh usage. All tools stay listed; denied calls report the missing scope.
+          Exit codes: 0 stdin EOF; 64 bad arguments; 74 stdout closed or write failed.
+        """
+    }
+
     static func tokensHelp(version: String) -> String {
         """
         Agent Bar \(version)
@@ -686,6 +707,7 @@ extension CodexBarCLI {
           agentbar leases <list|renew|release> [--agent <id>] [--account <key>] [--json]
           agentbar agents <register|heartbeat|list|unregister> [--json]
           agentbar tokens <create|list|revoke> [--name <name>] [--json]
+          agentbar mcp [--allow-switch | --no-allow-switch] [--read-only] [--refresh-interval <seconds>]
           agentbar dashboard [--pretty] [--timeout <seconds>] [--output <path>]
           agentbar serve [--host <host>] [--port <port>] [--refresh-interval <seconds>]
                        [--request-timeout <seconds>] [--allowed-host <name> ...]

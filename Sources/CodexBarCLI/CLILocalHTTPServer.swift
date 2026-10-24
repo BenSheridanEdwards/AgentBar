@@ -770,16 +770,6 @@ private func sendNoSignalFlags() -> Int32 {
     #endif
 }
 
-private func ignoreSIGPIPE() {
-    #if canImport(Darwin)
-    _ = Darwin.signal(SIGPIPE, SIG_IGN)
-    #elseif canImport(Glibc)
-    _ = Glibc.signal(SIGPIPE, SIG_IGN)
-    #elseif canImport(Musl)
-    _ = Musl.signal(SIGPIPE, SIG_IGN)
-    #endif
-}
-
 private func closeSocket(_ fd: Int32) {
     #if canImport(Darwin)
     Darwin.close(fd)
