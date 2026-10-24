@@ -71,8 +71,8 @@ extension CodexBarCLI {
             sessionsHelp(version: version)
         case "dashboard":
             dashboardHelp(version: version)
-        case "serve":
-            serveHelp(version: version)
+        case "serve", "mcp":
+            self.serverHelp(for: command, version: version)
         case "config", "validate", "dump":
             configHelp(version: version)
         case "hooks":
@@ -90,6 +90,10 @@ extension CodexBarCLI {
         default:
             rootHelp(version: version)
         }
+    }
+
+    private static func serverHelp(for command: String?, version: String) -> String {
+        command == "mcp" ? self.mcpHelp(version: version) : self.serveHelp(version: version)
     }
 
     static func currentVersion(

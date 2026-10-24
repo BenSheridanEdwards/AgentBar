@@ -999,3 +999,49 @@ struct CLIEntryTestsTokenRouting {
         #expect(CodexBarCLI.commandParserErrorExitCode(argv: argv).rawValue == 64)
     }
 }
+
+struct CLIEntryTestsMCPRouting {
+    @Test(arguments: ["--allow-switch", "--no-allow-switch", "--read-only"])
+    func `MCP command registers its grant flags`(_ flag: String) throws {
+        let invocation = try Program(descriptors: CodexBarCLI.commandDescriptors())
+            .resolve(argv: ["mcp", flag, "--refresh-interval", "30"])
+        #expect(invocation.path == ["mcp"])
+    }
+
+    @Test
+    func `MCP help advertises stdio grants flags and exit codes`() {
+        let help = CodexBarCLI.helpText(for: "mcp", version: "0.0.0")
+        #expect(help.contains("agentbar mcp"))
+        for flag in ["--allow-switch", "--no-allow-switch", "--read-only", "--refresh-interval"] {
+            #expect(help.contains(flag))
+        }
+        #expect(help.contains("stdio"))
+        #expect(help.contains("agents:write"))
+        #expect(help.contains("mcp.allowSwitch"))
+        #expect(help.contains("64"))
+        #expect(help.contains("74"))
+        #expect(CodexBarCLI.rootHelp(version: "0.0.0").contains("agentbar mcp"))
+    }
+
+    @Test
+    func `MCP parser errors use the usage exit code`() {
+        #expect(CodexBarCLI.commandParserErrorExitCode(argv: ["mcp"]).rawValue == 64)
+        #expect(CodexBarCLI.commandParserErrorExitCode(argv: ["mcp", "--bogus"]).rawValue == 64)
+    }
+
+    @Test
+    func `MCP parser diagnostics stay on stderr with the usage exit code`() {
+        var stderr = ""
+        let exitCode = CodexBarCLI.mcpParserError { stderr += $0 }
+        #expect(exitCode == 64)
+        #expect(!stderr.isEmpty)
+        #expect(stderr.contains("agentbar mcp"))
+    }
+
+    @Test
+    func `MCP startup keeps plugin output off stdout`() {
+        var stdout = ""
+        CodexBarCLI.refreshProviderPlugins(path: ["mcp"]) { stdout += "plugin output\n" }
+        #expect(stdout.isEmpty)
+    }
+}

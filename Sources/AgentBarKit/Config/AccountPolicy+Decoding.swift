@@ -158,6 +158,9 @@ struct ConfigParser {
         if let serve = self.object(object["serve"], path: "serve") {
             result.serve = self.serve(serve)
         }
+        if let mcp = self.object(object["mcp"], path: "mcp") {
+            result.mcp = self.mcp(mcp)
+        }
         return result
     }
 
@@ -170,6 +173,20 @@ struct ConfigParser {
                 result.configuredPort = port
             } else {
                 self.issue("serve.port", .invalidValue, "Port must be an integer from 1 to 65535; using the default.")
+            }
+        }
+        return result
+    }
+
+    mutating func mcp(_ object: [String: ConfigJSON]) -> MCPSettings {
+        var result = MCPSettings()
+        result.reservedFields = object
+        result.reservedFields.removeValue(forKey: "allowSwitch")
+        if let value = object["allowSwitch"] {
+            if case let .bool(allowSwitch) = value {
+                result.allowSwitch = allowSwitch
+            } else {
+                self.issue("mcp.allowSwitch", .invalidValue, "Expected a boolean; switch apply remains disabled.")
             }
         }
         return result
@@ -416,6 +433,9 @@ extension AgentBarConfig {
         try container.encode(self.accounts, forKey: .init("accounts"))
         try container.encode(self.accountPolicy, forKey: .init("accountPolicy"))
         try container.encode(self.serve, forKey: .init("serve"))
+        if self.mcp.allowSwitch != nil || !self.mcp.reservedFields.isEmpty {
+            try container.encode(self.mcp, forKey: .init("mcp"))
+        }
     }
 }
 
@@ -431,6 +451,22 @@ extension ServeSettings {
         var object = self.reservedFields
         if let port = self.configuredPort {
             object["port"] = .integer(port)
+        }
+        try ConfigJSON.object(object).encode(to: encoder)
+    }
+}
+
+extension MCPSettings {
+    public init(from decoder: any Decoder) throws {
+        let tree = try ConfigJSON(from: decoder)
+        var parser = ConfigParser()
+        self = parser.object(tree, path: "mcp").map { parser.mcp($0) } ?? MCPSettings()
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var object = self.reservedFields
+        if let allowSwitch = self.allowSwitch {
+            object["allowSwitch"] = .bool(allowSwitch)
         }
         try ConfigJSON.object(object).encode(to: encoder)
     }

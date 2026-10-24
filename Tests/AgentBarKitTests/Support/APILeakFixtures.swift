@@ -6,9 +6,16 @@ struct APILeakFixture {
     let clock = ManualClock()
     let service: AgentBarService
     let registry: InMemoryAgentRegistryStore
+    let audit = InMemorySwitchAuditLog()
 
-    init(refusal: SwitchRefusalCode? = nil, failingUsage: Bool = false) {
+    init(
+        refusal: SwitchRefusalCode? = nil,
+        failingUsage: Bool = false,
+        logDryRuns: Bool = false,
+        idGenerator: any LeaseIDGenerating = RandomLeaseIDGenerator())
+    {
         var config = Fixtures.standardConfig
+        config.accountPolicy.audit.logDryRuns = logDryRuns
         for index in config.accounts.indices {
             config.accounts[index].label = APILeakMarkers.email
         }
@@ -36,7 +43,9 @@ struct APILeakFixture {
                 usage: failingUsage ? APILeakUsageFailure() : StubUsageSource(observations),
                 registry: self.registry,
                 switcher: switcher,
-                clock: self.clock))
+                clock: self.clock,
+                audit: self.audit,
+                idGenerator: idGenerator))
     }
 
     func seed() async throws {

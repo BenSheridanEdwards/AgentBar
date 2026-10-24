@@ -33,7 +33,8 @@ enum CodexBarCLI {
         let rawArgv = Array(CommandLine.arguments.dropFirst())
         let argv = Self.effectiveArgv(rawArgv)
         let outputPreferences = CLIOutputPreferences.from(argv: argv)
-        let errorOutputPreferences: CLIOutputPreferences? = argv.first == "dashboard" ? nil : outputPreferences
+        let errorOutputPreferences: CLIOutputPreferences? = ["dashboard", "mcp"].contains(argv.first ?? "")
+            ? nil : outputPreferences
 
         Self.handleHelpAndVersion(argv)
 
@@ -60,8 +61,8 @@ enum CodexBarCLI {
                 await self.runSessionsFocus(invocation.parsedValues)
             case ["dashboard"]:
                 await self.runDashboard(invocation.parsedValues)
-            case ["serve"]:
-                await self.runServe(invocation.parsedValues)
+            case ["serve"], ["mcp"]:
+                await self.runServer(path: invocation.path, values: invocation.parsedValues)
             case let path where path.first == "config":
                 await self.runConfig(path: path, values: invocation.parsedValues)
             case let path where path.first == "hooks":
@@ -98,13 +99,24 @@ enum CodexBarCLI {
         }
     }
 
-    private static func refreshProviderPlugins(path: [String]) {
-        if path.first != "tokens" { UserProviderPluginRegistry.refresh() }
+    static func refreshProviderPlugins(
+        path: [String], refresh: () -> Void = { _ = UserProviderPluginRegistry.refresh() })
+    {
+        if !["tokens", "mcp"].contains(path.first ?? "") { refresh() }
+    }
+
+    static func mcpParserError(stderr: (String) -> Void) -> Int32 {
+        stderr("Invalid Agent Bar MCP arguments. See agentbar mcp --help.\n")
+        return self.commandParserErrorExitCode(argv: ["mcp"]).rawValue
     }
 
     private static func exitCommandParserError(
         _ error: CommanderProgramError, argv: [String], output: CLIOutputPreferences?) -> Never
     {
+        if argv.first == "mcp" {
+            ignoreSIGPIPE()
+            platformExit(self.mcpParserError { CLIMCPStdio.writeDiagnostic($0, to: .standardError) })
+        }
         if argv.first == "tokens" {
             emitTokensOutput(tokensParserError(output: output ?? CLIOutputPreferences.from(argv: argv)))
             platformExit(self.commandParserErrorExitCode(argv: argv).rawValue)
@@ -127,7 +139,7 @@ enum CodexBarCLI {
     }
 
     static func commandParserErrorExitCode(argv: [String]) -> ExitCode {
-        ["guard", "accounts", "grok-accounts", "leases", "agents", "tokens"]
+        ["guard", "accounts", "grok-accounts", "leases", "agents", "tokens", "mcp"]
             .contains(argv.first ?? "") ? .usage : .failure
     }
 
@@ -149,6 +161,14 @@ enum CodexBarCLI {
             await self.runTokens(path: path, values: values)
         } else {
             await self.runAccountManagement(path: path, values: values)
+        }
+    }
+
+    private static func runServer(path: [String], values: ParsedValues) async {
+        if path == ["mcp"] {
+            await self.runMCP(values)
+        } else {
+            await self.runServe(values)
         }
     }
 
@@ -235,6 +255,7 @@ enum CodexBarCLI {
             Self.leasesCommandDescriptor(),
             Self.agentsCommandDescriptor(),
             Self.tokensCommandDescriptor(),
+            Self.mcpCommandDescriptor(),
             Self.grokAccountsCommandDescriptor(),
             CommandDescriptor(
                 name: "cards",

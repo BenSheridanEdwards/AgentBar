@@ -73,9 +73,11 @@ public struct AgentBarAPIHandler: Sendable {
         let response: APIResponse = if request.method == "POST" {
             await self.write(entry.route, request: request, principal: principal)
         } else if self.requestTimeout > 0 {
-            await APIReadDeadline().run(timeout: self.requestTimeout, sleep: self.sleep) {
-                await self.read(entry.route, query: query, principal: principal)
-            }
+            await OperationDeadline<APIResponse>().run(
+                timeout: self.requestTimeout,
+                sleep: self.sleep,
+                timeoutValue: { .error(status: 504, code: "timeout") },
+                operation: { await self.read(entry.route, query: query, principal: principal) })
         } else {
             await self.read(entry.route, query: query, principal: principal)
         }

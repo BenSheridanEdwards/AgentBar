@@ -16,7 +16,7 @@ read_when:
 | Product | **Agent Bar**: private, proprietary macOS menu bar app, CLI (`agentbar`), MCP server (`agentbar`), and HTTP API (Agent Bar API, `/api/v1`) |
 | Repository | [BenSheridanEdwards/AgentBar](https://github.com/BenSheridanEdwards/AgentBar) (private). Derived from upstream [steipete/CodexBar](https://github.com/steipete/CodexBar); see [Licensing](#licensing). |
 | API spec | [docs/openapi/agentbar-v1.yaml](openapi/agentbar-v1.yaml) (OpenAPI 3.1). The spec and this document must agree; if they differ, fix both in the same PR. |
-| Date | 2026-10-24 (ws/api implementation status) |
+| Date | 2026-10-24 (ws/api and ws/mcp implementation status) |
 | Supersedes | Draft 1 of this file (the CodexBar-MultiAccount ADR). Builds on upstream [claude-multi-account-and-status-items.md](claude-multi-account-and-status-items.md) and the managed Codex accounts in [codex.md](codex.md) / [cli.md](cli.md#managed-codex-accounts-macos). |
 | Inputs | Ben's requirements (2026-10-23); Security's static review of upstream v0.80.0 (`~/vet/codexbar/summary.md`); the read-only inventory of the Mac mini and Mac Studio; upstream closed-unmerged PRs [#3742](https://github.com/steipete/CodexBar/pull/3742) and [#4738](https://github.com/steipete/CodexBar/pull/4738) (Grok managed accounts) |
 
@@ -28,7 +28,8 @@ Implementation status: [Security hardening](#security-hardening) records the har
 config migration. [Local switching](#wsswitching-switches-locks-audit-leases-local) is implemented through the CLI
 and bridge, including leases and persisted post-checks. [Agent registration](#wsagents-registry) now uses a
 persistent file registry through the CLI and service. [HTTP API](#agent-bar-api-apiv1), scoped token management
-and `serve.port` are implemented. Menu/MCP integration, policy guard CLI, peer sync and rollout remain their
+and `serve.port` are implemented. [MCP](mcp.md) now exposes the eight tools over stdio with scoped grants,
+shared API DTOs and static instructions. Menu integration, policy guard CLI, peer sync and rollout remain their
 respective workstreams' target design.
 
 ## Table of contents
@@ -280,21 +281,27 @@ Audit of this repository at `07765bf1e` (upstream CodexBar plus the draft 1 doc)
 
 ### MCP and ACP audit
 
-Searched `Sources/` for `mcp`, `MCP`, `modelcontextprotocol`, `jsonrpc`, `ACP`, and `agent stdio`.
+The upstream audit searched `Sources/` for `mcp`, `MCP`, `modelcontextprotocol`, `jsonrpc`, `ACP`, and `agent stdio`.
+These findings describe the inherited code before ws/mcp; Agent Bar's server is listed separately below.
 
 | Finding | Where | What it is |
 | --- | --- | --- |
-| **No MCP server exists.** | n/a | Nothing in `Sources/CodexBarCLI` or `Sources/CodexBar` speaks MCP or registers MCP tools. There is no `mcp` subcommand in `Sources/CodexBarCLI/CLIEntry.swift`. |
-| **No ACP server exists.** | n/a | Upstream never acts as an ACP agent or editor. |
+| **No upstream MCP server.** | n/a | Upstream has no MCP server, tool registration or `mcp` subcommand to reuse. |
+| **No ACP server.** | n/a | Neither upstream nor Agent Bar acts as an ACP agent or editor. |
 | ACP **client** for Grok usage | `Sources/CodexBarCore/Providers/Grok/GrokRPCClient.swift:3-7,80-82,105-137` | Newline-delimited JSON-RPC 2.0 to `grok agent stdio`, calling the `_x.ai/billing` extension method |
 | JSON-RPC client for Codex usage | `Sources/CodexBarCore/UsageFetcher.swift:1042` ("JSON-RPC helpers"); `Sources/CodexBarCore/CodexHomeScope.swift`; `Sources/CodexBarCore/Host/Process/RPCChildProcessTeardown.swift` | Talks to `codex app-server` |
+| Child-process RPC plumbing | `Sources/CodexBarCore/Host/Process/RPCChildProcessOutput.swift`, `RPCChildProcessTeardown.swift`, `RPCRequestTimeout.swift` | Client-side pipes, output and teardown for spawned children; not reusable for a Foundation-only server reading its own stdin. |
+| Bounded line splitter | `Sources/CodexBarCore/Host/Process/BoundedOutputBuffer.swift` (`BoundedLineBuffer`) | Module-internal framing with terminal overflow. The slicing approach informs `AgentBarKit/MCP/MCPLineFramer`, whose overflow recovery discards through the next newline and keeps serving. |
 | Claude probe disables MCP | `Sources/CodexBarCore/Providers/Claude/ClaudeCLISession.swift:410-411`; `Sources/CodexBarCore/Providers/Claude/ClaudeUsageFetcher.swift:1187` | Passes `--strict-mcp-config` so user MCP servers don't load during PTY and non-PTY probes |
 | ACP adapter process detection | `Sources/CodexBarCore/AgentSession.swift:408` | Classifies a running `claude-code-acp` process as a Claude session for display; not a protocol implementation |
 | MCP OAuth state | `Sources/CodexBarCore/Providers/Claude/ClaudeOAuth/ClaudeOAuthCredentialModels.swift`, `ClaudeOAuthCredentials+SecurityCLIReader.swift:120,327-370`, `ClaudeOAuthDelegatedRefreshCoordinator.swift:256-271,535-553`; `Sources/CodexBarCore/Providers/Claude/ClaudeProviderDescriptor.swift:700,719` | Detects Claude Code Keychain items holding only `mcpOAuth` (an error case) |
 | MCP tool names in transcripts | `Sources/CodexBarCore/SessionToolActivity.swift:22,35`, `Sources/CodexBarCore/SessionToolActivityParser.swift:36,64,81` | Classifies `mcp` tool calls in session logs for display |
 | z.ai "MCP" quota window | `Sources/CodexBarCore/Providers/Zai/ZaiProviderDescriptor.swift:107,129` | A provider quota label, unrelated to the protocol |
 
-Conclusion: the agent interface is entirely new. See [Agent interface](#agent-interface).
+The Grok ACP and Codex JSON-RPC clients remain unchanged. Agent Bar supplies a new Foundation-only MCP server
+in `Sources/AgentBarKit/MCP/` and its stdio command in `Sources/CodexBarCLI/AgentBar/MCP/`; no MCP SDK dependency
+was added. `SwitchSurface.mcp` is reused for switch and unregister audit records. See
+[Agent interface](#agent-interface).
 
 ---
 
@@ -453,6 +460,8 @@ Sources/AgentBarKit/
             PostCheckStoring.swift
   Leases/Lease.swift, LeaseLedger.swift, LeaseStoring.swift
   Auth/APITokenStore.swift, APIScope.swift
+  API/AgentBarOperation.swift, AgentBarOperation+Execute.swift, OperationDeadline.swift
+  MCP/                                 bounded JSON-RPC, lifecycle, grants, catalog and tool adapter
 ```
 
 The switch implementations live in `Sources/AgentBarBridge/Providers/{Codex,Claude,Grok,OpenCodeGo}/`.
@@ -460,8 +469,9 @@ The switch implementations live in `Sources/AgentBarBridge/Providers/{Codex,Clau
 `ProcessPIDLiveness`, `JSONLSwitchAuditLog`, `FileFloorLatchStore`, `FilePostCheckStore` and `FileAPITokenStore`.
 `SwitchEvent`, `switchEvents()` and the pure `AccountSwitchState` reducer are available for ws/menubar; no app UI
 is wired by ws/switching. The surface table below describes the full target interface: accounts, leases and agents
-CLI commands and `/api/v1` adapters ship now; policy guard, MCP and menu integration remain their respective
-workstreams.
+CLI commands, `/api/v1` adapters and MCP tools ship now; policy guard CLI and menu integration remain their
+respective workstreams. HTTP and MCP share `AgentBarOperation`: service selection, request caps, apply defaults,
+grant-dependent heartbeat/audit flags, redaction and refusal status are defined once in `AgentBarKit/API`.
 
 Adapters (thin, no policy logic):
 
@@ -469,8 +479,8 @@ Adapters (thin, no policy logic):
 | --- | --- | --- |
 | Menu bar | `AgentBarMenuModel` (`@Observable`), converts DTOs to view state | `Sources/CodexBar/AgentBar/` |
 | CLI JSON | `agentbar accounts\|agents\|guard\|leases\|peers ... --json` encodes DTOs directly | `Sources/CodexBarCLI/AgentBar/` |
-| MCP | `agentbar mcp` (stdio), tools map 1:1 to service methods | `Sources/CodexBarCLI/AgentBar/MCP/` |
-| HTTP | `/api/v1/*` routes in `agentbar serve`, encode DTOs directly | `Sources/CodexBarCLI/AgentBar/API/` |
+| MCP | `agentbar mcp` (stdio), tools dispatch shared `AgentBarOperation` values | Protocol and tools: `Sources/AgentBarKit/MCP/`; command and I/O: `Sources/CodexBarCLI/AgentBar/MCP/` |
+| HTTP | `/api/v1/*` routes in `agentbar serve`, dispatch shared `AgentBarOperation` values | Handler and operations: `Sources/AgentBarKit/API/`; runtime adapter: `Sources/CodexBarCLI/AgentBar/API/` |
 
 Service methods (each returns a DTO; the same DTO is the CLI JSON, the MCP tool result, and the HTTP body):
 
@@ -480,7 +490,7 @@ Service methods (each returns a DTO; the same DTO is the CLI JSON, the MCP tool 
 | `usage(role:agent:)` | `UsageDocument` (accounts with windows, floor state, rank) | `agentbar accounts status --json` | `get_usage` | `GET /api/v1/usage` |
 | `chain(role:)` | `ChainDocument` | `agentbar accounts chain --role R --json` | (in `get_usage`) | `GET /api/v1/chain?role=` |
 | `recommend(role:agent:current:)` | `RecommendationDocument` | `agentbar accounts recommend --json` | `recommend_account` | `GET /api/v1/recommend?role=` |
-| `guardCheck(agent:role:provider:)` | `GuardResult` | `agentbar guard --json` | `guard` | (via `recommend`) |
+| `guardCheck(agentID:role:current:impliedHeartbeat:)` | `GuardResult` | `agentbar guard --policy --json` (deferred) | `guard` | No guard route; HTTP uses `recommend` |
 | `switchAccount(_:)` | `SwitchResult` | `agentbar accounts switch --json` | `switch_account` | `POST /api/v1/accounts/switch` |
 | `register(_:)` / `heartbeat(_:)` | `AgentDTO` / `HeartbeatResult` | `agentbar agents register\|heartbeat --json` | `register_agent` / `heartbeat` | `POST /api/v1/agents/register\|heartbeat` |
 | `unregister(_:)` | `UnregisterAgentResult` | `agentbar agents unregister --json` | `unregister_agent` | `POST /api/v1/agents/unregister` |
@@ -488,8 +498,11 @@ Service methods (each returns a DTO; the same DTO is the CLI JSON, the MCP tool 
 | `claimLease(_:)` / `leases()` | `LeaseDTO` / `LeasesDocument` | `agentbar leases claim\|list --json` | (implied by `switch_account`) | `POST /api/v1/leases`, `GET /api/v1/leases` |
 | `peers()` | `PeersDocument` | `agentbar peers list --json` | none | `GET /api/v1/peers` |
 
-A drift test (`AgentBarSurfaceParityTests`) runs each method through the CLI encoder, the MCP tool wrapper, and the
-HTTP handler with the same stub dependencies and asserts byte-identical JSON bodies.
+`AgentBarSurfaceParityTests` drives the MCP server over injected line I/O and compares both tool text bytes and
+re-encoded structured content with HTTP bodies for accounts, every usage include combination, recommendation,
+register, heartbeat, unregister and switch dry run/apply. Fixtures share the same state; audit surfaces are
+checked separately. `AgentBarOperationTests` covers the shared operation layer; `MCPToolCatalogTests` pins catalog
+schemas to OpenAPI and the tool reference in [mcp.md](mcp.md).
 
 ---
 
@@ -916,9 +929,10 @@ nil fields are omitted and dates use ISO 8601. Derived `tier`, `plannerTier`, `p
   `--live` opts into fetching.
 - **Implied heartbeats:** service recommend, guard and switch methods default `impliedHeartbeat` to false.
   The CLI opts in for `accounts recommend --agent` and `accounts switch`. Recommend/guard refresh timestamps
-  only; an applied same-provider switch also updates `current` under the switch lock. Dry runs and provider
-  handoffs leave the registry unchanged. A failed implied write adds `registry-update-failed` without undoing
-  an applied switch. Future MCP/HTTP adapters may opt in only with `agents:write`; a `read`-only caller cannot
+  only; an applied same-provider switch also updates `current` under the switch lock. A successful dry run may
+  refresh timestamps but does not change `current`; provider handoffs do not update the registration. A failed
+  implied write adds `registry-update-failed` without undoing an applied switch. MCP/HTTP adapters opt in only
+  with `agents:write`; a `read`-only caller cannot
   keep an agent alive or change its registration through these calls.
 
 ---
@@ -1127,26 +1141,64 @@ Agent Bar never starts the new agent. The orchestrator does, and the new agent r
 
 ### One interface, three transports
 
-The eight tools below are the whole agent interface. They exist as MCP tools (`agentbar mcp`, stdio), as CLI
-subcommands with `--json`, and (where it makes sense) as `/api/v1` routes. All call `AgentBarService`.
+The eight tools below are implemented by `agentbar mcp` over stdio. Corresponding CLI JSON commands and
+`/api/v1` routes use the same `AgentBarService`; policy guard CLI remains deferred and there is no HTTP guard
+route. The [MCP guide](mcp.md) contains client setup snippets, input/output examples and the protocol contract.
+Agent Bar never registers itself in Claude Code or Codex configuration files.
 
-**ACP.** Agent Bar is not an agent, so it does not implement the Agent Client Protocol as an agent or editor.
-ACP-speaking harnesses (for example Grok's `grok agent stdio`, Zed) pass MCP servers to the agent when they create a
-session, so they can give agents the `agentbar` MCP server. That covers ACP agents without a second protocol.
+**ACP evaluation.** ACP connects an editor to a coding agent over JSON-RPC stdio: initialization, session
+creation, prompts, streamed updates, permissions and filesystem/terminal callbacks. Agent Bar has no prompts,
+edits or terminal sessions to own. An ACP server would have to pretend to be a coding agent; an ACP client would
+have to drive other agents. Neither is part of account coordination. ACP's `session/new` can pass `mcpServers`
+to an agent, so an ACP editor such as Zed can supply the `agentbar` MCP/context server to a compatible agent.
+Grok's upstream ACP usage client remains unrelated. No ACP code is added; revisit only if a standard quota or
+guard extension appears.
 
-**MCP server.** `agentbar mcp` runs over stdio as Ben's user, with the server name `agentbar`. It calls the service
-in-process (no HTTP). Scopes still apply: by default it allows `read` and `agents:write`; `switch_account` with
-`apply: true` needs `agentbar mcp --allow-switch`. The server's MCP `instructions` field carries the switch policy
-text (below), and the resource `agentbar://policy` returns the current policy as JSON. The `instructions` text is
-**generated from the loaded policy** (each role's chain order, `onExhausted`, and `switching.defaultScope`), never
-hardcoded, so Ben's answers to (a), (b), and (c) reach agents without a code change.
+**MCP server.** `agentbar mcp` runs as the local user, named `agentbar`, and calls shared operations in-process.
+It opens no MCP network listener. `CLIServeAPIBackend` supplies the same fresh runtime per call and usage cache
+as HTTP: `--refresh-interval` defaults to 60 seconds, while an applied switch fetches live usage. Protocol lines
+go only to stdout; diagnostics and grant notices go to stderr. Requests run sequentially; reads have a 30-second
+deadline and writes are never cancelled. EOF exits 0, invalid startup arguments exit 64, and a closed output
+stream exits 74.
 
-Client config example (Claude Code / Codex):
+| Startup input | Grant |
+| --- | --- |
+| Default; absent or false `mcp.allowSwitch` | `read`, `agents:write` |
+| Config `"mcp": {"allowSwitch": true}` | `read`, `agents:write`, `accounts:switch` |
+| `--allow-switch` | Adds `accounts:switch`, overriding config |
+| `--no-allow-switch` | Removes `accounts:switch`, overriding config |
+| `--read-only` | `read` only, including when config enables switching |
+
+`--allow-switch` conflicts with `--no-allow-switch` and with `--read-only` (exit 64). Grants are fixed at startup:
+flag > `mcp.allowSwitch` > false; restart the client-managed process to change its grant. `peer` is never granted.
+All eight tools remain listed, with descriptions explaining the current grant. A denied valid call returns an
+`isError` result containing `ErrorDTO` (`error: "insufficient-scope"`, `requiredScope`) after argument validation
+and before backend access, usage fetch, lock, lease, audit or heartbeat.
+
+`switch_account` defaults omitted `apply` to false regardless of `switching.dryRunByDefault`. A dry run needs
+only `read`, including with `--read-only`; `apply: true` requires `accounts:switch`. This intentionally differs
+from HTTP, whose switch route requires `accounts:switch` for both. Dry runs do not switch credentials or create
+leases/env; only a grant containing `agents:write` permits implied heartbeats and configured dry-run audit writes.
+`recommend_account` and `guard` likewise refresh a registered agent's heartbeat only with `agents:write`.
+
+Supported protocol versions are `2025-11-25`, `2025-06-18`, `2025-03-26` and `2024-11-05`. Initialization echoes a
+supported version, otherwise offers `2025-11-25`. Versions from `2025-06-18` receive structured content, output
+schemas and titles; `2025-03-26` adds annotations; older results contain text only. Batches are rejected for all
+versions. Successful text is the exact redacted HTTP DTO JSON; switch refusals return the same `SwitchResult`
+with `isError: true`. `ErrorDTO` results are text-only. There are no resources or prompts: initialization returns
+static register/guard/heartbeat/switch instructions. Generated policy instructions, `agentbar://policy` and
+network MCP are deferred.
+
+Claude Code project snippet (paste into `.mcp.json` yourself):
 
 ```json
-{ "mcpServers": { "agentbar": { "command": "/Applications/Agent Bar.app/Contents/Helpers/agentbar",
-                                "args": ["mcp", "--allow-switch"] } } }
+{ "mcpServers": { "agentbar": { "type": "stdio",
+                                "command": "/Applications/Agent Bar.app/Contents/Helpers/agentbar",
+                                "args": ["mcp"] } } }
 ```
+
+Use `agentbar` as the command when it is on `PATH` before cutover. Codex uses a TOML `[mcp_servers.agentbar]`
+entry instead; both client formats and the explicit switch opt-in variant are in [mcp.md](mcp.md).
 
 ### Tools
 
@@ -1159,9 +1211,20 @@ Client config example (Claude Code / Codex):
 | `register_agent` | agents:write | Register with the registry schema | `agentbar agents register --json` |
 | `heartbeat` | agents:write | Renew TTL, update task/current account, renew lease | `agentbar agents heartbeat --json` |
 | `unregister_agent` | agents:write | Remove an agent and release its local leases | `agentbar agents unregister --json` |
-| `guard` | read (+ implied heartbeat with `agents:write`) | Lean pre-run check: ok, or switch with a target | `agentbar guard --policy --json` |
+| `guard` | read (+ implied heartbeat with `agents:write`) | Lean pre-run check: proceed, switch/handoff or wait | `agentbar guard --policy --json` (deferred) |
+
+`guard` requires `agentId`; optional `role` and `current` default to the registration's role and current account.
+An unregistered agent without `current` receives `unknown-agent`. The core uses the same recommendation outcome
+as `recommend_account`: `action`, `urgency`, `reason`, `detail` and `waitUntil` agree for the same role/current.
+`target` contains the recommended account/provider/handoff fields when the action is not `stay` and a target is
+available; otherwise it is null. `ok` is true exactly when `action == "stay"` and `leaseConflict == false`.
+Call it before each unit of work, switch or hand off only at step boundaries, and follow `waitUntil` for a wait action. Register at start, heartbeat
+every 120 seconds, and unregister at exit.
 
 ### Tool schemas
+
+These abbreviated shapes illustrate the DTOs. Every actual input schema rejects unknown properties (including
+nested registration objects); bounds and complete examples are in [mcp.md](mcp.md) and the OpenAPI components.
 
 ```jsonc
 // get_usage
@@ -1170,16 +1233,16 @@ Client config example (Claude Code / Codex):
             "agentId": { "type": "string" },
             "include": { "type": "array", "items": { "enum": ["agents","chains","peers","leases"] } },
             "provider": { "enum": ["claude","codex","grok","opencodego"] } } }
-"output": UsageDocument   // see /api/v1/usage; adds agents/chains/peers/leases when included
+"output": UsageDocument   // see /api/v1/usage; agents/chains populate; peers/leases add no data yet
 
 // list_accounts
-"input":  { "type": "object", "properties": { "provider": { "enum": ["claude","codex","grok","opencodego"] } } }
+"input":  { "type": "object", "additionalProperties": false, "properties": { "provider": { "enum": ["claude","codex","grok","opencodego"] } } }
 "output": { "schemaVersion": 1, "machine": "mini",
             "accounts": [ { "accountKey": "codex-1", "accountId": "codex-managed:...", "provider": "codex",
                             "label": "Codex 1", "isActive": true, "credentialState": "ok", "canSwitchTo": true } ] }
 
 // recommend_account
-"input":  { "type": "object", "properties": {
+"input":  { "type": "object", "additionalProperties": false, "properties": {
             "role": { "enum": ["planner","reviewer","executor","subagent"] },
             "agentId": { "type": "string" },
             "current": { "type": "string", "description": "accountKey the caller is on" } } }
@@ -1193,7 +1256,7 @@ Client config example (Claude Code / Codex):
             "role": { "enum": ["planner","reviewer","executor","subagent"] },
             "scope": { "enum": ["agent","machine"],
                        "description": "Omitted: switching.defaultScope.<provider> (default codex: agent; claude: machine)" },
-            "apply": { "type": "boolean", "description": "Omitted: inverse of switching.dryRunByDefault (false by default)" },
+            "apply": { "type": "boolean", "default": false, "description": "Omitted: always a dry run" },
             "overrideFloor": { "type": "boolean", "default": false },
             "reason": { "type": "string", "maxLength": 200 },
             "allowInUse": { "type": "boolean", "default": false } } }
@@ -1256,14 +1319,13 @@ example `scope: agent` for Claude) is refused with `refusal.code: "scope-unsuppo
 
 1. `register_agent` with `role: planner`, `planner: {model: "claude-opus", provider: "claude"}`, and the executor slot
    it intends to use.
-2. `get_usage` with `include: ["agents","chains","leases"]` for the overview: every account on both Macs, who is on
-   what, and how much headroom each tier has.
+2. `get_usage` with `include: ["agents","chains","leases"]` for the local overview: accounts, registered agents,
+   and headroom. Peer data and usage-document leases remain deferred.
 3. Plan work so executors land on accounts with headroom: call `recommend_account(role: "executor")` before spawning
    each executor and pass the result into the executor's launch env.
-4. Policy it must follow (from the MCP `instructions`, generated from config): never push a floored account below
-   its floor; follow each role's chain (executors: Codex 1, Codex 2, Grok, then OpenCode Go; sub-agents: per
-   `roles.subagent.chain`, decision (a)); OpenCode Go is always allowed and needs no approval; switch only at step
-   boundaries; Claude switches are `scope: machine` and refused while another planner is on the live slot.
+4. Follow the returned recommendations and guard actions, which reflect the loaded config. The static MCP
+   `instructions` explain the lifecycle and step-boundary rule; they do not contain generated policy. Claude
+   switches are `scope: machine` and refused while another planner is on the live slot.
 5. **When both Claude accounts are low** (`guard` returns `ok: false`): with `onExhausted: "wait"` (`action: "wait"`),
    finish the current step, record progress, and pause planning until `waitUntil`; with `"fallback"`
    (`action: "switch-provider"`), write a handoff note and let the orchestrator continue planning on the target
@@ -1282,7 +1344,7 @@ example `scope: agent` for Claude) is refused with `refusal.code: "scope-unsuppo
    note, exit cleanly, and let the orchestrator start the new provider's CLI with the note. Never kill an in-flight
    tool call to switch.
 
-CLI loop equivalent:
+Proposed CLI loop once the policy guard adapter ships (not available today):
 
 ```sh
 agentbar guard --policy --agent "$AGENT_ID" --role executor --json \
@@ -1697,7 +1759,7 @@ and commit references identify what `ws/hardening` and `ws/switching` implement.
 | H3 | Codex `chatgpt_base_url` could send the bearer to an arbitrary initial host. | Authorized usage, reset-credit, workspace-balance, spend-control and PAT URL builders accept only exact `chatgpt.com` or `chat.openai.com`, HTTPS, port absent/443, no userinfo/query/fragment. Invalid overrides fall back to the default and log once without logging the supplied value. No escape hatch. | **URL policy done**, `0e670071b`; provider UI warning deferred. | ws/hardening; ws/menubar for warning UI |
 | H4 | `--dashboard-token` exposed argv/history; app saved its token in `http-server.json`; no scoped records or token file. | Env/private token files only; argv tokens rejected. Named SHA-256 records support scopes and expiry. `tokens create\|list\|revoke` manages the 0600 digest file in a 0700 directory; serve reloads it per request. App helper token remains in its separate Keychain item; legacy JSON migrates only after a successful store write, preserving the original on failure. | **Done**, hardening plus ws/api token lifecycle/file store. | ws/hardening; ws/api |
 | H5 | Manual keys, cookies and token accounts persist in plaintext 0600 config; several provider writers persist refresh tokens. | Opt-in `config migrate-secrets` moves generic `apiKey`, `secretKey`, `cookieHeader`, `pluginSecrets`, token-account tokens and StepFun `region` into `com.bensheridanedwards.agentbar.secrets` with device-only accessibility and no-UI reads. Config holds per-provider `secretRefs`; migration publishes only after every write is read back successfully. `secretStorage` defaults to `file` (D7). App/helper ACL verification and the provider-specific files below remain open. | **Config mechanism implemented**, `2e299f7a1`; StepFun dump/sync leak fixes `a23b6e9bd`. No live migration or ACL validation claimed. | ws/switching for config storage; signing/ACL validation before opt-in rollout |
-| H6 | `--identity redacted` missed `/usage` identities and `/cost` paths; logging redaction is pattern-based. | Legacy routes retain identity modes: usage strips labels/organizations/dashboard emails and cost omits project/source paths in redacted mode; cache keys include mode. Every v1/health response and service-backed CLI JSON uses the shared `AgentBarRedaction` tree walk for emails, home prefixes, tokens and noncanonical account IDs. Only authorized applied HTTP switch results preserve `env.CODEX_HOME`/`env.GROK_HOME`; CLI shell output also keeps its environment. `config --show-secrets` stays local-terminal only. | **Done**, legacy `fdc05c42b` plus ws/api shared redaction and leak contracts. | ws/hardening; ws/api |
+| H6 | `--identity redacted` missed `/usage` identities and `/cost` paths; logging redaction is pattern-based. | Legacy routes retain identity modes: usage strips labels/organizations/dashboard emails and cost omits project/source paths in redacted mode; cache keys include mode. Every v1/health response, MCP tool result and service-backed CLI JSON uses the shared `AgentBarRedaction` tree walk for emails, home prefixes, tokens and noncanonical account IDs. Only authorized applied HTTP/MCP switch results preserve `env.CODEX_HOME`/`env.GROK_HOME`; CLI shell output also keeps its environment. `config --show-secrets` stays local-terminal only. | **Done**, legacy `fdc05c42b` plus ws/api shared redaction and leak contracts. | ws/hardening; ws/api |
 | H7 | A bearer could query disabled providers. | Legacy `/usage`, `/cost` and snapshot intersect queries with enabled providers; requests naming only disabled providers get 403. Legacy `/accounts` lists saved metadata, including disabled providers. V1 uses the same account service as the CLI: unmapped rows remain visible with `accountKey: null` and canonical Agent Bar `accountId`. | **Done**, legacy `fdc05c42b`; v1 follows the CLI account contract. | ws/hardening; ws/api |
 | H8 | Browser localStorage persisted token and snapshots. | Opt-in UI keeps token/snapshot only in page memory, clears them on sign-out, and purges legacy storage keys at load. Reload requires token re-entry; no persisted snapshot is painted. Display preference may still persist. | **Done**, `588056bbc` | ws/hardening |
 | H9 | Wildcard/LAN binds were possible; HTTP had no TLS. | CLI defaults to Tailscale IPv4 auto-detection; explicit loopback is allowed. Explicit 100.64.0.0/10 addresses require a matching tunnel interface. Wildcard, LAN, other public addresses and IPv6 are refused. MagicDNS names need `--allowed-host`; `--allow-plain-http` is a deprecated no-op. Tailscale supplies link encryption; built-in TLS remains out of scope. | **Done**, `01ae8e744`; port 8765 was already set by ws/identity. | ws/hardening; ws/rollout for later port cutover |
@@ -1711,9 +1773,9 @@ opt-in H5 config-secret mechanism. H5 remains partial for the provider-owned fil
 H4 token lifecycle, H6 shared JSON redaction and H10 bounded POST handling now ship with ws/api. See
 [Auth and scopes](#auth-and-scopes) for the exact token and bind contracts and [dashboard API](dashboard-api.md)
 for headers, error bodies and current endpoints. `AgentBarJSON.encodeRedacted` applies one `AgentBarRedaction`
-policy to DTOs at the HTTP/CLI JSON boundary, including errors and future fields. Canonical Agent Bar IDs survive;
+policy to DTOs at the HTTP/MCP/CLI JSON boundary, including errors and future fields. Canonical Agent Bar IDs survive;
 other account IDs become `redacted`. Email/token-shaped text is scrubbed and home prefixes become `~`.
-Validated avatars are preserved. Only an applied HTTP switch for an `accounts:switch` principal may return raw
+Validated avatars are preserved. Only an applied HTTP/MCP switch with an `accounts:switch` grant may return raw
 `env.CODEX_HOME` or `env.GROK_HOME`; CLI JSON scrubs them, while `--format sh` keeps the requesting shell's env.
 Legacy identity modes are unchanged.
 
@@ -1825,6 +1887,8 @@ plain JSON; the `//` comments below are annotations for this document only. See 
   },
   // --port overrides this; 8080 is reserved for the approved cutover. bind/webUI config keys are ignored.
   "serve": { "port": 8765 },
+  // Stdio MCP switch apply is opt-in; --allow-switch/--no-allow-switch override this at startup.
+  "mcp": { "allowSwitch": false },
   "peers": [ { "machine": "studio", "baseURL": "http://100.101.102.103:8765",
                "tokenRef": { "keychainService": "com.bensheridanedwards.agentbar.peers", "keychainAccount": "studio" } } ]
 }
@@ -1853,6 +1917,12 @@ Rules:
   source. The app helper always passes `--port`, so its setting wins. The runbook uses 8765 side by side and 8080
   after approved cutover.
 - `serve.bind` and `serve.webUI` are reserved, preserved on save and ignored; use `--host` and `--web-ui` instead.
+- `mcp.allowSwitch` must be boolean; an invalid value produces a policy issue and disables switch apply.
+  Missing config defaults to `read` + `agents:write`. `--allow-switch` / `--no-allow-switch` override config;
+  `--read-only` grants only `read`. Grants are fixed at MCP startup, while operation config is reloaded per call.
+  An unreadable startup config warns and resolves grants from flags/defaults; config-dependent calls report
+  `config-unavailable`.
+  Unknown `mcp` keys survive saves, and an entirely unset `mcp` block is omitted when encoding.
 - Unknown keys are preserved by config saves and ignored by policy decoding; invalid policy values are repaired
   with issues exposed by service-backed account commands. General config linting is a separate CLI surface.
 
@@ -2024,7 +2094,7 @@ No branch reads credentials it doesn't already read today. No branch launches th
 | Tests | Fixture usage, fake `cswap`/`grok` executables, temporary homes/config/state, synthetic `auth.json` and in-memory secret stores. Covers both Codex scopes, default-home single writer, lock contention/unsafe paths, apply-time re-plan, lease rollback/caps/conflicts, in-use tables, shell quoting, post-check recovery, audit rotation, config preservation and migration failure retention. Commit 10 runs `OpenAPIConformanceTests\|ProductIdentityTests\|ProviderArchitectureGatekeeperTests\|ProcessEnvironmentStorageTests`, then `make check`; the orchestrator owns background full-suite and dashboard socket checks. |
 | Depends on | ws/core, ws/hardening |
 | Done when | Dry-run and applied switches work against fixtures; every applied switch is locked and audited with default audit policy, and audit failure is visible. Persisted state survives CLI invocations. Focused checks and `make check` pass; the orchestrator records full-suite/dashboard results separately. |
-| Remaining boundaries | ws/agents now supplies the CLI's persistent registry, slot-account in-use checks and implied heartbeats; registered callers can omit `--current`. Peer leases are ws/sync. Menu routing, MCP and policy guard CLI remain their named workstreams; `/api/v1` handlers now ship in ws/api. D3 applies live targets through default-home env unsets and machine leases; D4 evaluates persisted post-checks on refresh; D7 keeps migration off by default until Ben validates signing/ACLs. Provider-owned credential files and the Claude refresh-gate HMAC remain deferred. |
+| Remaining boundaries | ws/agents now supplies the CLI's persistent registry, slot-account in-use checks and implied heartbeats; registered callers can omit `--current`. Peer leases are ws/sync. Menu routing and policy guard CLI remain their named workstreams; MCP now ships in ws/mcp and `/api/v1` handlers in ws/api. D3 applies live targets through default-home env unsets and machine leases; D4 evaluates persisted post-checks on refresh; D7 keeps migration off by default until Ben validates signing/ACLs. Provider-owned credential files and the Claude refresh-gate HMAC remain deferred. |
 
 ### ws/agents: registry
 
@@ -2036,7 +2106,7 @@ No branch reads credentials it doesn't already read today. No branch launches th
 | Tests | Input/emoji/slot/policy boundary tables; injected-clock TTL/PID liveness; concurrent file-store instances with separate lock descriptors; capacity, atomicity, unsafe paths, salvage and future-schema refusal; usage-unavailable tiers and planner fallback; lease lifecycle and lock-order fakes; persistent in-use detection and implied heartbeat failures; CLI parse/JSON/exit-code/saved-usage checks. Commit 7 runs `OpenAPIConformanceTests\|ProductIdentityTests\|ProviderArchitectureGatekeeperTests\|ProcessEnvironmentStorageTests\|CLIAgentsCommandTests`, then `make check`; the orchestrator owns the background full suite. |
 | Depends on | ws/core, ws/hardening, ws/switching |
 | Done when | CLI registry DTOs match OpenAPI; local registrations survive runtime instances; unsafe reads fail closed for switching; focused checks and `make check` pass. The core remains Foundation-only with injected storage and clocks. |
-| Remaining boundaries | B4: PNG decoding, metadata stripping and re-encoding are deferred to ws/menubar; the registry never reads avatar paths or fetches images. B6: `agents handoff` and handoff-note validation are deferred; `handoffFrom` registration remains supported. App UI, policy guard CLI, MCP and peers remain their named workstreams. HTTP handlers, token management and B5's register/heartbeat body caps are now implemented in ws/api. |
+| Remaining boundaries | B4: PNG decoding, metadata stripping and re-encoding are deferred to ws/menubar; the registry never reads avatar paths or fetches images. B6: `agents handoff` and handoff-note validation are deferred; `handoffFrom` registration remains supported. App UI, policy guard CLI and peers remain their named workstreams. MCP now ships in ws/mcp; HTTP handlers, token management and B5's register/heartbeat body caps are implemented in ws/api. |
 
 ### ws/menubar
 
@@ -2052,11 +2122,13 @@ No branch reads credentials it doesn't already read today. No branch launches th
 
 | | |
 | --- | --- |
-| Scope | `agentbar mcp` stdio server named `agentbar`: the eight tools, including `unregister_agent` (`switch_account` with `scope`), `instructions` policy text generated from config, `agentbar://policy` resource, `--allow-switch` |
-| Files | `Sources/CodexBarCLI/AgentBar/MCP/` |
-| Tests | JSON-RPC transcript tests over pipes with stub service; tool schemas validated against the doc; parity test with CLI JSON; `instructions` snapshot for each answer to (a), (b), (c) |
-| Depends on | ws/switching, ws/agents |
-| Done when | Tool outputs are byte-identical to CLI JSON for the same stub state |
+| Status | Implemented through Commit 6 (`056ca1c9b` through `c91c43499`); Commit 7 documents the server, client setup and ACP evaluation. Validation uses injected line I/O, temporary roots, fixture usage and clocks; no client registration, real account access, app launch or network MCP rollout is implied. |
+| Scope | Foundation-only `agentbar mcp` stdio server named `agentbar`; bounded JSON-RPC lifecycle and four protocol versions; eight strict-schema tools; default `read` + `agents:write`, read-only mode and explicit switch opt-in; static instructions; HTTP DTO/redaction parity; shared operations and cached usage backend. MCP dry run needs `read`; apply needs `accounts:switch`. |
+| Files | `Sources/AgentBarKit/API/AgentBarOperation*` and `OperationDeadline.swift`; `Sources/AgentBarKit/MCP/`; `Sources/AgentBarKit/Config/`; `Sources/CodexBarCLI/AgentBar/MCP/`, CLI routing/help and shared signal handling; [mcp.md](mcp.md), CLI/config/OpenAPI/architecture docs. |
+| Tests | `MCPGrantTests`, `MCPLineFramerTests`, `MCPServerLifecycleTests`, `MCPToolCatalogTests`, `MCPReadToolTests`, `MCPWriteToolTests`, `MCPScopeTests`, `MCPRedactionLeakTests`, `CLIMCPCommandTests` and `AgentBarSurfaceParityTests`. Transcript assertions cover response IDs, lifecycle/errors, exact HTTP result bytes, schemas, no-effect scope refusals, identity leaks, notifications, EOF and stdout discipline. Commit 7 runs conformance/catalog/parity/config/architecture/environment filters and `make check`; the orchestrator owns the background full suite. |
+| Depends on | ws/core, ws/hardening, ws/switching, ws/agents, ws/api |
+| Done when | Focused tests/build and final checks pass; tools return the same DTO JSON and redaction as HTTP for fixture state, grants gate writes before effects, and the docs match the catalog. |
+| Remaining boundaries | Generated policy instructions and the `agentbar://policy` resource, network MCP, `GET /api/v1/guard`, policy guard CLI and MCP agent menu presentation are deferred. ACP remains documentation-only unless a standard quota/guard extension emerges. No new package dependency. |
 
 ### ws/api
 
