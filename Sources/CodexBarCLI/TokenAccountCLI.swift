@@ -57,6 +57,9 @@ struct TokenAccountCLIContext {
     let accountsByProvider: [UsageProvider: ProviderTokenAccountData]
     @ProcessEnvironment private(set) var baseEnvironment: [String: String]
     private let managedCodexAccountStoreURL: URL?
+    private let managedGrokAccountStoreURL: URL?
+    private let grokUserHome: URL?
+    private let resolvesManagedGrokHomes: Bool
     private let codexSystemObserver: any CodexSystemAccountObserving
     private let tokenWriteback: TokenAccountCLIWriteback
 
@@ -67,6 +70,8 @@ struct TokenAccountCLIContext {
         resolutionScope: TokenAccountCLIResolutionScope = .configuredAccounts,
         baseEnvironment: [String: String] = ProcessInfo.processInfo.environment,
         managedCodexAccountStoreURL: URL? = nil,
+        managedGrokAccountStoreURL: URL? = nil,
+        grokUserHome: URL? = nil,
         codexSystemObserver: any CodexSystemAccountObserving = DefaultCodexSystemAccountObserver(),
         configStore: CodexBarConfigStore = CodexBarConfigStore()) throws
     {
@@ -74,6 +79,12 @@ struct TokenAccountCLIContext {
         self.config = config
         self.baseEnvironment = baseEnvironment
         self.managedCodexAccountStoreURL = managedCodexAccountStoreURL
+        self.managedGrokAccountStoreURL = managedGrokAccountStoreURL
+        self.grokUserHome = grokUserHome
+        self.resolvesManagedGrokHomes = switch resolutionScope {
+        case .configuredAccounts: true
+        case .ambientAccount: false
+        }
         self.codexSystemObserver = codexSystemObserver
         self.tokenWriteback = TokenAccountCLIWriteback(store: configStore)
         self.accountsByProvider = switch resolutionScope {
@@ -265,6 +276,37 @@ struct TokenAccountCLIContext {
         // Provider-specific by design: UsageFetcher owns Codex filesystem scopes and must be rebuilt with CODEX_HOME.
         guard provider == .codex else { return base }
         return UsageFetcher(environment: env)
+    }
+
+    func grokHomeAccounts() throws -> [GrokHomeCLIAccount]? {
+        guard self.resolvesManagedGrokHomes else { return nil }
+        // Default path discovery is forbidden under tests; fixture callers inject both locations.
+        guard self.managedGrokAccountStoreURL != nil || !CodexCredentialFileAccess.isTestContext else { return nil }
+        let storeURL = try self.managedGrokAccountStoreURL ?? FileManagedGrokAccountStore.defaultURL()
+        let home: URL
+        if let injected = self.grokUserHome {
+            home = injected
+        } else {
+            guard !CodexCredentialFileAccess.isTestContext else {
+                throw GrokHomeAccountCLIError.unreadableAccountStore
+            }
+            home = self.baseEnvironment["HOME"].map { URL(fileURLWithPath: $0) }
+                ?? FileManager.default.homeDirectoryForCurrentUser
+        }
+        let accounts = try GrokHomeAccountCLI.resolve(
+            selection: self.selection,
+            config: self.config,
+            baseEnvironment: self.baseEnvironment,
+            userHome: home,
+            store: FileManagedGrokAccountStore(fileURL: storeURL))
+        // Provider-specific by design: an empty Grok registry still has one OAuth system row in dashboards.
+        if accounts == nil, self.selection.allAccounts,
+           self.config.providerConfig(for: .grok)?.tokenAccounts?.accounts.isEmpty != false
+        {
+            return GrokHomeAccountCLI.accounts(
+                managed: [], persisted: .liveSystem, baseEnvironment: self.baseEnvironment, userHome: home)
+        }
+        return accounts
     }
 
     func visibleCodexAccounts() -> CodexVisibleAccountProjection {

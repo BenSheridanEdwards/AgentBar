@@ -49,6 +49,8 @@ enum CodexBarCLI {
                 await self.runCodexAccounts(path: path, values: invocation.parsedValues)
             case let path where path.first == "accounts":
                 await self.runAccounts(path: path, values: invocation.parsedValues)
+            case let path where path.first == "grok-accounts":
+                await self.runGrokAccounts(path: path, values: invocation.parsedValues)
             case ["cost"]:
                 await self.runCost(invocation.parsedValues)
             case ["sessions", "list"]:
@@ -85,7 +87,8 @@ enum CodexBarCLI {
                     kind: .args)
             }
         } catch let error as CommanderProgramError {
-            let exitCode: ExitCode = ["guard", "accounts"].contains(argv.first ?? "") ? .usage : .failure
+            let exitCode: ExitCode = ["guard", "accounts", "grok-accounts"]
+                .contains(argv.first ?? "") ? .usage : .failure
             Self.exit(code: exitCode, message: error.description, output: errorOutputPreferences, kind: .args)
         } catch {
             Self.exit(
@@ -187,6 +190,7 @@ enum CodexBarCLI {
         var descriptors = [
             Self.codexAccountsCommandDescriptor(),
             Self.accountsCommandDescriptor(),
+            Self.grokAccountsCommandDescriptor(),
             CommandDescriptor(
                 name: "cards",
                 abstract: "Print usage as a terminal card grid",

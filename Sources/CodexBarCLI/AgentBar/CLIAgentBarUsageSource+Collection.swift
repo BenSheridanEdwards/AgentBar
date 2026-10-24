@@ -11,6 +11,21 @@ extension CLIAgentBarUsageSource {
         let context = try self.tokenContext()
         // Provider-specific by design: Codex's reconciled live row must fetch through the live home.
         if provider == .codex { return await self.codexAccounts(context: context) }
+        // Provider-specific by design: Grok homes are OAuth-only and each usage result is owner-checked.
+        if provider == .grok,
+           self.config.providerConfig(for: provider.instanceID)?.tokenAccounts?.accounts.isEmpty != false
+        {
+            var accounts: [ProviderAccountUsageSnapshot] = []
+            for home in try self.grokHomes() {
+                await accounts.append(self.fetchAccount(
+                    provider: provider,
+                    identity: ProviderAccountIdentity(source: "grok-home", opaqueID: home.id),
+                    grokHome: home,
+                    isActive: home.active,
+                    context: context))
+            }
+            return accounts
+        }
         let hasTokens = self.config.providerConfig(for: provider.instanceID)?.tokenAccounts?.accounts.isEmpty == false
         let tokens = hasTokens ? try context.resolvedAccounts(for: provider) : []
         if tokens.isEmpty {
@@ -48,6 +63,8 @@ extension CLIAgentBarUsageSource {
             verbose: false,
             baseEnvironment: self.scopedEnvironment(),
             managedCodexAccountStoreURL: self.managedCodexStoreURL,
+            managedGrokAccountStoreURL: self.paths.managedGrokAccounts,
+            grokUserHome: self.homes.userHome,
             codexSystemObserver: DefaultCodexSystemAccountObserver(workspaceCache: CodexOpenAIWorkspaceIdentityCache(
                 fileURL: self.paths.root.appendingPathComponent("codex-openai-workspaces.json"))),
             configStore: CodexBarConfigStore(fileURL: self.configURL))
@@ -104,17 +121,21 @@ extension CLIAgentBarUsageSource {
         identity: ProviderAccountIdentity,
         token: ProviderTokenAccount? = nil,
         codexAccount: CodexVisibleAccount? = nil,
+        grokHome: GrokHomeCLIAccount? = nil,
         isActive: Bool = true,
         context: TokenAccountCLIContext) async -> ProviderAccountUsageSnapshot
     {
         // Provider-specific by design: a matched managed Codex account uses the live source, never its copied auth.
         let source = codexAccount.map { $0.isLive ? CodexActiveSource.liveSystem : $0.selectionSource }
-        let environment = context.environment(
+        let ambientEnvironment = context.environment(
             base: context.baseEnvironment, provider: provider, account: token, codexActiveSourceOverride: source)
+        let environment = grokHome.map {
+            GrokHomeScope.scopedEnvironment(base: ambientEnvironment, grokHome: $0.homePath)
+        } ?? ambientEnvironment
         let browser = BrowserDetection(homeDirectory: self.homes.userHome.path)
         let request = ProviderFetchContext(
             runtime: .cli,
-            sourceMode: context.effectiveSourceMode(
+            sourceMode: grokHome != nil ? .oauth : context.effectiveSourceMode(
                 base: context.preferredSourceMode(for: provider), provider: provider, account: token),
             includeCredits: true,
             requiresOptionalUsageCompleteness: true,
@@ -130,7 +151,9 @@ extension CLIAgentBarUsageSource {
             selectedTokenAccountID: token?.id,
             tokenAccountTokenUpdater: context.tokenUpdater(for: token),
             providerManualTokenUpdater: context.manualTokenUpdater())
-        let outcome = await self.fetchUsage(provider, request)
+        let outcome = await GrokHomeUsageFetcher.fetch(account: grokHome, environment: environment) {
+            await self.fetchUsage(provider, request)
+        }
         let snapshot: UsageSnapshot?
         let error: String?
         switch outcome.result {
@@ -142,10 +165,10 @@ extension CLIAgentBarUsageSource {
             error = failure.localizedDescription
         }
         // Provider-specific by design: Codex switches require a readable auth file in the resolved home.
-        let canActivate = provider == .codex && environment["CODEX_HOME"].map {
+        let canActivate = grokHome != nil || (provider == .codex && environment["CODEX_HOME"].map {
             FileManager.default
                 .isReadableFile(atPath: URL(fileURLWithPath: $0).appendingPathComponent("auth.json").path)
-        } == true
+        } == true)
         return ProviderAccountUsageSnapshot(
             id: identity,
             provider: provider,
@@ -155,6 +178,20 @@ extension CLIAgentBarUsageSource {
             snapshot: snapshot,
             error: error,
             sourceLabel: nil)
+    }
+
+    func grokHomes(readCredentials: Bool = true) throws -> [GrokHomeCLIAccount] {
+        let managed = try FileManagedGrokAccountStore(fileURL: self.paths.managedGrokAccounts).loadAccounts().accounts
+        let loader: GrokHomeAccountCLI.CredentialLoader = if readCredentials {
+            { try GrokCredentialsStore.load(env: $0) }
+        } else {
+            { _ in throw GrokCredentialsError.notFound }
+        }
+        return GrokHomeAccountCLI.inventory(
+            managed: managed,
+            baseEnvironment: self.scopedEnvironment(),
+            userHome: self.homes.userHome,
+            loadCredentials: loader)
     }
 
     private func claudeSwapAccounts() async throws -> [ProviderAccountUsageSnapshot] {

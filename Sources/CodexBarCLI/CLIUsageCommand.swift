@@ -299,6 +299,28 @@ extension CodexBarCLI {
             }
         }
 
+        // Provider-specific by design: Grok OAuth accounts use isolated homes and owner-bound usage.
+        if provider == .grok {
+            do {
+                if let homes = try tokenContext.grokHomeAccounts() {
+                    return await collectAccountUsage(
+                        provider: provider, accounts: homes.map(\.dashboardAccount), publishPartial: publishPartial)
+                    { index in
+                        await Self.fetchUsageOutput(
+                            provider: provider,
+                            account: nil,
+                            grokHome: homes[index],
+                            status: status,
+                            tokenContext: tokenContext,
+                            command: command)
+                    }
+                }
+            } catch {
+                return self.usageOutputForAccountResolutionError(
+                    provider: provider, status: status, command: command, error: error)
+            }
+        }
+
         let accounts: [ProviderTokenAccount]
         do {
             accounts = try tokenContext.resolvedAccounts(
@@ -424,27 +446,31 @@ extension CodexBarCLI {
         provider: UsageProvider,
         account: ProviderTokenAccount?,
         codexVisibleAccount: CodexVisibleAccount? = nil,
+        grokHome: GrokHomeCLIAccount? = nil,
         status: ProviderStatusPayload?,
         tokenContext: TokenAccountCLIContext,
         command: UsageCommandContext) async -> UsageCommandOutput
     {
         var output = UsageCommandOutput()
-        let env = tokenContext.environment(
+        let ambientEnvironment = tokenContext.environment(
             base: tokenContext.baseEnvironment,
             provider: provider,
             account: account,
             codexActiveSourceOverride: codexVisibleAccount?.selectionSource)
+        let env = grokHome.map {
+            GrokHomeScope.scopedEnvironment(base: ambientEnvironment, grokHome: $0.homePath)
+        } ?? ambientEnvironment
         let settings = tokenContext.settingsSnapshot(
             for: provider,
             account: account,
             codexActiveSourceOverride: codexVisibleAccount?.selectionSource)
         let configSource = tokenContext.preferredSourceMode(for: provider)
         let baseSource = command.sourceModeOverride ?? configSource
-        let effectiveSourceMode = tokenContext.effectiveSourceMode(
+        let effectiveSourceMode: ProviderSourceMode = grokHome != nil ? .oauth : tokenContext.effectiveSourceMode(
             base: baseSource,
             provider: provider,
             account: account)
-        let cacheAccountKey = Self.usageCacheAccountKey(
+        let cacheAccountKey = grokHome?.cacheKey ?? Self.usageCacheAccountKey(
             provider: provider,
             account: account,
             codexVisibleAccount: codexVisibleAccount)
@@ -459,7 +485,7 @@ extension CodexBarCLI {
             return Self.webSourceUnsupportedOutput(
                 provider: provider,
                 account: (
-                    label: account?.label ?? codexVisibleAccount?.menuDisplayName,
+                    label: account?.label ?? codexVisibleAccount?.menuDisplayName ?? grokHome?.label,
                     cacheKey: cacheAccountKey),
                 source: effectiveSourceMode.rawValue + command.sourceLabelSuffix,
                 status: status,
@@ -492,7 +518,9 @@ extension CodexBarCLI {
             persistentCLISessionIdleWindow: command.persistentCLISessionIdleWindow,
             resolvedCLIVersion: resolvedCLIVersion)
         let (outcome, lockedKeychainObserved) = await CLIUsageCache.observingLockedKeychain {
-            await Self.fetchProviderUsage(provider: provider, context: fetchContext)
+            await GrokHomeUsageFetcher.fetch(account: grokHome, environment: env) {
+                await Self.fetchProviderUsage(provider: provider, context: fetchContext)
+            }
         }
         if command.verbose, !command.jsonOnly {
             Self.printFetchAttempts(provider: provider, attempts: outcome.attempts)
@@ -537,7 +565,7 @@ extension CodexBarCLI {
             Self.appendSuccessRenderOutput(
                 UsageSuccessRenderInput(
                     provider: provider,
-                    accountLabel: account?.label ?? codexVisibleAccount?.menuDisplayName,
+                    accountLabel: account?.label ?? codexVisibleAccount?.menuDisplayName ?? grokHome?.label,
                     cacheAccountKey: cacheAccountKey,
                     version: version,
                     source: source,
@@ -555,7 +583,7 @@ extension CodexBarCLI {
             // Only a default-account fetch without `--source` whose terminal failure is a credential-access one
             // after a locked keychain read falls back to the cache.
             if command.sourceModeOverride == nil, !tokenContext.selection.usesOverride,
-               account == nil, codexVisibleAccount == nil,
+               account == nil, codexVisibleAccount == nil, grokHome == nil,
                let hit = command.usageCacheFallback?(provider, lockedKeychainObserved, error)
             {
                 let usage = hit.entry.usage.scoped(to: provider)
@@ -590,7 +618,7 @@ extension CodexBarCLI {
             if command.format == .json {
                 output.payload.append(Self.makeProviderErrorPayload(
                     provider: provider,
-                    account: account?.label ?? codexVisibleAccount?.menuDisplayName,
+                    account: account?.label ?? codexVisibleAccount?.menuDisplayName ?? grokHome?.label,
                     cacheAccountKey: cacheAccountKey,
                     source: effectiveSourceMode.rawValue + command.sourceLabelSuffix,
                     status: status,
@@ -599,10 +627,10 @@ extension CodexBarCLI {
             } else if command.cardsLayout {
                 output.cardFailures.append(CLICardFailure(
                     provider: provider,
-                    accountLabel: account?.label ?? codexVisibleAccount?.menuDisplayName,
+                    accountLabel: account?.label ?? codexVisibleAccount?.menuDisplayName ?? grokHome?.label,
                     message: error.localizedDescription))
             } else if !command.jsonOnly {
-                if let accountLabel = account?.label ?? codexVisibleAccount?.menuDisplayName {
+                if let accountLabel = account?.label ?? codexVisibleAccount?.menuDisplayName ?? grokHome?.label {
                     Self.writeStderr(
                         "Error (\(provider.rawValue) - \(accountLabel)): \(error.localizedDescription)\n")
                 } else {

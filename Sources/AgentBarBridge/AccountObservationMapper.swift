@@ -94,10 +94,12 @@ public enum AccountObservationMapper {
 
     private static func credentialState(error: String?, hasSnapshot: Bool) -> CredentialState {
         guard let error, !error.isEmpty else { return hasSnapshot ? .ok : .unknown }
-        let normalized = error.lowercased().replacingOccurrences(of: "_", with: " ")
+        let normalized = error.lowercased()
+            .replacingOccurrences(of: "_", with: " ")
+            .replacingOccurrences(of: "-", with: " ")
         if normalized.contains("token expired") || normalized.contains("expired token") { return .expired }
         let reauthMarkers = [
-            "relogin required", "re-login required", "re-authenticate", "needs reauth", "no credentials",
+            "relogin required", "re login required", "re authenticate", "needs reauth", "no credentials",
             "no stored credentials", "foreign credential", "belongs to a different account", "unauthorized",
             "invalid token", "authentication failed",
         ]

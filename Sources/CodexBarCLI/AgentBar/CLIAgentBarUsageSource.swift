@@ -85,7 +85,7 @@ struct CLIAgentBarUsageSource: UsageSource {
     }
 
     func cachedAccounts(for provider: UsageProvider) -> [ProviderAccountUsageSnapshot] {
-        // Provider-specific by design: only Codex and claude-swap persist account-owned usage snapshots.
+        // Provider-specific by design: each provider exposes its persisted account inventory without live fetching.
         switch provider {
         case .codex:
             let saved = DashboardManagedCodexAccounts.collect(
@@ -99,6 +99,20 @@ struct CLIAgentBarUsageSource: UsageSource {
                 return self.tokenOrAmbientAccounts(for: provider)
             }
             return ClaudeSwapRetainedUsageStore.load(fileURL: self.retainedClaudeURL).map { self.cachedAccount($0) }
+        case .grok:
+            if self.config.providerConfig(for: provider.instanceID)?.tokenAccounts?.accounts.isEmpty == false {
+                return self.tokenOrAmbientAccounts(for: provider)
+            }
+            return ((try? self.grokHomes(readCredentials: false)) ?? []).map {
+                ProviderAccountUsageSnapshot(
+                    id: ProviderAccountIdentity(source: "grok-home", opaqueID: $0.id),
+                    provider: provider,
+                    displayLabel: "",
+                    isActive: false,
+                    snapshot: nil,
+                    error: "usage-unavailable",
+                    sourceLabel: nil)
+            }
         default:
             return self.tokenOrAmbientAccounts(for: provider)
         }
@@ -163,6 +177,14 @@ struct CLIAgentBarUsageSource: UsageSource {
     }
 
     private func isDisplaySelected(_ account: ProviderAccountUsageSnapshot) -> Bool {
+        // Provider-specific by design: Grok's selected display account can differ from its live CLI owner.
+        if account.provider == .grok, account.id.source == "grok-home" {
+            switch self.config.providerConfig(for: account.provider.instanceID)?.grokActiveSource ?? .liveSystem {
+            case .liveSystem: return account.isActive
+            case let .managedAccount(id): return account.id.opaqueID
+                .caseInsensitiveCompare(id.uuidString) == .orderedSame
+            }
+        }
         // Provider-specific by design: Codex separates the app's selected account from its live CLI account.
         guard account.provider == .codex else { return account.isActive }
         switch self.config.providerConfig(for: account.provider.instanceID)?.codexActiveSource ?? .liveSystem {

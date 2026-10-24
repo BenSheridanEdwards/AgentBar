@@ -13,6 +13,34 @@ fetched via the ACP JSON-RPC `_x.ai/billing` extension method over `grok agent s
 when available, then via the Grok CLI billing REST API using the local login token.
 The grok.com billing gRPC-web endpoint remains a best-effort fallback.
 
+## Managed Grok accounts in Agent Bar
+
+`agentbar grok-accounts add` runs `grok login` in a new private home beneath
+`~/Library/Application Support/Agent Bar/managed-grok-homes/<UUID>/`. Supply
+`--grok-path /absolute/path/to/grok` to select the executable; otherwise the
+command searches `PATH`. The login receives that home's `GROK_HOME` and removes
+`GROK_OAUTH_TOKEN`. It records the authenticated `user_id` and email after login
+and refuses duplicate users. Login instructions appear on stderr, including when
+`--json` is selected.
+
+Use `agentbar grok-accounts list --json` to inspect managed account metadata and
+`agentbar grok-accounts remove <UUID-or-email>` to remove an account and its home.
+Removal only accepts direct managed home directories and refuses symlinks or
+paths outside that root. Registry writes use a writer lock, a `0700` directory,
+and `0600` files. Account listings never include credential contents or home paths.
+
+Managed-home usage uses the OAuth source for each home. The stored owner must
+match the local credential and the fetched identity; a mismatch fails closed as
+`foreign-credential`. Configured pasted Grok token accounts take precedence and
+pause managed-home selection. With no managed homes, Agent Bar keeps one
+`grok-system:live` observation for the existing Grok home. Per-agent switching is
+implemented separately from these account-management commands.
+
+Login must honor `GROK_HOME`. Agent Bar checks that the system home's directory
+and auth-file metadata remain unchanged and that the new home has usable owner
+metadata before recording it. A failed login or invalid owner removes the new
+managed home; existing system credentials are never copied into it.
+
 ## Settings source picker
 
 - **Auto**: Grok CLI, then SuperGrok OAuth CLI-proxy, then browser cookies, then bearer gRPC.

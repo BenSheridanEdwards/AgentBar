@@ -2,6 +2,26 @@ import CodexBarCore
 import Foundation
 
 extension CodexBarCLI {
+    static func grokAccountsHelp(version: String) -> String {
+        """
+        Agent Bar \(version)
+
+        Usage:
+          agentbar grok-accounts list [--json] [--pretty]
+          agentbar grok-accounts add [--grok-path <absolute-path>] [--json] [--pretty]
+          agentbar grok-accounts remove <exact-uuid-or-email> [--json] [--pretty]
+
+        Description:
+          List or manage isolated Grok login homes on this Mac.
+          add runs grok login in a new private GROK_HOME and removes GROK_OAUTH_TOKEN from its environment.
+          The executable comes from PATH unless --grok-path is supplied. Duplicate user IDs are refused.
+          remove deletes only a registered home inside Agent Bar's managed-grok-homes directory.
+          These explicit add and remove commands apply immediately. Ambiguous emails require an exact UUID.
+          Pasted Grok token accounts take precedence over managed homes for usage reads.
+          Output also accepts --format text|json. Credentials and home paths are omitted from account rows.
+        """
+    }
+
     static func accountsHelp(version: String) -> String {
         """
         Agent Bar \(version)
@@ -558,6 +578,7 @@ extension CodexBarCLI {
           agentbar sessions [--json|--json-v2] [--pretty]
           agentbar sessions focus <id>
           agentbar codex-accounts <list|promote> [--json] [--pretty]
+          agentbar grok-accounts <list|add|remove> [--json] [--pretty]
           agentbar accounts <list|status|chain|recommend|map> [--json]
           agentbar dashboard [--pretty] [--timeout <seconds>] [--output <path>]
           agentbar serve [--host <host>] [--port <port>] [--refresh-interval <seconds>]

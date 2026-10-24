@@ -147,6 +147,8 @@ struct AccountObservationMapperTests {
         Sentinel(error: "token_expired", state: .expired),
         Sentinel(error: "relogin_required", state: .needsReauth),
         Sentinel(error: "foreign_credential", state: .needsReauth),
+        Sentinel(error: "foreign-credential", state: .needsReauth),
+        Sentinel(error: "re-authenticate", state: .needsReauth),
         Sentinel(error: "no_credentials", state: .needsReauth),
         Sentinel(error: "keychain_unavailable", state: .unknown),
         Sentinel(error: "unrecognized future status", state: .unknown),
