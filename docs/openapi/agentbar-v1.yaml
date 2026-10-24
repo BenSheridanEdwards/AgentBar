@@ -427,11 +427,13 @@ paths:
             schema: { $ref: '#/components/schemas/RegisterAgentRequest' }
             example:
               id: grok-reviewer-1
+              avatar: '🤖'
               name: Grok reviewer
               origin: GrokBot
               role: executor
               currentTask: Review PR 12
-              executor: { model: grok-code, provider: grok }
+              executor: { model: grok-code, provider: grok, accountKey: grok-1 }
+              current: { provider: grok, accountKey: grok-1, accountId: 'grok-system:live' }
       responses:
         '200':
           description: Stored record
@@ -489,12 +491,20 @@ paths:
         content:
           application/json:
             schema: { $ref: '#/components/schemas/UnregisterAgentRequest' }
+            example: { agentId: grok-reviewer-1 }
       responses:
         '200':
           description: Agent unregistered or remaining local leases released
           content:
             application/json:
               schema: { $ref: '#/components/schemas/UnregisterAgentResult' }
+              examples:
+                registered:
+                  summary: Remove the agent and release its local lease
+                  value: { schemaVersion: 1, ok: true, agentId: grok-reviewer-1, registered: true, releasedLeases: [lse_7Q2M4K] }
+                leasesOnly:
+                  summary: Release a remaining local lease after the registry record is gone
+                  value: { schemaVersion: 1, ok: true, agentId: grok-reviewer-1, registered: false, releasedLeases: [lse_7Q2M4K] }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -976,6 +986,7 @@ components:
       type: [string, 'null']
       maxLength: 43800
       description: One emoji grapheme (max 16 scalars), https URL (max 2048 chars, no userinfo), or data:image/(png|jpeg|webp);base64 URI (max 32 KiB decoded). Raw input is limited to 43800 UTF-8 bytes. Inline image magic bytes must match the declared type. The registry never fetches, decodes, re-encodes, or reads avatar files.
+      examples: ['🤖', '👩‍💻', '🇬🇧', '👍🏽', '❤️']
       anyOf:
         - { type: 'null' }
         - { type: string, pattern: '^https://[^\s@/]+(/[^\s]*)?$', maxLength: 2048 }
