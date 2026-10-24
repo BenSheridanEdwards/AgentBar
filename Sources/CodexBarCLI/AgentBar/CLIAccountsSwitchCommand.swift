@@ -51,9 +51,11 @@ extension CodexBarCLI {
         let code = result.refusal?.code.exitCode ?? 0
         switch format {
         case .json:
-            let encoder = AgentBarJSON.encoder()
-            if pretty { encoder.outputFormatting.insert(.prettyPrinted) }
-            guard let json = try String(bytes: encoder.encode(result), encoding: .utf8) else {
+            let data = try AgentBarJSON.encodeRedacted(
+                result,
+                policy: .init(preservesSwitchEnvironment: result.applied && result.refusal == nil),
+                pretty: pretty)
+            guard let json = String(bytes: data, encoding: .utf8) else {
                 throw CocoaError(.fileReadInapplicableStringEncoding)
             }
             return AccountsSwitchOutput(stdout: json, stderr: "", exitCode: code)
@@ -106,9 +108,9 @@ extension CodexBarCLI {
             dto = ErrorDTO(error: "unavailable", detail: "Agent Bar switching data is unavailable.")
         }
         if format == .json {
-            let encoder = AgentBarJSON.encoder()
-            if pretty { encoder.outputFormatting.insert(.prettyPrinted) }
-            if let data = try? encoder.encode(dto), let json = String(bytes: data, encoding: .utf8) {
+            if let data = try? AgentBarJSON.encodeRedacted(dto, pretty: pretty),
+               let json = String(bytes: data, encoding: .utf8)
+            {
                 return AccountsSwitchOutput(stdout: json, stderr: "", exitCode: code)
             }
         }

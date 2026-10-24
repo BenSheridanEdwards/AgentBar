@@ -4,6 +4,12 @@ import CodexBarCore
 import Commander
 import Foundation
 
+struct AccountManagementErrorOutput: Sendable {
+    let stdout: String
+    let stderr: String
+    let exitCode: Int32
+}
+
 extension CodexBarCLI {
     static func runAccountManagement(path: [String], values: ParsedValues) async {
         if path.first == "leases" {
@@ -62,16 +68,49 @@ extension CodexBarCLI {
             let runtime = try AgentBarCLIRuntime.production(cached: request.cached || request.command == "map")
             try await print(self.accountsOutput(request: request, runtime: runtime, output: output))
         } catch let error as AccountsCommandError {
-            Self.exit(code: .usage, message: error.localizedDescription, output: output, kind: .args)
+            Self.exitAccountManagement(code: .usage, message: error.localizedDescription, output: output, kind: .args)
         } catch let error as AgentBarServiceError {
-            Self.exit(code: .unavailable, message: error.dto.detail, output: output, kind: .runtime)
+            Self.exitAccountManagement(code: .unavailable, message: error.dto.detail, output: output, kind: .runtime)
         } catch {
-            Self.exit(
+            Self.exitAccountManagement(
                 code: .unavailable,
                 message: "Agent Bar account data is unavailable.",
                 output: output,
                 kind: .runtime)
         }
+    }
+
+    /// Keeps the established CLI error envelope while applying the shared account-management JSON policy.
+    static func accountManagementError(
+        code: ExitCode,
+        message: String?,
+        output: CLIOutputPreferences,
+        kind: CLIErrorKind = .runtime) -> AccountManagementErrorOutput
+    {
+        guard self.shouldPrintExitError(code: code, message: message), let message else {
+            return AccountManagementErrorOutput(stdout: "", stderr: "", exitCode: code.rawValue)
+        }
+        guard output.usesJSONOutput else {
+            return AccountManagementErrorOutput(stdout: "", stderr: message, exitCode: code.rawValue)
+        }
+        let payload = self.makeCLIErrorProviderPayload(message: message, code: code, kind: kind)
+        let data = try? AgentBarJSON.encodeRedacted([payload], pretty: output.pretty)
+        return AccountManagementErrorOutput(
+            stdout: data.flatMap { String(bytes: $0, encoding: .utf8) } ?? "",
+            stderr: "",
+            exitCode: code.rawValue)
+    }
+
+    static func exitAccountManagement(
+        code: ExitCode,
+        message: String?,
+        output: CLIOutputPreferences,
+        kind: CLIErrorKind = .runtime) -> Never
+    {
+        let result = self.accountManagementError(code: code, message: message, output: output, kind: kind)
+        if !result.stdout.isEmpty { print(result.stdout) }
+        if !result.stderr.isEmpty { self.writeStderr(result.stderr + "\n") }
+        self.platformExit(result.exitCode)
     }
 
     /// Returns the same wire documents as the shared service; no CLI-specific JSON envelope.
@@ -137,9 +176,8 @@ extension CodexBarCLI {
         text: () -> String) throws -> String
     {
         guard output.format == .json else { return text() }
-        let encoder = AgentBarJSON.encoder()
-        if output.pretty { encoder.outputFormatting.insert(.prettyPrinted) }
-        guard let json = try String(bytes: encoder.encode(document), encoding: .utf8) else {
+        let data = try AgentBarJSON.encodeRedacted(document, pretty: output.pretty)
+        guard let json = String(bytes: data, encoding: .utf8) else {
             throw CocoaError(.fileReadInapplicableStringEncoding)
         }
         return json

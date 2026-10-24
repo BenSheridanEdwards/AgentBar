@@ -1,6 +1,18 @@
 import Foundation
 
 public enum AgentBarJSON: Sendable {
+    public static func encodeRedacted(
+        _ value: some Encodable,
+        policy: AgentBarRedaction.Policy = .standard,
+        pretty: Bool = false) throws -> Data
+    {
+        let data = try AgentBarRedaction.redact(json: self.encoder().encode(value), policy: policy)
+        guard pretty else { return data }
+        let encoder = self.encoder()
+        encoder.outputFormatting.insert(.prettyPrinted)
+        return try encoder.encode(self.decoder().decode(ConfigJSON.self, from: data))
+    }
+
     public static func encoder() -> JSONEncoder {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]

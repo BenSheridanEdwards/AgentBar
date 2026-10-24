@@ -7,6 +7,54 @@ import Testing
 @testable import CodexBarCLI
 
 struct CLIAccountsCommandTests {
+    @Test(arguments: [false, true])
+    func `account management JSON errors redact identity in the legacy payload envelope`(pretty: Bool) throws {
+        let message = "fixture.person@example.test at /Users/fixture-user/project with Bearer fixture-secret"
+        let preferences = CLIOutputPreferences(format: .json, jsonOnly: false, pretty: pretty)
+        let output = CodexBarCLI.accountManagementError(
+            code: .usage, message: message, output: preferences, kind: .args)
+        #expect(output.exitCode == 64)
+        #expect(output.stderr.isEmpty)
+        #expect(output.stdout.contains("\n") == pretty)
+        let rows = try #require(JSONSerialization.jsonObject(with: Data(output.stdout.utf8)) as? [[String: Any]])
+        #expect(rows.count == 1)
+        let row = try #require(rows.first)
+        #expect(row["provider"] as? String == "cli")
+        #expect(row["source"] as? String == "cli")
+        let error = try #require(row["error"] as? [String: Any])
+        #expect(error["code"] as? Int == 64)
+        #expect(error["kind"] as? String == "args")
+        #expect(error["message"] as? String == "[redacted-email] at ~/project with [redacted-token]")
+        let legacyJSON = try #require(CodexBarCLI.makeCLIErrorPayload(
+            message: message, code: .usage, kind: .args, pretty: pretty))
+        let legacy = try #require(
+            JSONSerialization.jsonObject(with: Data(legacyJSON.utf8)) as? [[String: Any]])
+        let legacyRow = try #require(legacy.first)
+        #expect(Set(row.keys) == Set(legacyRow.keys))
+        #expect(Set(error.keys) == ["code", "kind", "message"])
+        #expect(!output.stdout.contains("fixture.person@example.test"))
+        #expect(!output.stdout.contains("fixture-secret"))
+    }
+
+    @Test
+    func `account management error text and suppressed errors retain their existing behavior`() {
+        let message = "fixture.person@example.test at /Users/fixture-user/project"
+        let preferences = CLIOutputPreferences.from(argv: [])
+        let output = CodexBarCLI.accountManagementError(
+            code: .temporaryFailure, message: message, output: preferences)
+        #expect(output.exitCode == 75)
+        #expect(output.stdout.isEmpty)
+        #expect(output.stderr == message)
+        let success = CodexBarCLI.accountManagementError(code: .success, message: message, output: preferences)
+        #expect(success.exitCode == 0)
+        #expect(success.stdout.isEmpty)
+        #expect(success.stderr.isEmpty)
+        let missing = CodexBarCLI.accountManagementError(code: .failure, message: nil, output: preferences)
+        #expect(missing.exitCode == 1)
+        #expect(missing.stdout.isEmpty)
+        #expect(missing.stderr.isEmpty)
+    }
+
     @Test
     func `accounts defaults to list and parses read and mapping flags`() throws {
         let program = Program(descriptors: CodexBarCLI.commandDescriptors())
@@ -64,6 +112,21 @@ struct CLIAccountsCommandTests {
         #expect(!text.contains(fixture.root.path))
         #expect(!text.contains("@"))
         #expect(!text.contains("secret"))
+    }
+
+    @Test
+    func `account JSON redacts mapping labels while text output preserves them`() async throws {
+        let label = "fixture.person@example.test at /Users/fixture-user/project"
+        let fixture = try Fixture(label: label)
+        defer { fixture.remove() }
+        let data = try await fixture.run(["list", "--pretty"])
+        let document = try AgentBarJSON.decoder().decode(AccountsDocument.self, from: data)
+        #expect(document.accounts.first?.label == "[redacted-email] at ~/project")
+        #expect(document.accounts.first?.accountId == "codex-managed:00000000-0000-4000-8000-000000000001")
+        let output = try await CodexBarCLI.accountsOutput(
+            request: Self.request(["list"]), runtime: fixture.runtime(), output: .from(argv: []))
+        #expect(output.contains(label))
+        #expect(try AgentBarConfigFile.load(url: fixture.configURL).config.accounts.first?.label == label)
     }
 
     @Test
@@ -271,7 +334,7 @@ private struct Fixture {
     let paths: AgentBarStatePaths
     let now = Date(timeIntervalSince1970: 1_792_842_000)
 
-    init() throws {
+    init(label: String? = nil) throws {
         self.root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         self.configURL = self.root.appendingPathComponent("config.json")
         self.paths = AgentBarStatePaths(root: self.root.appendingPathComponent("state"))
@@ -280,7 +343,7 @@ private struct Fixture {
             AccountMapping(
                 accountKey: AccountKey(rawValue: key)!,
                 provider: ref.provider,
-                label: key,
+                label: label ?? key,
                 source: AccountSourceRef(kind: ref.source, id: ref.opaqueID))
         }
         let config = AgentBarConfig(machine: MachineConfig(id: MachineID(rawValue: "fixture-mac")!), accounts: mappings)

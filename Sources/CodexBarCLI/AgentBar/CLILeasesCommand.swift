@@ -43,14 +43,18 @@ extension CodexBarCLI {
             let runtime = try AgentBarCLIRuntime.production(cached: true)
             try await print(self.leasesOutput(request: request, runtime: runtime, output: output))
         } catch let error as LeasesCommandError {
-            Self.exit(code: error.exitCode, message: error.localizedDescription, output: output, kind: .args)
+            Self.exitAccountManagement(
+                code: error.exitCode, message: error.localizedDescription, output: output, kind: .args)
         } catch let refusal as SwitchRefusal {
-            Self.exit(
+            Self.exitAccountManagement(
                 code: ExitCode(Int(refusal.code.exitCode)),
                 message: "\(refusal.code.rawValue): \(refusal.detail)",
                 output: output)
         } catch {
-            Self.exit(code: .unavailable, message: "Agent Bar lease data is unavailable.", output: output)
+            Self.exitAccountManagement(
+                code: .unavailable,
+                message: "Agent Bar lease data is unavailable.",
+                output: output)
         }
     }
 
@@ -83,9 +87,8 @@ extension CodexBarCLI {
         _ document: some Encodable, output: CLIOutputPreferences, text: String) throws -> String
     {
         guard output.format == .json else { return text }
-        let encoder = AgentBarJSON.encoder()
-        if output.pretty { encoder.outputFormatting.insert(.prettyPrinted) }
-        guard let json = try String(bytes: encoder.encode(document), encoding: .utf8) else {
+        let data = try AgentBarJSON.encodeRedacted(document, pretty: output.pretty)
+        guard let json = String(bytes: data, encoding: .utf8) else {
             throw CocoaError(.fileReadInapplicableStringEncoding)
         }
         return json
