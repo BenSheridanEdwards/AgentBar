@@ -1,6 +1,7 @@
 import CodexBarCore
 import Commander
 import Foundation
+import Testing
 import XCTest
 @testable import CodexBarCLI
 
@@ -931,5 +932,38 @@ extension CLIEntryTests {
             process.terminationStatus,
             stdout.fileHandleForReading.readDataToEndOfFile(),
             stderr.fileHandleForReading.readDataToEndOfFile())
+    }
+}
+
+struct CLIEntryTestsAgentRouting {
+    @Test(arguments: ["register", "heartbeat", "list", "unregister"])
+    func `agent registry subcommands are registered`(_ command: String) throws {
+        let invocation = try Program(descriptors: CodexBarCLI.commandDescriptors())
+            .resolve(argv: ["agents", command, "--json"])
+        #expect(invocation.path == ["agents", command])
+        #expect(CLIOutputPreferences.from(values: invocation.parsedValues).format == .json)
+    }
+
+    @Test
+    func `agent registry help uses the agents usage text`() {
+        let help = CodexBarCLI.helpText(for: "agents", version: "0.0.0")
+        #expect(help == CodexBarCLI.agentsHelp(version: "0.0.0"))
+        #expect(help.contains("Usage:"))
+        #expect(help.contains("agentbar agents register"))
+        #expect(help.contains("agentbar agents heartbeat"))
+        #expect(help.contains("agentbar agents list"))
+        #expect(help.contains("agentbar agents unregister"))
+        #expect(help.contains("Saved usage is read by default; --live fetches usage."))
+        #expect(CodexBarCLI.rootHelp(version: "0.0.0")
+            .contains("agentbar agents <register|heartbeat|list|unregister>"))
+    }
+
+    @Test
+    func `unknown agent registry subcommands use argument exit code`() {
+        let argv = ["agents", "bogus"]
+        #expect(throws: CommanderProgramError.unknownSubcommand(command: "agents", name: "bogus")) {
+            try Program(descriptors: CodexBarCLI.commandDescriptors()).resolve(argv: argv)
+        }
+        #expect(CodexBarCLI.commandParserErrorExitCode(argv: argv).rawValue == 64)
     }
 }

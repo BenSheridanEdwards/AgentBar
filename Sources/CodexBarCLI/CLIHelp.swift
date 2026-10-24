@@ -74,6 +74,51 @@ extension CodexBarCLI {
         """
     }
 
+    static func agentsHelp(version: String) -> String {
+        """
+        Agent Bar \(version)
+
+        Usage:
+          agentbar agents register --name <text> --origin <text> --role <role> [--id <id>]
+                   [--avatar <https-url|data-uri|emoji>] [--task <text>]
+                   [--planner-provider <p> --planner-model <m> [--planner-account <key>]]
+                   [--executor-provider <p> --executor-model <m> [--executor-account <key>]]
+                   [--current <key>] [--pid <n>] [--handoff-from <[machine/]id>] [--live]
+          agentbar agents heartbeat --agent <id> [--task <text> | --clear-task]
+                   [--current <key> | --clear-current]
+                   [--planner-provider <p> --planner-model <m> [--planner-account <key>] | --clear-planner]
+                   [--executor-provider <p> --executor-model <m> [--executor-account <key>] | --clear-executor]
+                   [--live]
+          agentbar agents register --stdin [--live]
+          agentbar agents heartbeat --stdin [--live]
+          agentbar agents list [--include-stale] [--live]
+          agentbar agents unregister --agent <id>
+
+        Description:
+          Register an agent, refresh its heartbeat, list local agents, or unregister and release its leases.
+          Roles: planner, reviewer, executor, subagent. Providers: codex, claude, grok, opencodego.
+          Origin is a display label, for example GrokBot, Claude Code, Codex, Hermes or T3 Code.
+          The machine comes from Agent Bar configuration. --current requires a mapped account key.
+          A model slot requires both provider and model; its account key is optional.
+          Avatars accept an HTTPS URL, a bounded PNG/JPEG/WebP data URI, or one emoji. Paths are rejected.
+          --stdin reads a register or heartbeat JSON request up to 96 KiB and excludes all field flags.
+          Omitted heartbeat fields remain unchanged; --clear-* explicitly clears a field.
+          Saved usage is read by default; --live fetches usage. Stale or missing usage stays unknown.
+          Heartbeat every 120 seconds; the default TTL is 600 seconds. List hides stale agents by default.
+          Text lists one row per agent and omits avatars. Warnings go to stderr.
+          Output: --format text|json, --json, --json-only, --pretty.
+          Exit codes: 0 success; 1 unknown agent; 64 bad arguments; 69 registry unavailable;
+          75 registry busy or full.
+
+        Examples:
+          agentbar agents register --id reviewer-1 --name "Grok reviewer" --origin GrokBot --role reviewer
+                   --avatar "🤖" --executor-provider grok --executor-model grok-code --current grok-1 --json
+          agentbar agents heartbeat --agent reviewer-1 --task "Review changes" --json
+          agentbar agents list --include-stale --json
+          agentbar agents unregister --agent reviewer-1 --json
+        """
+    }
+
     static func codexAccountsHelp(version: String) -> String {
         """
         \(ProductIdentity.displayName) \(version)
@@ -613,6 +658,7 @@ extension CodexBarCLI {
           agentbar grok-accounts <list|add|remove> [--json] [--pretty]
           agentbar accounts <list|status|chain|recommend|map|switch> [--json]
           agentbar leases <list|renew|release> [--agent <id>] [--account <key>] [--json]
+          agentbar agents <register|heartbeat|list|unregister> [--json]
           agentbar dashboard [--pretty] [--timeout <seconds>] [--output <path>]
           agentbar serve [--host <host>] [--port <port>] [--refresh-interval <seconds>]
                        [--request-timeout <seconds>] [--allowed-host <name> ...]
@@ -657,6 +703,7 @@ extension CodexBarCLI {
           agentbar cards --brief
           agentbar cost --provider claude --format json --pretty
           agentbar sessions --json
+          agentbar agents list --json
           agentbar dashboard --pretty
           agentbar serve --port 8765
           agentbar config validate --format json --pretty
