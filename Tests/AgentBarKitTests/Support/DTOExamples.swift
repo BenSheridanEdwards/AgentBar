@@ -53,7 +53,7 @@ enum DTOExamples {
     static let switched = #"""
     { "schemaVersion": 1, "applied": true, "scope": "agent", "scopeSource": "default", "provider": "codex",
       "from": "codex-1", "to": "codex-2",
-      "env": { "CODEX_HOME": "/Users/chief/Library/Application Support/Agent Bar/managed-codex-homes/6F0C...",
+      "env": { "CODEX_HOME": "/Users/fixture-user/Library/Application Support/Agent Bar/managed-codex-homes/6F0C...",
                "unset": ["OPENAI_API_KEY"] },
       "lease": { "leaseId": "lse_7Q2M4K", "expiresAt": "2026-10-23T14:12:00Z" },
       "policy": { "targetRemainingBinding": 40, "floorPercent": 25, "allowed": true },

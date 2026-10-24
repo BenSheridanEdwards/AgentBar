@@ -1,4 +1,5 @@
 #if canImport(Glibc) || canImport(Musl)
+import AgentBarKit
 import Foundation
 #if canImport(Glibc)
 import Glibc
@@ -153,7 +154,10 @@ struct CLIServeRequestDeadlineLinuxTests {
             // connection was admitted and evicted with its incomplete writer still open.
             let response = try await Self.onBackgroundThread(onFailure: stopConnections) { try client.response() }
             #expect(response.hasPrefix("HTTP/1.1 400 Bad Request\r\n"))
-            #expect(response.hasSuffix(#"{"error":"invalid request"}"#))
+            let body = try #require(response.components(separatedBy: "\r\n\r\n").last)
+            let error = try AgentBarJSON.decoder().decode(ErrorDTO.self, from: Data(body.utf8))
+            #expect(error.schemaVersion == 1)
+            #expect(error.error == "invalid-request")
         }
 
         // Closing a socket precedes releasing its slot. Retry that handoff with a

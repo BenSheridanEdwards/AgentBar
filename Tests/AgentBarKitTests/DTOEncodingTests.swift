@@ -47,6 +47,42 @@ struct DTOEncodingTests {
         #expect(empty.values.allSatisfy { $0 is NSNull })
     }
 
+    @Test func `redaction preserves required nulls booleans and numeric JSON bytes`() throws {
+        let original = Data(#"{"eligibleAt":null,"error":null,"numbers":[22,22.5,4182],"ok":true}"#.utf8)
+        let redacted = try AgentBarRedaction.redact(json: original)
+        #expect(redacted == original)
+        let object = try #require(JSONSerialization.jsonObject(with: redacted) as? [String: Any])
+        #expect(object["eligibleAt"] is NSNull)
+        #expect(object["error"] is NSNull)
+        #expect(object["ok"] as? Bool == true)
+        #expect(object["numbers"] as? [Double] == [22, 22.5, 4182])
+    }
+
+    @Test(arguments: [22.0, 22.5])
+    func `redacted window DTO encoding preserves numbers dates and explicit nulls`(_ remaining: Double) throws {
+        let values = [
+            WindowDTO(remainingPercent: remaining, resetsAt: Fixtures.now, windowMinutes: 4182),
+            WindowDTO(remainingPercent: nil, resetsAt: nil, windowMinutes: nil),
+        ]
+        let original = try AgentBarJSON.encoder().encode(values)
+        let redacted = try AgentBarJSON.encodeRedacted(values)
+        #expect(redacted == original)
+        #expect(try AgentBarJSON.decoder().decode([WindowDTO].self, from: redacted) == values)
+    }
+
+    @Test func `redacted JSON keeps stable formatting options in compact and pretty output`() throws {
+        let error = ErrorDTO(error: "failure", detail: "fixture.person@example.test /Users/fixture-user/x")
+        let compact = try AgentBarJSON.encodeRedacted(error)
+        let expected = #"{"detail":"[redacted-email] ~/x","error":"failure","schemaVersion":1}"#
+        #expect(String(bytes: compact, encoding: .utf8) == expected)
+        let pretty = try AgentBarJSON.encodeRedacted(error, pretty: true)
+        let prettyText = try #require(String(bytes: pretty, encoding: .utf8))
+        #expect(prettyText.contains("\n"))
+        #expect(!prettyText.contains(#"\/"#))
+        #expect(try AgentBarRedaction.redact(json: pretty) == compact)
+        #expect(try AgentBarJSON.encodeRedacted(error, pretty: true) == pretty)
+    }
+
     @Test(arguments: ["2026-10-23T14:01:55Z", "2026-10-23T14:01:55.123Z"])
     func `dates accept whole and fractional seconds and encode whole UTC seconds`(_ value: String) throws {
         let date = try AgentBarJSON.decoder().decode(Date.self, from: Data("\"\(value)\"".utf8))

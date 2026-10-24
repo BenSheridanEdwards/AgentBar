@@ -2,16 +2,34 @@ import Foundation
 
 public enum AgentBarServiceError: Error, Equatable, Sendable {
     case invalidRequest(field: String, code: String)
+    case payloadTooLarge
     case unknownAgent(AgentID)
     case registryFull(max: Int)
     case registryBusy
     case registryUnavailable
     case usageUnavailable(detail: String)
 
+    public var httpStatus: Int {
+        switch self {
+        case .invalidRequest: 400
+        case .payloadTooLarge: 413
+        case .unknownAgent: 404
+        case .registryFull, .registryBusy: 409
+        case .registryUnavailable, .usageUnavailable: 503
+        }
+    }
+
+    /// Whether an HTTP adapter should suggest a short retry after temporary contention.
+    public var retryable: Bool {
+        self == .registryBusy
+    }
+
     public var dto: ErrorDTO {
         switch self {
         case let .invalidRequest(field, code):
             ErrorDTO(error: "invalid-request", detail: "\(field): \(code)")
+        case .payloadTooLarge:
+            ErrorDTO(error: "payload-too-large", detail: "Request body exceeds the size limit")
         case let .unknownAgent(id):
             ErrorDTO(error: "unknown-agent", detail: "Unknown agent: \(id.rawValue)")
         case let .registryFull(max):

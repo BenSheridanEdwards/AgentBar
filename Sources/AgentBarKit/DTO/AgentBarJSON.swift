@@ -1,6 +1,18 @@
 import Foundation
 
 public enum AgentBarJSON: Sendable {
+    public static func encodeRedacted(
+        _ value: some Encodable,
+        policy: AgentBarRedaction.Policy = .standard,
+        pretty: Bool = false) throws -> Data
+    {
+        let data = try AgentBarRedaction.redact(json: self.encoder().encode(value), policy: policy)
+        guard pretty else { return data }
+        let encoder = self.encoder()
+        encoder.outputFormatting.insert(.prettyPrinted)
+        return try encoder.encode(self.decoder().decode(ConfigJSON.self, from: data))
+    }
+
     public static func encoder() -> JSONEncoder {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
@@ -28,6 +40,14 @@ public enum AgentBarJSON: Sendable {
             throw DecodingError.dataCorruptedError(in: container, debugDescription: "Expected an ISO-8601 date")
         }
         return decoder
+    }
+}
+
+extension KeyedDecodingContainer {
+    /// An optional schema property may be omitted without accepting an explicit JSON null.
+    func decodeNonNullIfPresent<Value: Decodable>(_ type: Value.Type, forKey key: Key) throws -> Value? {
+        guard self.contains(key) else { return nil }
+        return try self.decode(type, forKey: key)
     }
 }
 

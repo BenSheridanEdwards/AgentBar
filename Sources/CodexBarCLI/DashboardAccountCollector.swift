@@ -8,6 +8,8 @@ extension CodexBarCLI {
         fetchUsage: @escaping ServeUsageFetcher = CodexBarCLI
             .fetchServeProviderUsage) async throws -> UsageCommandOutput
     {
+        // With no enabled providers there is no work, including preference or credential discovery.
+        guard !selection.asList.isEmpty else { return UsageCommandOutput() }
         let tokenContext = try TokenAccountCLIContext(
             selection: TokenAccountCLISelection(label: nil, index: nil, allAccounts: false),
             config: context.config,

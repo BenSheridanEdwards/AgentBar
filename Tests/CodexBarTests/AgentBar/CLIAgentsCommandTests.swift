@@ -181,6 +181,51 @@ struct CLIAgentsCommandTests {
     }
 
     @Test
+    func `agent JSON redacts task identity while persisted fields and text rows remain unchanged`() async throws {
+        let fixture = try AgentCLIFixture()
+        defer { fixture.remove() }
+        let email = "fixture.person@example.test"
+        let task = "Review \(email) at /Users/fixture-user/project"
+        let request = RegisterAgentRequest(
+            name: email,
+            origin: "Fixture",
+            role: .executor,
+            executor: ModelSlotRequest(model: "fixture-model", provider: .grok),
+            id: "worker",
+            currentTask: task,
+            current: CurrentAccountRequest(provider: .grok, accountKey: "grok-1", accountId: "grok-system:live"))
+        let registered = try await fixture.run(
+            ["register", "--stdin"], stdin: AgentBarJSON.encoder().encode(request))
+        #expect(registered.exitCode == 0)
+        #expect(try Self.decode(AgentDTO.self, registered).name == "[redacted-email]")
+        let listed = try await fixture.run(["list"])
+        let document = try Self.decode(AgentsDocument.self, listed)
+        let agent = try #require(document.agents.first)
+        #expect(agent.currentTask == "Review [redacted-email] at ~/project")
+        #expect(agent.current?.accountId == "grok-system:live")
+        #expect(!listed.stdout.contains(email))
+        #expect(!listed.stdout.contains("/Users/fixture-user"))
+        let text = try await fixture.run(["list", "--format", "text"])
+        #expect(text.stdout == "worker executor grok 3 grok-1 \(email) (Fixture)")
+        let runtime = try fixture.runtime()
+        let stored = try #require(try await runtime.registry.agent(agent.id))
+        #expect(stored.name == email)
+        #expect(stored.currentTask == task)
+    }
+
+    @Test
+    func `agent JSON errors redact details and preserve the exit code`() throws {
+        let error = AgentBarServiceError.usageUnavailable(detail: "fixture.person@example.test at /home/fixture-user")
+        let output = CodexBarCLI.agentsError(error, output: .from(argv: ["--json", "--pretty"]))
+        #expect(output.exitCode == 69)
+        #expect(output.stderr.isEmpty)
+        #expect(output.stdout.contains("\n"))
+        #expect(try Self.decode(ErrorDTO.self, output).detail == "[redacted-email] at ~")
+        let text = CodexBarCLI.agentsError(error, output: .from(argv: []))
+        #expect(text.stderr == error.dto.detail)
+    }
+
+    @Test
     func `unregister JSON reports the removed record and released local lease`() async throws {
         let fixture = try AgentCLIFixture()
         defer { fixture.remove() }
@@ -368,6 +413,23 @@ struct CLIAgentsCommandTests {
         #expect(output.exitCode == 64)
         #expect(try Self.decode(ErrorDTO.self, output).error == "invalid-request")
         #expect(!FileManager.default.fileExists(atPath: fixture.paths.agentRegistry.path))
+    }
+
+    @Test(arguments: ["register", "heartbeat"])
+    func `unknown stdin keys return invalid request before changing the registry`(_ command: String) async throws {
+        let fixture = try AgentCLIFixture()
+        defer { fixture.remove() }
+        #expect(try await fixture.run(Self.registration()).exitCode == 0)
+        let before = try Data(contentsOf: fixture.paths.agentRegistry)
+        let input = command == "register"
+            ? #"{"name":"Worker","origin":"Fixture","role":"executor","executor":null,"foo":true}"#
+            : #"{"agentId":"worker","currentTask":"Changed","foo":true}"#
+        let output = try await fixture.run([command, "--stdin"], stdin: Data(input.utf8), after: 60)
+        #expect(output.exitCode == 64)
+        let error = try Self.decode(ErrorDTO.self, output)
+        #expect(error.error == "invalid-request")
+        #expect(error.detail == "foo: unknown-key")
+        #expect(try Data(contentsOf: fixture.paths.agentRegistry) == before)
     }
 
     @Test

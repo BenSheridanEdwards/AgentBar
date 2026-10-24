@@ -83,6 +83,26 @@ struct OpenAPIConformanceTests {
         }
     }
 
+    @Test(arguments: ObjectSchema.allCases)
+    func `populated DTO values satisfy the complete OpenAPI schema`(_ schema: ObjectSchema) throws {
+        let validator = try OpenAPIValidator(index: OpenAPISchemaIndex.load())
+        for value in try Self.fixtures(for: schema) {
+            let violations = try validator.validate(json: Self.object(value), schema: schema.rawValue)
+            #expect(violations.isEmpty, "\(schema.rawValue): \(violations)")
+        }
+    }
+
+    @Test func `all documented examples validate against their declared schemas`() throws {
+        let index = try OpenAPISchemaIndex.load()
+        let examples = try index.examples()
+        #expect(!examples.isEmpty)
+        let validator = OpenAPIValidator(index: index)
+        for example in examples {
+            let violations = try validator.validate(json: example.value.json, schema: example.schema)
+            #expect(violations.isEmpty, "\(example.location): \(violations)")
+        }
+    }
+
     @Test func `account usage inherits summary properties and requirements through allOf`() throws {
         let index = try OpenAPISchemaIndex.load()
         let summary = try index.objectShape(schema: "AccountSummary")
@@ -98,6 +118,18 @@ struct OpenAPIConformanceTests {
         let shape = try OpenAPISchemaIndex.load().objectShape(schema: "ModelSlot")
         #expect(shape.properties == ["model", "provider", "accountKey"])
         #expect(shape.required == ["model", "provider"])
+    }
+
+    @Test func `health schema preserves the legacy status alongside the versioned liveness response`() throws {
+        let shape = try OpenAPISchemaIndex.load().objectShape(schema: "HealthDocument")
+        #expect(shape.properties == ["schemaVersion", "ok", "status", "version"])
+        #expect(shape.required == shape.properties)
+    }
+
+    @Test func `version schema declares the machine app version and API version`() throws {
+        let shape = try OpenAPISchemaIndex.load().objectShape(schema: "VersionDocument")
+        #expect(shape.properties == ["schemaVersion", "machine", "version", "apiVersion"])
+        #expect(shape.required == shape.properties)
     }
 
     /// Exercise absent nullable values as well as populated fixtures: required keys must survive null encoding.
@@ -156,7 +188,8 @@ struct OpenAPIConformanceTests {
                 policy: .default,
                 accounts: [usage],
                 agents: [agent],
-                fallbackChains: chains)]
+                fallbackChains: chains,
+                warnings: [PolicyWarning("usage-unavailable")])]
         case .chainEntry: return try [#require(outcome.evaluation.chain.first)]
         case .chainDocument:
             return [

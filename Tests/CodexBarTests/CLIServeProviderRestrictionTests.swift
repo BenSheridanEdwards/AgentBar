@@ -126,7 +126,7 @@ struct CLIServeProviderRestrictionTests {
             refreshInterval: 60,
             requestTimeout: 5,
             healthVersion: "0.0.0-test",
-            authorizer: makeServeTestAuthorizer(token: "fixture-token"),
+            authorizer: makeServeTestAuthorizer(token: "fixture-token-012345678901234567890123456789"),
             dashboardIdentityMode: .redacted)
         // A cache-key regression must fail the assertion without starting any real provider work.
         await cache.operations.shutdown()
@@ -140,7 +140,7 @@ struct CLIServeProviderRestrictionTests {
         let key: String = if path == "/dashboard/v1/snapshot" {
             try CodexBarCLI.serveDashboardOperationKey(
                 identityMode: .redacted,
-                usageBarsShowUsed: CodexBarCLI.usageBarsShowUsedFromDefaults(),
+                usageBarsShowUsed: runtime.preferences().usageBarsShowUsed,
                 provider: provider)
         } else {
             try CodexBarCLI.serveIdentityOperationKey(
@@ -149,9 +149,9 @@ struct CLIServeProviderRestrictionTests {
         let token = try CodexBarCLI.serveConfigCacheToken(for: self.config())
         let fingerprints: Set<String>
         if path == "/cost" {
-            let period = CodexBarCLI.costReportingPeriodFromDefaults()
+            let period = runtime.preferences().costReportingPeriod
             let calendar = CostUsageBucketTimeZone.calendar(
-                identifier: CodexBarCLI.stringFromAppDefaults("tokenCostUsageBucketTimeZone"))
+                identifier: runtime.preferences().costTimeZone)
             let now = Date()
             fingerprints = Set([-86400.0, 0, 86400].map {
                 token + period.identity(now: now.addingTimeInterval($0), calendar: calendar)
@@ -185,6 +185,6 @@ struct CLIServeProviderRestrictionTests {
             host: "127.0.0.1",
             path: path,
             queryItems: queryItems,
-            authorization: "Bearer fixture-token"), runtime: runtime)
+            authorization: "Bearer fixture-token-012345678901234567890123456789"), runtime: runtime)
     }
 }

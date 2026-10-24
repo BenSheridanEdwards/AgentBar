@@ -26,6 +26,20 @@ struct CLIAccountsSwitchCommandTests {
     }
 
     @Test
+    func `switch JSON errors redact details without changing text or shell errors`() throws {
+        let detail = "fixture.person@example.test at /Users/fixture-user/project"
+        let error = AgentBarServiceError.usageUnavailable(detail: detail)
+        let output = CodexBarCLI.accountsSwitchError(error, format: .json, pretty: true)
+        let dto = try AgentBarJSON.decoder().decode(ErrorDTO.self, from: Data(output.stdout.utf8))
+        #expect(output.exitCode == 69)
+        #expect(output.stderr.isEmpty)
+        #expect(output.stdout.contains("\n"))
+        #expect(dto.detail == "[redacted-email] at ~/project")
+        #expect(CodexBarCLI.accountsSwitchError(error, format: .text, pretty: false).stderr == detail)
+        #expect(CodexBarCLI.accountsSwitchError(error, format: .sh, pretty: false).stderr == "# " + detail)
+    }
+
+    @Test
     func `switch arguments preserve the service request and separate current account`() throws {
         let request = try Self.request([
             "--agent", "fixture-agent", "--target", "codex-2", "--current", "codex-1",

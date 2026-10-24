@@ -6,14 +6,12 @@ extension AgentBarService {
         current: AccountKey? = nil,
         surface: SwitchSurface = .cli,
         actor: SwitchAuditActor? = nil,
-        impliedHeartbeat: Bool = false) async throws(AgentBarServiceError) -> SwitchResult
+        impliedHeartbeat: Bool = false,
+        auditsDryRun: Bool = true) async throws(AgentBarServiceError) -> SwitchResult
     {
         let id = try Self.agentID(request.agentId)
         let target = try Self.switchTarget(request.target)
-        let reason = request.reason.map(AgentRegistrationValidator.sanitize)
-        if let reason, reason.unicodeScalars.count > 200 {
-            throw .invalidRequest(field: "reason", code: "too-long")
-        }
+        let reason = try request.validatedReason()
         let agent = try await self.registeredAgent(id)
         let snapshot = try await self.refresh(caller: id)
         let intent = SwitchIntent(
@@ -34,7 +32,8 @@ extension AgentBarService {
             intent: intent,
             surface: surface,
             actor: actor ?? SwitchAuditActor(kind: .agent, agentId: id, role: intent.role),
-            heartbeatAgentID: impliedHeartbeat ? agent?.id : nil)
+            heartbeatAgentID: impliedHeartbeat ? agent?.id : nil,
+            auditsDryRun: auditsDryRun)
         let planning = SwitchPlanner.plan(
             intent,
             outcome: outcome,
@@ -46,7 +45,11 @@ extension AgentBarService {
             return await self.finish(result, context: context, snapshot: snapshot, audit: intent.apply)
         case let .success(plan):
             guard intent.apply, !plan.isNoOp else {
-                let result = SwitchResult(plan: plan, applied: false, warnings: snapshot.warnings)
+                var warnings = snapshot.warnings
+                if !intent.apply {
+                    warnings += await self.impliedHeartbeat(agentID: context.heartbeatAgentID)
+                }
+                let result = SwitchResult(plan: plan, applied: false, warnings: warnings)
                 return await self.finish(result, context: context, snapshot: snapshot, audit: false)
             }
             do {
@@ -69,6 +72,7 @@ extension AgentBarService {
         let surface: SwitchSurface
         let actor: SwitchAuditActor
         let heartbeatAgentID: AgentID?
+        let auditsDryRun: Bool
     }
 
     private struct LeaseTransaction: Sendable {
@@ -269,7 +273,9 @@ extension AgentBarService {
     {
         var result = result
         let policy = snapshot.config.accountPolicy
-        if policy.audit.enabled, audit || policy.audit.logDryRuns, let provider = result.provider {
+        if policy.audit.enabled, audit || (policy.audit.logDryRuns && context.auditsDryRun),
+           let provider = result.provider
+        {
             let fromBinding = result.from.flatMap {
                 snapshot.evaluate(role: context.intent.role).evaluation(for: $0)?.remainingPercentBinding
             }

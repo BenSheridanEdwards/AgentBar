@@ -129,7 +129,7 @@ extension CodexBarCLI {
         let managedAccounts: [ManagedCodexAccount]
         do {
             config = try runtime.configStore.load() ?? CodexBarConfig.makeDefault()
-            managedAccounts = try FileManagedCodexAccountStore().loadAccountMetadata().accounts
+            managedAccounts = try runtime.loadManagedAccounts()
         } catch {
             return self.addingNoStore(self.serveError(
                 status: .internalServerError,
@@ -137,7 +137,7 @@ extension CodexBarCLI {
         }
         let identityMode = self.resolveDashboardIdentityMode(
             configured: runtime.dashboardIdentityMode,
-            hidesPersonalInfo: self.hidePersonalInfoFromDefaults())
+            hidesPersonalInfo: runtime.preferences().hidesPersonalInfo)
         let payload = CLIServeAccountDiscovery.makePayload(
             config: config,
             managedCodexAccounts: managedAccounts,

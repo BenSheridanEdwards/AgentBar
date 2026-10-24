@@ -21,13 +21,19 @@ extension CodexBarCLI {
         _ response: CLILocalHTTPResponse,
         contentSecurityPolicy: String = Self.strictContentSecurityPolicy) -> CLILocalHTTPResponse
     {
-        let headers = [
+        var headers = [
             ("X-Content-Type-Options", "nosniff"),
             ("X-Frame-Options", "DENY"),
             ("Referrer-Policy", "no-referrer"),
             ("Cache-Control", "no-store"),
             ("Content-Security-Policy", contentSecurityPolicy),
+            ("Cross-Origin-Resource-Policy", "same-origin"),
         ]
+        let mediaType = response.contentType.split(separator: ";", maxSplits: 1).first?
+            .trimmingCharacters(in: .whitespaces).lowercased()
+        if mediaType == "text/html" {
+            headers.append(("Cross-Origin-Opener-Policy", "same-origin"))
+        }
         let names = Set(headers.map { $0.0.lowercased() })
         return CLILocalHTTPResponse(
             status: response.status,
@@ -70,23 +76,5 @@ extension CodexBarCLI {
                 ("WWW-Authenticate", challenge),
                 ("Cache-Control", "no-store"),
             ])
-    }
-}
-
-extension ServeRuntime {
-    static func makeAuthenticatedLimiters(clock: any AgentBarClock) -> [APIScope: TokenBucketRateLimiter] {
-        Dictionary(uniqueKeysWithValues: APIScope.allCases.map { scope in
-            let capacity: Int
-            let refill: Double
-            switch scope {
-            case .read, .agentsWrite, .peer:
-                capacity = 20
-                refill = 10
-            case .accountsSwitch:
-                capacity = 1
-                refill = 1
-            }
-            return (scope, TokenBucketRateLimiter(capacity: capacity, refillPerSecond: refill, clock: clock))
-        })
     }
 }

@@ -1,8 +1,8 @@
 import Foundation
 
-/// Extracts only the enum, object and operation security metadata used by contract tests, not general YAML.
-/// The checked-in schema uses two-space block mappings, inline scalar lists, and block allOf entries.
-/// Unsupported layouts throw so a formatting change cannot silently weaken the assertions.
+/// Reads the checked-in OpenAPI subset for enum, object, scope, response and example contract tests, not general YAML.
+/// Validation extensions support block mappings/sequences and nested flow maps; unsupported schemas throw.
+/// Existing shape and enum checks remain strict so formatting changes cannot silently weaken assertions.
 struct OpenAPISchemaIndex: Sendable {
     struct ObjectShape: Sendable {
         let properties: Set<String>
@@ -13,19 +13,20 @@ struct OpenAPISchemaIndex: Sendable {
         let description: String
     }
 
-    private struct Line: Sendable {
+    struct Line: Sendable {
         let number: Int
         let indent: Int
         let text: String
     }
 
-    private struct Field: Sendable {
+    struct Field: Sendable {
         let value: String
         let children: [Line]
     }
 
-    private let schemas: [String: Field]
-    private let paths: Field?
+    let schemas: [String: Field]
+    let paths: Field?
+    let responses: Field?
 
     init(yaml: String) throws {
         let lines = try yaml.components(separatedBy: .newlines).enumerated().compactMap { offset, raw -> Line? in
@@ -40,6 +41,7 @@ struct OpenAPISchemaIndex: Sendable {
         self.paths = root["paths"]
         let components = try Self.requireBlock(root["components"], named: "components")
         let componentFields = try Self.fields(components, indent: 2)
+        self.responses = componentFields["responses"]
         let schemas = try Self.requireBlock(componentFields["schemas"], named: "components.schemas")
         self.schemas = try Self.fields(schemas, indent: 4)
         guard !self.schemas.isEmpty, self.schemas.values.allSatisfy(\.value.isEmpty) else {
@@ -186,14 +188,14 @@ struct OpenAPISchemaIndex: Sendable {
         return ObjectShape(properties: properties, required: required)
     }
 
-    private static func requireBlock(_ field: Field?, named name: String) throws -> [Line] {
+    static func requireBlock(_ field: Field?, named name: String) throws -> [Line] {
         guard let field, field.value.isEmpty, !field.children.isEmpty else {
             throw ExtractionError(description: "Missing or unsupported block: \(name)")
         }
         return field.children
     }
 
-    private static func fields(_ lines: [Line], indent: Int) throws -> [String: Field] {
+    static func fields(_ lines: [Line], indent: Int) throws -> [String: Field] {
         var result: [String: Field] = [:]
         var offset = 0
         while offset < lines.count {
@@ -215,7 +217,7 @@ struct OpenAPISchemaIndex: Sendable {
         return result
     }
 
-    private static func allOfBranches(_ lines: [Line], indent: Int) throws -> [[Line]] {
+    static func allOfBranches(_ lines: [Line], indent: Int) throws -> [[Line]] {
         var branches: [[Line]] = []
         for line in lines {
             if line.indent == indent, line.text.hasPrefix("- ") {
@@ -233,12 +235,12 @@ struct OpenAPISchemaIndex: Sendable {
         return branches
     }
 
-    private static func keyValue(_ text: String) throws -> (String, String) {
+    static func keyValue(_ text: String) throws -> (String, String) {
         guard let colon = text.firstIndex(of: ":") else {
             throw ExtractionError(description: "Expected a mapping entry: \(text)")
         }
-        let name = String(text[..<colon])
-        let permittedCharacters = name.hasPrefix("/") ? "/{}._-" : "_$-"
+        let name = Self.unquote(String(text[..<colon]))
+        let permittedCharacters = "/{}._$-"
         guard !name.isEmpty, name.allSatisfy({ $0.isLetter || $0.isNumber || permittedCharacters.contains($0) }) else {
             throw ExtractionError(description: "Unsupported mapping key: \(name)")
         }
@@ -265,14 +267,14 @@ struct OpenAPISchemaIndex: Sendable {
         return Set(values)
     }
 
-    private static func unquote(_ value: String) -> String {
+    static func unquote(_ value: String) -> String {
         if let first = value.first, first == "'" || first == "\"", value.last == first, value.count >= 2 {
             return String(value.dropFirst().dropLast())
         }
         return value
     }
 
-    private static func inlineFields(_ value: String) throws -> [String: Field] {
+    static func inlineFields(_ value: String) throws -> [String: Field] {
         guard value.hasPrefix("{"), value.hasSuffix("}") else {
             throw ExtractionError(description: "Expected an inline property schema: \(value)")
         }

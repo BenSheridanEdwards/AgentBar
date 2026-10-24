@@ -48,6 +48,51 @@ struct SwitchAuditFailureTests {
         #expect(await audit.attempts.isEmpty)
     }
 
+    @Test(arguments: [false, true])
+    func `callers can suppress configured dry run audit records`(_ auditsDryRun: Bool) async throws {
+        let audit = InMemorySwitchAuditLog()
+        let service = self.service(audit: audit, logDryRuns: true)
+        let result = try await service.switchAccount(
+            SwitchRequest(agentId: ServiceFixture.id.rawValue, target: "codex-2", apply: false),
+            current: key("codex-1"),
+            auditsDryRun: auditsDryRun)
+
+        #expect(!result.applied)
+        #expect(result.refusal == nil)
+        #expect(await audit.records.count == (auditsDryRun ? 1 : 0))
+        #expect(await audit.records.allSatisfy { !$0.applied })
+    }
+
+    @Test(arguments: [false, true])
+    func `dry run audit suppression prevents failure warnings`(_ auditsDryRun: Bool) async throws {
+        let audit = FailingSwitchAudit()
+        let service = self.service(audit: audit, logDryRuns: true)
+        let result = try await service.switchAccount(
+            SwitchRequest(agentId: ServiceFixture.id.rawValue, target: "codex-2", apply: false),
+            current: key("codex-1"),
+            auditsDryRun: auditsDryRun)
+
+        #expect(!result.applied)
+        #expect(result.refusal == nil)
+        #expect(result.warnings.contains("audit-unavailable") == auditsDryRun)
+        #expect(await audit.attempts.count == (auditsDryRun ? 1 : 0))
+    }
+
+    @Test(arguments: [false, true])
+    func `applied switches are audited when dry run audit is suppressed`(_ logDryRuns: Bool) async throws {
+        let audit = InMemorySwitchAuditLog()
+        let service = self.service(audit: audit, logDryRuns: logDryRuns)
+        let result = try await service.switchAccount(
+            SwitchRequest(agentId: ServiceFixture.id.rawValue, target: "codex-2", apply: true),
+            current: key("codex-1"),
+            auditsDryRun: false)
+
+        #expect(result.applied)
+        #expect(result.refusal == nil)
+        #expect(await audit.records.count == 1)
+        #expect(await audit.records.first?.applied == true)
+    }
+
     @Test
     func `post check audit failure reaches refresh warnings without suppressing the reversion`() async throws {
         let audit = FailingSwitchAudit()
@@ -71,11 +116,14 @@ struct SwitchAuditFailureTests {
         audit: any SwitchAuditing,
         leases: any LeaseStoring = InMemoryLeaseStore(),
         switcher: any AccountSwitcher = RecordingSwitcher(),
-        postChecks: any PostCheckStoring = InMemoryPostCheckStore()) -> AgentBarService
+        postChecks: any PostCheckStoring = InMemoryPostCheckStore(),
+        logDryRuns: Bool = false) -> AgentBarService
     {
         let clock = ManualClock()
+        var config = Fixtures.standardConfig
+        config.accountPolicy.audit.logDryRuns = logDryRuns
         return AgentBarService(
-            config: Fixtures.standardConfig,
+            config: config,
             dependencies: AgentBarServiceDependencies(
                 usage: StubUsageSource(),
                 registry: InMemoryAgentRegistryStore(machine: Fixtures.mini, policy: AgentsPolicy(), clock: clock),

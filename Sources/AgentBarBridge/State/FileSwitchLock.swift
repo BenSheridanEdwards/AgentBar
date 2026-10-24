@@ -16,10 +16,12 @@ package enum FileLockFailure: Error, Equatable, Sendable {
 /// A bounded, cross-process lock. Lock files are never unlinked, so waiting writers share the same inode.
 public struct FileSwitchLock: SwitchLocking {
     private let fileURL: URL
+    private let strictPermissions: Bool
     @TaskLocal private static var held: [Ownership] = []
 
-    public init(fileURL: URL) {
+    public init(fileURL: URL, strictPermissions: Bool = false) {
         self.fileURL = fileURL
+        self.strictPermissions = strictPermissions
     }
 
     public func withSwitchLock<T: Sendable>(
@@ -55,7 +57,9 @@ public struct FileSwitchLock: SwitchLocking {
         defer { _ = close(descriptor) }
         try await Self.acquire(descriptor, clock: clock, deadline: deadline)
         defer { _ = flock(descriptor, LOCK_UN) }
-        do { try PrivateFile.validate(descriptor, at: self.fileURL) } catch { throw .unavailable }
+        do {
+            try PrivateFile.validate(descriptor, at: self.fileURL, strictPermissions: self.strictPermissions)
+        } catch { throw .unavailable }
         let ownership = Ownership(path: path)
         defer { ownership.invalidate() }
         return await Self.$held.withValue(Self.held + [ownership]) { await body() }
@@ -67,7 +71,9 @@ public struct FileSwitchLock: SwitchLocking {
     {
         while !Task.isCancelled {
             do {
-                guard let descriptor = try PrivateFile.openFile(at: self.fileURL, flags: O_RDWR | O_CREAT) else {
+                guard let descriptor = try PrivateFile.openFile(
+                    at: self.fileURL, flags: O_RDWR | O_CREAT, strictPermissions: self.strictPermissions)
+                else {
                     throw PrivateFile.Failure.unavailable
                 }
                 return descriptor

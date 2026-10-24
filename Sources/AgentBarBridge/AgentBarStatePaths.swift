@@ -35,6 +35,18 @@ public struct AgentBarStatePaths: Sendable {
         self.root.appendingPathComponent("agents", isDirectory: true)
     }
 
+    public var apiTokensDirectory: URL {
+        self.root.appendingPathComponent("api-tokens", isDirectory: true)
+    }
+
+    public var apiTokens: URL {
+        self.apiTokensDirectory.appendingPathComponent("tokens.json")
+    }
+
+    public var apiTokensLock: URL {
+        self.apiTokensDirectory.appendingPathComponent("tokens.json.lock")
+    }
+
     public var agentRegistry: URL {
         self.agentsDirectory.appendingPathComponent("registry.json")
     }

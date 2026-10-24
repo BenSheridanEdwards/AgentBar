@@ -37,7 +37,8 @@ struct CLIServeTokenFileTests {
             else { return false }
             let message = error.localizedDescription
             return message.contains(String(format: "%04o", mode)) && message.contains("chmod 600")
-                && message.contains(fixture.file.path)
+                && message.contains("[redacted-token]")
+                && !message.contains(fixture.file.path)
         }
     }
 
@@ -51,6 +52,36 @@ struct CLIServeTokenFileTests {
         #expect(throws: CLIServeTokenError.tokenFileSymlink(path: link.path)) {
             try CLIServeTokenFileReader().read(path: link.path)
         }
+    }
+
+    @Test
+    func `hardlinked token files are refused without changing either link`() throws {
+        let fixture = try ServeTokenFileFixture()
+        defer { fixture.remove() }
+        let contents = String(repeating: "f", count: 32)
+        try fixture.write(contents)
+        let other = fixture.directory.appendingPathComponent("other-token")
+        try FileManager.default.linkItem(at: fixture.file, to: other)
+        #expect(throws: CLIServeTokenError.tokenFileUnreadable(path: fixture.file.path)) {
+            try CLIServeTokenFileReader().read(path: fixture.file.path)
+        }
+        #expect(try Data(contentsOf: fixture.file) == Data(contents.utf8))
+        #expect(try Data(contentsOf: other) == Data(contents.utf8))
+    }
+
+    @Test
+    func `token files beneath an intermediate symlink are refused without changing the target`() throws {
+        let fixture = try ServeTokenFileFixture()
+        defer { fixture.remove() }
+        let contents = String(repeating: "f", count: 32)
+        try fixture.write(contents)
+        let alias = fixture.directory.appendingPathComponent("directory-link")
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: fixture.directory)
+        let linkedFile = alias.appendingPathComponent(fixture.file.lastPathComponent)
+        #expect(throws: CLIServeTokenError.tokenFileUnreadable(path: linkedFile.path)) {
+            try CLIServeTokenFileReader().read(path: linkedFile.path)
+        }
+        #expect(try Data(contentsOf: fixture.file) == Data(contents.utf8))
     }
 
     @Test
@@ -120,7 +151,8 @@ struct CLIServeTokenFileTests {
             try CodexBarCLI.resolveServeTokens(from: fixture.values, environment: [:])
         } throws: { error in
             guard case CLIServeTokenError.tokenTooShort = error else { return false }
-            return error.localizedDescription.contains(fixture.file.path)
+            let message = error.localizedDescription
+            return message.contains("[redacted-token]") && !message.contains(fixture.file.path)
         }
     }
 
@@ -199,6 +231,41 @@ struct CLIServeTokenFileTests {
         try fixture.write(Self.recordJSON(scope: "admin"))
         #expect(throws: CLIServeTokenError.unknownScope("admin")) {
             try CodexBarCLI.resolveServeTokens(from: fixture.values, environment: [:])
+        }
+    }
+
+    @Test
+    func `token shaped unknown scope diagnostics never echo the secret`() throws {
+        let fixture = try ServeTokenFileFixture()
+        defer { fixture.remove() }
+        let secret = "abt_" + String(repeating: "a", count: 43)
+        try fixture.write(Self.recordJSON(scope: secret))
+        #expect {
+            try CodexBarCLI.resolveServeTokens(from: fixture.values, environment: [:])
+        } throws: { error in
+            error as? CLIServeTokenError == .unknownScope(secret)
+                && !error.localizedDescription.contains(secret)
+        }
+    }
+
+    @Test
+    func `token shaped duplicate name diagnostics never echo the secret`() throws {
+        let fixture = try ServeTokenFileFixture()
+        defer { fixture.remove() }
+        let secret = "abt_" + String(repeating: "a", count: 43)
+        let records = ["f", "s"].map { value in
+            APITokenRecord(
+                name: secret,
+                digest: SwiftCryptoTokenHasher().digest(of: String(repeating: value, count: 32)),
+                scopes: [.read],
+                createdAt: ServeTokenTestClock().now())
+        }
+        try fixture.writeRecords(records)
+        #expect {
+            try CodexBarCLI.resolveServeTokens(from: fixture.values, environment: [:])
+        } throws: { error in
+            error as? CLIServeTokenError == .duplicateToken(name: secret)
+                && !error.localizedDescription.contains(secret)
         }
     }
 

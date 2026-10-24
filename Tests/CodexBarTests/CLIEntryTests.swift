@@ -967,3 +967,35 @@ struct CLIEntryTestsAgentRouting {
         #expect(CodexBarCLI.commandParserErrorExitCode(argv: argv).rawValue == 64)
     }
 }
+
+struct CLIEntryTestsTokenRouting {
+    @Test(arguments: ["create", "list", "revoke"])
+    func `token lifecycle subcommands are registered`(_ command: String) throws {
+        let invocation = try Program(descriptors: CodexBarCLI.commandDescriptors())
+            .resolve(argv: ["tokens", command, "--json"])
+        #expect(invocation.path == ["tokens", command])
+        #expect(CLIOutputPreferences.from(values: invocation.parsedValues).format == .json)
+    }
+
+    @Test
+    func `token help explains one time secrets scopes and expiry`() {
+        let help = CodexBarCLI.helpText(for: "tokens", version: "0.0.0")
+        #expect(help.contains("agentbar tokens create"))
+        #expect(help.contains("agentbar tokens list"))
+        #expect(help.contains("agentbar tokens revoke"))
+        #expect(help.contains("--expires-in-days"))
+        #expect(help.contains("once"))
+        #expect(help.contains("agents:write"))
+        #expect(CodexBarCLI.rootHelp(version: "0.0.0")
+            .contains("agentbar tokens <create|list|revoke>"))
+    }
+
+    @Test
+    func `unknown token subcommands use argument exit code`() {
+        let argv = ["tokens", "bogus"]
+        #expect(throws: CommanderProgramError.unknownSubcommand(command: "tokens", name: "bogus")) {
+            try Program(descriptors: CodexBarCLI.commandDescriptors()).resolve(argv: argv)
+        }
+        #expect(CodexBarCLI.commandParserErrorExitCode(argv: argv).rawValue == 64)
+    }
+}

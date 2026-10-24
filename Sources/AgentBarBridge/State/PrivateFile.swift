@@ -14,6 +14,7 @@ enum PrivateFile {
         case unavailable
         case creationRace
         case tooLarge
+        case missing
     }
 
     static func read(at url: URL) throws -> Data? {
@@ -24,9 +25,11 @@ enum PrivateFile {
     }
 
     /// Refuse a known oversize file before reading, and cap reads even if it grows after fstat.
-    static func read(at url: URL, maxBytes: Int) throws -> Data? {
+    static func read(at url: URL, maxBytes: Int, strictPermissions: Bool = false) throws -> Data? {
         guard maxBytes >= 0, maxBytes < Int.max else { throw Failure.unavailable }
-        guard let descriptor = try self.openFile(at: url, flags: O_RDONLY, missingAllowed: true) else { return nil }
+        guard let descriptor = try self.openFile(
+            at: url, flags: O_RDONLY, missingAllowed: true, strictPermissions: strictPermissions)
+        else { return nil }
         let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
         defer { try? handle.close() }
         var status = stat()
@@ -35,7 +38,10 @@ enum PrivateFile {
         var data = Data()
         while data.count <= maxBytes {
             let count = min(65536, maxBytes + 1 - data.count)
-            guard let chunk = try handle.read(upToCount: count), !chunk.isEmpty else { return data }
+            guard let chunk = try handle.read(upToCount: count), !chunk.isEmpty else {
+                if strictPermissions { try self.validate(descriptor, at: url, strictPermissions: true) }
+                return data
+            }
             data.append(chunk)
         }
         throw Failure.tooLarge
@@ -47,13 +53,13 @@ enum PrivateFile {
         try self.write(data, to: destination)
     }
 
-    static func write(_ data: Data, to url: URL) throws {
-        let directory = try self.openDirectory(url.deletingLastPathComponent())
+    static func write(_ data: Data, to url: URL, strictPermissions: Bool = false) throws {
+        let directory = try self.openDirectory(url.deletingLastPathComponent(), strictPermissions: strictPermissions)
         defer { _ = close(directory) }
-        try self.validateEntry(url.lastPathComponent, directory: directory)
+        try self.validateEntry(url.lastPathComponent, directory: directory, strictPermissions: strictPermissions)
         // Pin staging and publication to the validated directory, including across ancestor renames.
         try CredentialFileWriter.writePrivate(data, toFileName: url.lastPathComponent, inDirectory: directory) {
-            try self.validateEntry(url.lastPathComponent, directory: directory)
+            try self.validateEntry(url.lastPathComponent, directory: directory, strictPermissions: strictPermissions)
         }
     }
 
@@ -100,8 +106,21 @@ enum PrivateFile {
         }
     }
 
-    static func openFile(at url: URL, flags: Int32, missingAllowed: Bool = false) throws -> Int32? {
-        let directory = try self.openDirectory(url.deletingLastPathComponent())
+    static func openFile(
+        at url: URL,
+        flags: Int32,
+        missingAllowed: Bool = false,
+        strictPermissions: Bool = false) throws -> Int32?
+    {
+        let directory: Int32
+        do {
+            directory = try self.openDirectory(
+                url.deletingLastPathComponent(),
+                strictPermissions: strictPermissions,
+                createIfMissing: !strictPermissions || !missingAllowed)
+        } catch Failure.missing where missingAllowed {
+            return nil
+        }
         defer { _ = close(directory) }
         let descriptor = openat(
             directory, url.lastPathComponent, flags | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK, mode_t(0o600))
@@ -123,25 +142,27 @@ enum PrivateFile {
             _ = close(descriptor)
             throw Failure.unavailable
         }
-        guard self.isPrivateRegularFile(status) else {
+        guard self.isPrivateRegularFile(status, strictPermissions: strictPermissions) else {
             _ = close(descriptor)
             throw Failure.unavailable
         }
-        guard fchmod(descriptor, mode_t(0o600)) == 0 else {
+        guard strictPermissions || fchmod(descriptor, mode_t(0o600)) == 0 else {
             _ = close(descriptor)
             throw Failure.unavailable
         }
         return descriptor
     }
 
-    static func validate(_ descriptor: Int32, at url: URL) throws {
-        let directory = try self.openDirectory(url.deletingLastPathComponent())
+    static func validate(_ descriptor: Int32, at url: URL, strictPermissions: Bool = false) throws {
+        let directory = try self.openDirectory(
+            url.deletingLastPathComponent(), strictPermissions: strictPermissions, createIfMissing: !strictPermissions)
         defer { _ = close(directory) }
         var opened = stat()
         var named = stat()
         guard fstat(descriptor, &opened) == 0,
               fstatat(directory, url.lastPathComponent, &named, AT_SYMLINK_NOFOLLOW) == 0,
-              self.isPrivateRegularFile(opened), self.isPrivateRegularFile(named),
+              self.isPrivateRegularFile(opened, strictPermissions: strictPermissions),
+              self.isPrivateRegularFile(named, strictPermissions: strictPermissions),
               opened.st_dev == named.st_dev, opened.st_ino == named.st_ino
         else { throw Failure.unavailable }
     }
@@ -164,7 +185,11 @@ enum PrivateFile {
 
     /// Opens each ancestor relative to its descriptor, refusing symlinks even in intermediate components.
     /// Only the state directory (and newly created ancestors) is chmod'd; shared ancestors are never changed.
-    private static func openDirectory(_ url: URL) throws -> Int32 {
+    private static func openDirectory(
+        _ url: URL,
+        strictPermissions: Bool = false,
+        createIfMissing: Bool = true) throws -> Int32
+    {
         guard url.isFileURL, url.path.hasPrefix("/"), !url.pathComponents.contains(".."), url.path != "/" else {
             throw Failure.unavailable
         }
@@ -174,6 +199,7 @@ enum PrivateFile {
             for component in self.directoryComponents(url).dropFirst() {
                 var child = openat(descriptor, component, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW)
                 if child < 0, errno == ENOENT {
+                    guard createIfMissing else { throw Failure.missing }
                     guard mkdirat(descriptor, component, mode_t(0o700)) == 0 || errno == EEXIST else {
                         throw Failure.unavailable
                     }
@@ -185,10 +211,10 @@ enum PrivateFile {
             }
             var status = stat()
             guard fstat(descriptor, &status) == 0 else { throw Failure.unavailable }
-            guard status.st_uid == getuid() else {
+            guard status.st_uid == getuid(), !strictPermissions || self.isPrivateDirectory(status) else {
                 throw Failure.unavailable
             }
-            guard fchmod(descriptor, mode_t(0o700)) == 0 else { throw Failure.unavailable }
+            guard strictPermissions || fchmod(descriptor, mode_t(0o700)) == 0 else { throw Failure.unavailable }
             return descriptor
         } catch {
             _ = close(descriptor)
@@ -196,16 +222,31 @@ enum PrivateFile {
         }
     }
 
-    private static func validateEntry(_ name: String, directory: Int32, missingAllowed: Bool = true) throws {
+    private static func validateEntry(
+        _ name: String,
+        directory: Int32,
+        missingAllowed: Bool = true,
+        strictPermissions: Bool = false) throws
+    {
+        if strictPermissions {
+            var parent = stat()
+            guard fstat(directory, &parent) == 0, self.isPrivateDirectory(parent) else { throw Failure.unavailable }
+        }
         var status = stat()
         guard fstatat(directory, name, &status, AT_SYMLINK_NOFOLLOW) == 0 else {
             if missingAllowed, errno == ENOENT { return }
             throw Failure.unavailable
         }
-        guard self.isPrivateRegularFile(status) else { throw Failure.unavailable }
+        guard self.isPrivateRegularFile(status, strictPermissions: strictPermissions) else { throw Failure.unavailable }
     }
 
-    private static func isPrivateRegularFile(_ status: stat) -> Bool {
+    private static func isPrivateRegularFile(_ status: stat, strictPermissions: Bool = false) -> Bool {
         status.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG) && status.st_uid == getuid() && status.st_nlink == 1
+            && (!strictPermissions || status.st_mode & mode_t(0o7777) == mode_t(0o600))
+    }
+
+    private static func isPrivateDirectory(_ status: stat) -> Bool {
+        status.st_mode & mode_t(S_IFMT) == mode_t(S_IFDIR) && status.st_uid == getuid() && status.st_nlink > 0
+            && status.st_mode & mode_t(0o7777) == mode_t(0o700)
     }
 }

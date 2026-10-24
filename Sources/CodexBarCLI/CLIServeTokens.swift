@@ -1,3 +1,4 @@
+import AgentBarBridge
 import AgentBarKit
 import CodexBarCore
 import Commander
@@ -12,6 +13,7 @@ enum CLIServeTokenError: LocalizedError, Equatable {
     case argvTokenRejected
     case noTokenConfigured(legacyEnvPresent: Bool)
     case tokenTooShort(source: String)
+    case tokenTooLong(source: String)
     case tokenFileNotRegular(path: String)
     case tokenFileSymlink(path: String)
     case tokenFileWrongOwner(path: String)
@@ -23,15 +25,22 @@ enum CLIServeTokenError: LocalizedError, Equatable {
     case unknownScope(String)
 
     var errorDescription: String? {
+        AgentBarRedaction.scrub(self.diagnostic)
+    }
+
+    private var diagnostic: String {
         switch self {
         case .argvTokenRejected:
             "--dashboard-token is not supported: a token in argv is visible to other processes. "
                 + "Set AGENTBAR_SERVE_TOKEN or pass --token-file PATH (a regular file you own, mode 0600)."
         case let .noTokenConfigured(legacyEnvPresent):
-            "Agent Bar requires a token: set AGENTBAR_SERVE_TOKEN or pass --token-file PATH."
+            "Agent Bar requires a token: run agentbar tokens create --name fleet, "
+                + "set AGENTBAR_SERVE_TOKEN or pass --token-file PATH."
                 + (legacyEnvPresent ? Self.legacyEnvironmentHint : "")
         case let .tokenTooShort(source):
             "Agent Bar token from \(source) must contain at least 32 characters; supply a longer random token."
+        case let .tokenTooLong(source):
+            "Agent Bar token from \(source) exceeds 64 KiB; use a smaller token."
         case let .tokenFileNotRegular(path):
             "Agent Bar token file '\(path)' is not a regular file; pass a regular file you own with mode 0600."
         case let .tokenFileSymlink(path):
@@ -73,17 +82,24 @@ struct CLIServeTokenFileReader: Sendable {
     }
 
     func read(path: String) throws -> Data {
+        try self.readSnapshot(path: path).data
+    }
+
+    func readSnapshot(path: String) throws -> (data: Data, device: UInt64, inode: UInt64) {
         guard !path.isEmpty, !path.utf8.contains(0) else {
             throw CLIServeTokenError.tokenFileUnreadable(path: path)
         }
+        let parent = try self.openParent(path: path)
+        defer { close(parent.descriptor) }
         var before = stat()
-        guard lstat(path, &before) == 0 else {
+        guard fstatat(parent.descriptor, parent.name, &before, AT_SYMLINK_NOFOLLOW) == 0 else {
             throw CLIServeTokenError.tokenFileUnreadable(path: path)
         }
         try self.validate(before, path: path)
 
-        // O_NONBLOCK also prevents a replacement FIFO from blocking between lstat and open.
-        let descriptor = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
+        // O_NONBLOCK also prevents a replacement FIFO from blocking between fstatat and openat.
+        let descriptor = openat(
+            parent.descriptor, parent.name, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
         guard descriptor >= 0 else {
             throw CLIServeTokenError.tokenFileUnreadable(path: path)
         }
@@ -97,11 +113,44 @@ struct CLIServeTokenFileReader: Sendable {
         try self.validate(opened, path: path)
         let data = try self.readBounded(descriptor: descriptor, path: path)
         var after = stat()
-        guard fstat(descriptor, &after) == 0 else {
+        guard fstat(descriptor, &after) == 0,
+              opened.st_dev == after.st_dev, opened.st_ino == after.st_ino
+        else {
             throw CLIServeTokenError.tokenFileUnreadable(path: path)
         }
         try self.validate(after, path: path)
-        return data
+        return (data, UInt64(truncatingIfNeeded: after.st_dev), UInt64(truncatingIfNeeded: after.st_ino))
+    }
+
+    /// Pin every ancestor so a renamed or symlinked parent cannot redirect the final open.
+    private func openParent(path: String) throws -> (descriptor: Int32, name: String) {
+        guard !path.split(separator: "/").contains("..") else {
+            throw CLIServeTokenError.tokenFileUnreadable(path: path)
+        }
+        var components = URL(fileURLWithPath: path).pathComponents
+        #if os(macOS)
+        // These fixed macOS aliases are the only symlinks accepted in a token path.
+        if components.count > 1, ["var", "tmp"].contains(components[1]) {
+            components.insert("private", at: 1)
+        }
+        #endif
+        guard components.count > 1, let name = components.popLast(), !name.isEmpty else {
+            throw CLIServeTokenError.tokenFileUnreadable(path: path)
+        }
+        var descriptor = open("/", O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW)
+        guard descriptor >= 0 else { throw CLIServeTokenError.tokenFileUnreadable(path: path) }
+        do {
+            for component in components.dropFirst() {
+                let child = openat(descriptor, component, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW)
+                guard child >= 0 else { throw CLIServeTokenError.tokenFileUnreadable(path: path) }
+                close(descriptor)
+                descriptor = child
+            }
+            return (descriptor, name)
+        } catch {
+            close(descriptor)
+            throw error
+        }
     }
 
     private func validate(_ info: stat, path: String) throws {
@@ -109,6 +158,7 @@ struct CLIServeTokenFileReader: Sendable {
         guard type != mode_t(S_IFLNK) else { throw CLIServeTokenError.tokenFileSymlink(path: path) }
         guard type == mode_t(S_IFREG) else { throw CLIServeTokenError.tokenFileNotRegular(path: path) }
         guard info.st_uid == self.currentUID else { throw CLIServeTokenError.tokenFileWrongOwner(path: path) }
+        guard info.st_nlink == 1 else { throw CLIServeTokenError.tokenFileUnreadable(path: path) }
         guard info.st_mode & 0o077 == 0 else {
             throw CLIServeTokenError.tokenFilePermissions(path: path, mode: UInt32(info.st_mode & 0o7777))
         }
@@ -142,25 +192,14 @@ struct CLIServeTokenFileReader: Sendable {
     }
 }
 
-private struct CLIServeTokenDocument: Decodable {
-    struct Record: Decodable {
-        let name: String
-        let digest: APITokenDigest
-        let scopes: [String]
-        let createdAt: Date
-        let expiresAt: Date?
-    }
-
-    let schemaVersion: Int
-    let tokens: [Record]
-}
-
 extension CodexBarCLI {
     static func resolveServeTokens(
         from values: ParsedValues,
         environment: [String: String],
         fileReader: CLIServeTokenFileReader = CLIServeTokenFileReader(),
-        clock: any AgentBarClock = SystemClock()) throws -> [APITokenRecord]
+        clock: any AgentBarClock = SystemClock(),
+        store: FileAPITokenStore? = nil,
+        allowsEmpty: Bool = false) throws -> [APITokenRecord]
     {
         // Reject the option even if the environment provides a valid replacement.
         guard !values.options.keys.contains("dashboardBearer") else {
@@ -172,10 +211,22 @@ extension CodexBarCLI {
                 raw, name: "env", source: ProductIdentity.serveTokenEnvironmentKey, clock: clock))
         }
         if let path = values.options["tokenFile"]?.last {
-            let data = try fileReader.read(path: path)
-            records += try self.decodeServeTokenFile(data, path: path, clock: clock)
+            let snapshot = try fileReader.readSnapshot(path: path)
+            let stamp = try? store?.stamp()
+            let sameIdentity = stamp.map { $0.device == snapshot.device && $0.inode == snapshot.inode } ?? false
+            // A strict store failure must never turn the same file into a permanently trusted startup source.
+            let samePath = store.map {
+                let supplied = self.serveTokenPath(URL(fileURLWithPath: path))
+                let expected = self.serveTokenPath($0.paths.apiTokens)
+                // Also fail closed for case aliases on macOS volumes when strict stat refused the file.
+                return supplied.compare(expected, options: .caseInsensitive) == .orderedSame
+            } ?? false
+            let isStore = sameIdentity || samePath
+            if !isStore {
+                records += try self.decodeServeTokenFile(snapshot.data, path: path, clock: clock)
+            }
         }
-        guard !records.isEmpty else {
+        guard allowsEmpty || !records.isEmpty else {
             let legacyPresent = CLIServeTokenError.legacyEnvironmentKey.map { environment.keys.contains($0) } ?? false
             throw CLIServeTokenError.noTokenConfigured(legacyEnvPresent: legacyPresent)
         }
@@ -189,12 +240,23 @@ extension CodexBarCLI {
         return records
     }
 
+    private static func serveTokenPath(_ url: URL) -> String {
+        let path = url.standardizedFileURL.path
+        #if os(macOS)
+        if path.hasPrefix("/var/") || path.hasPrefix("/tmp/") { return "/private" + path }
+        #endif
+        return path
+    }
+
     private static func rawServeToken(
         _ raw: String,
         name: String,
         source: String,
         clock: any AgentBarClock) throws -> APITokenRecord
     {
+        guard raw.utf8.count <= CLIServeTokenFileReader.maximumBytes else {
+            throw CLIServeTokenError.tokenTooLong(source: source)
+        }
         let token = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard token.count >= 32 else { throw CLIServeTokenError.tokenTooShort(source: source) }
         return APITokenRecord(
@@ -215,34 +277,14 @@ extension CodexBarCLI {
                 .first { !$0.isEmpty } ?? ""
             return try [self.rawServeToken(token, name: "token-file", source: path, clock: clock)]
         }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        let document: CLIServeTokenDocument
         do {
-            document = try decoder.decode(CLIServeTokenDocument.self, from: data)
-        } catch {
-            // Decoder diagnostics may contain source values; never echo token-file contents.
-            throw CLIServeTokenError.tokenFileMalformed(path: path, reason: "invalid token records, digests or dates")
-        }
-        guard document.schemaVersion == 1, !document.tokens.isEmpty else {
-            throw CLIServeTokenError.tokenFileMalformed(
-                path: path,
-                reason: "expected schemaVersion 1 and non-empty tokens")
-        }
-        return try document.tokens.map { record in
-            guard !record.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                throw CLIServeTokenError.tokenFileMalformed(path: path, reason: "token names must not be empty")
+            return try APITokenDocument.decode(data, allowsEmpty: false).tokens
+        } catch let error as APITokenDocumentError {
+            switch error {
+            case let .malformed(reason): throw CLIServeTokenError.tokenFileMalformed(path: path, reason: reason)
+            case let .unknownScope(scope): throw CLIServeTokenError.unknownScope(scope)
+            case let .duplicateToken(name): throw CLIServeTokenError.duplicateToken(name: name)
             }
-            let scopes = try record.scopes.map { raw in
-                guard let scope = APIScope(rawValue: raw) else { throw CLIServeTokenError.unknownScope(raw) }
-                return scope
-            }
-            return APITokenRecord(
-                name: record.name,
-                digest: record.digest,
-                scopes: Set(scopes),
-                createdAt: record.createdAt,
-                expiresAt: record.expiresAt)
         }
     }
 }

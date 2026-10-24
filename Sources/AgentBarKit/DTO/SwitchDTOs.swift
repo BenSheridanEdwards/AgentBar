@@ -40,14 +40,40 @@ public struct SwitchRequest: Codable, Hashable, Sendable {
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.agentId = try container.decode(String.self, forKey: .agentId)
-        self.target = try container.decodeIfPresent(String.self, forKey: .target)
-        self.provider = try container.decodeIfPresent(AccountProvider.self, forKey: .provider)
-        self.role = try container.decodeIfPresent(AgentRole.self, forKey: .role)
-        self.scope = try container.decodeIfPresent(SwitchScope.self, forKey: .scope)
-        self.apply = try container.decodeIfPresent(Bool.self, forKey: .apply)
-        self.overrideFloor = try container.decodeIfPresent(Bool.self, forKey: .overrideFloor) ?? false
-        self.reason = try container.decodeIfPresent(String.self, forKey: .reason)
-        self.allowInUse = try container.decodeIfPresent(Bool.self, forKey: .allowInUse) ?? false
+        self.target = try container.decodeNonNullIfPresent(String.self, forKey: .target)
+        self.provider = try container.decodeNonNullIfPresent(AccountProvider.self, forKey: .provider)
+        self.role = try container.decodeNonNullIfPresent(AgentRole.self, forKey: .role)
+        self.scope = try container.decodeNonNullIfPresent(SwitchScope.self, forKey: .scope)
+        self.apply = try container.decodeNonNullIfPresent(Bool.self, forKey: .apply)
+        self.overrideFloor = try container.decodeNonNullIfPresent(Bool.self, forKey: .overrideFloor) ?? false
+        self.reason = try container.decodeNonNullIfPresent(String.self, forKey: .reason)
+        self.allowInUse = try container.decodeNonNullIfPresent(Bool.self, forKey: .allowInUse) ?? false
+    }
+}
+
+extension SwitchRequest: StrictRequest {
+    public static var shape: StrictShape {
+        StrictShape(objects: ["": [
+            "agentId", "target", "provider", "role", "scope", "apply", "overrideFloor", "reason", "allowInUse",
+        ]])
+    }
+
+    public func validateRequest() throws(AgentBarServiceError) {
+        guard AgentID(rawValue: self.agentId) != nil else {
+            throw .invalidRequest(field: "agentId", code: "pattern")
+        }
+        if let target = self.target, target != "recommended", AccountKey(rawValue: target) == nil {
+            throw .invalidRequest(field: "target", code: "pattern")
+        }
+        _ = try self.validatedReason()
+    }
+
+    func validatedReason() throws(AgentBarServiceError) -> String? {
+        let reason = self.reason.map(AgentRegistrationValidator.sanitize)
+        if let reason, reason.unicodeScalars.count > 200 {
+            throw .invalidRequest(field: "reason", code: "too-long")
+        }
+        return reason
     }
 }
 

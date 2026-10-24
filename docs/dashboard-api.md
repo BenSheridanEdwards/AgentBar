@@ -24,21 +24,75 @@ Authorization: Bearer YOUR_TOKEN
 
 Both transports use the same producer and schema-v1 payload. The one-shot command starts no server and needs no token.
 
-Every HTTP data route requires a bearer token with the `read` scope, including on loopback: `/health`, `/accounts`,
-`/accounts/<id>`, `/usage`, `/cost`, and `/dashboard/v1/snapshot`. Startup is refused when no token is configured,
-and the authorizer also fails closed. Tokens are accepted only in the `Authorization` header; a query parameter
-named `token` is never accepted. Authorization runs before config reads, provider work, or response-cache access.
+The dashboard and legacy reads require a bearer token with the `read` scope, including on loopback: `/health`,
+`/accounts`, `/accounts/<id>`, `/usage`, `/cost`, and `/dashboard/v1/snapshot`. The same server also exposes the
+[Agent Bar v1 API](openapi/agentbar-v1.yaml) for FLEET and agents, with scoped writes as described below.
+Startup is refused when no token is configured, and the authorizer also fails closed. Tokens are accepted only
+in the `Authorization` header; query parameters such as `token` and `access_token` are never accepted.
+Authorization runs before config reads, provider work, or response-cache access.
 
 Every response, including static assets and errors, carries `Cache-Control: no-store` and the security headers
 [described below](#browser-security-headers). The HTTP server defaults to the machine's Tailscale IPv4 on port 8765;
-local-only clients must select `--host 127.0.0.1` explicitly.
+local-only clients must select `--host 127.0.0.1` explicitly. Port precedence at startup is `--port`, then config
+`serve.port`, then `8765`. The app-managed helper passes `--port`, so its setting wins.
+
+## Agent Bar v1 API
+
+FLEET uses `http://<mac's Tailscale IPv4>:8765/api/v1`, or a MagicDNS name explicitly allowed with
+`--allowed-host`. Set `serve.port` to `8080` for the later port cutover; it is not the current default.
+Create a token on each Mac with `agentbar tokens create --name fleet` and save the one-time output in FLEET's
+secret store. This defaults to `read` only. The API uses the same AgentBarKit services and DTOs as the CLI.
+
+| Operation | Required scope | Behavior |
+| --- | --- | --- |
+| `GET /api/v1/accounts`, `/api/v1/usage`, `/api/v1/chain`, `/api/v1/recommend`, `/api/v1/agents`, `/api/v1/leases`, `/api/v1/version` | `read` | Account policy, usage, recommendations, agent tiers, leases, and version. |
+| `POST /api/v1/agents/register`, `/api/v1/agents/heartbeat`, `/api/v1/agents/unregister` | `agents:write` | Register, heartbeat or unregister an agent through the shared service. |
+| `POST /api/v1/accounts/switch` | `accounts:switch` | Both dry run and apply require this scope before the body is validated or acted on. Omitted or false `apply` always means dry run. |
+| `GET /api/v1/peers`, `/api/v1/events` | `read` | Deferred: `501 not-implemented` after authorization. |
+| `GET /api/v1/peer/state` | `peer` | Deferred: `501` after authorization; an ordinary read token gets `403`. |
+| `POST /api/v1/leases` | `accounts:switch` | Deferred lease claim: `501` after authorization. |
+
+Read-only clients plan with `GET /api/v1/recommend`; FLEET's token receives `403` on writes, including a
+switch dry run, or `429` when the rate budget is exhausted. It cannot register or switch accounts. Recommend does not heartbeat for a read-only principal;
+an `agents:write` principal may heartbeat. Reads may still refresh provider credentials/caches, persist floor
+latches, and evaluate post-check audit state; they do not authorize account switching or agent registration.
+
+```sh
+curl -sS -H "Authorization: Bearer $AGENTBAR_FLEET_TOKEN" \
+  -H 'If-None-Match: "<etag>"' \
+  'http://100.x.y.z:8765/api/v1/usage?role=executor&include=agents'
+```
+
+Omit `If-None-Match` on the first request. GET successes include an ETag of the redacted body; a matching
+conditional request returns `304` with no body and the ETag. `Cache-Control: no-store` remains, so programmatic
+clients retain ETags themselves. Usage includes `generatedAt`, so its ETag often changes without quota changes.
+Poll no faster than `--refresh-interval` (default 60 seconds). V1 reads and agent writes share a usage cache;
+applied switches fetch uncached usage. GET deadlines return `504 timeout`; shared fetches can complete for a
+later retry. Write handlers run to completion. Nonempty agents/leases `since` cursors currently return
+`410 cursor-expired`: refetch without `since`; an empty cursor returns 400. Cursor/revision fields are omitted
+until delta support exists.
+
+Every v1 and health response, including errors, uses one shared redactor, also used by account/agent/lease CLI
+JSON. Emails, home paths and token-shaped text are scrubbed. Canonical Agent Bar account IDs remain; other
+account identifiers become `redacted`. Validated avatars are preserved. Unmapped accounts appear as in the CLI
+with `accountKey: null`.
+Only an applied switch response to an `accounts:switch` principal preserves `env.CODEX_HOME`/`env.GROK_HOME`.
+The legacy dashboard, `/accounts`, `/usage` and `/cost` keep their identity modes below; `--identity full` does
+not disable v1 redaction.
+
+`GET /health` requires `read` and returns `{"schemaVersion":1,"ok":true,"status":"ok","version":…}`.
+`version` is a string or `null`; the legacy `status` field remains for older dashboards.
+`GET /api/v1/version` returns `{schemaVersion, machine, version, apiVersion}` with API version `1.0.0-draft.5`.
 
 ## Built-in web UI
 
-The web UI is **off by default**: `/` and `/icons/*` return `404`. Pass `--web-ui` to serve the static HTML and
-embedded provider icons without authentication. These assets contain no account data. The page asks for a token
-when the snapshot route returns `401` and sends it in the `Authorization` header for each data request, never in a URL.
+The web UI is **off by default**: authorized requests to `/` and `/icons/*` return `404`. Pass `--web-ui` to
+enable these static assets. Like every route, they require a bearer token with `read` scope; an anonymous
+request receives `401` with a JSON error rather than HTML or an icon. A plain browser tab cannot open the dashboard.
+Browser access from the app’s Preferences, using a session mechanism and never a token in the URL, is planned
+for a later release.
 
+When loaded by an authenticated client, the page sends its data-request token in the `Authorization` header.
 The token and snapshots live only in page memory. Reloading requires entering the token again and starts with no
 saved account data. At load the page removes the legacy localStorage keys `codexbar.dashboardToken` and
 `codexbar.lastSnapshot` from the current origin. It then fetches the config-only shell and streams concurrent
@@ -113,42 +167,101 @@ transport behavior are unchanged. No account creation, selection or credential-s
 
 ## Configuring the token
 
+The default workflow creates a named token and lets `serve` discover its digest store:
+
+```sh
+agentbar tokens create --name fleet
+agentbar tokens list --json
+agentbar serve
+# Revoke later; the next request using this token returns 401
+agentbar tokens revoke --name fleet
+```
+
+Creation prints the raw `abt_` token exactly once; save it in the client's secret store. `create --json` includes
+the one-time `token` alongside metadata. `list` never returns a token or digest. Tokens have no expiry unless
+`--expires-in-days N` is supplied (`1...36500`). Use `--scope register` for `agents:write` and `--scope switch`
+for `accounts:switch`; the wire names are accepted too. Repeated flags or comma-separated scopes combine them,
+and every created token includes `read`. `peer` cannot be created yet. See [API tokens](cli.md#api-tokens) for
+name rules, output shapes and exit codes.
+
+The store is `~/Library/Application Support/Agent Bar/api-tokens/tokens.json`, containing SHA-256 digests and
+metadata only. It has mode `0600` in a `0700` directory, with a `0600` lock file. Atomic writes occur under that
+lock. Symlinked paths, hardlinks, wrong ownership/permissions and nonregular files are refused. The store is
+bounded to 64 records and 64 KiB and has no Keychain dependency.
+
+Alternative startup sources are supported:
+
 ```bash
 # Generate 32 random bytes as a 64-character hexadecimal token without putting it in argv
 export AGENTBAR_SERVE_TOKEN="$(openssl rand -hex 32)"
 agentbar serve --identity redacted
 
-# Local-only server with the optional dashboard
+# Local-only server with optional static dashboard assets (read bearer required)
 agentbar serve --host 127.0.0.1 --web-ui --identity redacted
 ```
 
-Alternatively, use `agentbar serve --token-file /path/to/serve-token`. The file must be a regular file owned by the
-current user, with no group or other permissions (0600 or 0400), no symlink, and at most 64 KiB. These checks apply
-both to raw-token files and to JSON files holding only digests, because editing a digest file can grant access.
+Use `agentbar serve --token-file /path/to/serve-token` for an explicit file. It must be a regular file owned by the
+current user, with no group or other permissions (0600 or 0400), no symlinked path or hardlink, and at most
+64 KiB. These checks apply to raw-token files and JSON files holding only digests, because editing a digest
+file can grant access.
 
-- `AGENTBAR_SERVE_TOKEN` supplies a single `read` token named `env`.
-- A raw token file uses its first non-empty trimmed line as a `read` token named `token-file`.
+| Source | Scopes |
+| --- | --- |
+| `AGENTBAR_SERVE_TOKEN` | One `read` token named `env`. |
+| Raw `--token-file` | One `read` token named `token-file`, from its first non-empty trimmed line. |
+| JSON `--token-file` | As recorded. |
+| Auto-loaded store | `read`, plus requested `agents:write` and/or `accounts:switch` from token creation. |
+| App-managed helper's environment token | `read` only. |
+| `tokens create --name fleet` | `read` only. |
+
 - Raw tokens must contain at least 32 characters after trimming. Generate at least 32 random bytes; the minimum
   character count does not measure entropy.
 - A JSON token file has `schemaVersion: 1` and a non-empty `tokens` array. Each record contains `name`,
   `digest: "sha256:<64 hex characters>"`, `scopes`, ISO-8601 `createdAt`, and optional `expiresAt`. It stores no raw
-  token. Known scopes are `read`, `agents:write`, `accounts:switch`, and `peer`; all currently served data routes
-  require `read`. The additional scopes reserve access rules for future routes, not implemented write endpoints.
+  token. Known wire scopes are `read`, `agents:write`, `accounts:switch`, and `peer`. CLI aliases do not appear in
+  digest files. The auto-loaded store uses the same format and permits an empty `tokens` array after revocation.
 - Environment and file records may be combined. Names and digests must be unique across both sources. Invalid
-  records or unknown scopes refuse startup.
+  startup records or unknown scopes refuse startup. Store records duplicating a startup name or digest are dropped
+  with a warning; the startup record remains authoritative.
 - `--dashboard-token` is rejected because it exposes the token in process arguments. `CODEXBAR_DASHBOARD_TOKEN`
   is ignored; it is not a fallback.
-- Records are loaded at startup. Rotate or revoke tokens by changing the source and restarting `serve`.
+- Environment and explicit token files are startup snapshots; change the source and restart to rotate them.
+  The auto-loaded store is checked on every request and reloaded when it changes, so creation and revocation
+  take effect on the next request. An unreadable/corrupt store disables its tokens while valid startup tokens
+  continue working. Pointing `--token-file` at the store loads it once and retains live reload.
 
-The app-managed server stores its token in Agent Bar's Keychain item and supplies it to the helper through
+The digest document has this shape (the digest below is a placeholder, not a usable record):
+
+```json
+{
+  "schemaVersion": 1,
+  "tokens": [
+    {
+      "name": "fleet",
+      "digest": "sha256:<64 hex characters>",
+      "scopes": ["read"],
+      "createdAt": "2026-10-24T09:00:00Z",
+      "expiresAt": null
+    }
+  ]
+}
+```
+
+The app-managed server's separate token remains in Agent Bar's Keychain item and reaches the helper through
 `AGENTBAR_SERVE_TOKEN`; saved HTTP server JSON excludes the token. Legacy JSON tokens are removed only after a
-successful migration to the Keychain.
+successful migration to the Keychain. This environment token grants only `read`; the helper also auto-loads the
+scoped file store described above.
 
 ## Bind policy and transport
 
 The default is `--host tailscale`, port `8765`. Auto-detection requires exactly one IPv4 address in `100.64.0.0/10`
 on a `utun*` interface on macOS or a `tailscale*` interface on Linux. If none is found, startup fails with guidance
 to start Tailscale or select loopback. If multiple addresses are found, pass the intended address explicitly.
+
+`--port` overrides `serve.port` in the resolved Agent Bar config, which otherwise defaults to `8765`. Config
+ports must be integers in `1...65535`; invalid values or an unreadable config fall back to `8765` with a warning
+when no flag overrides them. The listening message identifies the source. `serve.bind` and `serve.webUI` are
+reserved and ignored; use `--host` and `--web-ui`.
 
 | `--host` value | Behavior |
 | --- | --- |
@@ -168,10 +281,10 @@ a wildcard or LAN bind. HTTP over Tailscale relies on the overlay's encryption; 
 Restrict tailnet access to intended clients and do not expose the listener through public forwarding or Funnel.
 Environment variables and private token files still depend on the security of the local account.
 
-Bearer holders can read account metadata, usage and costs. Pin `--identity redacted` when full identity is not
-needed instead of relying on the app's privacy setting, which can change while the server runs. Redaction retains
-email domains and plan labels; it is not an anonymity guarantee. The server compares the presented SHA-256 digest
-against every configured record with constant-time digest comparison.
+Read-token holders can read legacy account metadata, usage and costs. Pin `--identity redacted` when full
+identity is not needed instead of relying on the app's privacy setting, which can change while the server runs.
+Redaction retains email domains and plan labels; it is not an anonymity guarantee. The server compares the
+presented SHA-256 digest against every configured record with constant-time digest comparison.
 
 ## Browser security headers
 
@@ -182,6 +295,7 @@ Cache-Control: no-store
 X-Content-Type-Options: nosniff
 X-Frame-Options: DENY
 Referrer-Policy: no-referrer
+Cross-Origin-Resource-Policy: same-origin
 ```
 
 Data and error responses use this Content Security Policy:
@@ -194,6 +308,7 @@ The enabled dashboard HTML instead allows its exact inline script and style thro
 the rendered content, same-origin images plus `data:` images, and same-origin fetches. It retains
 `default-src 'none'`, `frame-ancestors 'none'`, `base-uri 'none'`, and `form-action 'none'`, with no `unsafe-inline`
 or external assets. Only the non-sensitive usage-display preference persists in localStorage.
+HTML also carries `Cross-Origin-Opener-Policy: same-origin`.
 
 ## Auth failures and rate limits
 
@@ -209,17 +324,57 @@ Content-Type: application/json; charset=utf-8
 ```
 
 A wrong or expired token also returns `401`, with `WWW-Authenticate: Bearer error="invalid_token"`. A valid token
-without `read` returns `403` with `{"schemaVersion":1,"error":"insufficient-scope","requiredScope":"read"}`.
+without the route's scope returns `403` while its rate budget remains, with
+`{"schemaVersion":1,"error":"insufficient-scope","requiredScope":"read"}` for reads, or
+`requiredScope: "agents:write"`, `"accounts:switch"`, or `"peer"` for the corresponding route.
 These responses also carry the browser security headers above.
 
-Authenticated requests share a budget per token name: a burst of 20, refilling at 10 requests per second. Failed
-authentication has a separate budget per source IPv4: a burst of 10, refilling one attempt every six seconds. An
-exhausted source-address budget is checked before token authorization, so even a valid token from that address
+Authenticated requests, including `403 insufficient-scope` refusals, share a budget per token name and the
+route’s required scope: reads, agent writes and peer operations allow a burst of 20, refilling at 10 requests
+per second. Switch-scoped requests, including dry runs, allow a burst of 1, refilling at 1 request per second.
+Failed authentication has a separate budget per source IPv4: a burst of 10, refilling one attempt every six seconds. An exhausted source-address budget is checked before token
+authorization, so even a valid token from that address
 must wait. The address comes from the socket, not forwarded headers.
 
 An exhausted budget returns `429 Too Many Requests`, `Retry-After: <seconds>` (rounded up), and
 `{"schemaVersion":1,"error":"rate-limited"}`. Clients should wait for the indicated delay before retrying. These
 limits bound request floods; they do not add a socket send timeout or eliminate slow-client availability risks.
+
+## V1 request and error contract
+
+POST requires a single decimal `Content-Length`; implemented write routes require `Content-Type: application/json`
+with optional `charset=utf-8`. The transport rejects lengths over 64 KiB before reading the body;
+register/heartbeat accept 64 KiB while unregister/switch accept 16 KiB. Transfer encoding and GET bodies are refused. A valid
+`Expect: 100-continue` receives one interim response. JSON must be a UTF-8 object with no BOM, unknown keys,
+invalid field values, or nesting beyond six levels; each string is capped at 48 KiB and field limits still apply.
+Duplicate JSON keys are not separately detected. Unknown, duplicate and empty query parameters are refused.
+Implemented POST handlers require a supplied `Origin` to equal `http://<Host>`; the server grants no CORS access.
+Deferred lease claims return 501 before handler-level body validation; transport framing still applies.
+Unsupported methods, including HEAD and OPTIONS, return `405` with `Allow`; unknown paths return `404` before authorization.
+
+V1, health and transport errors use `{schemaVersion: 1, error, detail?, requiredScope?}`. Switch policy refusals
+instead return the documented `SwitchResult` with `refusal` at status `409`, `422` or `503`; the switch route's
+`409`/`503` responses may also carry an ordinary error. Legacy route-specific errors retain their existing
+`{error}` shape. A `304` has no body.
+
+| Status | Code or response | Client action |
+| --- | --- | --- |
+| 400 | `invalid-request`, `unsupported-transfer-encoding` | Correct query, framing or JSON fields. |
+| 401 | `unauthorized`, with `WWW-Authenticate` | Supply a valid unexpired token. |
+| 403 | `insufficient-scope`, `origin-forbidden`, `forbidden-host` | Use the required scope or correct Origin/Host. |
+| 404 | `not-found`, `unknown-agent` | Correct the route or registration. |
+| 405 | `method-not-allowed`, with `Allow` | Use a documented method. |
+| 409 | `registry-busy`, `registry-full`, or switch conflict | Inspect the error/refusal; busy locks include `Retry-After: 1`. |
+| 410 | `cursor-expired` | Refetch agents/leases without `since`. |
+| 411 | `length-required` | Supply `Content-Length`. |
+| 413 | `payload-too-large` | Reduce the request body to the route's limit. |
+| 415 | `unsupported-media-type` | Send JSON with the accepted content type. |
+| 422 | Switch policy refusal (`SwitchResult`) | Inspect `refusal` before planning another switch. |
+| 429 | `rate-limited`, with `Retry-After` | Wait for the indicated delay. |
+| 500 | `internal-error` | Treat the response as unavailable. |
+| 501 | `not-implemented` | Peers, peer state, events and lease claim are deferred. |
+| 503 | `config-unavailable`, `usage-unavailable`, `registry-unavailable`, or switcher/adapter refusal | Resolve unavailable state before retrying. |
+| 504 | `timeout` | Retry after the shared fetch has had time to finish. |
 
 ## Account discovery
 

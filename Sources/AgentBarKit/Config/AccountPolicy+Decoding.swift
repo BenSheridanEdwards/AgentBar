@@ -1,7 +1,7 @@
 import Foundation
 
 /// A small JSON tree keeps malformed fields local instead of discarding their siblings.
-indirect enum ConfigJSON: Codable {
+indirect enum ConfigJSON: Codable, Sendable {
     case null
     case bool(Bool)
     case integer(Int)
@@ -154,6 +154,23 @@ struct ConfigParser {
         }
         if let policy = self.object(object["accountPolicy"], path: "accountPolicy") {
             result.accountPolicy = self.policy(policy)
+        }
+        if let serve = self.object(object["serve"], path: "serve") {
+            result.serve = self.serve(serve)
+        }
+        return result
+    }
+
+    mutating func serve(_ object: [String: ConfigJSON]) -> ServeSettings {
+        var result = ServeSettings()
+        result.reservedFields = object
+        result.reservedFields.removeValue(forKey: "port")
+        if let value = object["port"] {
+            if case let .integer(port) = value {
+                result.configuredPort = port
+            } else {
+                self.issue("serve.port", .invalidValue, "Port must be an integer from 1 to 65535; using the default.")
+            }
         }
         return result
     }
@@ -398,6 +415,24 @@ extension AgentBarConfig {
         try container.encode(self.machine, forKey: .init("machine"))
         try container.encode(self.accounts, forKey: .init("accounts"))
         try container.encode(self.accountPolicy, forKey: .init("accountPolicy"))
+        try container.encode(self.serve, forKey: .init("serve"))
+    }
+}
+
+extension ServeSettings {
+    public init(from decoder: any Decoder) throws {
+        let tree = try ConfigJSON(from: decoder)
+        var parser = ConfigParser()
+        let parsed = parser.object(tree, path: "serve").map { parser.serve($0) } ?? ServeSettings()
+        self = AgentBarConfigLoader.validate(AgentBarConfig(serve: parsed)).config.serve
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var object = self.reservedFields
+        if let port = self.configuredPort {
+            object["port"] = .integer(port)
+        }
+        try ConfigJSON.object(object).encode(to: encoder)
     }
 }
 

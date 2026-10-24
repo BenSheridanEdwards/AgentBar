@@ -162,9 +162,8 @@ extension CodexBarCLI {
     {
         let stdout: String
         if output.usesJSONOutput {
-            let encoder = AgentBarJSON.encoder()
-            if output.pretty { encoder.outputFormatting.insert(.prettyPrinted) }
-            guard let json = try String(bytes: encoder.encode(document), encoding: .utf8) else {
+            let data = try AgentBarJSON.encodeRedacted(document, pretty: output.pretty)
+            guard let json = String(bytes: data, encoding: .utf8) else {
                 throw CocoaError(.fileReadInapplicableStringEncoding)
             }
             stdout = json
@@ -183,7 +182,7 @@ extension CodexBarCLI {
         if let error = error as? AgentBarServiceError {
             dto = error.dto
             switch error {
-            case .invalidRequest: code = 64
+            case .invalidRequest, .payloadTooLarge: code = 64
             case .unknownAgent: code = 1
             case .registryBusy, .registryFull: code = 75
             case .registryUnavailable, .usageUnavailable: code = 69
@@ -193,9 +192,9 @@ extension CodexBarCLI {
             dto = ErrorDTO(error: "unavailable", detail: "Agent Bar agent data is unavailable.")
         }
         if output.usesJSONOutput {
-            let encoder = AgentBarJSON.encoder()
-            if output.pretty { encoder.outputFormatting.insert(.prettyPrinted) }
-            if let data = try? encoder.encode(dto), let json = String(bytes: data, encoding: .utf8) {
+            if let data = try? AgentBarJSON.encodeRedacted(dto, pretty: output.pretty),
+               let json = String(bytes: data, encoding: .utf8)
+            {
                 return AgentsCommandOutput(stdout: json, stderr: "", exitCode: code)
             }
         }

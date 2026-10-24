@@ -74,6 +74,29 @@ extension CodexBarCLI {
         """
     }
 
+    static func tokensHelp(version: String) -> String {
+        """
+        Agent Bar \(version)
+
+        Usage:
+          agentbar tokens create --name <name> [--scope read|register|switch] [--expires-in-days <days>] [--json]
+          agentbar tokens list [--json]
+          agentbar tokens revoke --name <name> [--json]
+
+        Names use 1–48 lowercase letters, digits, dots, underscores or hyphens; start with a letter or digit.
+        The names env and token-file are reserved. Every created token includes read.
+        register grants agents:write; switch grants accounts:switch. Wire scope names are also accepted.
+        Repeat --scope or separate scopes with commas. Peer tokens are not available.
+        Tokens have no expiry unless --expires-in-days is supplied (1–36500 days).
+        Create prints the token once; save it securely. List never reveals tokens or digests.
+        Serve reloads created and revoked tokens on the next request.
+
+        Options: --format text|json, --json, --json-only, --pretty
+        Exit codes: 0 success; 1 duplicate or unknown token; 64 bad arguments; 69 store unavailable;
+        75 store busy or token limit reached.
+        """
+    }
+
     static func agentsHelp(version: String) -> String {
         """
         Agent Bar \(version)
@@ -365,8 +388,11 @@ extension CodexBarCLI {
           The file must be a regular file you own, with mode 0600 or stricter, not a symlink,
           and at most 64 KiB. Environment and file records are merged when both are supplied.
           The built-in web UI and icons are disabled by default. Pass --web-ui to serve
-          static HTML at / and assets at /icons/* without auth. The page sends a
-          browser-entered token when fetching snapshot data.
+          static HTML at / and assets at /icons/*. Like every route, these assets
+          require a bearer token with read scope; anonymous requests get 401.
+          A plain browser tab cannot open the dashboard. Browser access from the app's
+          Preferences through a session mechanism, never a token in the URL, is planned
+          for a later release.
           The default --host tailscale detects exactly one local Tailscale IPv4 address
           in 100.64.0.0/10 on a utun interface (macOS) or tailscale interface (Linux).
           An explicit Tailscale IPv4 must also belong to such an interface. For local-only
@@ -659,6 +685,7 @@ extension CodexBarCLI {
           agentbar accounts <list|status|chain|recommend|map|switch> [--json]
           agentbar leases <list|renew|release> [--agent <id>] [--account <key>] [--json]
           agentbar agents <register|heartbeat|list|unregister> [--json]
+          agentbar tokens <create|list|revoke> [--name <name>] [--json]
           agentbar dashboard [--pretty] [--timeout <seconds>] [--output <path>]
           agentbar serve [--host <host>] [--port <port>] [--refresh-interval <seconds>]
                        [--request-timeout <seconds>] [--allowed-host <name> ...]

@@ -1,3 +1,4 @@
+import AgentBarBridge
 import AgentBarKit
 import CodexBarCore
 import Commander
@@ -19,7 +20,7 @@ struct ServeOptions: CommanderParsable {
     @Option(name: .long("log-level"), help: "Set log level (trace|verbose|debug|info|warning|error|critical)")
     var logLevel: String?
 
-    @Option(name: .long("port"), help: "Local HTTP port (default: 8765)")
+    @Option(name: .long("port"), help: "Local HTTP port (overrides serve.port; default: 8765)")
     var port: Int?
 
     @Option(name: .long("host"), help: "Tailscale IPv4 or explicit loopback (default: tailscale auto-detection)")
@@ -134,74 +135,9 @@ private enum CLIServeProviderError: LocalizedError {
     }
 }
 
-private struct ServeHealthPayload: Encodable {
-    let status: String
-    let version: String?
-
-    private enum CodingKeys: String, CodingKey {
-        case status
-        case version
-    }
-
-    func encode(to encoder: any Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(self.status, forKey: .status)
-        try container.encodeIfPresent(self.version, forKey: .version)
-    }
-}
-
 struct CLIServeConfigSnapshot {
     let config: CodexBarConfig
     let cacheToken: String
-}
-
-struct ServeRuntime {
-    let configStore: CodexBarConfigStore
-    let cache: CLIServeResponseCache
-    let providerOperations: CLIServeOperationCoordinator<UsageCommandOutput>
-    let costOperations: CLIServeOperationCoordinator<CostPayload>
-    let refreshInterval: TimeInterval
-    let requestTimeout: TimeInterval
-    let healthVersion: String?
-    let authorizer: APIAuthorizer
-    let webUIEnabled: Bool
-    let authenticatedLimiters: [APIScope: TokenBucketRateLimiter]
-    let failedAuthLimiter: TokenBucketRateLimiter
-    /// Identity detail for serve responses. `nil` means no `--identity` startup
-    /// option was given: expanded snapshots are private, while ordinary snapshots
-    /// follow the app's "Hide personal information" setting. An explicit `--identity redacted` hides email local
-    /// parts from authorized dashboard clients and ignores the app setting.
-    let dashboardIdentityMode: DashboardIdentityMode?
-    let dashboardAllAccounts: Bool
-
-    init(
-        configStore: CodexBarConfigStore,
-        cache: CLIServeResponseCache,
-        providerOperations: CLIServeOperationCoordinator<UsageCommandOutput>,
-        costOperations: CLIServeOperationCoordinator<CostPayload>,
-        refreshInterval: TimeInterval,
-        requestTimeout: TimeInterval,
-        healthVersion: String?,
-        authorizer: APIAuthorizer,
-        dashboardIdentityMode: DashboardIdentityMode? = nil,
-        dashboardAllAccounts: Bool = false,
-        webUIEnabled: Bool = false,
-        clock: any AgentBarClock = SystemClock())
-    {
-        self.configStore = configStore
-        self.cache = cache
-        self.providerOperations = providerOperations
-        self.costOperations = costOperations
-        self.refreshInterval = refreshInterval
-        self.requestTimeout = requestTimeout
-        self.healthVersion = healthVersion
-        self.authorizer = authorizer
-        self.webUIEnabled = webUIEnabled
-        self.authenticatedLimiters = Self.makeAuthenticatedLimiters(clock: clock)
-        self.failedAuthLimiter = TokenBucketRateLimiter(capacity: 10, refillPerSecond: 1.0 / 6, clock: clock)
-        self.dashboardIdentityMode = dashboardIdentityMode
-        self.dashboardAllAccounts = dashboardAllAccounts
-    }
 }
 
 private struct ServeResponseRequest: Sendable {
@@ -609,7 +545,7 @@ actor CLIServeResponseCache {
     }
 }
 
-private enum CLIServeArgumentError: LocalizedError {
+enum CLIServeArgumentError: LocalizedError {
     case invalidPort
     case invalidRefreshInterval
     case invalidRequestTimeout
@@ -663,18 +599,25 @@ extension CodexBarCLI {
 
     static func runServe(_ values: ParsedValues) async {
         let output = CLIOutputPreferences(format: .json, jsonOnly: true, pretty: false)
-        let port = Self.decodeServePort(from: values)
         let refreshInterval = Self.decodeServeRefreshInterval(from: values)
         let requestTimeout = Self.decodeServeRequestTimeout(from: values)
         let environment = ProcessInfo.processInfo.environment
-
-        guard let port else {
+        let portResolution: (port: UInt16, source: CLIServePortSource)
+        do {
+            portResolution = try Self.resolveServePort(
+                from: values,
+                loadConfig: {
+                    try AgentBarConfigFile.load(url: CodexBarConfigStore.defaultURL(environment: environment))
+                },
+                warning: { Self.writeStderr("\($0)\n") })
+        } catch {
             Self.exit(
                 code: .failure,
                 message: CLIServeArgumentError.invalidPort.localizedDescription,
                 output: output,
                 kind: .args)
         }
+        let port = portResolution.port
 
         guard let refreshInterval else {
             Self.exit(
@@ -692,9 +635,15 @@ extension CodexBarCLI {
                 kind: .args)
         }
 
-        let tokenRecords: [APITokenRecord]
+        let tokenSource: CLIServeTokenSource
+        let paths: AgentBarStatePaths
         do {
-            tokenRecords = try Self.resolveServeTokens(from: values, environment: environment)
+            paths = try AgentBarStatePaths.production()
+            tokenSource = try Self.resolveServeTokenSource(
+                from: values,
+                environment: environment,
+                store: FileAPITokenStore(paths: paths, hasher: SwiftCryptoTokenHasher()),
+                warning: { Self.writeStderr($0 + "\n") })
         } catch {
             Self.exit(
                 code: .failure,
@@ -733,15 +682,31 @@ extension CodexBarCLI {
         // app/tarball update can replace the on-disk binary. Resolving it lazily
         // per request would let a stale serve report the newly installed version
         // and defeat the client stale-process detection this field exists for.
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let configURL = CodexBarConfigStore.defaultURL(home: home, environment: environment)
+        let version = Self.currentVersion()
+        let backend = CLIServeAPIBackend(
+            paths: paths,
+            homes: AgentBarHomes(baseEnvironment: environment, userHome: home),
+            configURL: configURL,
+            appVersion: version,
+            refreshInterval: refreshInterval)
         let runtime = ServeRuntime(
-            configStore: CodexBarConfigStore(),
+            configStore: CodexBarConfigStore(fileURL: configURL),
             cache: CLIServeResponseCache(),
             providerOperations: CLIServeOperationCoordinator(),
             costOperations: CLIServeOperationCoordinator(),
             refreshInterval: refreshInterval,
             requestTimeout: requestTimeout,
-            healthVersion: Self.currentVersion(),
-            authorizer: APIAuthorizer(records: tokenRecords, hasher: SwiftCryptoTokenHasher()),
+            healthVersion: version,
+            authorizer: tokenSource.authorizer(),
+            tokenSource: tokenSource,
+            apiBackend: backend,
+            preferences: { CLIServePreferences.appDefaults() },
+            loadManagedAccounts: {
+                try FileManagedCodexAccountStore(fileURL: paths.root
+                    .appendingPathComponent("managed-codex-accounts.json")).loadAccountMetadata().accounts
+            },
             dashboardIdentityMode: dashboardIdentityMode,
             dashboardAllAccounts: values.flags.contains("allAccounts"),
             webUIEnabled: Self.decodeServeWebUI(from: values))
@@ -761,7 +726,9 @@ extension CodexBarCLI {
         do {
             try await server.run {
                 let mode = CLIServeSecurity.isLoopbackHost(bindHost) ? "local-only" : "Tailscale"
-                Self.writeStderr("Agent Bar server listening on http://\(bindHost):\(port) (\(mode))\n")
+                Self.writeStderr(
+                    "Agent Bar server listening on http://\(bindHost):\(port) " +
+                        "(\(mode); port source: \(portResolution.source.rawValue))\n")
             }
         } catch {
             await Self.shutdownServeRuntime(runtime)
@@ -817,19 +784,6 @@ extension CodexBarCLI {
         values.flags.contains("webUIEnabled")
     }
 
-    static func decodeServePort(from values: ParsedValues) -> UInt16? {
-        let raw = values.options["port"]?.last
-        let parsed: Int
-        if let raw {
-            guard let value = Int(raw) else { return nil }
-            parsed = value
-        } else {
-            parsed = Int(ProductIdentity.defaultServePort)
-        }
-        guard parsed > 0, parsed <= Int(UInt16.max) else { return nil }
-        return UInt16(parsed)
-    }
-
     static func decodeServeRefreshInterval(from values: ParsedValues) -> TimeInterval? {
         let raw = values.options["refreshInterval"]?.last
         let parsed: Double
@@ -860,6 +814,9 @@ extension CodexBarCLI {
         _ request: CLILocalHTTPRequest,
         runtime: ServeRuntime) async -> CLILocalHTTPResponse
     {
+        if request.path == "/health" || request.path == "/api/v1" || request.path.hasPrefix("/api/v1/") {
+            return await CLILocalHTTPResponse(api: runtime.api.handle(request.apiRequest))
+        }
         let startedAt = ContinuousClock().now
         let route: CLIServeRoute
         do {
@@ -873,57 +830,16 @@ extension CodexBarCLI {
             return Self.serveError(status: .notFound, message: "not found")
         }
 
-        guard let apiRoute = route.apiRoute else {
-            guard runtime.webUIEnabled else {
-                return Self.addingNoStore(Self.serveError(status: .notFound, message: "not found"))
-            }
-            switch route {
-            case .webUI:
-                return CLIServeWebUI.response()
-            case let .providerIcon(name):
-                return CLIServeWebUI.iconResponse(name: name)
-                    ?? Self.serveError(status: .notFound, message: "not found")
-            default:
-                return Self.serveError(status: .notFound, message: "not found")
-            }
+        // Disabled static routes remain absent. Every enabled route shares the same scope gate.
+        if route.apiRoute == nil, !runtime.webUIEnabled {
+            return Self.addingNoStore(Self.serveError(status: .notFound, message: "not found"))
         }
-
-        // The server supplies this address from accept(), never from a client-controlled header.
-        let remoteKey = request.remoteAddress ?? "unknown"
-        if case let .limited(seconds) = runtime.failedAuthLimiter.check(key: remoteKey) {
-            return Self.serveRateLimitedResponse(retryAfterSeconds: seconds)
-        }
-        // Authorization and throttling precede every data handler, config read, and cache lookup.
-        switch runtime.authorizer.authorize(
-            authorizationHeader: request.authorization,
-            requiring: apiRoute.requiredScope)
-        {
+        switch runtime.gate.authorize(request.apiRequest, requiring: route.apiRoute?.requiredScope ?? .read) {
         case let .allowed(principal):
-            if case let .limited(seconds) = runtime.authenticatedLimiters[apiRoute.requiredScope]?
-                .take(key: principal.name)
-            {
-                return Self.serveRateLimitedResponse(retryAfterSeconds: seconds)
-            }
             return await Self.serveAuthorizedRoute(
-                route,
-                principal: principal,
-                runtime: runtime,
-                startedAt: startedAt)
-        case let .unauthenticated(failure):
-            if case let .limited(seconds) = runtime.failedAuthLimiter.take(key: remoteKey) {
-                return Self.serveRateLimitedResponse(retryAfterSeconds: seconds)
-            }
-            return Self.serveUnauthorizedResponse(failure: failure)
-        case let .forbidden(principal, requiredScope):
-            if case let .limited(seconds) = runtime.authenticatedLimiters[apiRoute.requiredScope]?
-                .take(key: principal.name)
-            {
-                return Self.serveRateLimitedResponse(retryAfterSeconds: seconds)
-            }
-            return Self.serveJSON(
-                ErrorDTO(error: "insufficient-scope", requiredScope: requiredScope.rawValue),
-                status: .forbidden,
-                extraHeaders: [("Cache-Control", "no-store")])
+                route, principal: principal, runtime: runtime, startedAt: startedAt)
+        case let .rejected(response):
+            return CLILocalHTTPResponse(api: response)
         }
     }
 
@@ -941,16 +857,19 @@ extension CodexBarCLI {
             startedAt: startedAt,
             requestTimeout: runtime.requestTimeout)
         switch route {
-        case .webUI, .providerIcon:
-            return Self.serveError(status: .notFound, message: "not found")
+        case .webUI:
+            return CLIServeWebUI.response()
+        case let .providerIcon(name):
+            return CLIServeWebUI.iconResponse(name: name)
+                ?? Self.serveError(status: .notFound, message: "not found")
         case .health:
-            return Self.addingNoStore(Self.serveHealthResponse(version: runtime.healthVersion))
+            return Self.serveError(status: .notFound, message: "not found")
         case let .accounts(id):
             return Self.serveAccountsRoute(principal: principal, id: id, runtime: runtime)
         case let .usage(provider):
             let identityMode = Self.resolveDashboardIdentityMode(
                 configured: runtime.dashboardIdentityMode,
-                hidesPersonalInfo: Self.hidePersonalInfoFromDefaults())
+                hidesPersonalInfo: runtime.preferences().hidesPersonalInfo)
             let snapshot: CLIServeConfigSnapshot
             let operationKey: String
             do {
@@ -982,13 +901,13 @@ extension CodexBarCLI {
                             providerOperations: runtime.providerOperations))
                 }))
         case let .cost(provider):
+            let preferences = runtime.preferences()
             let identityMode = Self.resolveDashboardIdentityMode(
                 configured: runtime.dashboardIdentityMode,
-                hidesPersonalInfo: Self.hidePersonalInfoFromDefaults())
+                hidesPersonalInfo: preferences.hidesPersonalInfo)
             let now = Date()
-            let period = Self.costReportingPeriodFromDefaults()
-            let calendar = CostUsageBucketTimeZone.calendar(
-                identifier: Self.stringFromAppDefaults("tokenCostUsageBucketTimeZone"))
+            let period = preferences.costReportingPeriod
+            let calendar = CostUsageBucketTimeZone.calendar(identifier: preferences.costTimeZone)
             let periodIdentity = period.identity(now: now, calendar: calendar)
             let snapshot: CLIServeConfigSnapshot
             let operationKey: String
@@ -1054,11 +973,12 @@ extension CodexBarCLI {
         // Resolved per request, not at startup: the app's "Hide personal information"
         // and "Usage bars fill" toggles can flip while serve runs. The resolved values join
         // the operation key so a body cached before a toggle cannot be replayed after it.
+        let preferences = runtime.preferences()
         let identityMode = Self.resolveDashboardIdentityMode(
             configured: runtime.dashboardIdentityMode,
-            hidesPersonalInfo: Self.hidePersonalInfoFromDefaults(),
+            hidesPersonalInfo: preferences.hidesPersonalInfo,
             allAccounts: runtime.dashboardAllAccounts)
-        let usageBarsShowUsed = Self.usageBarsShowUsedFromDefaults()
+        let usageBarsShowUsed = preferences.usageBarsShowUsed
         let snapshot: CLIServeConfigSnapshot
         let operationKey: String
         let detail: DashboardSnapshotDetail
@@ -1189,9 +1109,7 @@ extension CodexBarCLI {
     }
 
     static func serveConfigCacheToken(for config: CodexBarConfig) throws -> String {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys]
-        let data = try encoder.encode(config.normalized())
+        let data = try config.normalized().encodedData(pretty: false)
         var hash: UInt64 = 14_695_981_039_346_656_037
         for byte in data {
             hash ^= UInt64(byte)
@@ -1679,10 +1597,6 @@ extension CodexBarCLI {
             .internalServerError
         }
         return Self.addingNoStore(Self.serveError(status: status, message: error.localizedDescription))
-    }
-
-    static func serveHealthResponse(version: String?) -> CLILocalHTTPResponse {
-        self.serveJSON(ServeHealthPayload(status: "ok", version: version))
     }
 
     static func serveJSON(

@@ -9,6 +9,7 @@ struct APIRouteScopeTests {
         .legacyUsage: .read,
         .legacyCost: .read,
         .dashboardSnapshot: .read,
+        .v1Version: .read,
         .v1Accounts: .read,
         .v1Usage: .read,
         .v1Chain: .read,
@@ -20,7 +21,7 @@ struct APIRouteScopeTests {
         .v1AgentsRegister: .agentsWrite,
         .v1AgentsHeartbeat: .agentsWrite,
         .v1AgentsUnregister: .agentsWrite,
-        .v1SwitchDryRun: .read,
+        .v1SwitchDryRun: .accountsSwitch,
         .v1SwitchApply: .accountsSwitch,
         .v1LeaseClaim: .accountsSwitch,
         .v1PeerState: .peer,
@@ -53,6 +54,7 @@ struct APIRouteScopeTests {
     @Test func `route scopes match every documented OpenAPI operation`() throws {
         let operations: [String: [APIRoute]] = [
             "GET /health": [.health],
+            "GET /api/v1/version": [.v1Version],
             "GET /api/v1/accounts": [.v1Accounts],
             "GET /api/v1/usage": [.v1Usage],
             "GET /api/v1/chain": [.v1Chain],
@@ -74,6 +76,25 @@ struct APIRouteScopeTests {
         let documentedRoutes = Set(operations.values.flatMap(\.self))
         let legacyRoutes: Set<APIRoute> = [.legacyAccounts, .legacyUsage, .legacyCost, .dashboardSnapshot]
         #expect(documentedRoutes.union(legacyRoutes) == Set(APIRoute.allCases))
+    }
+
+    @Test(arguments: [APIRoute.v1SwitchDryRun, .v1SwitchApply], [APIScope.read, .agentsWrite, .accountsSwitch])
+    func `both switch modes require an accounts switch token`(_ route: APIRoute, _ scope: APIScope) throws {
+        let digest = try #require(APITokenDigest(bytes: Array(repeating: 2, count: 32)))
+        let scopes: Set<APIScope> = [.read, scope]
+        let record = APITokenRecord(
+            name: "fixture",
+            digest: digest,
+            scopes: scopes,
+            createdAt: Fixtures.now,
+            expiresAt: nil)
+        let authorizer = APIAuthorizer(records: [record], hasher: FixedHasher(value: digest), clock: ManualClock())
+        let principal = APIPrincipal(name: "fixture", scopes: scopes)
+        let expected: APIAuthDecision = scope == .accountsSwitch
+            ? .allowed(principal)
+            : .forbidden(principal: principal, requiredScope: .accountsSwitch)
+
+        #expect(authorizer.authorize(authorizationHeader: "Bearer fixture", requiring: route.requiredScope) == expected)
     }
 
     @Test func `operation scope extraction ignores descriptions and preserves method distinctions`() throws {
