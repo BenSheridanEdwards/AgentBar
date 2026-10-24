@@ -58,7 +58,9 @@ struct ProviderArchitectureGatekeeperTests {
 
     @Test
     func `every provider can produce and read its registered settings section`() {
-        let settings = testSettingsStore(suiteName: "ProviderArchitectureGatekeeperTests-settings-sections")
+        let settings = testSettingsStore(
+            suiteName: "ProviderArchitectureGatekeeperTests-settings-sections",
+            userDefaults: InMemoryUserDefaults())
         let context = ProviderSettingsSnapshotContext(settings: settings, tokenOverride: nil)
         var builder = ProviderSettingsSnapshotBuilder()
 
