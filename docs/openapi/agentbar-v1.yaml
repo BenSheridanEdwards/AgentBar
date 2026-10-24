@@ -8,7 +8,10 @@ info:
     AgentBarKit service and DTOs as the local accounts, agents and leases commands. The read routes, agent
     registration/heartbeat/unregister, account switching, `/health` and `/api/v1/version` are implemented.
     Peer sync, explicit lease claims and events remain planned, as marked on those operations below.
-    MCP transport and menu integration are separate workstreams. See docs/MULTI_ACCOUNT_ARCHITECTURE.md.
+    `agentbar mcp` also serves these DTOs over local stdio using the shared AgentBarOperation layer,
+    JSON encoder and identity redaction. GuardResult is the MCP `guard` output; there is no HTTP guard route.
+    See docs/mcp.md for MCP grants and client setup. Menu integration remains a separate workstream.
+    See docs/MULTI_ACCOUNT_ARCHITECTURE.md.
 
     Rules:
     - Every route requires `Authorization: Bearer <token>`, including loopback requests and `/health`.
@@ -1471,8 +1474,9 @@ components:
     GuardResult:
       type: object
       description: |
-        Output of the `guard` MCP tool and `agentbar guard --policy --json`. There is no HTTP route; HTTP callers use
-        `/api/v1/recommend`. Defined here so every surface is validated against one schema.
+        Output of the implemented `guard` MCP tool. There is no HTTP route; HTTP callers use
+        `/api/v1/recommend`. The `agentbar guard --policy --json` adapter is deferred. Defined here so every
+        surface is validated against one schema.
       required: [schemaVersion, ok, action]
       properties:
         schemaVersion: { $ref: '#/components/schemas/SchemaVersion' }

@@ -3,6 +3,7 @@
   "version": 1,
   "providers": [],
   "secretStorage": "file",
+  "mcp": { "allowSwitch": false },
   "machine": { "id": "mini", "displayName": "Mac mini" },
   "accounts": [
     {

@@ -20,6 +20,15 @@ struct MCPToolCatalogTests {
     {
         let tools = try await Self.catalog(version: version)
         #expect(tools.compactMap { $0["name"] as? String } == Self.names)
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let documentation = try String(contentsOf: root.appendingPathComponent("docs/mcp.md"), encoding: .utf8)
+        let reference = try #require(documentation.components(separatedBy: "## Tool reference\n").dropFirst().first)
+            .components(separatedBy: "\n## ")[0]
+        let documentedNames = reference.components(separatedBy: .newlines)
+            .filter { $0.hasPrefix("| `") }
+            .compactMap { $0.split(separator: "`").dropFirst().first.map(String.init) }
+        #expect(documentedNames == tools.compactMap { $0["name"] as? String })
         for tool in tools {
             let input = try MCPFixtures.object(tool["inputSchema"])
             #expect(input["type"] as? String == "object")

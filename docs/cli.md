@@ -432,11 +432,12 @@ three retained files, and reports `audit-unavailable` if it cannot write. State 
 `~/Library/Application Support/Agent Bar/` with private permissions.
 
 The CLI shares a file-backed registry across invocations. `accounts recommend --agent` refreshes a registered
-agent's heartbeat. An applied same-provider switch also updates its registered `current` account; dry runs
-and cross-provider handoffs leave the registration unchanged. A failed implied update reports
+agent's heartbeat. An applied same-provider switch also updates its registered `current` account; successful
+dry runs may refresh timestamps without changing `current`, and cross-provider handoffs leave registration
+unchanged. A failed implied update reports
 `registry-update-failed` without undoing an applied switch. HTTP handlers now use the same service, with the
-scope gates described under `serve`. Peer synchronization, `agents handoff` and handoff-note validation, menu UI
-and MCP tools remain separate workstreams.
+scope gates described under `serve`. The [MCP server](#mcp-server) exposes the same operations to local agents.
+Peer synchronization, `agents handoff` and handoff-note validation, and menu UI remain separate workstreams.
 
 ### Agent registry
 
@@ -520,6 +521,58 @@ All four commands accept `--format text|json`, `--json`, `--json-only` and `--pr
 register, `HeartbeatResult` for heartbeat, `AgentsDocument` for list and `UnregisterAgentResult` for unregister,
 using the [v1 schemas](openapi/agentbar-v1.yaml). JSON errors are `ErrorDTO` objects on stdout; warnings go to
 stderr. See [exit codes](#exit-codes) for unknown agents, validation failures and registry errors.
+
+### MCP server
+
+`agentbar mcp` serves eight tools over newline-delimited JSON-RPC on stdin/stdout for local agents such as
+Claude Code and Codex. It opens no listening socket. The tools use the same account policy, service, DTOs,
+JSON encoder and identity redaction as `/api/v1`. See [MCP setup and tool reference](mcp.md) for client
+configuration snippets, input/output examples, limits and ACP editor integration. Agent Bar never edits
+Claude Code or Codex configuration files.
+
+```sh
+"/Applications/Agent Bar.app/Contents/Helpers/agentbar" mcp
+"/Applications/Agent Bar.app/Contents/Helpers/agentbar" mcp --allow-switch
+"/Applications/Agent Bar.app/Contents/Helpers/agentbar" mcp --no-allow-switch
+"/Applications/Agent Bar.app/Contents/Helpers/agentbar" mcp --read-only --refresh-interval 120
+```
+
+Use `agentbar` on `PATH` if that is how the helper is installed before app-bundle cutover.
+
+| Option | Effect |
+| --- | --- |
+| Default (no opt-in) | Grants `read` and `agents:write`; applied switches require explicit opt-in. |
+| `--allow-switch` | Adds `accounts:switch` for this session. |
+| `--no-allow-switch` | Disables applied switches even if config enables them. |
+| `--read-only` | Grants only `read`, including when config enables switching. Cannot be combined with `--allow-switch`. |
+| `--refresh-interval <seconds>` | Finite, non-negative usage cache TTL, default 60 seconds; `0` disables the cache. Applied switches always refresh live usage. |
+
+The config opt-in is `"mcp": {"allowSwitch": true}`. Flag precedence is
+`--allow-switch`/`--no-allow-switch` > `mcp.allowSwitch` > `false`; the two switch flags cannot be combined.
+Grants are fixed when the process starts, so restart the client's MCP server after changing the opt-in.
+Other configuration is reloaded for each operation. `peer` is never granted.
+
+All eight tools remain listed under every grant. Denied calls return `isError: true` with an
+`insufficient-scope` error and `requiredScope`, before any operation side effect. MCP `switch_account`
+dry runs need only `read`; `apply: true` needs `accounts:switch`. Missing `apply` always means a dry run,
+regardless of `accountPolicy.switching.dryRunByDefault`. HTTP continues to require `accounts:switch` for
+both dry runs and apply. With `agents:write`, recommendations, guards and switches refresh registered
+agents' heartbeats, and switch dry runs may audit when `logDryRuns` is enabled.
+
+Agents should register at startup, call `guard` before each unit of work, follow its switch/handoff/wait
+decision at a step boundary, heartbeat every 120 seconds, and unregister at exit. The MCP `guard` is a
+policy decision using `guardCheck`; the existing CLI `guard --provider --min-remaining` remains a quota gate.
+There is no `/api/v1/guard` route; HTTP callers use `/api/v1/recommend`.
+
+Supported protocol versions are `2025-11-25`, `2025-06-18`, `2025-03-26` and `2024-11-05`.
+`2025-06-18` and `2025-11-25` include structured successful results and switch refusals alongside the JSON
+text; older versions receive text. `ErrorDTO` results are text-only for every version.
+Batch requests are rejected for every version. Initialization supplies static instructions; resources,
+generated policy instructions and network MCP are deferred.
+
+Stdout carries only MCP protocol messages. Startup grant notices, warnings and argument errors go to
+stderr. Tool errors stay within JSON-RPC results and do not stop the server; EOF exits cleanly. See
+[exit codes](#exit-codes) for startup and output failures.
 
 ### Account leases
 
@@ -777,6 +830,19 @@ Agent registry commands use these exit codes:
 | 64 | Bad arguments or `invalid-request`, including size limits, incomplete slots and provider mismatches. |
 | 69 | `registry-unavailable` or other unavailable state; unsafe paths and unsupported schema versions are refused. |
 | 75 | Retryable `registry-busy` or `registry-full`; retry after contention or after capacity is freed. |
+
+`agentbar mcp` uses these exit codes:
+
+| Code | Meaning |
+| --- | --- |
+| 0 | Input EOF after queued requests have been answered. |
+| 64 | Invalid arguments, including conflicting grant flags or an invalid refresh interval; diagnostics go to stderr. |
+| 69 | Local state is unavailable during startup. |
+| 74 | Stdout is closed or an output write failed. |
+
+Tool errors and policy refusals are MCP results with `isError: true`; they do not terminate the process.
+Unreadable configuration produces a stderr warning and allows startup; tool calls retry configuration
+loading and return `config-unavailable` while it remains unreadable.
 
 API token commands use these exit codes:
 
