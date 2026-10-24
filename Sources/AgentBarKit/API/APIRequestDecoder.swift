@@ -35,7 +35,7 @@ public enum APIRequestDecoder {
         return request
     }
 
-    private static func checkDepth(_ body: Data) throws(AgentBarServiceError) {
+    static func checkDepth(_ body: Data, limit: Int = APIRequestLimits.maxDepth) throws(AgentBarServiceError) {
         var depth = 0
         var inString = false
         var escaped = false
@@ -53,7 +53,7 @@ public enum APIRequestDecoder {
                 case 0x22: inString = true
                 case 0x7B, 0x5B:
                     depth += 1
-                    guard depth <= APIRequestLimits.maxDepth else {
+                    guard depth <= limit else {
                         throw .invalidRequest(field: "body", code: "too-deep")
                     }
                 case 0x7D, 0x5D: depth -= 1

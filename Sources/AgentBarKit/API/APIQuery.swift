@@ -19,10 +19,16 @@ struct APIQuery: Sendable {
             else { throw .invalidRequest(field: "query", code: "invalid-parameter") }
             values[key] = value
         }
-        self.role = try Self.typed(values["role"], field: "role", parse: AgentRole.init(rawValue:))
-        self.provider = try Self.typed(values["provider"], field: "provider", parse: AccountProvider.init(rawValue:))
-        self.agent = try Self.typed(values["agent"], field: "agent", parse: AgentID.init(rawValue:))
-        self.current = try Self.typed(values["current"], field: "current", parse: AccountKey.init(rawValue:))
+        self.role = try AgentBarArgument.parse(values["role"], field: "role", parse: AgentRole.init(rawValue:))
+        self.provider = try AgentBarArgument.parse(
+            values["provider"],
+            field: "provider",
+            parse: AccountProvider.init(rawValue:))
+        self.agent = try AgentBarArgument.parse(values["agent"], field: "agent", parse: AgentID.init(rawValue:))
+        self.current = try AgentBarArgument.parse(
+            values["current"],
+            field: "current",
+            parse: AccountKey.init(rawValue:))
         var include: Set<UsageInclude> = []
         if let raw = values["include"] {
             for part in raw.split(separator: ",", omittingEmptySubsequences: false) {
@@ -42,13 +48,5 @@ struct APIQuery: Sendable {
             self.includeStale = false
         }
         self.hasCursor = values["since"] != nil
-    }
-
-    private static func typed<T>(
-        _ raw: String?, field: String, parse: (String) -> T?) throws(AgentBarServiceError) -> T?
-    {
-        guard let raw else { return nil }
-        guard let result = parse(raw) else { throw .invalidRequest(field: field, code: "invalid-value") }
-        return result
     }
 }
