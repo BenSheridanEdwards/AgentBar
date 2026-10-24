@@ -56,6 +56,7 @@ struct DTOEncodingTests {
             GuardResult(outcome: outcome),
             AgentsDocument(machine: Fixtures.mini, agents: [agent]),
             HeartbeatResult(agent: agent, shouldSwitch: true),
+            UnregisterAgentResult(agentId: agent.id, registered: true, releasedLeases: []),
             PolicyDTO(policy: .default),
             ErrorDTO(error: "unknown-agent", detail: "mini/unknown"),
         ]
@@ -102,6 +103,39 @@ struct DTOEncodingTests {
         #expect(agent.preferenceRank == 2)
         #expect(agent.lastHeartbeat == utc("2026-10-23T14:01:55Z"))
         try self.expectRoundTrip(agent, original: data)
+    }
+
+    @Test(arguments: [false, true])
+    func `heartbeat warnings round trip and absent warnings are omitted`(_ withWarnings: Bool) throws {
+        let warnings = withWarnings ? [PolicyWarning("usage-unavailable"), PolicyWarning("usage-unknown")] : []
+        let result = try HeartbeatResult(agent: self.agent(), shouldSwitch: false, warnings: warnings)
+        let data = try AgentBarJSON.encoder().encode(result)
+        let object = try self.object(result)
+        #expect(object["warnings"] as? [String] == (withWarnings ? warnings.map(\.rawValue) : nil))
+        #expect(try AgentBarJSON.decoder().decode(HeartbeatResult.self, from: data) == result)
+    }
+
+    @Test(arguments: [false, true])
+    func `unregister results preserve removed record status and released lease IDs`(_ registered: Bool) throws {
+        let leases = try registered ? [#require(LeaseID(rawValue: "lse_7Q2M4K"))] : []
+        let result = try UnregisterAgentResult(
+            agentId: AgentID(validating: "fixture-agent"), registered: registered, releasedLeases: leases)
+        let data = try AgentBarJSON.encoder().encode(result)
+        let object = try self.object(result)
+        #expect(Set(object.keys) == ["schemaVersion", "ok", "agentId", "registered", "releasedLeases"])
+        #expect(object["schemaVersion"] as? Int == 1)
+        #expect(object["ok"] as? Bool == true)
+        #expect(object["agentId"] as? String == "fixture-agent")
+        #expect(object["registered"] as? Bool == registered)
+        #expect(object["releasedLeases"] as? [String] == leases.map(\.rawValue))
+        #expect(try AgentBarJSON.decoder().decode(UnregisterAgentResult.self, from: data) == result)
+    }
+
+    @Test func `unregister requests round trip the raw agent ID for service validation`() throws {
+        let request = UnregisterAgentRequest(agentId: " Fixture Agent ")
+        let data = try AgentBarJSON.encoder().encode(request)
+        #expect(try Set(self.object(request).keys) == ["agentId"])
+        #expect(try AgentBarJSON.decoder().decode(UnregisterAgentRequest.self, from: data) == request)
     }
 
     @Test(arguments: [nil, "codex-1"] as [String?])

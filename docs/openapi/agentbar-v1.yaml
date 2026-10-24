@@ -442,6 +442,8 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/RegistryConflict' }
+        '503': { $ref: '#/components/responses/RegistryUnavailable' }
   /api/v1/agents/heartbeat:
     post:
       tags: [agents]
@@ -462,6 +464,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/HeartbeatResult' }
               example: { schemaVersion: 1, ok: true, expiresAt: '2026-10-23T14:12:00Z', tier: codex, preferenceRank: 2, shouldSwitch: false, leaseConflict: false }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -471,6 +474,39 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
               example: { schemaVersion: 1, error: unknown-agent }
+        '409': { $ref: '#/components/responses/RegistryConflict' }
+        '503': { $ref: '#/components/responses/RegistryUnavailable' }
+  /api/v1/agents/unregister:
+    post:
+      tags: [agents]
+      operationId: unregisterAgent
+      summary: Remove an agent and release its local leases
+      description: Succeeds if a registry record or local lease was removed; peer-machine leases are preserved.
+      security:
+        - bearerAuth: ['agents:write']
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UnregisterAgentRequest' }
+      responses:
+        '200':
+          description: Agent unregistered or remaining local leases released
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UnregisterAgentResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: No registry record or local lease exists for the agent
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { schemaVersion: 1, error: unknown-agent }
+        '409': { $ref: '#/components/responses/RegistryConflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/RegistryUnavailable' }
   /api/v1/leases:
     get:
       tags: [leases]
@@ -680,6 +716,22 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
           example: { schemaVersion: 1, error: cursor-expired }
+    RegistryConflict:
+      description: Registry lock busy, or registry capacity reached during registration
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          examples:
+            busy:
+              value: { schemaVersion: 1, error: registry-busy, detail: 'Agent registry is busy; retry shortly' }
+            full:
+              value: { schemaVersion: 1, error: registry-full, detail: 'Agent registry is full (maximum 64)' }
+    RegistryUnavailable:
+      description: Registry state cannot safely be read or written
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { schemaVersion: 1, error: registry-unavailable, detail: Agent registry is unavailable }
   schemas:
     SchemaVersion:
       type: integer
@@ -1015,6 +1067,28 @@ components:
         preferenceRank: { type: [integer, 'null'] }
         shouldSwitch: { type: boolean }
         leaseConflict: { type: boolean }
+        warnings:
+          type: array
+          items: { type: string }
+          description: Includes usage-unavailable or usage-unknown when switching advice cannot be determined.
+    UnregisterAgentRequest:
+      type: object
+      additionalProperties: false
+      required: [agentId]
+      properties:
+        agentId: { type: string, maxLength: 48, pattern: '^[a-z0-9][a-z0-9._-]{0,47}$' }
+    UnregisterAgentResult:
+      type: object
+      additionalProperties: false
+      required: [schemaVersion, ok, agentId, registered, releasedLeases]
+      properties:
+        schemaVersion: { $ref: '#/components/schemas/SchemaVersion' }
+        ok: { type: boolean }
+        agentId: { type: string, maxLength: 48, pattern: '^[a-z0-9][a-z0-9._-]{0,47}$' }
+        registered: { type: boolean, description: A registry record was removed }
+        releasedLeases:
+          type: array
+          items: { type: string, pattern: '^lse_[0-9A-HJKMNP-TV-Z]{6}$' }
     SwitchRequest:
       type: object
       additionalProperties: false

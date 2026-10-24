@@ -5,7 +5,7 @@ public actor AgentBarService {
     var config: AgentBarConfig
     public private(set) var configIssues: [PolicyIssue]
     let dependencies: AgentBarServiceDependencies
-    private var latches: [AccountKey: FloorLatch] = [:]
+    private(set) var latches: [AccountKey: FloorLatch] = [:]
     private var refreshSequence = 0
     private var latestLatchRefresh = 0
     private var latchLoad: Task<[AccountKey: FloorLatch], Never>?
@@ -122,60 +122,6 @@ public actor AgentBarService {
             warnings: snapshot.warnings)
     }
 
-    public func register(_ request: RegisterAgentRequest) async throws(AgentBarServiceError) -> AgentDTO {
-        let registration: AgentRegistration
-        do {
-            registration = try AgentRegistrationValidator.validate(request)
-        } catch {
-            throw AgentBarServiceError(error)
-        }
-        let snapshot = try await self.refresh()
-        do {
-            let record = try await self.dependencies.registry.register(registration)
-            return snapshot.agentDTO(record)
-        } catch {
-            throw AgentBarServiceError(error)
-        }
-    }
-
-    public func heartbeat(_ request: HeartbeatRequest) async throws(AgentBarServiceError) -> HeartbeatResult {
-        let heartbeat: AgentHeartbeat
-        do {
-            heartbeat = try AgentRegistrationValidator.validate(request)
-        } catch {
-            throw AgentBarServiceError(error)
-        }
-        guard try await self.registeredAgent(heartbeat.agentID) != nil else {
-            throw .unknownAgent(heartbeat.agentID)
-        }
-        let snapshot = try await self.refresh(caller: heartbeat.agentID)
-        let conflict = try await self.leaseConflict(caller: heartbeat.agentID, snapshot: snapshot)
-        try await self.renewLease(caller: heartbeat.agentID, snapshot: snapshot)
-        do {
-            let record = try await self.dependencies.registry.heartbeat(heartbeat)
-            let outcome = snapshot.recommend(role: record.role, current: record.current?.accountKey)
-            return HeartbeatResult(
-                agent: snapshot.agentDTO(record),
-                shouldSwitch: conflict || outcome.recommendation.action != .stay,
-                leaseConflict: conflict,
-                warnings: snapshot.warnings)
-        } catch {
-            throw AgentBarServiceError(error)
-        }
-    }
-
-    public func agents(includeStale: Bool = false) async throws(AgentBarServiceError) -> AgentsDocument {
-        let records: [AgentRecord]
-        do {
-            records = try await self.dependencies.registry.list(includeStale: includeStale)
-        } catch {
-            throw AgentBarServiceError(error)
-        }
-        let snapshot = try await self.refresh()
-        let visible = snapshot.visibleRecords(records, includeStale: includeStale)
-        return AgentsDocument(machine: snapshot.config.machine.id, agents: visible.map { snapshot.agentDTO($0) })
-    }
-
     public func policy() -> PolicyDTO { PolicyDTO(policy: self.config.accountPolicy) }
 
     func registeredAgent(_ id: AgentID?) async throws(AgentBarServiceError) -> AgentRecord? {
@@ -241,6 +187,9 @@ public actor AgentBarService {
     }
 
     static func agentID(_ raw: String) throws(AgentBarServiceError) -> AgentID {
+        guard raw.utf8.prefix(AgentRegistryLimits.rawShortTextBytes + 1).count <=
+            AgentRegistryLimits.rawShortTextBytes
+        else { throw .invalidRequest(field: "agentId", code: "too-long") }
         guard let id = AgentID(rawValue: AgentRegistrationValidator.sanitize(raw)) else {
             throw .invalidRequest(field: "agentId", code: "pattern")
         }

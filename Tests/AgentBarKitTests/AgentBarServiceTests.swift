@@ -358,7 +358,9 @@ struct AgentBarServiceTests {
         #expect(account.allowedNow == changeSource)
     }
 
-    @Test(arguments: ServiceOperation.allCases)
+    @Test(arguments: [
+        ServiceOperation.accounts, .usage, .chain, .recommend, .guardCheck, .switchAccount,
+    ])
     func `usage failures surface without changing the registry`(_ operation: ServiceOperation) async throws {
         let fixture = ServiceFixture()
         let registered = try await fixture.register()
@@ -373,12 +375,7 @@ struct AgentBarServiceTests {
             case .guardCheck: _ = try await fixture.service.guardCheck(agentID: ServiceFixture.id)
             case .switchAccount:
                 _ = try await fixture.service.switchAccount(SwitchRequest(agentId: ServiceFixture.id.rawValue))
-            case .register: _ = try await fixture.service.register(ServiceFixture.request())
-            case .heartbeat:
-                _ = try await fixture.service.heartbeat(HeartbeatRequest(
-                    agentId: ServiceFixture.id.rawValue,
-                    currentTask: .some("Must not persist")))
-            case .agents: _ = try await fixture.service.agents()
+            case .register, .heartbeat, .agents: Issue.record("Registry operations tolerate unavailable usage")
             }
             Issue.record("Usage failures must surface")
         } catch {
@@ -597,7 +594,7 @@ struct AgentBarServiceTests {
 
     @Test(arguments: [RegistryError.busy, .unavailable, .recordTooLarge(maxBytes: 65536)])
     func `registration write failures map into service errors`(_ error: RegistryError) async throws {
-        let service = Self.service(registry: FailingAgentRegistryStore(error))
+        let service = Self.service(registry: FailingAgentRegistryStore(error, failPrune: false))
         do {
             _ = try await service.register(ServiceFixture.request())
             Issue.record("Registry writes must surface failures")
@@ -614,14 +611,22 @@ struct AgentBarServiceTests {
     @Test(arguments: [RegistryError.busy, .unavailable])
     func `heartbeat write failures map after a successful agent lookup`(_ error: RegistryError) async throws {
         let record = try await ServiceFixture().register()
-        let service = Self.service(registry: FailingAgentRegistryStore(
-            error, failLookup: false, lookupResult: record))
+        let lease = AgentLifecycleFixture.lease(agent: ServiceFixture.id, ttl: 3600)
+        let leases = InMemoryLeaseStore(leases: [lease])
+        let service = AgentBarService(
+            config: Fixtures.standardConfig,
+            dependencies: AgentBarServiceDependencies(
+                usage: StubUsageSource(),
+                registry: FailingAgentRegistryStore(error, failLookup: false, failPrune: false, lookupResult: record),
+                clock: ManualClock(),
+                leases: leases))
         do {
             _ = try await service.heartbeat(HeartbeatRequest(agentId: ServiceFixture.id.rawValue))
             Issue.record("Registry writes must surface failures")
         } catch let failure {
             #expect(failure == (error == .busy ? .registryBusy : .registryUnavailable))
         }
+        #expect(await leases.leases(now: Fixtures.now) == [lease])
     }
 
     @Test(arguments: [false, true])
@@ -661,5 +666,232 @@ struct AgentBarServiceTests {
                 SwitchRequest(agentId: ServiceFixture.id.rawValue, target: "codex-2", provider: .claude),
                 "provider", "mismatch"),
         ]
+    }
+}
+
+extension AgentBarServiceTests {
+    @Test
+    func `a heartbeat crossing the prune deadline during usage refresh cannot renew a lease`() async throws {
+        let clock = ManualClock()
+        let usage = SuspendedAgentUsageSource()
+        var config = Fixtures.standardConfig
+        config.accountPolicy.leases.ttlSeconds = 3600
+        let registry = InMemoryAgentRegistryStore(
+            machine: Fixtures.mini, policy: config.accountPolicy.agents, clock: clock)
+        _ = try await registry.register(AgentRegistrationValidator.validate(ServiceFixture.request()))
+        let lease = try Lease(
+            leaseId: #require(LeaseID(rawValue: "lse_000001")),
+            accountKey: key("codex-1"),
+            machine: Fixtures.mini,
+            agentId: ServiceFixture.id,
+            scope: .agent,
+            claimedAt: Fixtures.now,
+            expiresAt: Fixtures.now.addingTimeInterval(3600))
+        let leases = InMemoryLeaseStore(leases: [lease])
+        let audit = InMemorySwitchAuditLog()
+        let service = AgentBarService(
+            config: config,
+            dependencies: AgentBarServiceDependencies(
+                usage: usage, registry: registry, clock: clock, leases: leases, audit: audit))
+        clock.advance(by: 1199)
+        let heartbeat = Task {
+            try await service.heartbeat(HeartbeatRequest(agentId: ServiceFixture.id.rawValue))
+        }
+        await usage.waitUntilSuspended()
+        clock.advance(by: 1)
+        await usage.release()
+        do {
+            _ = try await heartbeat.value
+            Issue.record("A heartbeat crossing the prune deadline must fail before renewing leases")
+        } catch {
+            #expect((error as? AgentBarServiceError) == .unknownAgent(ServiceFixture.id))
+        }
+        #expect(await registry.agent(ServiceFixture.id) == nil)
+        #expect(await leases.leases(now: clock.now()).isEmpty)
+        let released = await audit.records
+        #expect(released.count == 1)
+        #expect(released.first?.action == .leaseRelease)
+        #expect(released.first?.actor.kind == .cli)
+        #expect(released.first?.lease == lease.leaseId)
+    }
+
+    @Test(arguments: [
+        (AgentRole.executor, AccountProvider.codex, "codex-2", 2),
+        (.planner, .claude, "claude-2", 2),
+        (.planner, .codex, "codex-2", 4),
+    ])
+    func `registry operations retain tiers and latches when usage is unavailable`(
+        _ role: AgentRole, _ provider: AccountProvider, _ current: String, _ rank: Int) async throws
+    {
+        let clock = ManualClock()
+        let usage = StubUsageSource()
+        await usage.setFailing(true)
+        let registry = InMemoryAgentRegistryStore(machine: Fixtures.mini, policy: .init(), clock: clock)
+        let latch = FloorLatch(
+            accountKey: key("codex-1"),
+            window: .session,
+            releaseAt: Fixtures.now.addingTimeInterval(3600),
+            latchedAt: Fixtures.now)
+        let latches = AgentRegistryLatchRecorder([key("codex-1"): latch])
+        let service = AgentBarService(
+            config: Fixtures.standardConfig,
+            dependencies: AgentBarServiceDependencies(
+                usage: usage, registry: registry, clock: clock, latchStore: latches))
+        let registered = try await service.register(ServiceFixture.request(
+            current: current, role: role, provider: provider))
+        #expect(registered.tier == Tier(provider: provider))
+        #expect(registered.preferenceRank == rank)
+        clock.advance(by: 120)
+        let heartbeat = try await service.heartbeat(HeartbeatRequest(
+            agentId: ServiceFixture.id.rawValue, currentTask: .some("Usage-independent update")))
+        #expect(heartbeat.tier == Tier(provider: provider))
+        #expect(heartbeat.preferenceRank == rank)
+        #expect(!heartbeat.shouldSwitch)
+        #expect(!heartbeat.leaseConflict)
+        #expect(heartbeat.warnings?.contains(PolicyWarning("usage-unavailable")) == true)
+        #expect(heartbeat.warnings?.contains(PolicyWarning("usage-unknown")) == true)
+        #expect(heartbeat.expiresAt == clock.now().addingTimeInterval(600))
+        let listed = try await service.agents()
+        let agent = try #require(listed.agents.first)
+        #expect(agent.tier == Tier(provider: provider))
+        #expect(agent.preferenceRank == rank)
+        #expect(agent.currentTask == "Usage-independent update")
+        #expect(agent.lastHeartbeat == clock.now())
+        #expect(await latches.saves.isEmpty)
+        #expect(await latches.loads == 1)
+        #expect(await latches.load() == [key("codex-1"): latch])
+        let unregistered = try await service.unregister(UnregisterAgentRequest(agentId: ServiceFixture.id.rawValue))
+        #expect(unregistered.ok)
+        #expect(unregistered.registered)
+        #expect(await latches.saves.isEmpty)
+    }
+
+    @Test(arguments: [false, true])
+    func `stale or missing current observations suppress heartbeat switch advice`(_ missing: Bool) async throws {
+        var observations = Fixtures.observations.filter { $0.ref != Fixtures.standardConfig.accounts[0].ref }
+        if !missing {
+            observations.append(Fixtures.observation(
+                "codex-1",
+                windows: [Fixtures.sample(.session, 5)],
+                measuredAt: Fixtures.now.addingTimeInterval(-Double(AccountPolicy.default.maxUsageAgeSeconds) - 1)))
+        }
+        let fixture = ServiceFixture(usage: StubUsageSource(observations))
+        try await fixture.register()
+        let result = try await fixture.service.heartbeat(HeartbeatRequest(agentId: ServiceFixture.id.rawValue))
+        #expect(result.tier == .codex)
+        #expect(result.preferenceRank == 1)
+        #expect(!result.shouldSwitch)
+        #expect(result.warnings?.contains(PolicyWarning("usage-unknown")) == true)
+        #expect(result.warnings?.contains(PolicyWarning("usage-unavailable")) != true)
+    }
+
+    @Test(arguments: [nil, "unmapped-account"] as [String?])
+    func `a missing current account evaluation suppresses heartbeat switch advice`(_ current: String?) async throws {
+        let fixture = ServiceFixture()
+        try await fixture.register(ServiceFixture.request(current: current))
+        let result = try await fixture.service.heartbeat(HeartbeatRequest(agentId: ServiceFixture.id.rawValue))
+        #expect(!result.shouldSwitch)
+        #expect(result.preferenceRank == nil)
+        #expect(result.warnings?.contains(PolicyWarning("usage-unknown")) == true)
+    }
+
+    @Test(arguments: ["current", "planner", "executor"], [false, true])
+    func `registration and heartbeat reject mapped account provider mismatches without writing`(
+        _ field: String, _ heartbeat: Bool) async throws
+    {
+        let fixture = ServiceFixture()
+        let original = try await fixture.register()
+        fixture.clock.advance(by: 120)
+        var request = ServiceFixture.request()
+        switch field {
+        case "current": request.current = CurrentAccountRequest(provider: .grok, accountKey: "codex-1")
+        case "planner":
+            request.planner = ModelSlotRequest(model: "fixture-model", provider: .claude, accountKey: "codex-2")
+        default:
+            request.executor = ModelSlotRequest(model: "fixture-model", provider: .grok, accountKey: "codex-2")
+        }
+        do {
+            if heartbeat {
+                _ = try await fixture.service.heartbeat(HeartbeatRequest(
+                    agentId: ServiceFixture.id.rawValue,
+                    current: .some(request.current),
+                    planner: .some(request.planner),
+                    executor: .some(request.executor)))
+            } else {
+                _ = try await fixture.service.register(request)
+            }
+            Issue.record("Mapped provider mismatches must fail")
+        } catch {
+            #expect(error == .invalidRequest(field: "\(field).provider", code: "mismatch"))
+        }
+        #expect(await fixture.registry.agent(ServiceFixture.id) == original)
+        #expect(await fixture.usage.calls == 0)
+    }
+
+    @Test
+    func `unmapped account keys remain opaque for registration and heartbeat`() async throws {
+        let fixture = ServiceFixture()
+        var request = ServiceFixture.request(current: "custom-current", provider: .grok)
+        request.planner = ModelSlotRequest(model: "fixture-planner", provider: .claude, accountKey: "custom-planner")
+        request.executor = ModelSlotRequest(model: "fixture-executor", provider: .grok, accountKey: "custom-executor")
+        let agent = try await fixture.service.register(request)
+        #expect(agent.current?.accountKey == key("custom-current"))
+        #expect(agent.planner?.accountKey == key("custom-planner"))
+        #expect(agent.executor?.accountKey == key("custom-executor"))
+        _ = try await fixture.service.heartbeat(HeartbeatRequest(
+            agentId: ServiceFixture.id.rawValue,
+            current: .some(CurrentAccountRequest(provider: .codex, accountKey: "other-current")),
+            planner: .some(ModelSlotRequest(model: "fixture-planner", provider: .grok, accountKey: "other-planner")),
+            executor: .some(ModelSlotRequest(
+                model: "fixture-executor",
+                provider: .codex,
+                accountKey: "other-executor"))))
+        let stored = try #require(await fixture.registry.agent(ServiceFixture.id))
+        #expect(stored.current?.accountKey == key("other-current"))
+        #expect(stored.planner?.accountKey == key("other-planner"))
+        #expect(stored.executor?.accountKey == key("other-executor"))
+    }
+}
+
+private actor AgentRegistryLatchRecorder: FloorLatchStoring {
+    private var latches: [AccountKey: FloorLatch]
+    private(set) var loads = 0
+    private(set) var saves: [[AccountKey: FloorLatch]] = []
+
+    init(_ latches: [AccountKey: FloorLatch]) {
+        self.latches = latches
+    }
+
+    func load() -> [AccountKey: FloorLatch] {
+        self.loads += 1
+        return self.latches
+    }
+
+    func save(_ latches: [AccountKey: FloorLatch]) {
+        self.saves.append(latches)
+        self.latches = latches
+    }
+}
+
+private actor SuspendedAgentUsageSource: UsageSource {
+    private var continuation: CheckedContinuation<[AccountUsageObservation], Never>?
+    private var waitingForSuspension: CheckedContinuation<Void, Never>?
+
+    func observations() async -> [AccountUsageObservation] {
+        await withCheckedContinuation { continuation in
+            self.continuation = continuation
+            self.waitingForSuspension?.resume()
+            self.waitingForSuspension = nil
+        }
+    }
+
+    func waitUntilSuspended() async {
+        guard self.continuation == nil else { return }
+        await withCheckedContinuation { self.waitingForSuspension = $0 }
+    }
+
+    func release() {
+        self.continuation?.resume(returning: Fixtures.observations)
+        self.continuation = nil
     }
 }

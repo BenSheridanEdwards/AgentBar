@@ -50,6 +50,44 @@ extension AgentBarService {
         } catch { throw .usageUnavailable(detail: "Account lease state is unavailable") }
     }
 
+    /// Caller holds L1. Lease mutation finishes before audit callbacks run; no leaf locks are nested.
+    func releaseLocalLeases(
+        _ ids: Set<AgentID>,
+        actor: SwitchAuditActor,
+        surface: SwitchSurface) async throws(SwitchRefusal) -> [LeaseID]
+    {
+        guard !ids.isEmpty else { return [] }
+        let config = self.config
+        let now = self.dependencies.clock.now()
+        let released = try await self.dependencies.leases.mutate { leases throws(SwitchRefusal) in
+            let released = leases.filter { $0.machine == config.machine.id && ids.contains($0.agentId) }
+            let remaining = leases.filter { $0.machine != config.machine.id || !ids.contains($0.agentId) }
+            return (remaining, released)
+        }
+        if config.accountPolicy.audit.enabled {
+            for lease in released {
+                guard let provider = config.accounts.first(where: { $0.accountKey == lease.accountKey })?.provider
+                else {
+                    continue
+                }
+                await self.dependencies.audit.append(SwitchAuditRecord(
+                    ts: now,
+                    machine: config.machine.id,
+                    actor: actor,
+                    surface: surface,
+                    action: .leaseRelease,
+                    scope: lease.scope,
+                    scopeSource: .request,
+                    applied: true,
+                    provider: provider,
+                    from: lease.accountKey,
+                    lease: lease.leaseId,
+                    result: .ok))
+            }
+        }
+        return released.map(\.leaseId).sorted { $0.rawValue < $1.rawValue }
+    }
+
     func recordPostCheck(plan: SwitchPlan, previous: AccountKey?, lease: Lease, config: AgentBarConfig) async {
         let now = self.dependencies.clock.now()
         let interval = TimeInterval(config.accountPolicy.switching.postCheckSeconds)

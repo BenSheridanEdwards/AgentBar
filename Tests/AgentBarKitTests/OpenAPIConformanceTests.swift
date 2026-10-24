@@ -56,6 +56,8 @@ struct OpenAPIConformanceTests {
         case agent = "Agent"
         case agentsDocument = "AgentsDocument"
         case heartbeatResult = "HeartbeatResult"
+        case unregisterAgentRequest = "UnregisterAgentRequest"
+        case unregisterAgentResult = "UnregisterAgentResult"
         case switchResult = "SwitchResult"
         case guardResult = "GuardResult"
         case lease = "Lease"
@@ -170,9 +172,8 @@ struct OpenAPIConformanceTests {
                 ModelSlotRequest(model: "fixture-executor", provider: .codex, accountKey: "codex-2"),
             ]
         case .currentAccount: return try [#require(agent.current)]
-        case .agent: return [agent]
-        case .agentsDocument: return [AgentsDocument(machine: Fixtures.mini, agents: [agent])]
-        case .heartbeatResult: return [HeartbeatResult(agent: agent, shouldSwitch: true)]
+        case .agent, .agentsDocument, .heartbeatResult, .unregisterAgentRequest, .unregisterAgentResult:
+            return Self.agentFixtures(for: schema, agent: agent)
         case .switchResult: return try Self.switchResults(outcome: outcome)
         case .guardResult: return [GuardResult(outcome: outcome)]
         case .lease, .leasesDocument: return Self.leaseFixtures(for: schema)
@@ -189,6 +190,25 @@ struct OpenAPIConformanceTests {
                 ErrorDTO(error: "insufficient-scope", requiredScope: "accounts:switch"),
                 ErrorDTO(error: "rate-limited", retryAfter: Fixtures.now),
             ]
+        }
+    }
+
+    private static func agentFixtures(for schema: ObjectSchema, agent: AgentDTO) -> [any Encodable] {
+        switch schema {
+        case .agent: [agent]
+        case .agentsDocument: [AgentsDocument(machine: Fixtures.mini, agents: [agent])]
+        case .heartbeatResult:
+            [
+                HeartbeatResult(agent: agent, shouldSwitch: true),
+                HeartbeatResult(agent: agent, shouldSwitch: false, warnings: [PolicyWarning("usage-unavailable")]),
+            ]
+        case .unregisterAgentRequest: [UnregisterAgentRequest(agentId: agent.id.rawValue)]
+        case .unregisterAgentResult:
+            [
+                UnregisterAgentResult(agentId: agent.id, registered: true, releasedLeases: [self.lease().leaseId]),
+                UnregisterAgentResult(agentId: agent.id, registered: false, releasedLeases: []),
+            ]
+        default: preconditionFailure("Expected an agent schema")
         }
     }
 

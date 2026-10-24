@@ -1031,7 +1031,7 @@ Agent Bar never starts the new agent. The orchestrator does, and the new agent r
 
 ### One interface, three transports
 
-The seven tools below are the whole agent interface. They exist as MCP tools (`agentbar mcp`, stdio), as CLI
+The eight tools below are the whole agent interface. They exist as MCP tools (`agentbar mcp`, stdio), as CLI
 subcommands with `--json`, and (where it makes sense) as `/api/v1` routes. All call `AgentBarService`.
 
 **ACP.** Agent Bar is not an agent, so it does not implement the Agent Client Protocol as an agent or editor.
@@ -1062,6 +1062,7 @@ Client config example (Claude Code / Codex):
 | `switch_account` | accounts:switch (apply) / read (dry run) | Plan or apply a switch with `scope: agent \| machine`; returns env for `scope: agent` | `agentbar accounts switch [--scope agent\|machine] --json` |
 | `register_agent` | agents:write | Register with the registry schema | `agentbar agents register --json` |
 | `heartbeat` | agents:write | Renew TTL, update task/current account, renew lease | `agentbar agents heartbeat --json` |
+| `unregister_agent` | agents:write | Remove an agent and release its local leases | `agentbar agents unregister --json` |
 | `guard` | read (+ implied heartbeat with `agents:write`) | Lean pre-run check: ok, or switch with a target | `agentbar guard --policy --json` |
 
 ### Tool schemas

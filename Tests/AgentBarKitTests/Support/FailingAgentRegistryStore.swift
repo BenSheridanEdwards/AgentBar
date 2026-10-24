@@ -4,11 +4,18 @@ import AgentBarKit
 struct FailingAgentRegistryStore: AgentRegistryStoring {
     let error: RegistryError
     var failLookup = true
+    var failPrune = true
     var lookupResult: AgentRecord?
 
-    init(_ error: RegistryError, failLookup: Bool = true, lookupResult: AgentRecord? = nil) {
+    init(
+        _ error: RegistryError,
+        failLookup: Bool = true,
+        failPrune: Bool = true,
+        lookupResult: AgentRecord? = nil)
+    {
         self.error = error
         self.failLookup = failLookup
+        self.failPrune = failPrune
         self.lookupResult = lookupResult
     }
 
@@ -34,6 +41,7 @@ struct FailingAgentRegistryStore: AgentRegistryStoring {
     }
 
     func prune() async throws(RegistryError) -> [AgentID] {
-        throw self.error
+        if self.failPrune { throw self.error }
+        return []
     }
 }

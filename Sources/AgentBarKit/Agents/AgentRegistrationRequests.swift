@@ -154,3 +154,11 @@ public struct HeartbeatRequest: Codable, Hashable, Sendable {
         return try .some(container.decodeIfPresent(type, forKey: key))
     }
 }
+
+public struct UnregisterAgentRequest: Codable, Hashable, Sendable {
+    public var agentId: String
+
+    public init(agentId: String) {
+        self.agentId = agentId
+    }
+}
