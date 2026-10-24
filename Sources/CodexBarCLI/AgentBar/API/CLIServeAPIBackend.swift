@@ -35,13 +35,13 @@ struct CLIServeAPIBackend: AgentBarAPIBackend {
         self.inUse = inUse
     }
 
-    func service(for _: APIServicePurpose) async throws -> AgentBarService {
+    func service(for purpose: APIServicePurpose) async throws -> AgentBarService {
         try AgentBarCLIRuntime.make(
             paths: self.paths,
             homes: self.homes,
             configURL: self.configURL,
             usage: self.usage,
-            usageCache: self.usageCache,
+            usageCache: purpose == .applySwitch ? nil : self.usageCache,
             clock: self.clock,
             inUse: self.inUse).service
     }

@@ -35,15 +35,40 @@ extension SwitchApplyFlowTests {
         }
     }
 
-    @Test(arguments: ["dry-run", "no-op", "refusal", "handoff"])
-    func `dry runs no ops refusals and handoffs leave the registration untouched`(_ scenario: String) async throws {
+    @Test(arguments: [false, true])
+    func `dry runs renew registration lifetime only when authorized without changing the current account`(
+        _ impliedHeartbeat: Bool) async throws
+    {
+        let fixture = ImpliedHeartbeatFixture()
+        let original = try await fixture.register()
+        fixture.clock.advance(by: 120)
+        let result = try await fixture.service.switchAccount(
+            SwitchRequest(agentId: ServiceFixture.id.rawValue, target: "codex-2", scope: .agent, apply: false),
+            impliedHeartbeat: impliedHeartbeat)
+        #expect(!result.applied)
+        #expect(result.refusal == nil)
+        #expect(result.env == nil)
+        #expect(result.lease == nil)
+        #expect(result.to == key("codex-2"))
+        let stored = try #require(await fixture.registry.agent(ServiceFixture.id))
+        var expected = original
+        if impliedHeartbeat {
+            expected.lastHeartbeat = fixture.clock.now()
+            expected.expiresAt = fixture.clock.now().addingTimeInterval(600)
+        }
+        #expect(stored == expected)
+        #expect(await fixture.leases.leases(now: fixture.clock.now()).isEmpty)
+    }
+
+    @Test(arguments: ["no-op", "refusal", "handoff"])
+    func `no ops refusals and handoffs leave the registration untouched`(_ scenario: String) async throws {
         let fixture = ImpliedHeartbeatFixture()
         let original = try await fixture.register()
         fixture.clock.advance(by: 120)
         let target = scenario == "refusal" ? "missing-account" : (scenario == "handoff" ? "grok-1" : "codex-2")
         let result = try await fixture.service.switchAccount(
             SwitchRequest(
-                agentId: ServiceFixture.id.rawValue, target: target, scope: .agent, apply: scenario != "dry-run"),
+                agentId: ServiceFixture.id.rawValue, target: target, scope: .agent, apply: true),
             current: scenario == "no-op" ? key("codex-2") : nil,
             impliedHeartbeat: true)
         #expect(result.applied == (scenario == "handoff"))

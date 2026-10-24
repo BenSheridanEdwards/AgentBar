@@ -70,7 +70,9 @@ public struct AgentBarAPIHandler: Sendable {
             return .json(error.dto, status: error.httpStatus)
         }
         if query.hasCursor { return .error(status: 410, code: "cursor-expired") }
-        let response: APIResponse = if request.method == "GET", self.requestTimeout > 0 {
+        let response: APIResponse = if request.method == "POST" {
+            await self.write(entry.route, request: request, principal: principal)
+        } else if self.requestTimeout > 0 {
             await APIReadDeadline().run(timeout: self.requestTimeout, sleep: self.sleep) {
                 await self.read(entry.route, query: query, principal: principal)
             }

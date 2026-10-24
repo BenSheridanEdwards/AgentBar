@@ -19,10 +19,13 @@ public struct APIResponse: Sendable {
     }
 
     public static func json(
-        _ value: some Encodable, status: Int = 200, headers: [(String, String)] = []) -> Self
+        _ value: some Encodable,
+        status: Int = 200,
+        headers: [(String, String)] = [],
+        policy: AgentBarRedaction.Policy = .standard) -> Self
     {
         do {
-            return try Self(status: status, body: AgentBarJSON.encodeRedacted(value), headers: headers)
+            return try Self(status: status, body: AgentBarJSON.encodeRedacted(value, policy: policy), headers: headers)
         } catch {
             return Self(status: 500, body: Data(#"{"schemaVersion":1,"error":"internal-error"}"#.utf8))
         }

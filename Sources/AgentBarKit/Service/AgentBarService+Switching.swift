@@ -45,7 +45,11 @@ extension AgentBarService {
             return await self.finish(result, context: context, snapshot: snapshot, audit: intent.apply)
         case let .success(plan):
             guard intent.apply, !plan.isNoOp else {
-                let result = SwitchResult(plan: plan, applied: false, warnings: snapshot.warnings)
+                var warnings = snapshot.warnings
+                if !intent.apply {
+                    warnings += await self.impliedHeartbeat(agentID: context.heartbeatAgentID)
+                }
+                let result = SwitchResult(plan: plan, applied: false, warnings: warnings)
                 return await self.finish(result, context: context, snapshot: snapshot, audit: false)
             }
             do {

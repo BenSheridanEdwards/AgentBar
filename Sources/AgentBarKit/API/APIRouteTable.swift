@@ -1,6 +1,6 @@
 import Foundation
 
-/// Only implemented reads and explicitly deferred operations are exposed here.
+/// Each exposed operation declares its scope before request decoding or service access.
 enum APIRouteTable {
     struct Entry: Sendable {
         let method: String
@@ -21,6 +21,10 @@ enum APIRouteTable {
         Entry(method: "GET", path: "/api/v1/chain", route: .v1Chain, queryKeys: ["role"]),
         Entry(method: "GET", path: "/api/v1/recommend", route: .v1Recommend, queryKeys: ["role", "agent", "current"]),
         Entry(method: "GET", path: "/api/v1/agents", route: .v1Agents, queryKeys: ["includeStale", "since"]),
+        Entry(method: "POST", path: "/api/v1/agents/register", route: .v1AgentsRegister),
+        Entry(method: "POST", path: "/api/v1/agents/heartbeat", route: .v1AgentsHeartbeat),
+        Entry(method: "POST", path: "/api/v1/agents/unregister", route: .v1AgentsUnregister),
+        Entry(method: "POST", path: "/api/v1/accounts/switch", route: .v1SwitchApply),
         Entry(method: "GET", path: "/api/v1/leases", route: .v1LeasesList, queryKeys: ["since"]),
         Entry(method: "POST", path: "/api/v1/leases", route: .v1LeaseClaim),
         Entry(method: "GET", path: "/api/v1/peers", route: .v1Peers),

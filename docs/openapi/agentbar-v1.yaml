@@ -28,6 +28,11 @@ info:
     - Every supplied `?since=` cursor on agents and leases currently returns 410; refetch without `since`.
       Peer sync, lease claims and `/api/v1/events` are planned and return 501 after authentication and scope checks.
       Webhooks are not part of v1.
+    - POST requests require `Content-Length` and `Content-Type: application/json`, optionally with
+      `charset=utf-8` (case-insensitive). Transfer-Encoding is refused. The transport body cap is 64 KiB;
+      switch and unregister bodies are further limited to 16 KiB after authentication and scope checks.
+      A supplied `Origin` must equal `http://<Host>` or the request is refused with `origin-forbidden`.
+      No CORS access is granted. OPTIONS and HEAD are refused with 405 and an `Allow` header.
   license:
     name: Proprietary. All rights reserved.
     identifier: LicenseRef-AgentBar-Proprietary
@@ -355,8 +360,8 @@ paths:
         `GET /api/v1/recommend`.
 
         Omitted `apply` or `apply: false` means a dry run, regardless of the configured `dryRunByDefault`.
-        Dry runs do not claim a lease or change accounts. An implied heartbeat requires `agents:write`;
-        a dry-run audit line additionally requires `audit.logDryRuns`. `apply: true` claims a lease on the target.
+        Dry runs do not claim a lease or change accounts. Implied heartbeats and dry-run audit lines require
+        `agents:write`; dry-run audit lines also require `audit.logDryRuns`. `apply: true` claims a lease on the target.
 
         `scope` chooses what a same-provider switch changes: `agent` (the agent's next process gets its own
         `CODEX_HOME` or `GROK_HOME`, returned in `env`) or `machine` (the Mac's active account, e.g. Codex promote
@@ -414,12 +419,28 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '409': { $ref: '#/components/responses/Conflict' }
+        '409':
+          description: Switch refused by a lease conflict, account in use or busy lock; registry conflicts use Error
+          headers:
+            Retry-After:
+              description: Present with value 1 for lock-busy or registry-busy
+              schema: { type: integer, minimum: 1 }
+          content:
+            application/json:
+              schema: { oneOf: [{ $ref: '#/components/schemas/SwitchResult' }, { $ref: '#/components/schemas/Error' }] }
+        '411': { $ref: '#/components/responses/LengthRequired' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         '422':
           description: Refused by policy (floor, unknown usage, credential state, unsupported scope)
           content:
             application/json:
               schema: { $ref: '#/components/schemas/SwitchResult' }
+        '503':
+          description: Switcher unavailable or adapter failed (SwitchResult), or required service state unavailable (Error)
+          content:
+            application/json:
+              schema: { oneOf: [{ $ref: '#/components/schemas/SwitchResult' }, { $ref: '#/components/schemas/Error' }] }
   /api/v1/agents:
     get:
       tags: [agents]
@@ -508,7 +529,10 @@ paths:
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { $ref: '#/components/responses/RegistryConflict' }
-        '503': { $ref: '#/components/responses/RegistryUnavailable' }
+        '411': { $ref: '#/components/responses/LengthRequired' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
   /api/v1/agents/heartbeat:
     post:
       tags: [agents]
@@ -540,7 +564,10 @@ paths:
               schema: { $ref: '#/components/schemas/Error' }
               example: { schemaVersion: 1, error: unknown-agent }
         '409': { $ref: '#/components/responses/RegistryConflict' }
-        '503': { $ref: '#/components/responses/RegistryUnavailable' }
+        '411': { $ref: '#/components/responses/LengthRequired' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
   /api/v1/agents/unregister:
     post:
       tags: [agents]
@@ -579,7 +606,10 @@ paths:
               example: { schemaVersion: 1, error: unknown-agent }
         '409': { $ref: '#/components/responses/RegistryConflict' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
-        '503': { $ref: '#/components/responses/RegistryUnavailable' }
+        '411': { $ref: '#/components/responses/LengthRequired' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
   /api/v1/leases:
     get:
       tags: [leases]
@@ -632,6 +662,9 @@ paths:
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '411': { $ref: '#/components/responses/LengthRequired' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         '501': { $ref: '#/components/responses/NotImplemented' }
   /api/v1/peers:
     get:
@@ -786,14 +819,15 @@ components:
           schema: { $ref: '#/components/schemas/Error' }
           example: { schemaVersion: 1, error: unauthorized }
     Forbidden:
-      description: Token lacks the required scope, or the operation is disabled
+      description: Token lacks the required scope, the POST Origin differs from http://<Host>, or the operation is disabled
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
           example: { schemaVersion: 1, error: insufficient-scope, requiredScope: 'accounts:switch' }
     TooManyRequests:
       description: |
-        Request budget exhausted. Read requests allow a burst of 20 per token and refill at 10 per second.
+        Request budget exhausted. Read and agent-write requests allow a burst of 20 per token and refill at 10 per second.
+        Account-switch requests, including dry runs, allow one request per token per second.
         Failed authentication allows a burst of 10 per source IPv4 and refills one attempt every six seconds.
         An exhausted source address is rejected before token authorization.
       headers:
@@ -810,6 +844,24 @@ components:
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
+    LengthRequired:
+      description: POST requires a Content-Length header
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { schemaVersion: 1, error: length-required }
+    PayloadTooLarge:
+      description: Body exceeds 64 KiB, or the 16 KiB limit for switch and unregister
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { schemaVersion: 1, error: payload-too-large }
+    UnsupportedMediaType:
+      description: POST requires application/json with an optional charset=utf-8 parameter (case-insensitive)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { schemaVersion: 1, error: unsupported-media-type }
     Conflict:
       description: Lock busy, account in use, or lease cap reached
       content:
@@ -824,6 +876,10 @@ components:
           example: { schemaVersion: 1, error: cursor-expired }
     RegistryConflict:
       description: Registry lock busy, or registry capacity reached during registration
+      headers:
+        Retry-After:
+          description: Present with value 1 for registry-busy
+          schema: { type: integer, minimum: 1 }
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
@@ -1260,7 +1316,7 @@ components:
         scope:
           allOf: [{ $ref: '#/components/schemas/SwitchScope' }]
           description: Omitted means `switching.defaultScope.<provider>` from config
-        apply: { type: boolean, default: false }
+        apply: { type: boolean, default: false, description: HTTP omission always means a dry run regardless of switching.dryRunByDefault }
         overrideFloor: { type: boolean, default: false }
         reason: { type: string, maxLength: 200 }
         allowInUse: { type: boolean, default: false }
