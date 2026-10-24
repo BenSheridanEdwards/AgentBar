@@ -11,10 +11,7 @@ extension AgentBarService {
     {
         let id = try Self.agentID(request.agentId)
         let target = try Self.switchTarget(request.target)
-        let reason = request.reason.map(AgentRegistrationValidator.sanitize)
-        if let reason, reason.unicodeScalars.count > 200 {
-            throw .invalidRequest(field: "reason", code: "too-long")
-        }
+        let reason = try request.validatedReason()
         let agent = try await self.registeredAgent(id)
         let snapshot = try await self.refresh(caller: id)
         let intent = SwitchIntent(

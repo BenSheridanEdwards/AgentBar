@@ -384,7 +384,14 @@ struct AgentRegistrationValidatorTests {
     @Test
     func `document registration ignores client machine and derived fields`() async throws {
         let data = Data(Self.documentRegistration.utf8)
-        let request = try AgentBarJSON.decoder().decode(RegisterAgentRequest.self, from: data)
+        #expect(throws: DecodingError.self) {
+            try AgentBarJSON.decoder().decode(RegisterAgentRequest.self, from: data)
+        }
+        // The schema permits an omitted handoff, but not an explicit null handoff.
+        var input = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        input.removeValue(forKey: "handoffFrom")
+        let request = try AgentBarJSON.decoder().decode(
+            RegisterAgentRequest.self, from: JSONSerialization.data(withJSONObject: input))
         let registration = try AgentRegistrationValidator.validate(request)
         let store = InMemoryAgentRegistryStore(machine: Fixtures.mini, policy: AgentsPolicy(), clock: ManualClock())
         let record = try await store.register(registration)

@@ -415,6 +415,23 @@ struct CLIAgentsCommandTests {
         #expect(!FileManager.default.fileExists(atPath: fixture.paths.agentRegistry.path))
     }
 
+    @Test(arguments: ["register", "heartbeat"])
+    func `unknown stdin keys return invalid request before changing the registry`(_ command: String) async throws {
+        let fixture = try AgentCLIFixture()
+        defer { fixture.remove() }
+        #expect(try await fixture.run(Self.registration()).exitCode == 0)
+        let before = try Data(contentsOf: fixture.paths.agentRegistry)
+        let input = command == "register"
+            ? #"{"name":"Worker","origin":"Fixture","role":"executor","executor":null,"foo":true}"#
+            : #"{"agentId":"worker","currentTask":"Changed","foo":true}"#
+        let output = try await fixture.run([command, "--stdin"], stdin: Data(input.utf8), after: 60)
+        #expect(output.exitCode == 64)
+        let error = try Self.decode(ErrorDTO.self, output)
+        #expect(error.error == "invalid-request")
+        #expect(error.detail == "foo: unknown-key")
+        #expect(try Data(contentsOf: fixture.paths.agentRegistry) == before)
+    }
+
     @Test
     func `stdin reader stops at the size limit plus one byte`() throws {
         let fixture = try AgentCLIFixture()

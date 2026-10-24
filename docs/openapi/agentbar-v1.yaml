@@ -293,12 +293,15 @@ paths:
     post:
       tags: [accounts]
       operationId: switchAccount
-      summary: Plan (dry run, `read`) or apply (`accounts:switch`) a switch on this Mac
+      summary: Plan or apply a switch on this Mac with `accounts:switch`
       description: |
-        `apply: false` (default) needs `read` and has no side effects (no lease, no heartbeat, no registry or account
-        change; an audit line only with `audit.logDryRuns` and only for callers that also hold `agents:write`, never for
-        a `read`-only token). `apply: true` needs `accounts:switch` and claims a lease on the target. FLEET holds only
-        `read`, so it can plan but never apply a switch.
+        Both dry runs and applied switches require `accounts:switch`. Tokens holding only `read` or `agents:write`
+        receive 403 before the request body is acted on. FLEET holds only `read` and plans with
+        `GET /api/v1/recommend`.
+
+        Omitted `apply` or `apply: false` means a dry run, regardless of the configured `dryRunByDefault`.
+        Dry runs do not claim a lease or change accounts. An implied heartbeat requires `agents:write`;
+        a dry-run audit line additionally requires `audit.logDryRuns`. `apply: true` claims a lease on the target.
 
         `scope` chooses what a same-provider switch changes: `agent` (the agent's next process gets its own
         `CODEX_HOME` or `GROK_HOME`, returned in `env`) or `machine` (the Mac's active account, e.g. Codex promote
@@ -318,7 +321,6 @@ paths:
         the CLI does not restart the app-server.
       security:
         - bearerAuth: ['accounts:switch']
-        - bearerAuth: [read]
       requestBody:
         required: true
         content:
@@ -1065,7 +1067,7 @@ components:
       additionalProperties: false
       required: [agentId]
       properties:
-        agentId: { type: string }
+        agentId: { type: string, maxLength: 48, pattern: '^[a-z0-9][a-z0-9._-]{0,47}$' }
         currentTask: { type: [string, 'null'], maxLength: 4096, description: 'At most 4096 raw UTF-8 bytes; sanitised and truncated to 140 with …' }
         current: { $ref: '#/components/schemas/CurrentAccount' }
         planner: { $ref: '#/components/schemas/ModelSlot' }
@@ -1108,8 +1110,8 @@ components:
       additionalProperties: false
       required: [agentId]
       properties:
-        agentId: { type: string }
-        target: { type: string, description: 'accountKey, or "recommended"' }
+        agentId: { type: string, maxLength: 48, pattern: '^[a-z0-9][a-z0-9._-]{0,47}$' }
+        target: { type: string, maxLength: 32, pattern: '^[a-z0-9][a-z0-9-]{0,31}$', description: 'accountKey, or "recommended"' }
         provider: { $ref: '#/components/schemas/Provider' }
         role: { $ref: '#/components/schemas/Role' }
         scope:

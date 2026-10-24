@@ -210,15 +210,12 @@ struct AgentsCommandRequest: Sendable {
         return value.map { .some($0) }
     }
 
-    private static func decode<Value: Decodable>(_ type: Value.Type, stdin: Data?) throws -> Value {
+    private static func decode<Value: StrictRequest>(_ type: Value.Type, stdin: Data?) throws -> Value {
         guard let stdin else { throw self.invalid("stdin", code: "required") }
-        guard stdin.count <= AgentRegistryLimits.maxStdinRequestBytes else {
-            throw Self.invalid("stdin", code: "too-large")
-        }
         do {
-            return try AgentBarJSON.decoder().decode(type, from: stdin)
-        } catch {
-            throw Self.invalid("stdin", code: "invalid-json")
+            return try APIRequestDecoder.decode(type, from: stdin, maxBytes: AgentRegistryLimits.maxStdinRequestBytes)
+        } catch AgentBarServiceError.payloadTooLarge {
+            throw Self.invalid("stdin", code: "too-large")
         }
     }
 

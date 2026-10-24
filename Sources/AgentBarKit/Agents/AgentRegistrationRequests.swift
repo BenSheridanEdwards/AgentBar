@@ -72,7 +72,7 @@ public struct RegisterAgentRequest: Codable, Hashable, Sendable {
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.id = try container.decodeIfPresent(String.self, forKey: .id)
+        self.id = try container.decodeNonNullIfPresent(String.self, forKey: .id)
         self.avatar = try container.decodeIfPresent(String.self, forKey: .avatar)
         self.name = try container.decode(String.self, forKey: .name)
         self.origin = try container.decode(String.self, forKey: .origin)
@@ -82,8 +82,8 @@ public struct RegisterAgentRequest: Codable, Hashable, Sendable {
         // Executor is required by the schema, but its value may explicitly be null.
         self.executor = try container.decode(ModelSlotRequest?.self, forKey: .executor)
         self.current = try container.decodeIfPresent(CurrentAccountRequest.self, forKey: .current)
-        self.pid = try container.decodeIfPresent(Int32.self, forKey: .pid)
-        self.handoffFrom = try container.decodeIfPresent(String.self, forKey: .handoffFrom)
+        self.pid = try container.decodeNonNullIfPresent(Int32.self, forKey: .pid)
+        self.handoffFrom = try container.decodeNonNullIfPresent(String.self, forKey: .handoffFrom)
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -160,5 +160,57 @@ public struct UnregisterAgentRequest: Codable, Hashable, Sendable {
 
     public init(agentId: String) {
         self.agentId = agentId
+    }
+}
+
+extension RegisterAgentRequest: StrictRequest {
+    public static var shape: StrictShape {
+        .agentRequest(keys: [
+            "id", "avatar", "name", "origin", "role", "currentTask", "planner", "executor", "current", "pid",
+            "handoffFrom",
+        ])
+    }
+
+    public func validateRequest() throws(AgentBarServiceError) {
+        do {
+            _ = try AgentRegistrationValidator.validate(self)
+        } catch {
+            throw AgentBarServiceError(error)
+        }
+    }
+}
+
+extension HeartbeatRequest: StrictRequest {
+    public static var shape: StrictShape {
+        .agentRequest(keys: ["agentId", "currentTask", "current", "planner", "executor"])
+    }
+
+    public func validateRequest() throws(AgentBarServiceError) {
+        do {
+            _ = try AgentRegistrationValidator.validate(self)
+        } catch {
+            throw AgentBarServiceError(error)
+        }
+    }
+}
+
+extension UnregisterAgentRequest: StrictRequest {
+    public static var shape: StrictShape {
+        StrictShape(objects: ["": ["agentId"]])
+    }
+
+    public func validateRequest() throws(AgentBarServiceError) {
+        _ = try AgentBarService.agentID(self.agentId)
+    }
+}
+
+extension StrictShape {
+    fileprivate static func agentRequest(keys: Set<String>) -> Self {
+        Self(objects: [
+            "": keys,
+            "planner": ["model", "provider", "accountKey"],
+            "executor": ["model", "provider", "accountKey"],
+            "current": ["provider", "accountKey", "accountId"],
+        ])
     }
 }

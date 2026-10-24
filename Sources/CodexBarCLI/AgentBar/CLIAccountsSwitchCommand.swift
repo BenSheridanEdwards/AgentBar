@@ -96,7 +96,7 @@ extension CodexBarCLI {
         if let error = error as? AgentBarServiceError {
             dto = error.dto
             switch error {
-            case .invalidRequest, .unknownAgent: code = 64
+            case .invalidRequest, .payloadTooLarge, .unknownAgent: code = 64
             case .registryBusy: code = 75
             case .registryFull, .registryUnavailable, .usageUnavailable: code = 69
             }

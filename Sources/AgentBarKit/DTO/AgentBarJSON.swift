@@ -43,6 +43,14 @@ public enum AgentBarJSON: Sendable {
     }
 }
 
+extension KeyedDecodingContainer {
+    /// An optional schema property may be omitted without accepting an explicit JSON null.
+    func decodeNonNullIfPresent<Value: Decodable>(_ type: Value.Type, forKey key: Key) throws -> Value? {
+        guard self.contains(key) else { return nil }
+        return try self.decode(type, forKey: key)
+    }
+}
+
 extension KeyedEncodingContainer {
     mutating func encodeNullable(_ value: (some Encodable)?, forKey key: Key) throws {
         if let value {

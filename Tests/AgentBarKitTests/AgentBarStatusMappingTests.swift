@@ -6,6 +6,7 @@ struct AgentBarStatusMappingTests {
     func `service errors have stable HTTP statuses and error codes`() {
         let cases: [(AgentBarServiceError, Int, String, Bool)] = [
             (.invalidRequest(field: "role", code: "invalid"), 400, "invalid-request", false),
+            (.payloadTooLarge, 413, "payload-too-large", false),
             (.unknownAgent(ServiceFixture.id), 404, "unknown-agent", false),
             (.registryFull(max: 1), 409, "registry-full", false),
             (.registryBusy, 409, "registry-busy", true),
