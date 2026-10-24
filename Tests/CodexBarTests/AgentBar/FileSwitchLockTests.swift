@@ -11,6 +11,51 @@ import Musl
 #endif
 
 struct FileSwitchLockTests {
+    @Test func `file lock reports busy for contention`() async throws {
+        let root = try self.temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appendingPathComponent("registry.json.lock")
+        let descriptor = open(url.path, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, mode_t(0o600))
+        #expect(descriptor >= 0)
+        guard descriptor >= 0 else { return }
+        defer { _ = close(descriptor) }
+        #expect(flock(descriptor, LOCK_EX | LOCK_NB) == 0)
+        await #expect(throws: FileLockFailure.busy) {
+            try await FileSwitchLock(fileURL: url).withLock(timeout: .milliseconds(50)) {
+                Issue.record("A held descriptor must exclude the operation")
+            }
+        }
+        #expect(flock(descriptor, LOCK_UN) == 0)
+        let value = try await FileSwitchLock(fileURL: url).withLock(timeout: .milliseconds(100)) { 42 }
+        #expect(value == 42)
+    }
+
+    @Test func `file lock reports unavailable for a symlink without changing switch refusals`() async throws {
+        let root = try self.temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appendingPathComponent("registry.json.lock")
+        let target = root.appendingPathComponent("target")
+        let bytes = Data("private sentinel".utf8)
+        try bytes.write(to: target)
+        try FileManager.default.createSymbolicLink(at: url, withDestinationURL: target)
+        let lock = FileSwitchLock(fileURL: url)
+        await #expect(throws: FileLockFailure.unavailable) {
+            try await lock.withLock(timeout: .milliseconds(50)) {
+                Issue.record("A symlink must exclude the operation")
+            }
+        }
+        do {
+            _ = try await lock.withSwitchLock(timeout: .milliseconds(50)) { () throws(SwitchRefusal) in
+                Issue.record("A symlink must exclude the switch")
+            }
+            Issue.record("Expected lock-busy")
+        } catch {
+            #expect(error.code == .lockBusy)
+            #expect(error.detail == "Account switch lock is unavailable")
+        }
+        #expect(try Data(contentsOf: target) == bytes)
+    }
+
     @Test func `held descriptor times out and releasing permits a new owner`() async throws {
         let root = try self.temporaryRoot()
         defer { try? FileManager.default.removeItem(at: root) }

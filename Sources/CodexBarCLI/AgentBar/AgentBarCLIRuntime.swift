@@ -2,12 +2,16 @@ import AgentBarBridge
 import AgentBarKit
 import CodexBarCore
 import Foundation
+#if canImport(os)
+import os
+#endif
 
 /// The CLI composition root. Tests supply all paths and a fixture usage source.
 struct AgentBarCLIRuntime: Sendable {
     let service: AgentBarService
     let configFile: AgentBarConfigFile
     let config: AgentBarConfig
+    let registry: any AgentRegistryStoring
     let leases: any LeaseStoring
     let clock: any AgentBarClock
     let audit: any SwitchAuditing
@@ -33,8 +37,12 @@ struct AgentBarCLIRuntime: Sendable {
             CLIAgentBarUsageSource(
                 config: config, paths: paths, homes: homes, configURL: configURL, cached: cached)
         }
-        let registry = registry ?? InMemoryAgentRegistryStore(
-            machine: loaded.config.machine.id, policy: loaded.config.accountPolicy.agents, clock: clock)
+        let registry = registry ?? FileAgentRegistryStore(
+            fileURL: paths.agentRegistry,
+            machine: loaded.config.machine.id,
+            policy: loaded.config.accountPolicy.agents,
+            clock: clock,
+            onRecovery: self.reportRegistryRecovery)
         let adapters = AgentBarCLISwitchAdapters(paths: paths, homes: homes, config: config)
         let leases = FileLeaseStore(fileURL: paths.leases, clock: clock)
         let audit = JSONLSwitchAuditLog(
@@ -47,8 +55,7 @@ struct AgentBarCLIRuntime: Sendable {
             environment: homes.baseEnvironment,
             callerPID: callerPID,
             registeredPIDs: {
-                let records = await registry.list(includeStale: false)
-                return Set(records.filter { $0.machine == machine }.compactMap(\.pid))
+                await self.registeredPIDs(in: registry, machine: machine)
             })
         let dependencies = AgentBarServiceDependencies(
             usage: source,
@@ -67,10 +74,27 @@ struct AgentBarCLIRuntime: Sendable {
             service: AgentBarService(config: loaded.config, issues: loaded.issues, dependencies: dependencies),
             configFile: file,
             config: loaded.config,
+            registry: registry,
             leases: leases,
             clock: clock,
             audit: audit,
             locks: locks)
+    }
+
+    static func registeredPIDs(in registry: any AgentRegistryStoring, machine: MachineID) async -> Set<Int32> {
+        let records = await (try? registry.list(includeStale: false)) ?? []
+        return Set(records.filter { $0.machine == machine }.compactMap(\.pid))
+    }
+
+    private static func reportRegistryRecovery(_ recovery: RegistryRecovery) async {
+        #if canImport(os)
+        // The CLI logger also targets stderr; use the system log to keep the user warning to one line.
+        os.Logger(subsystem: ProductIdentity.logSubsystem, category: "agentbar-agents")
+            .warning("agent-registry-recovered")
+        #endif
+        CodexBarCLI.writeStderr(
+            "Agent Bar warning: registry-recovered (\(recovery.droppedRecords) unreadable agent record(s) "
+                + "quarantined; affected agents must re-register)\n")
     }
 
     static func production(cached: Bool) throws -> Self {

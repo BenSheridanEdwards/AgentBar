@@ -13,6 +13,7 @@ enum PrivateFile {
     enum Failure: Error {
         case unavailable
         case creationRace
+        case tooLarge
     }
 
     static func read(at url: URL) throws -> Data? {
@@ -20,6 +21,30 @@ enum PrivateFile {
         let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
         defer { try? handle.close() }
         return try handle.readToEnd() ?? Data()
+    }
+
+    /// Refuse a known oversize file before reading, and cap reads even if it grows after fstat.
+    static func read(at url: URL, maxBytes: Int) throws -> Data? {
+        guard maxBytes >= 0, maxBytes < Int.max else { throw Failure.unavailable }
+        guard let descriptor = try self.openFile(at: url, flags: O_RDONLY, missingAllowed: true) else { return nil }
+        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        defer { try? handle.close() }
+        var status = stat()
+        guard fstat(descriptor, &status) == 0 else { throw Failure.unavailable }
+        guard status.st_size <= maxBytes else { throw Failure.tooLarge }
+        var data = Data()
+        while data.count <= maxBytes {
+            let count = min(65536, maxBytes + 1 - data.count)
+            guard let chunk = try handle.read(upToCount: count), !chunk.isEmpty else { return data }
+            data.append(chunk)
+        }
+        throw Failure.tooLarge
+    }
+
+    /// Preserve the source bytes in a new private file, using the same bounded read and atomic publication.
+    static func copy(from source: URL, to destination: URL, maxBytes: Int) throws {
+        guard let data = try self.read(at: source, maxBytes: maxBytes) else { throw Failure.unavailable }
+        try self.write(data, to: destination)
     }
 
     static func write(_ data: Data, to url: URL) throws {

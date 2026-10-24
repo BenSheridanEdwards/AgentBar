@@ -1,11 +1,11 @@
 import Foundation
 
-/// One transport-neutral service. Reads refresh policy observations but never heartbeat an agent implicitly.
+/// One transport-neutral service. Implied heartbeats require an explicit transport authorization flag.
 public actor AgentBarService {
     var config: AgentBarConfig
     public private(set) var configIssues: [PolicyIssue]
     let dependencies: AgentBarServiceDependencies
-    private var latches: [AccountKey: FloorLatch] = [:]
+    private(set) var latches: [AccountKey: FloorLatch] = [:]
     private var refreshSequence = 0
     private var latestLatchRefresh = 0
     private var latchLoad: Task<[AccountKey: FloorLatch], Never>?
@@ -59,10 +59,15 @@ public actor AgentBarService {
         provider: AccountProvider? = nil,
         include: Set<UsageInclude> = []) async throws(AgentBarServiceError) -> UsageDocument
     {
-        let agent = await self.registeredAgent(agentID)
-        let records = await self.dependencies.registry.list(includeStale: false)
+        let agent = try await self.registeredAgent(agentID)
+        let records: [AgentRecord]?
+        do {
+            records = try await self.dependencies.registry.list(includeStale: false)
+        } catch {
+            records = nil
+        }
         let snapshot = try await self.refresh(caller: agentID)
-        let liveRecords = snapshot.visibleRecords(records, includeStale: false)
+        let liveRecords = snapshot.visibleRecords(records ?? [], includeStale: false)
         let evaluation = snapshot.evaluate(role: role ?? agent?.role)
         let accounts = evaluation.accounts.filter { provider == nil || $0.provider == provider }.map { account in
             AccountUsageDTO(
@@ -75,9 +80,9 @@ public actor AgentBarService {
             evaluation: evaluation,
             policy: snapshot.config.accountPolicy,
             accounts: accounts,
-            agents: include.contains(.agents) ? liveRecords.map { snapshot.agentDTO($0) } : nil,
+            agents: include.contains(.agents) && records != nil ? liveRecords.map { snapshot.agentDTO($0) } : nil,
             fallbackChains: include.contains(.chains) ? snapshot.chains : nil,
-            warnings: snapshot.warnings)
+            warnings: snapshot.warnings + (records == nil ? [PolicyWarning("registry-unavailable")] : []))
     }
 
     public func chain(role: AgentRole?) async throws(AgentBarServiceError) -> ChainDocument {
@@ -94,83 +99,59 @@ public actor AgentBarService {
     public func recommend(
         role: AgentRole? = nil,
         agentID: AgentID? = nil,
-        current: AccountKey? = nil) async throws(AgentBarServiceError) -> RecommendationDocument
+        current: AccountKey? = nil,
+        impliedHeartbeat: Bool = false) async throws(AgentBarServiceError) -> RecommendationDocument
     {
-        let agent = await self.registeredAgent(agentID)
+        let agent = try await self.registeredAgent(agentID)
         let snapshot = try await self.refresh(caller: agentID)
         let outcome = snapshot.recommend(role: role ?? agent?.role, current: current ?? agent?.current?.accountKey)
-        return RecommendationDocument(machine: snapshot.config.machine.id, outcome: outcome)
+        let warnings = await self.impliedHeartbeat(agentID: impliedHeartbeat ? agent?.id : nil)
+        return RecommendationDocument(
+            machine: snapshot.config.machine.id, outcome: outcome, warnings: snapshot.warnings + warnings)
     }
 
     public func guardCheck(
         agentID: AgentID,
         role: AgentRole? = nil,
-        current: AccountKey? = nil) async throws(AgentBarServiceError) -> GuardResult
+        current: AccountKey? = nil,
+        impliedHeartbeat: Bool = false) async throws(AgentBarServiceError) -> GuardResult
     {
-        let agent = await self.registeredAgent(agentID)
+        let agent = try await self.registeredAgent(agentID)
         guard agent != nil || current != nil else { throw .unknownAgent(agentID) }
         let snapshot = try await self.refresh(caller: agentID)
         let conflict = try await self.leaseConflict(caller: agentID, snapshot: snapshot)
+        let warnings = await self.impliedHeartbeat(agentID: impliedHeartbeat ? agent?.id : nil)
         return GuardResult(
             outcome: snapshot.recommend(role: role ?? agent?.role, current: current ?? agent?.current?.accountKey),
             leaseConflict: conflict,
-            warnings: snapshot.warnings)
-    }
-
-    public func register(_ request: RegisterAgentRequest) async throws(AgentBarServiceError) -> AgentDTO {
-        let registration: AgentRegistration
-        do {
-            registration = try AgentRegistrationValidator.validate(request)
-        } catch {
-            throw AgentBarServiceError(error)
-        }
-        let snapshot = try await self.refresh()
-        do {
-            let record = try await self.dependencies.registry.register(registration)
-            return snapshot.agentDTO(record)
-        } catch {
-            throw AgentBarServiceError(error)
-        }
-    }
-
-    public func heartbeat(_ request: HeartbeatRequest) async throws(AgentBarServiceError) -> HeartbeatResult {
-        let heartbeat: AgentHeartbeat
-        do {
-            heartbeat = try AgentRegistrationValidator.validate(request)
-        } catch {
-            throw AgentBarServiceError(error)
-        }
-        guard await self.dependencies.registry.agent(heartbeat.agentID) != nil else {
-            throw .unknownAgent(heartbeat.agentID)
-        }
-        let snapshot = try await self.refresh(caller: heartbeat.agentID)
-        let conflict = try await self.leaseConflict(caller: heartbeat.agentID, snapshot: snapshot)
-        try await self.renewLease(caller: heartbeat.agentID, snapshot: snapshot)
-        do {
-            let record = try await self.dependencies.registry.heartbeat(heartbeat)
-            let outcome = snapshot.recommend(role: record.role, current: record.current?.accountKey)
-            return HeartbeatResult(
-                agent: snapshot.agentDTO(record),
-                shouldSwitch: conflict || outcome.recommendation.action != .stay,
-                leaseConflict: conflict,
-                warnings: snapshot.warnings)
-        } catch {
-            throw AgentBarServiceError(error)
-        }
-    }
-
-    public func agents(includeStale: Bool = false) async throws(AgentBarServiceError) -> AgentsDocument {
-        let records = await self.dependencies.registry.list(includeStale: includeStale)
-        let snapshot = try await self.refresh()
-        let visible = snapshot.visibleRecords(records, includeStale: includeStale)
-        return AgentsDocument(machine: snapshot.config.machine.id, agents: visible.map { snapshot.agentDTO($0) })
+            warnings: snapshot.warnings + warnings)
     }
 
     public func policy() -> PolicyDTO { PolicyDTO(policy: self.config.accountPolicy) }
 
-    func registeredAgent(_ id: AgentID?) async -> AgentRecord? {
+    func registeredAgent(_ id: AgentID?) async throws(AgentBarServiceError) -> AgentRecord? {
         guard let id else { return nil }
-        return await self.dependencies.registry.agent(id)
+        do {
+            return try await self.dependencies.registry.agent(id)
+        } catch {
+            throw AgentBarServiceError(error)
+        }
+    }
+
+    /// This is a registry-only write: callers must finish lease operations before entering it.
+    func impliedHeartbeat(
+        agentID: AgentID?,
+        current: CurrentAccount? = nil) async -> [PolicyWarning]
+    {
+        guard let agentID else { return [] }
+        do {
+            _ = try await self.dependencies.registry.heartbeat(AgentHeartbeat(
+                agentID: agentID, current: current.map { .some($0) }))
+            return []
+        } catch {
+            // An optional update must never undo a completed switch or reveal storage paths.
+            return [PolicyWarning("registry-update-failed")]
+        }
     }
 
     func refresh(caller: AgentID? = nil) async throws(AgentBarServiceError) -> Snapshot {
@@ -227,6 +208,9 @@ public actor AgentBarService {
     }
 
     static func agentID(_ raw: String) throws(AgentBarServiceError) -> AgentID {
+        guard raw.utf8.prefix(AgentRegistryLimits.rawShortTextBytes + 1).count <=
+            AgentRegistryLimits.rawShortTextBytes
+        else { throw .invalidRequest(field: "agentId", code: "too-long") }
         guard let id = AgentID(rawValue: AgentRegistrationValidator.sanitize(raw)) else {
             throw .invalidRequest(field: "agentId", code: "pattern")
         }
@@ -314,16 +298,16 @@ public actor AgentBarService {
                         provider: current.provider, accountKey: mapping.accountKey, accountId: id)
                 }
                 return record
-            }
+            }.filter { !$0.accountUses.isEmpty }
         }
 
         func inUseBy(_ account: AccountEvaluation, records: [AgentRecord]) -> [String] {
-            records.filter { record in
-                guard let current = record.current, !record.isStale(at: self.now),
-                      current.provider == account.provider
-                else { return false }
-                if let key = current.accountKey { return key == account.accountKey }
-                return current.accountId == account.view.ref.accountId
+            self.localInUseRecords(records).filter { record in
+                record.accountUses.contains { use in
+                    guard use.provider == account.provider else { return false }
+                    if let key = use.accountKey { return key == account.accountKey }
+                    return record.current?.accountId == account.view.ref.accountId
+                }
             }.map { "\($0.machine.rawValue)/\($0.id.rawValue)" }.sorted()
         }
 

@@ -1,7 +1,9 @@
 import AgentBarBridge
 import AgentBarKit
 import CodexBarCore
+import Foundation
 import Testing
+@testable import CodexBarCLI
 
 struct ProcessInUseSourceTests {
     @Test
@@ -89,6 +91,43 @@ struct ProcessInUseSourceTests {
         #expect(await source.unclaimedProcesses() == [:])
     }
 
+    @Test
+    func `file registered pids are excluded and registry errors restore conservative counts`() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = AgentBarStatePaths(root: root).agentRegistry
+        let machine = try #require(MachineID(rawValue: "fixture-mac"))
+        let writer = FileAgentRegistryStore(
+            fileURL: url,
+            machine: machine,
+            policy: AgentsPolicy(),
+            clock: ProcessSourceClock(),
+            liveness: NoPIDLiveness())
+        let reader = FileAgentRegistryStore(
+            fileURL: url,
+            machine: machine,
+            policy: AgentsPolicy(),
+            clock: ProcessSourceClock(),
+            liveness: NoPIDLiveness())
+        let source = ProcessInUseSource(
+            environment: [:],
+            callerPID: 99,
+            registeredPIDs: { await AgentBarCLIRuntime.registeredPIDs(in: reader, machine: machine) },
+            scan: { _ in [Self.process(20, parent: 1, executable: "codex")] })
+        #expect(await source.unclaimedProcesses() == [.codex: 1])
+        _ = try await writer.register(AgentRegistration(
+            name: "Worker",
+            origin: "Fixture",
+            role: .executor,
+            id: AgentID(rawValue: "worker"),
+            pid: 20))
+        #expect(await source.unclaimedProcesses() == [:])
+
+        try Data(#"{"schemaVersion":2}"#.utf8).write(to: url)
+        #expect(await AgentBarCLIRuntime.registeredPIDs(in: reader, machine: machine).isEmpty)
+        #expect(await source.unclaimedProcesses() == [.codex: 1])
+    }
+
     #if os(Linux)
     @Test
     func `default Linux process source is empty`() async {
@@ -119,4 +158,8 @@ private actor ProcessSourceRegistry {
     func register(_ pid: Int32) {
         self.pids.insert(pid)
     }
+}
+
+private struct ProcessSourceClock: AgentBarClock {
+    func now() -> Date { Date(timeIntervalSince1970: 1_792_842_000) }
 }

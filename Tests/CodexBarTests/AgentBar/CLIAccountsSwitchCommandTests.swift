@@ -10,6 +10,21 @@ import Testing
 @Suite(.serialized, CodexCredentialFixtures())
 @MainActor
 struct CLIAccountsSwitchCommandTests {
+    @Test(arguments: [
+        (AgentBarServiceError.registryBusy, Int32(75), "registry-busy"),
+        (AgentBarServiceError.registryUnavailable, Int32(69), "registry-unavailable"),
+    ])
+    func `registry failures use distinct retryable and unavailable exit codes`(
+        error: AgentBarServiceError, exitCode: Int32, wireCode: String) throws
+    {
+        let output = CodexBarCLI.accountsSwitchError(error, format: .json, pretty: false)
+        let dto = try AgentBarJSON.decoder().decode(ErrorDTO.self, from: Data(output.stdout.utf8))
+        #expect(output.exitCode == exitCode)
+        #expect(output.stderr.isEmpty)
+        #expect(dto.error == wireCode)
+        #expect(dto.detail == error.dto.detail)
+    }
+
     @Test
     func `switch arguments preserve the service request and separate current account`() throws {
         let request = try Self.request([
@@ -248,6 +263,66 @@ struct CLIAccountsSwitchCommandTests {
         #expect(try fixture.container.liveAuthData() == fixture.liveData)
     }
 
+    @Test(arguments: [false, true])
+    func `persisted agents block machine switches until unregister or explicit override`(allowInUse: Bool) async throws
+    {
+        let fixture = try SwitchCommandFixture()
+        defer { fixture.tearDown() }
+        let first = try fixture.runtime()
+        _ = try await first.service.register(RegisterAgentRequest(
+            name: "Worker 2",
+            origin: "Fixture",
+            role: .executor,
+            executor: ModelSlotRequest(model: "fixture-model", provider: .codex),
+            id: "worker-2",
+            current: CurrentAccountRequest(provider: .codex, accountKey: "codex-1")))
+
+        let second = try fixture.runtime()
+        #expect(try await second.registry.agent(#require(AgentID(rawValue: "worker-2"))) != nil)
+        let arguments = ["--agent", "worker-1", "--target", "codex-2", "--scope", "machine", "--apply", "--json"]
+        let refusal = try await CodexBarCLI.accountsSwitchOutput(request: Self.request(arguments), runtime: second)
+        #expect(refusal.exitCode == 75)
+        #expect(try Self.result(refusal).refusal?.code == .liveAccountInUse)
+        #expect(try fixture.container.liveAuthData() == fixture.liveData)
+
+        if !allowInUse {
+            let removed = try await first.service.unregister(UnregisterAgentRequest(agentId: "worker-2"))
+            #expect(removed.registered)
+        }
+        let request = try Self.request(arguments + (allowInUse ? ["--allow-in-use"] : []))
+        let applied = await CodexBarCLI.accountsSwitchOutput(request: request, runtime: second)
+        #expect(applied.exitCode == 0)
+        #expect(try Self.result(applied).applied)
+        #expect(try Self.result(applied).refusal == nil)
+        #expect(try fixture.container.liveAuthData() == fixture.targetData)
+    }
+
+    @Test
+    func `CLI switch uses registered current and persists its implied heartbeat`() async throws {
+        let fixture = try SwitchCommandFixture()
+        defer { fixture.tearDown() }
+        let first = try fixture.runtime()
+        let registered = try await first.service.register(RegisterAgentRequest(
+            name: "Worker",
+            origin: "Fixture",
+            role: .executor,
+            executor: ModelSlotRequest(model: "fixture-model", provider: .codex),
+            id: "worker-1",
+            current: CurrentAccountRequest(provider: .codex, accountKey: "codex-1")))
+        let now = SwitchCommandFixture.now.addingTimeInterval(60)
+        let second = try fixture.runtime(clock: SwitchCommandClock(date: now))
+        let request = try Self.request(["--agent", "worker-1", "--target", "codex-2", "--apply", "--json"])
+        let output = await CodexBarCLI.accountsSwitchOutput(request: request, runtime: second)
+        let result = try Self.result(output)
+        #expect(output.exitCode == 0)
+        #expect(result.applied)
+        #expect(result.from?.rawValue == "codex-1")
+        let updated = try #require(try await first.registry.agent(registered.id))
+        #expect(updated.current?.accountKey?.rawValue == "codex-2")
+        #expect(updated.lastHeartbeat == now)
+        #expect(updated.registeredAt == registered.registeredAt)
+    }
+
     fileprivate static func request(_ arguments: [String]) throws -> AccountsSwitchCommandRequest {
         let invocation = try Program(descriptors: CodexBarCLI.commandDescriptors())
             .resolve(argv: ["accounts", "switch"] + arguments)
@@ -315,7 +390,15 @@ private struct SwitchCommandFixture {
         let request = try CLIAccountsSwitchCommandTests.request([
             "--agent", agent, "--target", target, "--current", current, "--json",
         ] + arguments)
-        let runtime = try AgentBarCLIRuntime.make(
+        let runtime = try self.runtime(usage: usage)
+        return await CodexBarCLI.accountsSwitchOutput(request: request, runtime: runtime)
+    }
+
+    func runtime(
+        usage: (any UsageSource)? = nil,
+        clock: any AgentBarClock = SwitchCommandClock()) throws -> AgentBarCLIRuntime
+    {
+        try AgentBarCLIRuntime.make(
             paths: self.paths,
             homes: AgentBarHomes(baseEnvironment: [
                 "HOME": self.container.rootURL.path,
@@ -326,9 +409,8 @@ private struct SwitchCommandFixture {
             ], userHome: self.container.rootURL),
             configURL: self.configURL,
             usage: usage ?? SwitchCommandUsage(mappings: self.mappings, remaining: self.targetRemaining),
-            clock: SwitchCommandClock(),
+            clock: clock,
             inUse: NoInUseProcesses())
-        return await CodexBarCLI.accountsSwitchOutput(request: request, runtime: runtime)
     }
 
     func leases() async throws -> [Lease] {
@@ -386,7 +468,8 @@ private struct SwitchCommandFixture {
 }
 
 private struct SwitchCommandClock: AgentBarClock {
-    func now() -> Date { Date(timeIntervalSince1970: 1_792_842_000) }
+    var date = Date(timeIntervalSince1970: 1_792_842_000)
+    func now() -> Date { self.date }
 }
 
 private struct SwitchCommandUsage: UsageSource {

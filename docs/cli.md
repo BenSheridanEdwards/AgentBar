@@ -286,7 +286,7 @@ usage JSON includes the visible account label in `account`; serve omits it in re
 agentbar accounts list --cached --json
 agentbar accounts status --role executor --json
 agentbar accounts chain --role executor --json
-agentbar accounts recommend --role executor --agent worker-1 --current codex-1 --json
+agentbar accounts recommend --role executor --agent worker-1 --json
 agentbar accounts map --key claude-2 --account claude-swap:2 --label "Claude 2"
 agentbar accounts map --key claude-2 --account claude-swap:2 --label "Claude 2" --apply
 ```
@@ -311,15 +311,18 @@ is last in the default chain. Exhausted accounts are skipped by automatic recomm
 OpenCode Go handoff remains allowed with `opencodego-exhausted`; credentials still need to be usable.
 
 ```sh
+# Register worker-1 with its current account first (see Agent registry below).
 # Preview under the shipped dryRunByDefault: true policy.
-agentbar accounts switch --agent worker-1 --current codex-1 --target recommended --json
+agentbar accounts switch --agent worker-1 --target recommended --json
 # Apply an explicit per-agent target.
-agentbar accounts switch --agent worker-1 --current codex-1 --target codex-2 --scope agent --apply --json
+agentbar accounts switch --agent worker-1 --target codex-2 --scope agent --apply --json
 # Explicit machine-wide Codex promotion (macOS).
-agentbar accounts switch --agent worker-1 --current codex-1 --target codex-2 --scope machine --apply --json
+agentbar accounts switch --agent worker-1 --target codex-2 --scope machine --apply --json
 ```
 
-`--agent` is required; omitting `--target` means `recommended`. `--role` selects a chain and defaults to executor
+`--agent` is required for `switch`; omitting `--target` means `recommended`. A registered agent supplies its
+current account and role for recommendations and switches. `--current` remains an explicit override, and can
+supply the current account for an unregistered caller. `--role` selects a chain and defaults to executor
 when no role is known. `--provider` requires the target to belong to that provider. Switching is a dry run by
 default; `--apply` executes it. If `accountPolicy.switching.dryRunByDefault` is set to `false`, omitting
 `--apply` also executes the switch. `--override-floor` needs a non-empty `--reason` (up to 200 characters);
@@ -342,7 +345,8 @@ the CLI does not restart the app-server daemon.
 When an agent-scoped Codex/Grok target is the live account, the result keeps `scope: agent` but returns
 `env.unset` for `CODEX_HOME`/`GROK_HOME` and the provider's token override, plus `uses-default-home`.
 The lease uses `scope: machine` so that the live identity has one credential home rather than a refreshable copy.
-After policy and scope checks pass, a target equal to `--current` is a no-op: `applied: false`, without another lease.
+After policy and scope checks pass, a target equal to the resolved current account is a no-op:
+`applied: false`, without another lease.
 
 `--format sh` emits only quoted `export CODEX_HOME=…`, `export GROK_HOME=…` and allowlisted `unset` commands
 for a successful applied result with an environment. Dry runs, no-ops and refusals leave stdout empty;
@@ -357,9 +361,12 @@ fi
 Applied switches take `account-switch.lock`, refresh usage and re-plan inside the lock, check in-use state,
 claim a lease, and audit the result. Lock retries are bounded by `switching.lockTimeoutMilliseconds` (500 ms
 by default). Machine switches refuse a live account used by another agent or an unclaimed provider process
-unless `--allow-in-use` is supplied. Caller ancestry and the app-server daemon are excluded from unclaimed
-process counts. An agent-scoped lease on the target always blocks machine promotion, including with
-`--allow-in-use`. An adapter failure rolls back the lease.
+unless `--allow-in-use` is supplied. The persistent registry contributes each live local agent's `current`
+account and planner/executor slots with an account key; provider-only slots do not block. Stale agents and
+the caller's own registration do not block. Caller ancestry, the app-server daemon and live registered PIDs
+are excluded from unclaimed process counts. An agent-scoped lease on the target always blocks machine
+promotion, including with `--allow-in-use`. An adapter failure rolls back the lease. An unreadable or busy
+registry refuses the switch instead of treating other agents as absent.
 
 Machine switches persist a post-check in `switch-postchecks.json`. After `switching.postCheckSeconds`
 (default 600 seconds), the next service refresh, such as `accounts status`, checks the live identity.
@@ -369,10 +376,94 @@ post-check intervals. Audit is enabled by default, uses opaque account/agent key
 three retained files, and reports `audit-unavailable` if it cannot write. State files live in
 `~/Library/Application Support/Agent Bar/` with private permissions.
 
-Until ws/agents supplies the persistent registry, each CLI invocation uses an in-memory registry. Pass
-`--current` explicitly for recommendations and switches; cross-invocation protection currently relies on the
-file-backed leases and process scan. Peer lease synchronization, handoff-note validation, menu UI and the
-`/api/v1` HTTP handlers belong to separate workstreams.
+The CLI shares a file-backed registry across invocations. `accounts recommend --agent` refreshes a registered
+agent's heartbeat. An applied same-provider switch also updates its registered `current` account; dry runs
+and cross-provider handoffs leave the registration unchanged. A failed implied update reports
+`registry-update-failed` without undoing an applied switch. Peer synchronization, `agents handoff` and
+handoff-note validation, menu UI, HTTP handlers and MCP tools remain separate workstreams.
+
+### Agent registry
+
+Register a local agent once, then send a heartbeat every 120 seconds and unregister when it finishes:
+
+```sh
+agentbar agents register --id worker-1 --name "Codex worker" --origin Codex --role executor \
+  --avatar "🤖" --executor-provider codex --executor-model gpt-5 \
+  --executor-account codex-1 --current codex-1 --json
+agentbar agents heartbeat --agent worker-1 --task "Review changes" --json
+agentbar agents list --json
+agentbar agents list --include-stale --json
+agentbar agents heartbeat --agent worker-1 --clear-task --json
+agentbar agents unregister --agent worker-1 --json
+```
+
+`register` requires `--name`, `--origin` and `--role planner|reviewer|executor|subagent`. Origin is a display
+label, such as GrokBot, Claude Code, Codex, Hermes or T3 Code. The machine comes from Agent Bar configuration.
+Omit `--id` to generate an `agt-…` ID, or supply an ID matching `^[a-z0-9][a-z0-9._-]{0,47}$`.
+Re-registering an existing local ID replaces its fields while preserving `registeredAt` until it is pruned.
+
+Both model slots are optional. Each supplied slot needs `--planner-provider` with `--planner-model`, or
+`--executor-provider` with `--executor-model`. Providers are `codex`, `claude`, `grok` and `opencodego`;
+`--planner-account` and `--executor-account` optionally identify the slot's account key. `--current` requires
+a mapped account key and takes its provider and account ID from configuration. A mapped slot key must agree
+with the supplied provider. `--pid` records a local PID from 2 through 2147483647; it is not exposed in output.
+`--handoff-from` records the previous agent ID, optionally prefixed with `machine/`; it does not launch an agent
+or validate a handoff note.
+
+`heartbeat` requires `--agent` and accepts `--task`, `--current` and the same slot flags. Omitted fields stay
+unchanged. Use `--clear-task`, `--clear-current`, `--clear-planner` or `--clear-executor` to clear a field;
+setting and clearing the same field in one request is an error. To change name, origin, avatar, role or PID,
+re-register the same ID.
+
+`register --stdin` and `heartbeat --stdin` accept a JSON request up to 96 KiB instead of field flags, including
+`--agent`. They can be combined with output flags and `--live`. Registration JSON requires `name`, `origin`,
+`role` and `executor` (which may be `null`). Heartbeat JSON requires `agentId`; an omitted update field keeps
+its value, while explicit `null` clears it:
+
+```sh
+printf '%s\n' '{"name":"Review worker","origin":"GrokBot","role":"reviewer","avatar":"🤖","executor":{"model":"grok-code","provider":"grok","accountKey":"grok-1"}}' \
+  | agentbar agents register --stdin --json
+printf '%s\n' '{"agentId":"worker-1","currentTask":null}' | agentbar agents heartbeat --stdin --json
+```
+
+`--avatar` accepts one emoji grapheme (up to 16 Unicode scalars), an HTTPS URL without user credentials
+(up to 2048 scalars), or a canonical base64 PNG/JPEG/WebP data URI (up to 32 KiB decoded bytes). The raw avatar
+cap is 43,800 UTF-8 bytes. File paths, `file:` URLs and `@file` expansion are not supported. The registry never
+fetches URLs, opens avatar files or decodes/re-encodes images; rendering and PNG re-encoding are deferred to
+the menu UI. Name and model limits are 64 scalars; origin is 32. Short text inputs are bounded to 1024 raw
+UTF-8 bytes before sanitizing. Tasks accept at most 4096 raw bytes and truncate to 140 scalars with `…`.
+
+These commands read **saved usage by default**; `register`, `heartbeat` and `list` accept `--live` to fetch
+usage. Registration, heartbeat and listing still work when usage is unavailable, deriving tiers and preference ranks
+from configured account mappings. Heartbeats report `usage-unavailable` or `usage-unknown` as appropriate.
+Unknown or stale usage alone does not set `shouldSwitch`; a lease conflict still can. Use
+`accounts recommend --agent <id>` (live by default) for a current switching decision.
+
+The default TTL is 600 seconds, configured by `accountPolicy.agents.ttlSeconds` within 30–86,400 seconds.
+At expiry an agent is stale, hidden from `list` unless `--include-stale` is supplied, and excluded from in-use
+checks. A known-exited PID also makes it stale without moving its expiry. A heartbeat can revive a record
+before its prune deadline at twice its stored TTL after the last heartbeat. Writes prune records at that
+deadline; a later heartbeat returns `unknown-agent` and requires registration again.
+
+`agents heartbeat` renews the agent's live local leases. `unregister` removes its registration and releases
+its local leases under the switch lock, returning `registered` and the released lease IDs. It succeeds with
+`registered: false` if only stray leases remained; no registration and no leases gives `unknown-agent`.
+Pruning also attempts local lease cleanup. If cleanup cannot acquire its locks, it reports
+`lease-release-deferred` and the unrenewed leases expire by their own TTL.
+
+The registry is stored at `<state dir>/agents/registry.json`, beside the state root's `leases.json`, using
+0600 files in a 0700 `agents` directory. Reads and atomic writes use `registry.json.lock` with a bounded
+500 ms wait. Unsafe paths, including symlinks, are refused. `accountPolicy.agents.maxAgents` defaults to 64
+and is bounded to 1–64 local agents; each encoded record is limited to 64 KiB and the file to 5 MiB.
+Corruption preserves the original bytes in `registry.json.corrupt-*`, salvages valid entries where possible,
+and emits `Agent Bar warning: registry-recovered` on stderr. Affected agents must re-register. Unknown
+schema versions are refused without overwriting the file. Quarantine files are retained for inspection.
+
+Text output lists agents sorted by ID as `id role tier rank current name (origin) [stale]`; avatars are omitted.
+All four commands accept `--format text|json`, `--json`, `--json-only` and `--pretty`. JSON returns `Agent` for
+register, `HeartbeatResult` for heartbeat, `AgentsDocument` for list and `UnregisterAgentResult` for unregister,
+using the [v1 schemas](openapi/agentbar-v1.yaml). JSON errors are `ErrorDTO` objects on stdout; warnings go to
+stderr. See [exit codes](#exit-codes) for unknown agents, validation failures and registry errors.
 
 ### Account leases
 
@@ -388,7 +479,8 @@ machine's claims, and apply immediately; `--account` narrows the operation. `ren
 fails if no matching live lease exists. `list` and `release` return `LeasesDocument`; release also reports
 removed lease IDs. Renewing extends expiry by `accountPolicy.leases.ttlSeconds` (600 seconds by default).
 A new account claim replaces that agent's prior claim on this Mac. Floored accounts allow two claims by
-default; OpenCode Go has no cap. Expired claims no longer count. The CLI does not renew leases automatically.
+default; OpenCode Go has no cap. Expired claims no longer count. There is no background renewal;
+`agents heartbeat` renews the registered agent's live local claims.
 
 ### Config secret migration (H5)
 
@@ -616,8 +708,18 @@ Account switching uses these exit codes:
 | 0 | Planned, applied or already current; inspect `applied` and `handoffRequired`. |
 | 1 | Policy refusal: `at-floor`, `usage-unknown`, `credential`, `scope-unsupported`, `override-reason-required`, `approval-required`, `no-recommendation`, or `gui-session-required`. |
 | 64 | Invalid arguments or `unknown-target`. |
-| 69 | Usage/state unavailable, `switcher-unavailable`, or `adapter-failed`. |
-| 75 | Retryable `lock-busy`, `live-account-in-use`, `handoff-target-not-live`, `lease-cap`, or `lease-conflict`. |
+| 69 | Usage/state unavailable, `registry-unavailable`, `switcher-unavailable`, or `adapter-failed`. |
+| 75 | Retryable `registry-busy`, `lock-busy`, `live-account-in-use`, `handoff-target-not-live`, `lease-cap`, or `lease-conflict`. |
+
+Agent registry commands use these exit codes:
+
+| Code | Meaning |
+| --- | --- |
+| 0 | Registered, heartbeated, listed or unregistered successfully. |
+| 1 | `unknown-agent`: heartbeat or unregister found no registration (and unregister released no leases). |
+| 64 | Bad arguments or `invalid-request`, including size limits, incomplete slots and provider mismatches. |
+| 69 | `registry-unavailable` or other unavailable state; unsafe paths and unsupported schema versions are refused. |
+| 75 | Retryable `registry-busy` or `registry-full`; retry after contention or after capacity is freed. |
 
 For `codexbar dashboard`, `0` includes a valid partial snapshot whose provider rows contain errors. The command exits
 non-zero only when it cannot produce a valid snapshot document.

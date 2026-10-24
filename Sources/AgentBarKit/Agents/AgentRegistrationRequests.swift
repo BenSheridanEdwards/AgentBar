@@ -13,6 +13,19 @@ public struct CurrentAccountRequest: Codable, Hashable, Sendable {
     }
 }
 
+/// Raw slot keys retain field-specific validation errors instead of failing Codable decoding.
+public struct ModelSlotRequest: Codable, Hashable, Sendable {
+    public var model: String
+    public var provider: AccountProvider
+    public var accountKey: String?
+
+    public init(model: String, provider: AccountProvider, accountKey: String? = nil) {
+        self.model = model
+        self.provider = provider
+        self.accountKey = accountKey
+    }
+}
+
 /// Request inputs live with validation so the registry does not depend on the service or response DTOs.
 public struct RegisterAgentRequest: Codable, Hashable, Sendable {
     public var id: String?
@@ -21,8 +34,8 @@ public struct RegisterAgentRequest: Codable, Hashable, Sendable {
     public var origin: String
     public var role: AgentRole
     public var currentTask: String?
-    public var planner: ModelSlot?
-    public var executor: ModelSlot?
+    public var planner: ModelSlotRequest?
+    public var executor: ModelSlotRequest?
     public var current: CurrentAccountRequest?
     public var pid: Int32?
     public var handoffFrom: String?
@@ -31,11 +44,11 @@ public struct RegisterAgentRequest: Codable, Hashable, Sendable {
         name: String,
         origin: String,
         role: AgentRole,
-        executor: ModelSlot?,
+        executor: ModelSlotRequest?,
         id: String? = nil,
         avatar: String? = nil,
         currentTask: String? = nil,
-        planner: ModelSlot? = nil,
+        planner: ModelSlotRequest? = nil,
         current: CurrentAccountRequest? = nil,
         pid: Int32? = nil,
         handoffFrom: String? = nil)
@@ -65,9 +78,9 @@ public struct RegisterAgentRequest: Codable, Hashable, Sendable {
         self.origin = try container.decode(String.self, forKey: .origin)
         self.role = try container.decode(AgentRole.self, forKey: .role)
         self.currentTask = try container.decodeIfPresent(String.self, forKey: .currentTask)
-        self.planner = try container.decodeIfPresent(ModelSlot.self, forKey: .planner)
+        self.planner = try container.decodeIfPresent(ModelSlotRequest.self, forKey: .planner)
         // Executor is required by the schema, but its value may explicitly be null.
-        self.executor = try container.decode(ModelSlot?.self, forKey: .executor)
+        self.executor = try container.decode(ModelSlotRequest?.self, forKey: .executor)
         self.current = try container.decodeIfPresent(CurrentAccountRequest.self, forKey: .current)
         self.pid = try container.decodeIfPresent(Int32.self, forKey: .pid)
         self.handoffFrom = try container.decodeIfPresent(String.self, forKey: .handoffFrom)
@@ -93,15 +106,15 @@ public struct HeartbeatRequest: Codable, Hashable, Sendable {
     public var agentId: String
     public var currentTask: String??
     public var current: CurrentAccountRequest??
-    public var planner: ModelSlot??
-    public var executor: ModelSlot??
+    public var planner: ModelSlotRequest??
+    public var executor: ModelSlotRequest??
 
     public init(
         agentId: String,
         currentTask: String?? = nil,
         current: CurrentAccountRequest?? = nil,
-        planner: ModelSlot?? = nil,
-        executor: ModelSlot?? = nil)
+        planner: ModelSlotRequest?? = nil,
+        executor: ModelSlotRequest?? = nil)
     {
         self.agentId = agentId
         self.currentTask = currentTask
@@ -119,8 +132,8 @@ public struct HeartbeatRequest: Codable, Hashable, Sendable {
         self.agentId = try container.decode(String.self, forKey: .agentId)
         self.currentTask = try Self.decodeUpdate(String.self, forKey: .currentTask, in: container)
         self.current = try Self.decodeUpdate(CurrentAccountRequest.self, forKey: .current, in: container)
-        self.planner = try Self.decodeUpdate(ModelSlot.self, forKey: .planner, in: container)
-        self.executor = try Self.decodeUpdate(ModelSlot.self, forKey: .executor, in: container)
+        self.planner = try Self.decodeUpdate(ModelSlotRequest.self, forKey: .planner, in: container)
+        self.executor = try Self.decodeUpdate(ModelSlotRequest.self, forKey: .executor, in: container)
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -139,5 +152,13 @@ public struct HeartbeatRequest: Codable, Hashable, Sendable {
     {
         guard container.contains(key) else { return nil }
         return try .some(container.decodeIfPresent(type, forKey: key))
+    }
+}
+
+public struct UnregisterAgentRequest: Codable, Hashable, Sendable {
+    public var agentId: String
+
+    public init(agentId: String) {
+        self.agentId = agentId
     }
 }

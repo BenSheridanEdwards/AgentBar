@@ -19,13 +19,14 @@ struct AvatarValidatorTests {
     }
 
     @Test(arguments: [
-        "", "http://example.invalid/avatar.png", "ftp://example.invalid/avatar.png", "//example.invalid/avatar.png",
+        "http://example.invalid/avatar.png", "ftp://example.invalid/avatar.png", "//example.invalid/avatar.png",
         "HTTPS://example.invalid/avatar.png", "https://", "https:///avatar.png", "https://?avatar.png",
         "https://user:pw@host/x", "https://user@host/x", "https://@host/x", "https://:pw@host/x",
         "https://a b", "https://example.invalid/a b", "https://example.invalid/\nimage",
         "https://example.invalid/\timage",
         "https://example.invalid/\u{0000}image", "https://example.invalid/\u{00A0}image", "https://a%20b/image",
         "https://example.invalid\\avatar.png", "https://example.invalid/%", "https://example.invalid/%0G",
+        "/Users/x/a.png", "~/a.png", "./a.png", "file:///etc/passwd", "http://x", "https://u@h/", "ab", "#",
     ])
     func `malformed or unsafe HTTPS syntax is rejected`(_ value: String) {
         #expect(throws: RegistrationIssue.invalid(field: "avatar", code: "avatar-url")) {
@@ -37,10 +38,30 @@ struct AvatarValidatorTests {
         "https://" + String(repeating: "a", count: 2049),
         "https://example.invalid/" + String(repeating: "a", count: 2025),
         String(repeating: "a", count: 43801),
+        String(repeating: "é", count: 21900) + "a",
         "data:image/png;base64," + String(repeating: "A", count: 43780),
     ])
     func `avatar representation lengths are bounded`(_ value: String) {
         #expect(throws: RegistrationIssue.invalid(field: "avatar", code: "avatar-too-long")) {
+            try AvatarValidator.validate(value)
+        }
+    }
+
+    @Test(arguments: [
+        "🤖", "👩‍💻", "🇬🇧", "👍🏽", "❤️",
+        "\u{1F3F4}\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}",
+    ])
+    func `one emoji grapheme is accepted`(_ value: String) throws {
+        #expect(try AvatarValidator.validate(value) == .emoji)
+    }
+
+    @Test(arguments: [
+        "", "🤖🤖", "❤", "é", "🤖\u{0301}",
+        "🤖" + String(repeating: "\u{FE0F}", count: 16),
+        String(repeating: "é", count: 21900),
+    ])
+    func `emoji avatars require one bounded emoji grapheme with presentation`(_ value: String) {
+        #expect(throws: RegistrationIssue.invalid(field: "avatar", code: "avatar-emoji")) {
             try AvatarValidator.validate(value)
         }
     }

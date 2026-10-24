@@ -16,7 +16,7 @@ read_when:
 | Product | **Agent Bar**: private, proprietary macOS menu bar app, CLI (`agentbar`), MCP server (`agentbar`), and HTTP API (Agent Bar API, `/api/v1`) |
 | Repository | [BenSheridanEdwards/AgentBar](https://github.com/BenSheridanEdwards/AgentBar) (private). Derived from upstream [steipete/CodexBar](https://github.com/steipete/CodexBar); see [Licensing](#licensing). |
 | API spec | [docs/openapi/agentbar-v1.yaml](openapi/agentbar-v1.yaml) (OpenAPI 3.1). The spec and this document must agree; if they differ, fix both in the same PR. |
-| Date | 2026-10-24 (ws/switching implementation status) |
+| Date | 2026-10-24 (ws/agents implementation status) |
 | Supersedes | Draft 1 of this file (the CodexBar-MultiAccount ADR). Builds on upstream [claude-multi-account-and-status-items.md](claude-multi-account-and-status-items.md) and the managed Codex accounts in [codex.md](codex.md) / [cli.md](cli.md#managed-codex-accounts-macos). |
 | Inputs | Ben's requirements (2026-10-23); Security's static review of upstream v0.80.0 (`~/vet/codexbar/summary.md`); the read-only inventory of the Mac mini and Mac Studio; upstream closed-unmerged PRs [#3742](https://github.com/steipete/CodexBar/pull/3742) and [#4738](https://github.com/steipete/CodexBar/pull/4738) (Grok managed accounts) |
 
@@ -26,8 +26,9 @@ the deep rename follow-up; see [Identity](#identity-and-side-by-side-install).
 
 Implementation status: [Security hardening](#security-hardening) records the hardening commits and opt-in H5
 config migration. [Local switching](#wsswitching-switches-locks-audit-leases-local) is implemented through the CLI
-and bridge, including leases and persisted post-checks. The persistent agent registry, menu/MCP integration,
-`/api/v1` handlers, token-management commands, peer sync and rollout remain their respective workstreams' target design.
+and bridge, including leases and persisted post-checks. [Agent registration](#wsagents-registry) now uses a
+persistent file registry through the CLI and service. Menu/MCP integration, policy guard CLI, `/api/v1` handlers,
+token-management commands, peer sync and rollout remain their respective workstreams' target design.
 
 ## Table of contents
 
@@ -444,7 +445,8 @@ Sources/AgentBarKit/
   Accounts/AccountInventoryBuilder.swift, AccountRef.swift, AccountUsageView.swift
   Policy/AccountPolicyEngine.swift, FloorLatch.swift, FloorLatchStoring.swift
   Config/AccountPolicy.swift, AccountPolicy+Decoding.swift, PolicyValidation.swift
-  Agents/AgentRegistryStore.swift, AgentTierResolver.swift
+  Agents/AgentRegistryStore.swift, AgentRegistryLedger.swift, AgentRegistryLimits.swift, PIDLiveness.swift,
+         AgentTierResolver.swift
   Switching/AccountSwitcher.swift, SwitchLocking.swift, SwitchAuditRecord.swift, AccountInUseDetector.swift,
             PostCheckStoring.swift
   Leases/Lease.swift, LeaseLedger.swift, LeaseStoring.swift
@@ -452,11 +454,11 @@ Sources/AgentBarKit/
 ```
 
 The switch implementations live in `Sources/AgentBarBridge/Providers/{Codex,Claude,Grok,OpenCodeGo}/`.
-`Sources/AgentBarBridge/State/` supplies `FileSwitchLock`, `FileLeaseStore`, `JSONLSwitchAuditLog`,
-`FileFloorLatchStore` and `FilePostCheckStore`. `SwitchEvent`, `switchEvents()` and the pure `AccountSwitchState`
-reducer are available for ws/menubar; no app UI is wired by ws/switching. The surface table below describes the
-full target interface: accounts and leases CLI commands ship now; agents, guard, MCP and `/api/v1` adapters remain
-their respective workstreams.
+`Sources/AgentBarBridge/State/` supplies `FileSwitchLock`, `FileLeaseStore`, `FileAgentRegistryStore`,
+`ProcessPIDLiveness`, `JSONLSwitchAuditLog`, `FileFloorLatchStore` and `FilePostCheckStore`.
+`SwitchEvent`, `switchEvents()` and the pure `AccountSwitchState` reducer are available for ws/menubar; no app UI
+is wired by ws/switching. The surface table below describes the full target interface: accounts, leases and agents
+CLI commands ship now; policy guard, MCP and `/api/v1` adapters remain their respective workstreams.
 
 Adapters (thin, no policy logic):
 
@@ -477,7 +479,8 @@ Service methods (each returns a DTO; the same DTO is the CLI JSON, the MCP tool 
 | `recommend(role:agent:current:)` | `RecommendationDocument` | `agentbar accounts recommend --json` | `recommend_account` | `GET /api/v1/recommend?role=` |
 | `guardCheck(agent:role:provider:)` | `GuardResult` | `agentbar guard --json` | `guard` | (via `recommend`) |
 | `switchAccount(_:)` | `SwitchResult` | `agentbar accounts switch --json` | `switch_account` | `POST /api/v1/accounts/switch` |
-| `register(_:)` / `heartbeat(_:)` | `AgentDTO` | `agentbar agents register\|heartbeat --json` | `register_agent` / `heartbeat` | `POST /api/v1/agents/register\|heartbeat` |
+| `register(_:)` / `heartbeat(_:)` | `AgentDTO` / `HeartbeatResult` | `agentbar agents register\|heartbeat --json` | `register_agent` / `heartbeat` | `POST /api/v1/agents/register\|heartbeat` |
+| `unregister(_:)` | `UnregisterAgentResult` | `agentbar agents unregister --json` | `unregister_agent` | `POST /api/v1/agents/unregister` |
 | `agents(includeStale:)` | `AgentsDocument` | `agentbar agents list --json` | (in `get_usage`) | `GET /api/v1/agents` |
 | `claimLease(_:)` / `leases()` | `LeaseDTO` / `LeasesDocument` | `agentbar leases claim\|list --json` | (implied by `switch_account`) | `POST /api/v1/leases`, `GET /api/v1/leases` |
 | `peers()` | `PeersDocument` | `agentbar peers list --json` | none | `GET /api/v1/peers` |
@@ -726,14 +729,16 @@ it.
   "required": ["id", "name", "origin", "machine", "role", "executor", "lastHeartbeat", "expiresAt"],
   "properties": {
     "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,47}$",
-            "description": "Client-chosen stable id, or server-issued agt_<12 base32>. Unique per machine; globally machine/id." },
+            "description": "Client-chosen stable id, or server-issued agt-<12 base32>. Unique per machine; globally machine/id." },
     "avatar": {
       "type": ["string", "null"],
       "maxLength": 43800,
-      "description": "https URL (≤2048 chars, no userinfo) or data:image/(png|jpeg|webp);base64 URI, ≤32 KiB decoded. SVG rejected.",
+      "description": "One emoji grapheme (≤16 scalars), https URL (≤2048 chars, no userinfo), or data:image/(png|jpeg|webp);base64 URI (≤32 KiB decoded). Raw input ≤43800 UTF-8 bytes.",
       "anyOf": [
+        { "type": "null" },
         { "pattern": "^https://[^\\s@/]+(/[^\\s]*)?$", "maxLength": 2048 },
-        { "pattern": "^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$" }
+        { "pattern": "^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$" },
+        { "type": "string", "minLength": 1, "maxLength": 16, "description": "One emoji grapheme" }
       ]
     },
     "name": { "type": "string", "minLength": 1, "maxLength": 64 },
@@ -752,8 +757,9 @@ it.
       "required": ["provider"],
       "properties": {
         "provider": { "enum": ["claude", "codex", "grok", "opencodego"] },
-        "accountKey": { "type": ["string", "null"] },
-        "accountId": { "type": ["string", "null"], "description": "Machine-local; omitted in peer replicas" }
+        "accountKey": { "type": ["string", "null"], "pattern": "^[a-z0-9][a-z0-9-]{0,31}$" },
+        "accountId": { "type": ["string", "null"], "minLength": 1, "maxLength": 128, "pattern": "^[!-~]+$",
+                       "description": "Printable ASCII without whitespace; machine-local and omitted in peer replicas" }
       }
     },
     "tier": { "enum": ["codex", "grok", "opencodego", "claude", "off-chain"], "readOnly": true,
@@ -773,7 +779,8 @@ it.
       "required": ["model", "provider"],
       "properties": {
         "model": { "type": "string", "minLength": 1, "maxLength": 64 },
-        "provider": { "enum": ["claude", "codex", "grok", "opencodego"] }
+        "provider": { "enum": ["claude", "codex", "grok", "opencodego"] },
+        "accountKey": { "type": ["string", "null"], "pattern": "^[a-z0-9][a-z0-9-]{0,31}$" }
       }
     }
   }
@@ -809,40 +816,107 @@ A Grok bot registers with `"origin": "GrokBot"` and `"executor": {"model": "grok
 
 ### Validation and sanitising
 
-- All strings: Unicode NFC, control and bidi-override characters stripped, trimmed, then length-checked. Over-long
-  values are rejected (400), not truncated, except `currentTask`, which is truncated to 140 with `…`.
+- Raw UTF-8 byte caps are checked before sanitising: 1024 bytes for short text (`id`, `name`, `origin`, slot `model`
+  and `accountKey`, current `accountKey` and `accountId`, and `handoffFrom`); 4096 bytes for `currentTask`; 43,800 bytes
+  for `avatar`. Over-cap input is rejected (400), before Unicode normalisation or scanning for control characters.
+- Display strings use Unicode NFC, strip control and bidi-override characters, trim, then enforce scalar limits:
+  `name` and slot `model` ≤ 64, `origin` ≤ 32. Within its raw cap, `currentTask` is truncated to 140 scalars with `…`.
+  Registration and heartbeat request schemas permit up to 4096 characters, with the stricter UTF-8 byte cap enforced
+  by validation; the response schema stays at 140. Other over-long values are rejected, not truncated.
+- Slot `accountKey` is optional and uses the same account-key pattern as `current.accountKey`; nil is omitted when
+  encoded. `current.accountId`, when present, must contain 1…128 printable ASCII scalars (`0x21…0x7E`), with no
+  whitespace or control characters. A local registration `pid` must be in `2…2147483647` and is never replicated.
 - `avatar`:
-  - `https` only, no userinfo, ≤ 2048 chars. The app fetches it with an ephemeral `URLSession` (no cookies, no
-    credentials), 5 s timeout, 256 KiB cap.
-  - `data:` URIs must be `image/png`, `image/jpeg`, or `image/webp`, base64, ≤ 32 KiB decoded.
-  - Both kinds are checked by magic bytes (the declared type must match), decoded with ImageIO, and re-encoded to a
-    64×64 PNG. Re-encoding strips metadata. SVG, GIF, HEIC, and anything else are rejected.
-  - A failure shows a monogram, never an error. Setting "Load remote avatars" can turn URL fetching off.
+  - One emoji grapheme, at most 16 scalars. The first scalar must have emoji presentation, be an emoji followed by
+    VS16, or form a regional-indicator pair. All scalars must be emoji, ZWJ, VS16, or emoji tag characters.
+  - `https` only, no userinfo, ≤ 2048 chars. File paths, `file:` URLs, relative paths, and `~` expansion are rejected.
+  - `data:` URIs must be `image/png`, `image/jpeg`, or `image/webp`, canonical base64, ≤ 32 KiB decoded; magic bytes
+    must match the declared type. SVG, GIF, HEIC, and anything else are rejected.
+  - The registry validates references and bounded inline bytes only; it never fetches, decodes, re-encodes, or reads
+    avatar files. ImageIO decoding and metadata-stripping re-encoding to 64×64 PNG belong to the future menu-bar
+    render path. That path must fetch with an ephemeral `URLSession` (no cookies or credentials), a 5 s timeout and
+    a 256 KiB cap, allow remote loading to be disabled, and show a monogram on rendering failure.
 - `origin` is free text but is shown as a label, never interpreted. `machine` is never client-supplied.
 - Tier is derived, not stored: `AgentTierResolver(role, executor.provider, current, chain)`. The planner slot gets its
   own `plannerTier` from `planner.provider`.
 
 ### Storage, TTL, heartbeats
 
-```
-~/Library/Application Support/Agent Bar/agents/   0700
-    registry.json                                 0600, CredentialFileWriter.writePrivate, flock'd writers
-    registry.json.lock
-    peers/<machine>.json                          0600, read-only replica of each peer's agents (written by sync)
+The CLI uses `FileAgentRegistryStore` in `AgentBarBridge`, with pure validation and ledger rules in `AgentBarKit`.
+The root is injected through `AgentBarStatePaths`; its production default is
+`~/Library/Application Support/Agent Bar/`. The registry lives in state, beside the lease store, rather than in
+the config directory. The app will use the same store and root in ws/menubar; it is not wired to the registry yet.
+
+```text
+<state dir>/
+    leases.json                                  0600
+    agents/                                      0700
+        registry.json                            0600
+        registry.json.lock                       0600, never unlinked
+        peers/<machine>.json                     reserved for ws/sync; not read or written yet
 ```
 
-- Each Mac is authoritative for its **own** agents only. Peer replicas are caches, never edited locally.
-- Bounds: 64 local agents, 64 KiB per document (avatars as data URIs count; the replica stores only the re-encoded
-  hash and fetches the image through the peer API).
-- Corrupt documents are renamed to `registry.json.corrupt-<ts>`; agents re-register on their next heartbeat
-  (`unknown-agent` → re-register).
-- `ttlSeconds: 600`; heartbeat every 120 s. `expiresAt = lastHeartbeat + ttl`. Stale agents are hidden from lists
-  (unless `includeStale`), excluded from in-use checks, and pruned after `2 × ttl`. A local `pid` that no longer
-  exists (`kill(pid, 0)` → `ESRCH`) makes the entry stale immediately; nothing is ever signalled.
-- **Implied heartbeats:** `guard`, `recommend_account`, and `switch_account` calls with an agent id refresh
-  `lastHeartbeat` and update `current`, but **only when the caller also holds `agents:write`** (the default for
-  `agentbar mcp` and the CLI). A `read`-only caller such as FLEET gets the same answer with no side effects: it never
-  keeps an agent alive, changes `current`, or touches a lease.
+The file envelope has `schemaVersion: 1`, `kind: "agentbar.agent-registry"`, a monotonically increasing `revision`
+below `Int.max`, and an `agents` array. Records contain registration fields and timestamps plus local-only `pid`;
+nil fields are omitted and dates use ISO 8601. Derived `tier`, `plannerTier`, `preferenceRank`, `stale` and transient
+`processExited` are not stored. For example:
+
+```json
+{
+  "schemaVersion": 1,
+  "kind": "agentbar.agent-registry",
+  "revision": 1,
+  "agents": [
+    {
+      "id": "grok-reviewer-1", "avatar": "🤖", "name": "Grok reviewer", "origin": "GrokBot",
+      "machine": "mini", "role": "executor", "currentTask": "Review PR 12",
+      "executor": { "model": "grok-code", "provider": "grok", "accountKey": "grok-1" },
+      "current": { "provider": "grok", "accountKey": "grok-1", "accountId": "grok-system:live" },
+      "pid": 41237,
+      "registeredAt": "2026-10-24T09:00:00Z", "lastHeartbeat": "2026-10-24T09:02:00Z",
+      "expiresAt": "2026-10-24T09:12:00Z"
+    }
+  ]
+}
+```
+
+- Every read and write holds `registry.json.lock` with a bounded non-blocking `flock` retry (500 ms by default,
+  injectable). Writes prune first, validate the result, then use `CredentialFileWriter.writePrivate` through
+  `PrivateFile` for a private temporary file, fsync and atomic rename. Path components are opened without following
+  symlinks; unsafe ownership, hardlinked files and non-regular files are refused, and private modes are enforced.
+  Missing registry data reads as empty; a no-op prune does not create `registry.json` or consume a revision.
+- Bounds: `accountPolicy.agents.maxAgents` supports 1…64 local agents; out-of-range values produce a policy issue
+  and use the default of 64. Each encoded record is at most 64 KiB (65,536 bytes, including its avatar);
+  the entire file is capped at 5 MiB (5,242,880 bytes).
+  Bounded reads inspect the file size and read at most the cap plus one byte. Foreign-machine records left after
+  a `machine.id` change remain hidden and do not count toward local capacity; they are pruned by time.
+- Invalid JSON, invalid envelope metadata or an oversized file is moved byte-for-byte to
+  `registry.json.corrupt-<milliseconds>-<uuid>` and recovery starts empty. In a valid document, invalid entries
+  are dropped individually and the first valid entry for each machine/id wins. Before writing the salvaged
+  document, the original bytes are copied to quarantine. Unknown schema versions are refused as
+  `registry-unavailable` without quarantine or overwrite. Quarantine files are retained and can accumulate.
+- Recovery is reported after releasing the lock. The CLI emits a loud `Agent Bar warning: registry-recovered`
+  on stderr and logs the recovery, without paths or registration contents. Valid salvaged agents survive;
+  affected agents receive `unknown-agent` on heartbeat and must re-register.
+- `accountPolicy.agents.ttlSeconds` defaults to 600; supported values are 30…86,400. Invalid values produce a
+  policy issue and use the default. Heartbeat every 120 s is recommended, not a separate config key.
+  `expiresAt = lastHeartbeat + ttl`; staleness starts at `now >= expiresAt`, hiding the agent unless
+  `includeStale` and excluding it from in-use checks. A heartbeat before the prune boundary can revive it.
+  Writes prune at `now >= lastHeartbeat + 2 × (expiresAt - lastHeartbeat)`, using each record's stored TTL.
+- A local `pid` that no longer exists (`kill(pid, 0)` → `ESRCH`) makes the entry stale immediately. `EPERM` means
+  running; unknown liveness leaves TTL behavior unchanged. This check sends no signal and does not rewrite
+  `expiresAt` or move the prune deadline. PID reuse can keep a record live until its TTL expires.
+- Registration, heartbeat and listing still work when usage is unavailable: mappings supply the policy tier and
+  rank. Heartbeats report `usage-unavailable` / `usage-unknown` warnings and suppress usage-based `shouldSwitch`
+  when the current account's usage is unknown; a lease conflict still sets it. Use `accounts recommend`
+  (live by default; omit `--cached`) for a fresh policy decision. `agents` commands read saved usage by default;
+  `--live` opts into fetching.
+- **Implied heartbeats:** service recommend, guard and switch methods default `impliedHeartbeat` to false.
+  The CLI opts in for `accounts recommend --agent` and `accounts switch`. Recommend/guard refresh timestamps
+  only; an applied same-provider switch also updates `current` under the switch lock. Dry runs and provider
+  handoffs leave the registry unchanged. A failed implied write adds `registry-update-failed` without undoing
+  an applied switch. Future MCP/HTTP adapters may opt in only with `agents:write`; a `read`-only caller cannot
+  keep an agent alive or change its registration through these calls.
 
 ---
 
@@ -896,8 +970,16 @@ One lease type covers both needs (single-writer homes on one Mac, and capacity c
 ```
 
 - An applied switch claims a lease on the target `accountKey`; claiming another target releases the
-  caller's previous local claim. `agentbar leases list|renew|release` manages local leases. Service heartbeats also
-  renew them; the heartbeat CLI arrives with ws/agents. A claim expires at `expiresAt` if not renewed.
+  caller's previous local claim. `agentbar leases list|renew|release` manages local leases. A successful explicit
+  `agents heartbeat` renews the agent's live local leases after the registry write succeeds. A claim expires at
+  `expiresAt` if not renewed; there is no background renewal.
+- `agents unregister` removes the registration and releases that agent's local leases under the switch lock.
+  It returns `registered` and `releasedLeases`; an absent record with remaining local leases still succeeds with
+  `registered: false`. If neither exists, it returns `unknown-agent` (exit 1). Other agents' and peer-machine
+  leases remain untouched. Each released mapped lease is audited as `leaseRelease` when auditing is enabled.
+- Pruning at `2 × ttl`, rather than initial staleness, triggers local lease cleanup. The registry lock is released
+  before acquiring the switch lock for cleanup. If cleanup cannot acquire its locks, pruning stays committed,
+  `lease-release-deferred` is reported, and unrenewed leases expire by their own TTL.
 - **Cap:** at most `maxClaimsPerAccount` (2) live claims per floored account across both Macs. OpenCode Go has no
   cap. At the cap, the account is `allowedNow: false` for new claimants, with `reason: "claimed"`.
 - **Races:** both Macs may grant a claim before they see each other's. On the next sync, if the cap is exceeded, the
@@ -917,14 +999,21 @@ but peer replication and enforcement across both Macs require ws/sync.
 
 `AccountInUseDetector` (pure over inputs) combines live local registry agents and leases with
 `LocalAgentSessionScanner` processes (an unclaimed provider process is assumed to use the live home). The scanner
-excludes the caller's ancestors, registered PIDs and the Codex app-server daemon. The CLI currently has an
-in-memory registry; until ws/agents supplies its file store, pass `--current <accountKey>` and rely on leases plus
-the process scan for in-use protection. The process scan is macOS-only.
+excludes the caller's ancestors, live locally registered PIDs and the Codex app-server daemon. The CLI reads the
+persistent file registry on every invocation. An agent's `current` and both slots with an explicit `accountKey`
+count as account uses; provider-only slots do not block. The caller's own registration, stale agents and agents
+whose process exited do not block. The process scan is macOS-only.
+
+For a registered `--agent`, recommend and switch infer the current account from its saved `current.accountKey`;
+`--current <accountKey>` remains an optional override. A registry read failure fails closed: busy maps to
+`lock-busy` (75) during apply, unavailable to `adapter-failed` (69). A failed PID lookup yields no exclusions from
+the process scan. Read-only usage can omit `agents` with `registry-unavailable` rather than failing
+the entire usage response.
 
 | Situation | `scope: machine` | `scope: agent` |
 | --- | --- | --- |
 | Nothing on the live account | allowed | allowed |
-| Registered agent other than the caller on the live account | refused (75) unless `allowInUse` | allowed |
+| Registered agent other than the caller has `current`, planner or executor account on the live account (or same provider when live identity is unknown) | refused (`live-account-in-use`, 75) unless `allowInUse` | allowed |
 | Another agent holds an unexpired local lease at any scope on the live account, or on this provider when the live identity is unknown | refused (`live-account-in-use`, 75) unless `allowInUse` | allowed |
 | Unclaimed provider process detected | refused unless `allowInUse` | allowed |
 | Target holds a live agent-scoped lease | refused, including with `allowInUse` | allowed (subject to the claim cap) |
@@ -934,10 +1023,29 @@ the process scan for in-use protection. The process scan is macOS-only.
 ### Locking and audit
 
 - `account-switch.lock` in `~/Library/Application Support/Agent Bar/`, same discipline as `ManagedCodexAccountLock`.
-  Lock order: switch lock → provider lock. The switch lock retries non-blocking `flock` every 25 ms for
+  The switch lock retries non-blocking `flock` every 25 ms for
   `switching.lockTimeoutMilliseconds` (500 ms by default), then refuses `lock-busy` (exit 75); the provider lock stays
   non-blocking. Unsafe lock paths are refused too.
-- Lease mutations have their own bounded file lock. Registry file locking remains ws/agents work.
+- Registry operations and lease mutations have their own bounded file locks. The lock order is:
+
+  | Lock | File / implementation | Order | Budget |
+  | --- | --- | --- | --- |
+  | L1 switch | `account-switch.lock` | Outer | `switching.lockTimeoutMilliseconds` (default 500 ms) |
+  | L2 registry | `agents/registry.json.lock` | Leaf | 500 ms, injectable |
+  | L2 lease | `leases.json.lock` | Leaf | 500 ms |
+  | Provider | `ManagedCodexAccountLock`, provider adapters | Under L1 | Non-blocking |
+
+  L1 may enclose either L2, but registry and lease locks never overlap and L1 is never acquired while holding L2.
+  Recovery callbacks run after their leaf lock is released. Principal operation sequences are:
+
+  | Operation | Sequence (each registry/lease operation releases its leaf lock before the next) |
+  | --- | --- |
+  | Switch apply | L1 → registry read → lease read/mutation → adapter → optional registry implied heartbeat → release L1 |
+  | Unregister | L1 → registry prune/remove → local lease release and audit → release L1 |
+  | Register/heartbeat pruning | Registry prune → release registry lock → L1 → local lease release → release L1; defer cleanup if unavailable |
+  | Explicit heartbeat | Prune/cleanup → registry lookup → lease conflict read → registry heartbeat → live lease renewal |
+  | Registry list | Registry read only; tier evaluation occurs outside that lock |
+
 - Audit log `account-switch-audit.jsonl` (0600, rotate at 1 MiB, keep 3). Opaque IDs only: no emails, tokens, home
   paths, or labels. Applied attempts are audited by default; dry runs only with `audit.logDryRuns`. An audit write
   failure adds `audit-unavailable` without changing a completed switch's success. File stores use private
@@ -977,7 +1085,7 @@ the process scan for in-use protection. The process scan is macOS-only.
 | Model context, hidden reasoning, approvals, sandbox grants | No |
 | `codex resume` | Same provider; works across accounts with `scope: machine`, not across agent-scoped homes |
 
-Handoff note (written by the outgoing agent, validated by `agentbar agents handoff`):
+Handoff note (written by the outgoing agent; validation by a future `agentbar agents handoff` command is deferred):
 
 ```markdown
 ---
@@ -1016,7 +1124,7 @@ Agent Bar never starts the new agent. The orchestrator does, and the new agent r
 
 ### One interface, three transports
 
-The seven tools below are the whole agent interface. They exist as MCP tools (`agentbar mcp`, stdio), as CLI
+The eight tools below are the whole agent interface. They exist as MCP tools (`agentbar mcp`, stdio), as CLI
 subcommands with `--json`, and (where it makes sense) as `/api/v1` routes. All call `AgentBarService`.
 
 **ACP.** Agent Bar is not an agent, so it does not implement the Agent Client Protocol as an agent or editor.
@@ -1047,6 +1155,7 @@ Client config example (Claude Code / Codex):
 | `switch_account` | accounts:switch (apply) / read (dry run) | Plan or apply a switch with `scope: agent \| machine`; returns env for `scope: agent` | `agentbar accounts switch [--scope agent\|machine] --json` |
 | `register_agent` | agents:write | Register with the registry schema | `agentbar agents register --json` |
 | `heartbeat` | agents:write | Renew TTL, update task/current account, renew lease | `agentbar agents heartbeat --json` |
+| `unregister_agent` | agents:write | Remove an agent and release its local leases | `agentbar agents unregister --json` |
 | `guard` | read (+ implied heartbeat with `agents:write`) | Lean pre-run check: ok, or switch with a target | `agentbar guard --policy --json` |
 
 ### Tool schemas
@@ -1181,19 +1290,21 @@ agentbar guard --policy --agent "$AGENT_ID" --role executor --json \
 
 | Command | 0 | 1 | 64 | 69 | 75 |
 | --- | --- | --- | --- | --- | --- |
-| `accounts recommend` / `status` | Computed (including `wait`) | n/a | Bad args | No chain account readable | n/a |
-| `accounts switch` | Planned or applied | Policy refusal or `gui-session-required` | Bad args / `unknown-target` | `switcher-unavailable`, `adapter-failed` or usage unavailable | `lock-busy`, `live-account-in-use`, `handoff-target-not-live`, `lease-cap` or `lease-conflict` |
-| `agents *` | OK | Unknown agent | Bad args | n/a | Registry lock busy |
+| `accounts recommend` / `status` | Computed (including `wait`) | n/a | Bad args | Usage/state unavailable (including registry errors) | n/a |
+| `accounts switch` | Planned or applied | Policy refusal or `gui-session-required` | Bad args / `unknown-target` | `switcher-unavailable`, `adapter-failed`, `registry-unavailable` or usage unavailable | `registry-busy`, `lock-busy`, `live-account-in-use`, `handoff-target-not-live`, `lease-cap` or `lease-conflict` |
+| `agents *` | OK | `unknown-agent` | Bad args / `invalid-request` (validation, mismatch, too-large) | `registry-unavailable` | `registry-busy` or `registry-full` |
 | `guard --policy` | ok | switch or wait needed | Bad args | Usage unavailable | n/a |
 
-The `agents` and `guard --policy` rows describe future CLI adapters. The existing `agentbar guard` keeps its
-upstream flags and semantics; the service's policy guard blocks remaining ≤ floor (25% exactly is blocked).
+The `agents register|heartbeat|list|unregister` commands ship now. Only the `guard --policy` row describes a future
+CLI adapter. The existing `agentbar guard` keeps its upstream flags and semantics; the service's policy guard
+blocks remaining ≤ floor (25% exactly is blocked).
 
 ---
 
 ## Agent Bar API (/api/v1)
 
-The Agent Bar API is served by `agentbar serve` from `AgentBarService`. The full contract is
+The planned Agent Bar API will be served by `agentbar serve` from `AgentBarService`; `/api/v1` handlers remain
+ws/api work, including agent unregister. The full contract is
 [docs/openapi/agentbar-v1.yaml](openapi/agentbar-v1.yaml). Upstream routes (`/usage`, `/cost`, `/accounts`,
 `/dashboard/v1/snapshot`) keep their shapes for compatibility but now need a `read` token; new features go only into
 `/api/v1`.
@@ -1212,6 +1323,7 @@ The Agent Bar API is served by `agentbar serve` from `AgentBarService`. The full
 | GET | `/api/v1/events` | read | SSE stream of change events (optional) |
 | POST | `/api/v1/agents/register` | agents:write | `Agent` |
 | POST | `/api/v1/agents/heartbeat` | agents:write | `HeartbeatResult` |
+| POST | `/api/v1/agents/unregister` | agents:write | `UnregisterAgentResult` (spec-only until ws/api) |
 | POST | `/api/v1/accounts/switch` | accounts:switch (`apply: true`); read (dry run) | `SwitchResult` |
 | POST | `/api/v1/leases` | accounts:switch | `Lease` |
 | GET | `/api/v1/peer/state` | peer | `PeerState` (this Mac's agents, leases, usage snapshots) |
@@ -1332,7 +1444,7 @@ serve routes use them (`75d496471`). The `/api/v1` operations in this table are 
 | Scope | Grants | Typical holder |
 | --- | --- | --- |
 | `read` | All ordinary GETs, `/api/v1/events`, dry-run switches, legacy data routes and `/health`; `/api/v1/peer/state` requires `peer`. No implied heartbeats, leases, switches or registry changes; dry runs are never audited for a `read`-only token (even with `audit.logDryRuns`). Legacy usage fetches can still refresh credentials, write caches or invoke provider helpers. | FLEET, dashboards, other readers |
-| `agents:write` | `register`, `heartbeat` | Agents and harnesses |
+| `agents:write` | `register`, `heartbeat`, `unregister`; opt-in implied heartbeats on recommend/guard/switch | Agents and harnesses |
 | `accounts:switch` | Applied switches, lease claims | Agents allowed to switch (never FLEET) |
 | `peer` | `/api/v1/peer/state` | The other Mac's Agent Bar only |
 
@@ -1519,7 +1631,7 @@ and commit references identify what `ws/hardening` and `ws/switching` implement.
 | H7 | A bearer could query disabled providers. | `/usage`, `/cost` and snapshot intersect queries with enabled providers; `all`/`both` expand only within that boundary, and requests naming only disabled providers get 403. `/accounts` still lists saved account metadata, including disabled providers. Future `/api/v1` serves enabled, mapped accounts only. | **Current fetch routes done**, `fdc05c42b` | ws/hardening; ws/api for new routes |
 | H8 | Browser localStorage persisted token and snapshots. | Opt-in UI keeps token/snapshot only in page memory, clears them on sign-out, and purges legacy storage keys at load. Reload requires token re-entry; no persisted snapshot is painted. Display preference may still persist. | **Done**, `588056bbc` | ws/hardening |
 | H9 | Wildcard/LAN binds were possible; HTTP had no TLS. | CLI defaults to Tailscale IPv4 auto-detection; explicit loopback is allowed. Explicit 100.64.0.0/10 addresses require a matching tunnel interface. Wildcard, LAN, other public addresses and IPv6 are refused. MagicDNS names need `--allowed-host`; `--allow-plain-http` is a deprecated no-op. Tailscale supplies link encryption; built-in TLS remains out of scope. | **Done**, `01ae8e744`; port 8765 was already set by ws/identity. | ws/hardening; ws/rollout for later port cutover |
-| H10 | Future POST bodies add attack surface. | Planned: at most 16 KiB, required `Content-Length`, no chunked encoding, 5-second idle/10-second read deadlines, JSON content type and Origin checks. Current serve remains GET-only with no CORS grants. All responses already carry `no-store` through H12. | **Deferred**; no POST handlers in this branch. | ws/api |
+| H10 | Future POST bodies add attack surface. | Planned: at most 16 KiB except 64 KiB for agent register/heartbeat to accommodate bounded inline avatars (B5); required `Content-Length`, no chunked encoding, 5-second idle/10-second read deadlines, JSON content type and Origin checks. Current serve remains GET-only with no CORS grants. All responses already carry `no-store` through H12. | **Deferred**; no POST handlers in this branch. | ws/api |
 | H11 | Security saw upstream codesign/spctl failures on the mini, including `/bin/ls` assessment trouble. | Verify Agent Bar signing and Gatekeeper acceptance on each Mac before launch. Developer ID decision remains separate. Never bypass quarantine or Gatekeeper. | **Deferred**; hardening does not establish installation clearance. | ws/rollout |
 | H12 | No token rate limiting, failed-auth throttling, CSP or frame protection. | Read burst 20/refill 10 per second per principal; failed-auth burst 10/refill one per six seconds per IPv4. Exhausted IPs are checked before auth; 429 includes `Retry-After`. Every response, including parse errors and icons, has `no-store`, nosniff, frame denial, no-referrer and CSP. HTML permits only hashed inline script/style, same-origin fetches/images and data images; no `unsafe-inline`. | **Done in this PR**, `588056bbc`; switch limit is declared for future handlers. | ws/hardening |
 | H13 | Plugins, hooks, remote SSH and all-accounts broaden exposure; app has no App Sandbox. | Retain ws/identity defaults and Agent Bar remote-helper paths. Review enabling these features separately; App Sandbox is out of scope. | **Outside this PR**; ws/identity baseline unchanged. | ws/identity; ws/rollout review |
@@ -1833,17 +1945,19 @@ No branch reads credentials it doesn't already read today. No branch launches th
 | Tests | Fixture usage, fake `cswap`/`grok` executables, temporary homes/config/state, synthetic `auth.json` and in-memory secret stores. Covers both Codex scopes, default-home single writer, lock contention/unsafe paths, apply-time re-plan, lease rollback/caps/conflicts, in-use tables, shell quoting, post-check recovery, audit rotation, config preservation and migration failure retention. Commit 10 runs `OpenAPIConformanceTests\|ProductIdentityTests\|ProviderArchitectureGatekeeperTests\|ProcessEnvironmentStorageTests`, then `make check`; the orchestrator owns background full-suite and dashboard socket checks. |
 | Depends on | ws/core, ws/hardening |
 | Done when | Dry-run and applied switches work against fixtures; every applied switch is locked and audited with default audit policy, and audit failure is visible. Persisted state survives CLI invocations. Focused checks and `make check` pass; the orchestrator records full-suite/dashboard results separately. |
-| Remaining boundaries | CLI registry is in memory until ws/agents, so callers supply `--current` and in-use protection uses leases plus process scanning. Peer leases are ws/sync. Menu routing, MCP, guard CLI and `/api/v1` handlers remain their named workstreams. D3 applies live targets through default-home env unsets and machine leases; D4 evaluates persisted post-checks on refresh; D7 keeps migration off by default until Ben validates signing/ACLs. Provider-owned credential files and the Claude refresh-gate HMAC remain deferred. |
+| Remaining boundaries | ws/agents now supplies the CLI's persistent registry, slot-account in-use checks and implied heartbeats; registered callers can omit `--current`. Peer leases are ws/sync. Menu routing, MCP, policy guard CLI and `/api/v1` handlers remain their named workstreams. D3 applies live targets through default-home env unsets and machine leases; D4 evaluates persisted post-checks on refresh; D7 keeps migration off by default until Ben validates signing/ACLs. Provider-owned credential files and the Claude refresh-gate HMAC remain deferred. |
 
 ### ws/agents: registry
 
 | | |
 | --- | --- |
-| Scope | Registry schema (`agentbar.agent/v1`), validation and sanitising (avatar rules), `FileAgentRegistryStore` (flock, atomic writes, TTL, pruning, corrupt-file recovery), `AgentTierResolver`, `agentbar agents register\|heartbeat\|list\|unregister\|handoff --json`, implied heartbeats from guard/recommend/switch. |
-| Files | `Sources/AgentBarKit/Agents/`, `Sources/CodexBarCLI/AgentBar/` |
-| Tests | Schema validation table (lengths, control chars, SVG rejected, data URI over 32 KiB rejected, magic-byte mismatch rejected); TTL with injected clock; two-process lock race; corrupt file recovery |
-| Depends on | ws/core, ws/hardening |
-| Done when | `agentbar agents list --json` matches the OpenAPI `AgentsDocument`; avatar sanitiser re-encodes to PNG |
+| Status | Implemented through Commit 6 (`462c69290` through `ec57df727`); Commit 7 documents the contracts and records status. All verification uses temporary roots, injected clocks and fixture usage; no app launch, live account access or network validation is implied. |
+| Scope | Bounded registration, emoji/https/inline avatars and optional slot accounts; pure registry ledger and liveness protocol; `FileAgentRegistryStore` with bounded locks/reads, atomic writes, TTL, salvage and quarantine; usage-independent tier/rank; local lease cleanup on unregister/prune; slot-account in-use checks; `agentbar agents register\|heartbeat\|list\|unregister --json`. Service implied heartbeats support recommend/guard/switch; CLI recommend/switch opt in. Agents commands use saved usage by default (`--live` to fetch). |
+| Files | `Sources/AgentBarKit/{Agents,Service,DTO}/`, `Sources/AgentBarBridge/State/` and `AgentBarStatePaths`, `Sources/CodexBarCLI/AgentBar/`, CLI routing/help, architecture/CLI/OpenAPI docs. |
+| Tests | Input/emoji/slot/policy boundary tables; injected-clock TTL/PID liveness; concurrent file-store instances with separate lock descriptors; capacity, atomicity, unsafe paths, salvage and future-schema refusal; usage-unavailable tiers and planner fallback; lease lifecycle and lock-order fakes; persistent in-use detection and implied heartbeat failures; CLI parse/JSON/exit-code/saved-usage checks. Commit 7 runs `OpenAPIConformanceTests\|ProductIdentityTests\|ProviderArchitectureGatekeeperTests\|ProcessEnvironmentStorageTests\|CLIAgentsCommandTests`, then `make check`; the orchestrator owns the background full suite. |
+| Depends on | ws/core, ws/hardening, ws/switching |
+| Done when | CLI registry DTOs match OpenAPI; local registrations survive runtime instances; unsafe reads fail closed for switching; focused checks and `make check` pass. The core remains Foundation-only with injected storage and clocks. |
+| Remaining boundaries | B4: PNG decoding, metadata stripping and re-encoding are deferred to ws/menubar; the registry never reads avatar paths or fetches images. B6: `agents handoff` and handoff-note validation are deferred; `handoffFrom` registration remains supported. App UI, policy guard CLI, MCP, HTTP handlers/token management and peers remain their named workstreams. The unregister HTTP route is spec-only; ws/api owns B5's register/heartbeat body caps. |
 
 ### ws/menubar
 
@@ -1859,7 +1973,7 @@ No branch reads credentials it doesn't already read today. No branch launches th
 
 | | |
 | --- | --- |
-| Scope | `agentbar mcp` stdio server named `agentbar`: the seven tools (`switch_account` with `scope`), `instructions` policy text generated from config, `agentbar://policy` resource, `--allow-switch` |
+| Scope | `agentbar mcp` stdio server named `agentbar`: the eight tools, including `unregister_agent` (`switch_account` with `scope`), `instructions` policy text generated from config, `agentbar://policy` resource, `--allow-switch` |
 | Files | `Sources/CodexBarCLI/AgentBar/MCP/` |
 | Tests | JSON-RPC transcript tests over pipes with stub service; tool schemas validated against the doc; parity test with CLI JSON; `instructions` snapshot for each answer to (a), (b), (c) |
 | Depends on | ws/switching, ws/agents |
@@ -1869,7 +1983,7 @@ No branch reads credentials it doesn't already read today. No branch launches th
 
 | | |
 | --- | --- |
-| Scope | `/api/v1` read routes (accounts, usage, chain, recommend, agents, peers, leases), then write routes (register, heartbeat, switch, leases); token management (`agentbar tokens create\|list\|revoke`) reusing ws/hardening auth/scopes; ETag/`If-None-Match`, `?since=` cursors, optional SSE; bounded POST bodies (H10); stricter v1 DTO redaction and enabled/mapped accounts (H6/H7 legacy serve enforcement is already in ws/hardening). |
+| Scope | `/api/v1` read routes (accounts, usage, chain, recommend, agents, peers, leases), then write routes (register, heartbeat, unregister, switch, leases); token management (`agentbar tokens create\|list\|revoke`) reusing ws/hardening auth/scopes; ETag/`If-None-Match`, `?since=` cursors, optional SSE; bounded POST bodies (H10); stricter v1 DTO redaction and enabled/mapped accounts (H6/H7 legacy serve enforcement is already in ws/hardening). |
 | Files | `Sources/CodexBarCLI/AgentBar/API/`, `Sources/AgentBarKit/Auth/`, `CLILocalHTTPServer.swift` (body reads) |
 | Tests | Handler tests without binding sockets; scope matrix (FLEET `read` token gets 403 on every write); ETag/304; cursor/410; OpenAPI conformance test for every example |
 | Depends on | ws/switching, ws/agents, ws/hardening |

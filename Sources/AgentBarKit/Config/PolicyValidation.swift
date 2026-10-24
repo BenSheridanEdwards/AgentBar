@@ -202,9 +202,17 @@ private struct ConfigValidator {
         result.audit.keepFiles = self.integer(
             policy.audit.keepFiles, minimum: 1, default: 3, path: "\(path).audit.keepFiles")
         result.agents.ttlSeconds = self.integer(
-            policy.agents.ttlSeconds, minimum: 30, default: 600, path: "\(path).agents.ttlSeconds")
+            policy.agents.ttlSeconds,
+            minimum: 30,
+            maximum: AgentRegistryLimits.maxTTLSeconds,
+            default: 600,
+            path: "\(path).agents.ttlSeconds")
         result.agents.maxAgents = self.integer(
-            policy.agents.maxAgents, minimum: 1, maximum: 1024, default: 64, path: "\(path).agents.maxAgents")
+            policy.agents.maxAgents,
+            minimum: 1,
+            maximum: AgentRegistryLimits.hardMaxAgents,
+            default: 64,
+            path: "\(path).agents.maxAgents")
         result.leases.ttlSeconds = self.integer(
             policy.leases.ttlSeconds, minimum: 30, default: 600, path: "\(path).leases.ttlSeconds")
         result.leases.maxClaimsPerAccount = self.integer(

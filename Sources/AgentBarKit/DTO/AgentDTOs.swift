@@ -137,3 +137,19 @@ public struct HeartbeatResult: Codable, Hashable, Sendable {
         try container.encodeIfPresent(self.warnings, forKey: .warnings)
     }
 }
+
+public struct UnregisterAgentResult: Codable, Hashable, Sendable {
+    public let schemaVersion: Int
+    public let ok: Bool
+    public let agentId: AgentID
+    public let registered: Bool
+    public let releasedLeases: [LeaseID]
+
+    public init(agentId: AgentID, registered: Bool, releasedLeases: [LeaseID]) {
+        self.schemaVersion = AgentBarKit.schemaVersion
+        self.ok = true
+        self.agentId = agentId
+        self.registered = registered
+        self.releasedLeases = releasedLeases
+    }
+}

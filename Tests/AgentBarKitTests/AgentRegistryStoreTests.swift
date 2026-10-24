@@ -38,8 +38,8 @@ struct AgentRegistryStoreTests {
         let store: any AgentRegistryStoring = Self.store()
         let record = try await store.register(Self.registration(id: nil))
         #expect(record.id == Self.generatedID)
-        #expect(await store.agent(Self.generatedID) == record)
-        #expect(await store.agent(Self.id) == nil)
+        #expect(try await store.agent(Self.generatedID) == record)
+        #expect(try await store.agent(Self.id) == nil)
     }
 
     @Test
@@ -323,6 +323,34 @@ struct AgentRegistryStoreTests {
         #expect(await store.list(includeStale: false).count == 8)
     }
 
+    @Test(arguments: [false, true, nil] as [Bool?])
+    func `injected process liveness marks reads stale without changing stored expiration`(_ running: Bool?)
+        async throws
+    {
+        let clock = ManualClock()
+        let store = Self.store(clock: clock, liveness: RegistryPIDLiveness(running: running))
+        let registered = try await store.register(Self.registration())
+        let record = try #require(await store.agent(Self.id))
+        #expect(record.processExited == (running == false))
+        #expect(record.isStale(at: clock.now()) == (running == false))
+        #expect(record.expiresAt == registered.expiresAt)
+        #expect(await store.list(includeStale: false).isEmpty == (running == false))
+        #expect(await store.list(includeStale: true) == [record])
+        #expect(await store.prune().isEmpty)
+        clock.advance(by: 1200)
+        #expect(await store.prune() == [Self.id])
+    }
+
+    @Test
+    func `unregister prunes expired records before attempting removal`() async throws {
+        let clock = ManualClock()
+        let store = Self.store(clock: clock)
+        _ = try await store.register(Self.registration())
+        clock.advance(by: 1200)
+        #expect(await !store.unregister(Self.id))
+        #expect(await store.prune().isEmpty)
+    }
+
     enum UpdateMode: CaseIterable, Sendable {
         case absent, clear, replace
 
@@ -364,9 +392,11 @@ struct AgentRegistryStoreTests {
     private static func store(
         policy: AgentsPolicy = AgentsPolicy(),
         clock: ManualClock = ManualClock(),
-        idGenerator: any AgentIDGenerator = SequenceAgentIDGenerator([Self.generatedID])) -> InMemoryAgentRegistryStore
+        idGenerator: any AgentIDGenerator = SequenceAgentIDGenerator([Self.generatedID]),
+        liveness: (any PIDLiveness)? = nil) -> InMemoryAgentRegistryStore
     {
-        InMemoryAgentRegistryStore(machine: Fixtures.mini, policy: policy, clock: clock, idGenerator: idGenerator)
+        InMemoryAgentRegistryStore(
+            machine: Fixtures.mini, policy: policy, clock: clock, idGenerator: idGenerator, liveness: liveness)
     }
 
     private static func expectUnknownHeartbeat(_ store: InMemoryAgentRegistryStore) async {
@@ -396,5 +426,14 @@ private final class SequenceAgentIDGenerator: AgentIDGenerator, @unchecked Senda
             if self.index < self.ids.count - 1 { self.index += 1 }
             return id
         }
+    }
+}
+
+private struct RegistryPIDLiveness: PIDLiveness {
+    let running: Bool?
+
+    func isRunning(_ pid: Int32) -> Bool? {
+        #expect(pid == 42)
+        return self.running
     }
 }

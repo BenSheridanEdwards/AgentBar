@@ -31,6 +31,18 @@ public struct AgentBarStatePaths: Sendable {
         self.root.appendingPathComponent("leases.json.lock")
     }
 
+    public var agentsDirectory: URL {
+        self.root.appendingPathComponent("agents", isDirectory: true)
+    }
+
+    public var agentRegistry: URL {
+        self.agentsDirectory.appendingPathComponent("registry.json")
+    }
+
+    public var agentRegistryLock: URL {
+        self.agentsDirectory.appendingPathComponent("registry.json.lock")
+    }
+
     public var audit: URL {
         self.root.appendingPathComponent("account-switch-audit.jsonl")
     }

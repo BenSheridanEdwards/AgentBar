@@ -1,3 +1,4 @@
+import AgentBarKit
 import CodexBarCore
 import Commander
 #if os(Linux)
@@ -47,8 +48,8 @@ enum CodexBarCLI {
                 await self.runUsageDisplay(path: invocation.path, values: invocation.parsedValues)
             case let path where path.first == "codex-accounts":
                 await self.runCodexAccounts(path: path, values: invocation.parsedValues)
-            case let path where ["accounts", "leases"].contains(path.first ?? ""):
-                await self.runAccountManagement(path: path, values: invocation.parsedValues)
+            case let path where ["accounts", "leases", "agents"].contains(path.first ?? ""):
+                await self.runAgentBarManagement(path: path, values: invocation.parsedValues)
             case let path where path.first == "grok-accounts":
                 await self.runGrokAccounts(path: path, values: invocation.parsedValues)
             case ["cost"]:
@@ -100,13 +101,26 @@ enum CodexBarCLI {
     private static func exitCommandParserError(
         _ error: CommanderProgramError, argv: [String], output: CLIOutputPreferences?) -> Never
     {
+        if argv.first == "agents" {
+            emitAgentsOutput(agentsError(
+                AgentBarServiceError.invalidRequest(field: "arguments", code: "invalid"),
+                output: output ?? CLIOutputPreferences.from(argv: argv)))
+            platformExit(self.commandParserErrorExitCode(argv: argv).rawValue)
+        }
         if AccountsSwitchFormat.isShell(argv: argv) {
             writeStderr("# Invalid Agent Bar accounts switch arguments. See agentbar accounts --help.\n")
             platformExit(64)
         }
-        let code: ExitCode = ["guard", "accounts", "grok-accounts", "leases"]
+        exit(
+            code: self.commandParserErrorExitCode(argv: argv),
+            message: error.description,
+            output: output,
+            kind: .args)
+    }
+
+    static func commandParserErrorExitCode(argv: [String]) -> ExitCode {
+        ["guard", "accounts", "grok-accounts", "leases", "agents"]
             .contains(argv.first ?? "") ? .usage : .failure
-        Self.exit(code: code, message: error.description, output: output, kind: .args)
     }
 
     private static func handleHelpAndVersion(_ argv: [String]) {
@@ -117,6 +131,14 @@ enum CodexBarCLI {
         }
         if argv.contains("-V") || argv.contains("--version") {
             Self.printVersion()
+        }
+    }
+
+    private static func runAgentBarManagement(path: [String], values: ParsedValues) async {
+        if path.first == "agents" {
+            await self.runAgents(path: path, values: values)
+        } else {
+            await self.runAccountManagement(path: path, values: values)
         }
     }
 
@@ -201,6 +223,7 @@ enum CodexBarCLI {
             Self.codexAccountsCommandDescriptor(),
             Self.accountsCommandDescriptor(),
             Self.leasesCommandDescriptor(),
+            Self.agentsCommandDescriptor(),
             Self.grokAccountsCommandDescriptor(),
             CommandDescriptor(
                 name: "cards",

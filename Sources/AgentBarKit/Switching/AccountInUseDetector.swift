@@ -51,9 +51,10 @@ public enum AccountInUseDetector {
             reasons.append("live-account-leased")
         }
         // Registered PIDs are excluded from process counts. Missing live identity must not hide their activity.
-        if inputs.agents.contains(where: {
-            $0.id != caller && $0.current?.provider == plan.provider &&
-                (live == nil || $0.current?.accountKey == live)
+        if inputs.agents.contains(where: { record in
+            record.id != caller && record.accountUses.contains { use in
+                use.provider == plan.provider && (live == nil || use.accountKey == live)
+            }
         }) {
             reasons.append("live-account-in-use")
         }

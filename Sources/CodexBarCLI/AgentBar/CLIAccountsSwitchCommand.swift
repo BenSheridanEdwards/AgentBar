@@ -36,7 +36,7 @@ extension CodexBarCLI {
     {
         do {
             let result = try await runtime.service.switchAccount(
-                request.request, current: request.current, surface: .cli)
+                request.request, current: request.current, surface: .cli, impliedHeartbeat: true)
             return try self.accountsSwitchResult(result, format: request.format, pretty: request.pretty)
         } catch {
             return self.accountsSwitchError(error, format: request.format, pretty: request.pretty)
@@ -95,7 +95,8 @@ extension CodexBarCLI {
             dto = error.dto
             switch error {
             case .invalidRequest, .unknownAgent: code = 64
-            case .registryFull, .usageUnavailable: code = 69
+            case .registryBusy: code = 75
+            case .registryFull, .registryUnavailable, .usageUnavailable: code = 69
             }
         } else if error is AccountsCommandError {
             code = 64

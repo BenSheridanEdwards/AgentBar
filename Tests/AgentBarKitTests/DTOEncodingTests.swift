@@ -3,6 +3,18 @@ import Foundation
 import Testing
 
 struct DTOEncodingTests {
+    @Test func `recommendation warnings are deduplicated sorted and round trip`() throws {
+        let outcome = self.outcome(current: "codex-1")
+        let warning = PolicyWarning("registry-update-failed")
+        let document = RecommendationDocument(
+            machine: Fixtures.mini, outcome: outcome, warnings: [warning, warning])
+        #expect(document.warnings == Array(Set(outcome.warnings + [warning])).sorted { $0.rawValue < $1.rawValue })
+        let data = try AgentBarJSON.encoder().encode(document)
+        #expect(try AgentBarJSON.decoder().decode(RecommendationDocument.self, from: data) == document)
+        let object = try self.object(document)
+        #expect(object["warnings"] as? [String] == document.warnings.map(\.rawValue))
+    }
+
     @Test func `unmapped unrestricted usage explicitly encodes every nullable field`() throws {
         let observation = AccountUsageObservation(
             ref: AccountRef(provider: .opencodego, source: .opencodegoAmbient, opaqueID: "ambient"),
@@ -56,6 +68,7 @@ struct DTOEncodingTests {
             GuardResult(outcome: outcome),
             AgentsDocument(machine: Fixtures.mini, agents: [agent]),
             HeartbeatResult(agent: agent, shouldSwitch: true),
+            UnregisterAgentResult(agentId: agent.id, registered: true, releasedLeases: []),
             PolicyDTO(policy: .default),
             ErrorDTO(error: "unknown-agent", detail: "mini/unknown"),
         ]
@@ -102,6 +115,80 @@ struct DTOEncodingTests {
         #expect(agent.preferenceRank == 2)
         #expect(agent.lastHeartbeat == utc("2026-10-23T14:01:55Z"))
         try self.expectRoundTrip(agent, original: data)
+    }
+
+    @Test(arguments: [false, true])
+    func `heartbeat warnings round trip and absent warnings are omitted`(_ withWarnings: Bool) throws {
+        let warnings = withWarnings ? [PolicyWarning("usage-unavailable"), PolicyWarning("usage-unknown")] : []
+        let result = try HeartbeatResult(agent: self.agent(), shouldSwitch: false, warnings: warnings)
+        let data = try AgentBarJSON.encoder().encode(result)
+        let object = try self.object(result)
+        #expect(object["warnings"] as? [String] == (withWarnings ? warnings.map(\.rawValue) : nil))
+        #expect(try AgentBarJSON.decoder().decode(HeartbeatResult.self, from: data) == result)
+    }
+
+    @Test(arguments: [false, true])
+    func `unregister results preserve removed record status and released lease IDs`(_ registered: Bool) throws {
+        let leases = try registered ? [#require(LeaseID(rawValue: "lse_7Q2M4K"))] : []
+        let result = try UnregisterAgentResult(
+            agentId: AgentID(validating: "fixture-agent"), registered: registered, releasedLeases: leases)
+        let data = try AgentBarJSON.encoder().encode(result)
+        let object = try self.object(result)
+        #expect(Set(object.keys) == ["schemaVersion", "ok", "agentId", "registered", "releasedLeases"])
+        #expect(object["schemaVersion"] as? Int == 1)
+        #expect(object["ok"] as? Bool == true)
+        #expect(object["agentId"] as? String == "fixture-agent")
+        #expect(object["registered"] as? Bool == registered)
+        #expect(object["releasedLeases"] as? [String] == leases.map(\.rawValue))
+        #expect(try AgentBarJSON.decoder().decode(UnregisterAgentResult.self, from: data) == result)
+    }
+
+    @Test func `unregister requests round trip the raw agent ID for service validation`() throws {
+        let request = UnregisterAgentRequest(agentId: " Fixture Agent ")
+        let data = try AgentBarJSON.encoder().encode(request)
+        #expect(try Set(self.object(request).keys) == ["agentId"])
+        #expect(try AgentBarJSON.decoder().decode(UnregisterAgentRequest.self, from: data) == request)
+    }
+
+    @Test(arguments: [nil, "codex-1"] as [String?])
+    func `model slot account keys round trip and absent keys are omitted`(_ accountKey: String?) throws {
+        let slot = ModelSlot(model: "fixture-executor", provider: .codex, accountKey: accountKey.map { key($0) })
+        let data = try AgentBarJSON.encoder().encode(slot)
+        let object = try self.object(slot)
+        #expect(object["accountKey"] as? String == accountKey)
+        #expect(Set(object.keys) == (accountKey == nil ? ["model", "provider"] : ["model", "provider", "accountKey"]))
+        #expect(try AgentBarJSON.decoder().decode(ModelSlot.self, from: data) == slot)
+    }
+
+    @Test(arguments: [nil, "codex-1"] as [String?])
+    func `slot request account keys survive registration and heartbeat encoding`(_ accountKey: String?) throws {
+        let slot = ModelSlotRequest(model: "fixture-executor", provider: .codex, accountKey: accountKey)
+        let registration = RegisterAgentRequest(
+            name: "Fixture",
+            origin: "Tests",
+            role: .executor,
+            executor: slot,
+            planner: slot)
+        let registrationData = try AgentBarJSON.encoder().encode(registration)
+        #expect(try AgentBarJSON.decoder().decode(RegisterAgentRequest.self, from: registrationData) == registration)
+        let heartbeat = HeartbeatRequest(agentId: "fixture-agent", planner: .some(slot), executor: .some(slot))
+        let heartbeatData = try AgentBarJSON.encoder().encode(heartbeat)
+        #expect(try AgentBarJSON.decoder().decode(HeartbeatRequest.self, from: heartbeatData) == heartbeat)
+        let validatedSlot = ModelSlot(
+            model: slot.model, provider: slot.provider, accountKey: accountKey.map { key($0) })
+        let validatedRegistration = try AgentRegistrationValidator.validate(registration)
+        #expect(validatedRegistration.planner == validatedSlot)
+        #expect(validatedRegistration.executor == validatedSlot)
+        let validatedHeartbeat = try AgentRegistrationValidator.validate(heartbeat)
+        #expect(validatedHeartbeat.planner == .some(validatedSlot))
+        #expect(validatedHeartbeat.executor == .some(validatedSlot))
+        for request in try [self.object(registration), self.object(heartbeat)] {
+            for field in ["planner", "executor"] {
+                let encodedSlot = try #require(request[field] as? [String: Any])
+                #expect(encodedSlot["accountKey"] as? String == accountKey)
+                if accountKey == nil { #expect(encodedSlot["accountKey"] == nil) }
+            }
+        }
     }
 
     @Test(arguments: DTOExamples.guards)

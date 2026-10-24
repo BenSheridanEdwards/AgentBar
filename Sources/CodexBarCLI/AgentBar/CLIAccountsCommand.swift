@@ -112,7 +112,10 @@ extension CodexBarCLI {
             }
         case "recommend":
             let document = try await runtime.service.recommend(
-                role: request.role, agentID: request.agentID, current: request.current)
+                role: request.role, agentID: request.agentID, current: request.current, impliedHeartbeat: true)
+            for warning in document.warnings {
+                self.writeStderr("Agent Bar warning: \(warning.rawValue)\n")
+            }
             return try self.accountOutput(document, output: output) {
                 let next = document.recommendedNext
                 return "\(next.action.rawValue): \(next.accountKey?.rawValue ?? "none") (\(next.urgency.rawValue))"

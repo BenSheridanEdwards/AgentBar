@@ -56,6 +56,8 @@ struct OpenAPIConformanceTests {
         case agent = "Agent"
         case agentsDocument = "AgentsDocument"
         case heartbeatResult = "HeartbeatResult"
+        case unregisterAgentRequest = "UnregisterAgentRequest"
+        case unregisterAgentResult = "UnregisterAgentResult"
         case switchResult = "SwitchResult"
         case guardResult = "GuardResult"
         case lease = "Lease"
@@ -90,6 +92,12 @@ struct OpenAPIConformanceTests {
         #expect(usage.properties.contains("windows"))
         #expect(usage.required.contains("floorPercent"))
         #expect(usage.required.contains("preferenceRank"))
+    }
+
+    @Test func `model slot schema declares an optional account key`() throws {
+        let shape = try OpenAPISchemaIndex.load().objectShape(schema: "ModelSlot")
+        #expect(shape.properties == ["model", "provider", "accountKey"])
+        #expect(shape.required == ["model", "provider"])
     }
 
     /// Exercise absent nullable values as well as populated fixtures: required keys must survive null encoding.
@@ -156,12 +164,18 @@ struct OpenAPIConformanceTests {
                 ChainDocument(machine: Fixtures.mini, fallbackChains: chains),
             ]
         case .recommendation: return [outcome.recommendation]
-        case .recommendationDocument: return [RecommendationDocument(machine: Fixtures.mini, outcome: outcome)]
-        case .modelSlot: return try [#require(agent.executor)]
+        case .recommendationDocument:
+            return [RecommendationDocument(
+                machine: Fixtures.mini, outcome: outcome, warnings: [PolicyWarning("registry-update-failed")])]
+        case .modelSlot:
+            return try [
+                #require(agent.executor),
+                ModelSlot(model: "fixture-executor", provider: .codex),
+                ModelSlotRequest(model: "fixture-executor", provider: .codex, accountKey: "codex-2"),
+            ]
         case .currentAccount: return try [#require(agent.current)]
-        case .agent: return [agent]
-        case .agentsDocument: return [AgentsDocument(machine: Fixtures.mini, agents: [agent])]
-        case .heartbeatResult: return [HeartbeatResult(agent: agent, shouldSwitch: true)]
+        case .agent, .agentsDocument, .heartbeatResult, .unregisterAgentRequest, .unregisterAgentResult:
+            return Self.agentFixtures(for: schema, agent: agent)
         case .switchResult: return try Self.switchResults(outcome: outcome)
         case .guardResult: return [GuardResult(outcome: outcome)]
         case .lease, .leasesDocument: return Self.leaseFixtures(for: schema)
@@ -178,6 +192,25 @@ struct OpenAPIConformanceTests {
                 ErrorDTO(error: "insufficient-scope", requiredScope: "accounts:switch"),
                 ErrorDTO(error: "rate-limited", retryAfter: Fixtures.now),
             ]
+        }
+    }
+
+    private static func agentFixtures(for schema: ObjectSchema, agent: AgentDTO) -> [any Encodable] {
+        switch schema {
+        case .agent: [agent]
+        case .agentsDocument: [AgentsDocument(machine: Fixtures.mini, agents: [agent])]
+        case .heartbeatResult:
+            [
+                HeartbeatResult(agent: agent, shouldSwitch: true),
+                HeartbeatResult(agent: agent, shouldSwitch: false, warnings: [PolicyWarning("usage-unavailable")]),
+            ]
+        case .unregisterAgentRequest: [UnregisterAgentRequest(agentId: agent.id.rawValue)]
+        case .unregisterAgentResult:
+            [
+                UnregisterAgentResult(agentId: agent.id, registered: true, releasedLeases: [self.lease().leaseId]),
+                UnregisterAgentResult(agentId: agent.id, registered: false, releasedLeases: []),
+            ]
+        default: preconditionFailure("Expected an agent schema")
         }
     }
 
@@ -224,8 +257,8 @@ struct OpenAPIConformanceTests {
             role: evaluation.role,
             avatar: "https://example.com/fixture.png",
             currentTask: "Validate wire contracts",
-            planner: ModelSlot(model: "fixture-planner", provider: .claude),
-            executor: ModelSlot(model: "fixture-executor", provider: .codex),
+            planner: ModelSlot(model: "fixture-planner", provider: .claude, accountKey: key("claude-1")),
+            executor: ModelSlot(model: "fixture-executor", provider: .codex, accountKey: key("codex-2")),
             current: CurrentAccount(provider: .codex, accountKey: key("codex-2"), accountId: "codex-managed:fixture"),
             pid: 12345,
             handoffFrom: "studio/fixture-parent")

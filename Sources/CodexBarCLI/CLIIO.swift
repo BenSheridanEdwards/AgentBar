@@ -43,46 +43,51 @@ extension CodexBarCLI {
     }
 
     static func printHelp(for command: String?) -> Never {
-        let version = self.currentVersion() ?? "unknown"
+        print(self.helpText(for: command, version: self.currentVersion() ?? "unknown"))
+        self.platformExit(0)
+    }
+
+    static func helpText(for command: String?, version: String) -> String {
         switch command {
         case "cards":
-            print(Self.cardsHelp(version: version))
+            cardsHelp(version: version)
         case "usage":
-            print(Self.usageHelp(version: version))
+            usageHelp(version: version)
         case "codex-accounts":
-            print(Self.codexAccountsHelp(version: version))
+            codexAccountsHelp(version: version)
         case "accounts":
-            print(Self.accountsHelp(version: version))
+            accountsHelp(version: version)
         case "leases":
-            print(Self.leasesHelp(version: version))
+            leasesHelp(version: version)
+        case "agents":
+            agentsHelp(version: version)
         case "grok-accounts":
-            print(Self.grokAccountsHelp(version: version))
+            grokAccountsHelp(version: version)
         case "cost":
-            print(Self.costHelp(version: version))
+            costHelp(version: version)
         case "sessions", "focus":
-            print(Self.sessionsHelp(version: version))
+            sessionsHelp(version: version)
         case "dashboard":
-            print(Self.dashboardHelp(version: version))
+            dashboardHelp(version: version)
         case "serve":
-            print(Self.serveHelp(version: version))
+            serveHelp(version: version)
         case "config", "validate", "dump":
-            print(Self.configHelp(version: version))
+            configHelp(version: version)
         case "hooks":
-            print(Self.hooksHelp(version: version))
+            hooksHelp(version: version)
         case "cache", "clear":
-            print(Self.cacheHelp(version: version))
+            cacheHelp(version: version)
         case "cookie", "refresh":
-            print(Self.cookieHelp(version: version))
+            cookieHelp(version: version)
         case "diagnose":
-            print(Self.diagnoseHelp(version: version))
+            diagnoseHelp(version: version)
         case "guard":
-            print(Self.guardHelp(version: version))
+            guardHelp(version: version)
         case "plugins":
-            print(Self.pluginsHelp(version: version))
+            pluginsHelp(version: version)
         default:
-            print(Self.rootHelp(version: version))
+            rootHelp(version: version)
         }
-        Self.platformExit(0)
     }
 
     static func currentVersion(

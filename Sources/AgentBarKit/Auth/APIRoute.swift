@@ -15,6 +15,7 @@ public enum APIRoute: String, CaseIterable, Sendable {
     case v1Events
     case v1AgentsRegister
     case v1AgentsHeartbeat
+    case v1AgentsUnregister
     case v1SwitchDryRun
     case v1SwitchApply
     case v1LeaseClaim
@@ -26,7 +27,7 @@ public enum APIRoute: String, CaseIterable, Sendable {
              .v1Accounts, .v1Usage, .v1Chain, .v1Recommend, .v1Agents, .v1Peers, .v1LeasesList,
              .v1Events, .v1SwitchDryRun:
             .read
-        case .v1AgentsRegister, .v1AgentsHeartbeat:
+        case .v1AgentsRegister, .v1AgentsHeartbeat, .v1AgentsUnregister:
             .agentsWrite
         case .v1SwitchApply, .v1LeaseClaim:
             .accountsSwitch
