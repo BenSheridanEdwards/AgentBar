@@ -33,21 +33,39 @@ struct MCPLineFramerTests {
         #expect(framer.finish().isEmpty)
     }
 
-    @Test
-    func `exactly one MiB is delivered as a complete line`() {
+    @Test(arguments: ["\n", "\r\n"])
+    func `exactly one MiB is delivered as a complete line`(_ ending: String) {
         var framer = MCPLineFramer()
         let payload = Data(repeating: 0x78, count: 1_048_576)
         #expect(framer.append(payload).isEmpty)
+        if ending == "\r\n" { #expect(framer.append(Data([0x0D])).isEmpty) }
         #expect(framer.append(Data([0x0A])) == [.line(payload)])
         #expect(framer.finish().isEmpty)
     }
 
-    @Test
-    func `one byte over one MiB reports oversize once and recovers on the next line`() {
+    @Test(arguments: ["\n", "\r\n"])
+    func `one byte over one MiB reports oversize once and recovers on the next line`(_ ending: String) {
         var framer = MCPLineFramer()
         var chunk = Data(repeating: 0x78, count: 1_048_577)
-        chunk.append(Data("\n{}\n".utf8))
+        chunk.append(Data((ending + "{}" + ending).utf8))
         #expect(framer.append(chunk) == [.oversized, .line(Data("{}".utf8))])
+        #expect(framer.finish().isEmpty)
+    }
+
+    @Test(arguments: ["x", "\r"])
+    func `carriage return beyond the cap becomes oversized when another payload byte follows`(_ next: String) {
+        var framer = MCPLineFramer(maxLineBytes: 4)
+        #expect(framer.append(Data("1234\r".utf8)).isEmpty)
+        #expect(framer.append(Data(next.utf8)) == [.oversized])
+        #expect(framer.append(Data("discarded\r\nnext\r\n".utf8)) == [.line(Data("next".utf8))])
+        #expect(framer.finish().isEmpty)
+    }
+
+    @Test
+    func `EOF accepts a trailing carriage return after exactly the line cap`() {
+        var framer = MCPLineFramer(maxLineBytes: 4)
+        #expect(framer.append(Data("1234\r".utf8)).isEmpty)
+        #expect(framer.finish() == [.line(Data("1234".utf8))])
         #expect(framer.finish().isEmpty)
     }
 

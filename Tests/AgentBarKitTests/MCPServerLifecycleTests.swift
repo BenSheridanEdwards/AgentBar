@@ -322,6 +322,36 @@ struct MCPServerLifecycleTests {
         #expect(try MCPFixtures.response(#require(lines.last))["result"] != nil)
     }
 
+    @Test(arguments: [0, 1], ["\n", "\r\n"])
+    func `line cap accepts exactly one MiB and rejects one extra byte for either line ending`(
+        _ extraBytes: Int, _ ending: String) async throws
+    {
+        let maxBytes = 1_048_576
+        var payload = Data(#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#.utf8)
+        payload.append(Data(repeating: 0x20, count: maxBytes + extraBytes - payload.count))
+        let next = Data((#"{"jsonrpc":"2.0","id":2,"method":"ping"}"# + ending).utf8)
+        for fragmented in [false, true] {
+            let chunks = fragmented
+                ? [payload] + ending.utf8.map { Data([$0]) } + [next]
+                : [payload + Data(ending.utf8) + next]
+            let (exit, lines) = await MCPFixtures.transcript(chunks)
+            #expect(exit == .eof)
+            #expect(lines.count == 2)
+            let first = try MCPFixtures.response(#require(lines.first))
+            if extraBytes == 0 {
+                #expect(first["id"] as? Int == 1)
+                #expect(try MCPFixtures.object(first["result"]).isEmpty)
+            } else {
+                try MCPFixtures.expectError(first, code: -32600, id: "null")
+                #expect(try MCPFixtures
+                    .object(MCPFixtures.object(first["error"])["data"])["maxBytes"] as? Int == maxBytes)
+            }
+            let last = try MCPFixtures.response(#require(lines.last))
+            #expect(last["id"] as? Int == 2)
+            #expect(try MCPFixtures.object(last["result"]).isEmpty)
+        }
+    }
+
     @Test
     func `line cap also applies to direct handle callers`() async throws {
         let response = await MCPFixtures.server().handle(line: Data(repeating: 0x20, count: 1_048_577))

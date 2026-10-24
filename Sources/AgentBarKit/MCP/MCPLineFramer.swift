@@ -41,9 +41,11 @@ struct MCPLineFramer: Sendable {
     }
 
     private mutating func appendSegment(_ segment: Data, frames: inout [MCPFrame]) {
-        guard !self.discarding else { return }
-        // Count raw bytes before LF, including an optional CR, without copying an oversized segment.
-        guard segment.count <= self.maxLineBytes - self.buffer.count else {
+        guard !self.discarding, !segment.isEmpty else { return }
+        // Keep at most one extra CR until LF or EOF confirms it is the terminator, not payload.
+        // Reject oversized segments before copying, including any byte after that provisional CR.
+        let remaining = self.maxLineBytes - self.buffer.count
+        guard segment.count <= remaining || (segment.last == 0x0D && segment.count - 1 == remaining) else {
             self.buffer.removeAll(keepingCapacity: true)
             self.discarding = true
             frames.append(.oversized)

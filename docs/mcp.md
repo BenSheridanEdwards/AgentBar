@@ -25,6 +25,11 @@ Codex configuration files and never registers itself with either client. The exa
 helper at `/Applications/Agent Bar.app/Contents/Helpers/agentbar`. Before app-bundle cutover, or when using
 a separately installed helper, substitute `agentbar` on `PATH` (or its absolute path).
 
+Keep any entry that passes `--allow-switch`, or points `AGENTBAR_CONFIG` at a config with
+`mcp.allowSwitch: true`, in **user scope**. Never commit such an entry in a project-scoped `.mcp.json`:
+project configs can come from untrusted repositories. Prefer `mcp.allowSwitch` in your own Agent Bar
+config over the flag.
+
 ### Claude Code
 
 To add a user-scoped stdio server yourself:
@@ -47,8 +52,8 @@ Alternatively, add this project-scoped `.mcp.json` entry yourself:
 }
 ```
 
-To permit applied switches for that server, use `"args": ["mcp", "--allow-switch"]`, or append
-`--allow-switch` after `mcp` in the command above. The default already allows registration and dry runs.
+To permit applied switches for a user-scoped server, append `--allow-switch` after `mcp` in the command
+above. The default already allows registration and dry runs.
 
 ### Codex
 
@@ -224,9 +229,14 @@ the app version (or `0.0.0-dev`) and advertises only `{"tools":{"listChanged":fa
 
 Initialize once before listing or calling tools. `ping` works even before initialization. The
 `notifications/initialized` notification is accepted but is not required before the next tool request.
-Valid notifications receive no response; cancellation notifications are ignored. Requests run
-sequentially in arrival order. Reads have a 30-second deadline; writes are never cancelled. EOF drains
-queued input and exits successfully, including a final non-empty line without a newline.
+Only well-formed notifications receive no response; cancellation notifications are ignored. A message
+without an `id` but with an invalid envelope (wrong `jsonrpc`, a non-string method or a method over
+128 UTF-8 bytes) receives a JSON-RPC error with `id: null`, as JSON-RPC 2.0 requires.
+
+Requests run sequentially in arrival order. Reads have a 30-second deadline and return a `timeout`
+result when it expires. Work already started, such as a guard or recommendation's implied heartbeat,
+may still finish afterwards, as on the HTTP API. Writes are never cancelled. EOF drains queued input
+and exits successfully, including a final non-empty line without a newline.
 
 | Version | Tool metadata and results |
 | --- | --- |
