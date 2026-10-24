@@ -191,6 +191,18 @@ policy. `example-model` is a fictitious model name.
 | Agent heartbeat | `{"agentId":"example-agent","currentTask":"Check the next change"}` | `{"schemaVersion":1,"ok":true,"expiresAt":"2026-10-24T12:12:00Z","shouldSwitch":false}` |
 | Unregister | `{"agentId":"example-agent"}` | `{"schemaVersion":1,"ok":true,"agentId":"example-agent","registered":true,"releasedLeases":[]}` |
 
+## Account annotations
+
+`list_accounts` and `get_usage` include `status` (`active`, `exhausted`, `disabled`, or null),
+`expiresAt` (UTC date-time or null) and `note`. Note text is identity-redacted with the same scrubber
+as every other API and MCP string: emails, home paths, token-like values and raw provider identities
+are removed, and the remaining text is returned. The field is null when the account has no note.
+
+`recommend_account`, `guard` and `switch_account` apply the same restrictions. Refusal codes
+`account-disabled`, `account-expired` and `account-exhausted` are HTTP 422 and MCP `isError: true`,
+with no retry hint. `overrideFloor` does not bypass them. Adding, removing and annotating accounts
+stays on the CLI. Menu badges are deferred to ws/menubar.
+
 ## Agent lifecycle and guard decisions
 
 1. Call `register_agent` at startup. Retain the returned `id` for subsequent calls.

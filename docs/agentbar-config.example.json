@@ -1,5 +1,5 @@
 {
-  "_instructions": "Replace the example UUIDs with this Mac's account IDs. Remove grok-2 if only one Grok account is used. OpenCode Go is a paid subscription, always allowed without a floor, and last in the executor chain.",
+  "_instructions": "Replace the example UUIDs with this Mac's account IDs. Remove grok-2 if only one Grok account is used. OpenCode Go is a paid subscription, always allowed without a floor, and last in the executor chain. Optional status, expiresAt and note are key-owned. A date-only expiresAt lasts through that UTC date and expires at the following midnight UTC. HTTP and MCP return identity-redacted note text. agentbar accounts annotate JSON reports a present note as [redacted].",
   "version": 1,
   "providers": [],
   "secretStorage": "file",
@@ -10,7 +10,10 @@
       "accountKey": "codex-1",
       "provider": "codex",
       "label": "Codex 1",
-      "source": { "kind": "codex-managed", "id": "6F0C2A1E-0000-4000-8000-000000000001" }
+      "source": { "kind": "codex-managed", "id": "6F0C2A1E-0000-4000-8000-000000000001" },
+      "status": "active",
+      "expiresAt": "2026-10-24",
+      "note": "Primary Codex subscription"
     },
     {
       "accountKey": "codex-2",

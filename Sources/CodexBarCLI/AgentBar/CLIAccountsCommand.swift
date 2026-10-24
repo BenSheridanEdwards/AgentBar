@@ -45,6 +45,11 @@ extension CodexBarCLI {
                     discussion: nil,
                     signature: CommandSignature.describe(AccountsMapOptions()).flattened()),
                 CommandDescriptor(
+                    name: "annotate",
+                    abstract: "Preview or apply account status, expiry and a private note.",
+                    discussion: nil,
+                    signature: CommandSignature.describe(AccountsAnnotateOptions()).flattened()),
+                CommandDescriptor(
                     name: "switch",
                     abstract: "Plan or apply an Agent Bar account switch",
                     discussion: nil,
@@ -56,6 +61,10 @@ extension CodexBarCLI {
     static func runAccounts(path: [String], values: ParsedValues) async {
         if path == ["accounts", "switch"] {
             await self.runAccountsSwitch(path: path, values: values)
+            return
+        }
+        if path == ["accounts", "annotate"] {
+            await self.runAccountsAnnotate(path: path, values: values)
             return
         }
         let signalMonitor = CLITerminationSignalMonitor { signalNumber in

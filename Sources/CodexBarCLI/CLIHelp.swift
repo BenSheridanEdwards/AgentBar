@@ -33,6 +33,9 @@ extension CodexBarCLI {
           agentbar accounts chain [--role <role>] [--cached] [--json]
           agentbar accounts recommend [--role <role>] [--agent <id>] [--current <key>] [--cached] [--json]
           agentbar accounts map --key <key> --account <accountId> [--label <alias>] [--apply] [--json]
+          agentbar accounts annotate --key <key> [--status active|exhausted|disabled]
+                                    [--expires <date>|--clear-expires]
+                                    [--note <text>|--clear-note] [--apply] [--json]
           agentbar accounts switch --agent <id> [--target <key|recommended>] [--current <key>]
                                    [--role <role>] [--provider <name>] [--scope agent|machine]
                                    [--override-floor --reason <text>] [--allow-in-use] [--apply]
@@ -45,6 +48,12 @@ extension CodexBarCLI {
           Live reads use background interaction. --cached reads saved usage only; stale usage stays unknown.
           Account IDs are machine-local; keys such as codex-1 identify subscriptions across machines.
           map previews the accounts[] entry by default. --apply saves it while preserving other config keys.
+          Preview or apply account status, expiry and a private note.
+          Expiry date through the end of that UTC day, or an ISO-8601 timestamp.
+          Save annotations; otherwise preview only.
+          Private local note; content is withheld from shared JSON output.
+          annotate exits 0 for a preview or a saved edit, 64 for invalid options or a missing or
+          ambiguous key, 69 when config cannot be read or written, and 75 when the config lock is busy.
           Set AGENTBAR_CONFIG to use an explicit config file. Output also accepts --format text|json.
           switch is a dry run by default; --apply executes it. Setting switching.dryRunByDefault=false
           also enables apply without the flag. Omit --target or use recommended to follow the role chain.
@@ -710,7 +719,7 @@ extension CodexBarCLI {
           agentbar sessions focus <id>
           agentbar codex-accounts <list|add|promote|remove> [--json] [--pretty]
           agentbar grok-accounts <list|add|remove> [--json] [--pretty]
-          agentbar accounts <list|status|chain|recommend|map|switch> [--json]
+          agentbar accounts <list|status|chain|recommend|map|annotate|switch> [--json]
           agentbar leases <list|renew|release> [--agent <id>] [--account <key>] [--json]
           agentbar agents <register|heartbeat|list|unregister> [--json]
           agentbar tokens <create|list|revoke> [--name <name>] [--json]

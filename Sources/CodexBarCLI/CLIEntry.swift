@@ -103,6 +103,7 @@ enum CodexBarCLI {
         path: [String], refresh: () -> Void = { _ = UserProviderPluginRegistry.refresh() })
     {
         if path.first == "codex-accounts", ["add", "remove"].contains(path.dropFirst().first) { return }
+        if path == ["accounts", "annotate"] { return }
         if !["tokens", "mcp"].contains(path.first ?? "") { refresh() }
     }
 
