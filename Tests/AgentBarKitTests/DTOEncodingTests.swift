@@ -24,13 +24,16 @@ struct DTOEncodingTests {
             PolicyInput(accounts: views, now: Fixtures.now)).accounts.first)
         let object = try self.object(AccountUsageDTO(evaluation: evaluation))
         for field in [
-            "accountKey", "bindingWindow", "remainingPercentBinding", "floorPercent", "eligibleAt",
-            "preferenceRank", "reason", "dataConfidence", "measuredAt", "measuredBy", "error",
+            "accountKey", "status", "expiresAt", "note", "bindingWindow", "remainingPercentBinding",
+            "floorPercent", "eligibleAt", "preferenceRank", "reason", "dataConfidence", "measuredAt",
+            "measuredBy", "error",
         ] {
             #expect(object[field] is NSNull, "Expected explicit null for \(field)")
         }
         let summary = try self.object(AccountSummaryDTO(view: evaluation.view))
-        #expect(summary["accountKey"] is NSNull)
+        for field in ["accountKey", "status", "expiresAt", "note"] {
+            #expect(summary[field] is NSNull, "Expected explicit null for \(field)")
+        }
     }
 
     @Test func `windows encode as a keyed object and preserve nullable values`() throws {

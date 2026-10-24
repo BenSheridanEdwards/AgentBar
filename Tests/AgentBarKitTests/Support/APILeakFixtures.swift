@@ -18,6 +18,7 @@ struct APILeakFixture {
         config.accountPolicy.audit.logDryRuns = logDryRuns
         for index in config.accounts.indices {
             config.accounts[index].label = APILeakMarkers.email
+            config.accounts[index].note = "rotation " + APILeakMarkers.detail
         }
         self.registry = InMemoryAgentRegistryStore(machine: config.machine.id, policy: .init(), clock: self.clock)
         let observations = Fixtures.observations.map { observation in

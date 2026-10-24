@@ -123,19 +123,24 @@ extension CodexBarCLI {
         case "list":
             let document = try await runtime.service.accounts(provider: request.provider)
             return try self.accountOutput(document, output: output) {
-                document.accounts.map {
-                    "\($0.isActive ? "*" : " ") \($0.accountKey?.rawValue ?? "unmapped") "
-                        + "\($0.accountId) \($0.label) [\($0.credentialState.rawValue)]"
+                document.accounts.map { account in
+                    let base = "\(account.isActive ? "*" : " ") \(account.accountKey?.rawValue ?? "unmapped") "
+                        + "\(account.accountId) \(account.label) [\(account.credentialState.rawValue)]"
+                    return base + self.annotationSuffix(
+                        status: account.status, expiresAt: account.expiresAt, note: account.note, separator: " — ")
                 }.joined(separator: "\n")
             }
         case "status":
             let document = try await runtime.service.usage(
                 role: request.role, agentID: request.agentID, provider: request.provider)
             return try self.accountOutput(document, output: output) {
-                let rows = document.accounts.map {
-                    let remaining = $0.remainingPercentBinding.map { "\($0)%" } ?? "unknown"
-                    return "\($0.accountKey?.rawValue ?? $0.accountId): \(remaining) remaining; "
-                        + ($0.allowedNow ? "allowed" : $0.reason?.rawValue ?? "unavailable")
+                let rows = document.accounts.map { account in
+                    let remaining = account.remainingPercentBinding.map { "\($0)%" } ?? "unknown"
+                    let decision = account.allowedNow ? "allowed" : account.reason?.rawValue ?? "unavailable"
+                    let base = "\(account.accountKey?.rawValue ?? account.accountId): \(remaining) remaining; "
+                        + decision
+                    return base + self.annotationSuffix(
+                        status: account.status, expiresAt: account.expiresAt, note: account.note, separator: "; ")
                 }
                 return (rows + (document.warnings ?? []).map { "Warning: \($0.rawValue)" }).joined(separator: "\n")
             }
@@ -181,6 +186,18 @@ extension CodexBarCLI {
             throw CocoaError(.fileReadInapplicableStringEncoding)
         }
         return json
+    }
+
+    private static func annotationSuffix(
+        status: AccountStatus?,
+        expiresAt: AccountExpiry?,
+        note: String?,
+        separator: String) -> String
+    {
+        guard let clause = AccountAnnotationText.clause(status: status, expiresAt: expiresAt, note: note) else {
+            return ""
+        }
+        return separator + clause
     }
 
     /// Map JSON is shared output. A private note is reported only as its redacted placeholder.

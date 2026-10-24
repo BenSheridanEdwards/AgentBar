@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Agent Bar API
-  version: 1.0.0-draft.5
+  version: 1.0.0-draft.6
   summary: Per-account usage, floor state, fallback chains, recommendations, agents, leases, and peers for Agent Bar.
   description: |
     This is the /api/v1 contract served by `agentbar serve` on each Mac. HTTP is a thin adapter over the same
@@ -180,6 +180,9 @@ paths:
                     isActive: true
                     credentialState: ok
                     canSwitchTo: true
+                    status: null
+                    expiresAt: null
+                    note: null
         '304': { $ref: '#/components/responses/NotModified' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -233,6 +236,9 @@ paths:
                     isActive: true
                     canSwitchTo: true
                     credentialState: ok
+                    status: null
+                    expiresAt: null
+                    note: null
                     windows:
                       session: { remainingPercent: 22, resetsAt: '2026-10-23T16:40:00Z', windowMinutes: 300 }
                       weekly: { remainingPercent: 61, resetsAt: '2026-10-27T09:00:00Z', windowMinutes: 10080 }
@@ -1122,6 +1128,20 @@ components:
         isActive: { type: boolean }
         credentialState: { type: string, enum: [ok, expired, needsReauth, unknown] }
         canSwitchTo: { type: boolean }
+        status:
+          type: [string, 'null']
+          description: |
+            Manual restriction: `active`, `exhausted`, or `disabled`. Null means no manual restriction.
+            This is not live selection (`isActive`) and does not override expiry, credentials, quota floors or leases.
+        expiresAt:
+          type: [string, 'null']
+          format: date-time
+          description: Absolute UTC instant when the account stops being eligible. Null when unset.
+        note:
+          type: [string, 'null']
+          description: |
+            Private note after the shared identity redaction used for every other API string.
+            Null when no note is configured. Emails, home paths and token-like strings are scrubbed.
     AccountsDocument:
       type: object
       required: [schemaVersion, machine, accounts]
