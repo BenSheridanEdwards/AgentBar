@@ -39,8 +39,11 @@ public enum AccountInUseDetector {
         var reasons: [String] = []
         let targetHasAgentLease = inputs.leases.contains { $0.accountKey == plan.to && $0.scope == .agent }
         if targetHasAgentLease { reasons.append("target-agent-lease") }
-        if let live = inputs.liveAccount[plan.provider], inputs.agents.contains(where: {
-            $0.id != caller && $0.current?.provider == plan.provider && $0.current?.accountKey == live
+        let live = inputs.liveAccount[plan.provider]
+        // Registered PIDs are excluded from process counts. Missing live identity must not hide their activity.
+        if inputs.agents.contains(where: {
+            $0.id != caller && $0.current?.provider == plan.provider &&
+                (live == nil || $0.current?.accountKey == live)
         }) {
             reasons.append("live-account-in-use")
         }

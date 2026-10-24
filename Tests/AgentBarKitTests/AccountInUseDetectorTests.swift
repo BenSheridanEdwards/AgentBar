@@ -73,6 +73,21 @@ struct AccountInUseDetectorTests {
         }
     }
 
+    @Test(arguments: [false, true], [false, true])
+    func `unknown live identity still protects registered agents except the caller`(
+        allowInUse: Bool,
+        isCaller: Bool) throws
+    {
+        for mode in Mode.allCases {
+            let verdict = try AccountInUseDetector.verdict(
+                plan: self.plan(mode: mode, allowInUse: allowInUse),
+                caller: Self.caller,
+                inputs: InUseInputs(agents: [self.agent(isCaller ? Self.caller : Self.other, current: "codex-1")]))
+            #expect(verdict.blocking == (mode == .machine && !isCaller && !allowInUse))
+            #expect(verdict.reasons.contains("live-account-in-use") == (mode == .machine && !isCaller))
+        }
+    }
+
     private func plan(mode: Mode, allowInUse: Bool) throws -> SwitchPlan {
         let current = mode == .handoff ? key("claude-1") : key("codex-1")
         let outcome = Fixtures.policyEngine().recommend(PolicyInput(

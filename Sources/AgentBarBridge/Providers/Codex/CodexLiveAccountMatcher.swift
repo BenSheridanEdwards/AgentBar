@@ -16,6 +16,16 @@ public struct CodexLiveAccountMatcher: Sendable {
         self.reader = reader
     }
 
+    /// Resolve runtime identity, preferring a managed reference over the unmatched system account.
+    @MainActor
+    public func liveAccount(in accounts: [ManagedCodexAccount]) throws(SwitchRefusal) -> AccountRef? {
+        guard try self.inspect(self.liveHomeURL) != nil else { return nil }
+        for account in accounts where (try? self.isLive(account)) == true {
+            return AccountRef(provider: .codex, source: .codexManaged, opaqueID: account.id.uuidString)
+        }
+        return AccountRef(provider: .codex, source: .codexSystem, opaqueID: "live")
+    }
+
     @MainActor
     public func isLive(_ account: ManagedCodexAccount) throws(SwitchRefusal) -> Bool {
         let home = URL(fileURLWithPath: account.managedHomePath, isDirectory: true)

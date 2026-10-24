@@ -128,7 +128,7 @@ public struct FileManagedGrokAccountStore: ManagedGrokAccountStoring, Sendable {
 }
 
 package enum GrokStoreFile {
-    static func validate(_ descriptor: Int32) throws {
+    package static func validate(_ descriptor: Int32) throws {
         var status = stat()
         guard fstat(descriptor, &status) == 0, self.isOwnedRegularFile(status) else {
             throw FileManagedGrokAccountStoreError.unavailable
