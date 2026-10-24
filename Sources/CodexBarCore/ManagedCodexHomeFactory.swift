@@ -14,10 +14,9 @@ package struct ManagedCodexHomeFactory: ManagedCodexHomeProducing {
     }
 
     package func validateManagedHomeForDeletion(_ url: URL) throws {
-        let rootPath = self.root.standardizedFileURL.path
-        let targetPath = url.standardizedFileURL.path
-        let rootPrefix = rootPath.hasSuffix("/") ? rootPath : rootPath + "/"
-        guard targetPath.hasPrefix(rootPrefix), targetPath != rootPath else {
+        do {
+            try ManagedPrivateDirectory.requireDirectUUIDChild(url, root: self.root)
+        } catch {
             throw ManagedCodexAccountServiceError.unsafeManagedHome(url.path)
         }
     }

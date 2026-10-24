@@ -13,7 +13,7 @@ public enum ManagedCodexAccountLockError: Error, LocalizedError, Equatable {
 
     public var errorDescription: String? {
         switch self {
-        case .busy: "Another CodexBar process is changing managed accounts. Try again after it finishes."
+        case .busy: "Another Agent Bar process is changing managed accounts. Try again after it finishes."
         case .unavailable: "Could not lock the managed Codex account store."
         }
     }
@@ -40,8 +40,13 @@ package enum ManagedCodexAccountLock {
     }
 
     private static func acquire(_ url: URL) throws -> Int32 {
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let descriptor = url.path.withCString { open($0, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, mode_t(0o600)) }
+        let directory = try self.openParent(url.deletingLastPathComponent())
+        defer { _ = close(directory) }
+        let descriptor = openat(
+            directory,
+            url.lastPathComponent,
+            O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW,
+            mode_t(0o600))
         guard descriptor >= 0 else { throw ManagedCodexAccountLockError.unavailable }
         var status = stat()
         guard fstat(descriptor, &status) == 0, status.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG),
@@ -53,5 +58,16 @@ package enum ManagedCodexAccountLock {
             throw busy ? ManagedCodexAccountLockError.busy : ManagedCodexAccountLockError.unavailable
         }
         return descriptor
+    }
+
+    private static func openParent(_ url: URL) throws -> Int32 {
+        do {
+            guard let directory = try ManagedPrivateDirectory.open(url, create: true) else {
+                throw ManagedCodexAccountLockError.unavailable
+            }
+            return directory
+        } catch {
+            throw ManagedCodexAccountLockError.unavailable
+        }
     }
 }

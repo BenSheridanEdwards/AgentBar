@@ -129,61 +129,29 @@ public struct FileManagedGrokAccountStore: ManagedGrokAccountStoring, Sendable {
 
 package enum GrokStoreFile {
     package static func validate(_ descriptor: Int32) throws {
-        var status = stat()
-        guard fstat(descriptor, &status) == 0, self.isOwnedRegularFile(status) else {
-            throw FileManagedGrokAccountStoreError.unavailable
+        try self.translating {
+            try ManagedPrivateDirectory.validateOwnedRegularFile(descriptor)
         }
     }
 
     static func validateEntry(_ name: String, directory: Int32) throws {
-        var status = stat()
-        guard fstatat(directory, name, &status, AT_SYMLINK_NOFOLLOW) == 0 else {
-            if errno == ENOENT { return }
-            throw FileManagedGrokAccountStoreError.unavailable
+        try self.translating {
+            try ManagedPrivateDirectory.validateOwnedRegularEntry(name, directory: directory)
         }
-        guard self.isOwnedRegularFile(status) else { throw FileManagedGrokAccountStoreError.unavailable }
-    }
-
-    private static func isOwnedRegularFile(_ status: stat) -> Bool {
-        status.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG) && status.st_uid == getuid() && status.st_nlink == 1
     }
 
     /// Open each path component without following links, preserving shared ancestor permissions.
     package static func openDirectory(_ url: URL, create: Bool) throws -> Int32? {
-        guard url.isFileURL, url.path.hasPrefix("/"), url.path != "/", !url.pathComponents.contains("..") else {
-            throw FileManagedGrokAccountStoreError.unavailable
+        try self.translating {
+            try ManagedPrivateDirectory.open(url, create: create)
         }
-        var components = url.pathComponents
-        #if os(macOS)
-        if components.count > 1, ["tmp", "var"].contains(components[1]) { components.insert("private", at: 1) }
-        #endif
-        var descriptor = open("/", O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW)
-        guard descriptor >= 0 else { throw FileManagedGrokAccountStoreError.unavailable }
+    }
+
+    private static func translating<T>(_ body: () throws -> T) throws -> T {
         do {
-            for component in components.dropFirst() {
-                var child = openat(descriptor, component, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW)
-                if child < 0, errno == ENOENT {
-                    guard create else { _ = close(descriptor); return nil }
-                    guard mkdirat(descriptor, component, mode_t(0o700)) == 0 || errno == EEXIST else {
-                        throw FileManagedGrokAccountStoreError.unavailable
-                    }
-                    child = openat(descriptor, component, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW)
-                }
-                guard child >= 0 else { throw FileManagedGrokAccountStoreError.unavailable }
-                _ = close(descriptor)
-                descriptor = child
-            }
-            var status = stat()
-            guard fstat(descriptor, &status) == 0, status.st_uid == getuid() else {
-                throw FileManagedGrokAccountStoreError.unavailable
-            }
-            if create, fchmod(descriptor, mode_t(0o700)) != 0 {
-                throw FileManagedGrokAccountStoreError.unavailable
-            }
-            return descriptor
+            return try body()
         } catch {
-            _ = close(descriptor)
-            throw error
+            throw FileManagedGrokAccountStoreError.unavailable
         }
     }
 }

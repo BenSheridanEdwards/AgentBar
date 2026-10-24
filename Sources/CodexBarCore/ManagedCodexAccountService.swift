@@ -23,6 +23,15 @@ package enum ManagedCodexAccountServiceError: Error, Equatable {
     case unsafeManagedHome(String)
 }
 
+package struct ManagedCodexRemovalReceipt: Equatable, Sendable {
+    package let removedAccountID: UUID
+    /// Set when the registry no longer lists the account but its private home could not be deleted.
+    package let cleanupWarning: String?
+
+    package static let cleanupWarningMessage =
+        "Removed the managed account, but its private home remains in quarantine."
+}
+
 @MainActor
 package final class ManagedCodexAccountService {
     private let store: any ManagedCodexAccountStoring
@@ -31,7 +40,9 @@ package final class ManagedCodexAccountService {
     private let identityReader: any ManagedCodexIdentityReading
     private let workspaceResolver: any ManagedCodexWorkspaceResolving
     private let workspaceSelector: any ManagedCodexWorkspaceSelecting
+    private let files: any ManagedCodexHomeOperating
     private let fileManager: FileManager
+    private let protectedHomes: @Sendable () throws -> [URL]
     private let now: @Sendable () -> Date
     private let newID: @Sendable () -> UUID
 
@@ -42,6 +53,8 @@ package final class ManagedCodexAccountService {
         identityReader: any ManagedCodexIdentityReading,
         workspaceResolver: any ManagedCodexWorkspaceResolving,
         workspaceSelector: any ManagedCodexWorkspaceSelecting,
+        files: any ManagedCodexHomeOperating = ManagedCodexHomeFilesystem(),
+        protectedHomes: @escaping @Sendable () throws -> [URL] = { [] },
         fileManager: FileManager,
         now: @escaping @Sendable () -> Date,
         newID: @escaping @Sendable () -> UUID)
@@ -52,6 +65,8 @@ package final class ManagedCodexAccountService {
         self.identityReader = identityReader
         self.workspaceResolver = workspaceResolver
         self.workspaceSelector = workspaceSelector
+        self.files = files
+        self.protectedHomes = protectedHomes
         self.fileManager = fileManager
         self.now = now
         self.newID = newID
@@ -62,129 +77,25 @@ package final class ManagedCodexAccountService {
         timeout: TimeInterval = 120)
         async throws -> ManagedCodexAccount
     {
+        try self.preflightRegistry()
         let homeURL = self.homeFactory.makeHomeURL()
-        try self.fileManager.createDirectory(at: homeURL, withIntermediateDirectories: true)
-        let account: ManagedCodexAccount
-        let existingHomePathsToDelete: [String]
-
+        try self.stageNewHome(homeURL)
         do {
-            let result = await self.loginRunner.run(homePath: homeURL.path, timeout: timeout)
-            guard case .success = result.outcome else { throw ManagedCodexAccountServiceError.loginFailed(result) }
-
-            let identity = try self.identityReader.loadAccountIdentity(homePath: homeURL.path)
-            guard let rawEmail = identity.email?.trimmingCharacters(in: .whitespacesAndNewlines),
-                  !rawEmail.isEmpty
-            else {
-                throw ManagedCodexAccountServiceError.missingEmail
-            }
-            let authenticatedProviderAccountID: String? = switch identity.identity {
-            case let .providerAccount(id):
-                ManagedCodexAccount.normalizeWorkspaceAccountID(id)
-            case .emailOnly, .unresolved:
-                nil
-            }
-            let selectedWorkspace = try await self.selectedWorkspaceIdentity(
-                email: rawEmail,
-                homePath: homeURL.path,
-                authenticatedProviderAccountID: authenticatedProviderAccountID)
-            let providerAccountID = selectedWorkspace?.workspaceAccountID ?? authenticatedProviderAccountID
-            let workspaceIdentity: CodexOpenAIWorkspaceIdentity? = if let selectedWorkspace {
-                selectedWorkspace
-            } else {
-                await self.resolvedWorkspaceIdentity(
-                    homePath: homeURL.path,
-                    providerAccountID: providerAccountID)
-            }
-
-            let now = self.now().timeIntervalSince1970
-            let committed = try ManagedCodexAccountLock.withLock(at: self.store.lockURL) {
-                let snapshot = try self.store.loadAccounts()
-                let existing = self.reconciledExistingAccount(
-                    authenticatedEmail: rawEmail,
-                    providerAccountID: providerAccountID,
-                    existingAccountID: existingAccountID,
-                    snapshot: snapshot)
-                let persistedMetadata = self.persistedProviderMetadata(
-                    authenticatedProviderAccountID: providerAccountID,
-                    resolvedWorkspaceIdentity: workspaceIdentity,
-                    existingAccount: existing)
-
-                let account = ManagedCodexAccount(
-                    id: existing?.id ?? self.newID(),
-                    email: rawEmail,
-                    providerAccountID: persistedMetadata.providerAccountID,
-                    workspaceLabel: persistedMetadata.workspaceLabel,
-                    workspaceAccountID: persistedMetadata.workspaceAccountID,
-                    authFingerprint: CodexAuthFingerprint.fingerprint(
-                        homePath: homeURL.path,
-                        fileManager: self.fileManager),
-                    managedHomePath: homeURL.path,
-                    createdAt: existing?.createdAt ?? now,
-                    updatedAt: now,
-                    lastAuthenticatedAt: now)
-                let replacedAccountIDs = self.replacedAccountIDs(
-                    authenticatedEmail: rawEmail,
-                    providerAccountID: providerAccountID,
-                    existingAccountID: existingAccountID,
-                    matchedAccountID: existing?.id,
-                    snapshot: snapshot)
-                let existingHomePathsToDelete = snapshot.accounts
-                    .filter { replacedAccountIDs.contains($0.id) }
-                    .map(\.managedHomePath)
-
-                let updatedSnapshot = ManagedCodexAccountSet(
-                    version: snapshot.version,
-                    accounts: snapshot.accounts.filter { replacedAccountIDs.contains($0.id) == false } + [account])
-                try FileManagedCodexAccountStore.$mutation.withValue(.addOrReauth) {
-                    try self.store.storeAccounts(updatedSnapshot)
-                }
-                return (account, existingHomePathsToDelete)
-            }
-            account = committed.0
-            existingHomePathsToDelete = committed.1
+            let committed = try await self.loginAndCommit(
+                homeURL: homeURL,
+                existingAccountID: existingAccountID,
+                timeout: timeout)
+            self.cleanupReplacedHomes(committed.replacedHomes, keeping: homeURL.path)
+            return committed.account
         } catch {
-            try? self.removeManagedHomeIfSafe(atPath: homeURL.path, mutation: .addOrReauth)
+            self.cleanupUncommittedHome(homeURL)
             throw error
         }
-
-        try? ManagedCodexAccountLock.withLock(at: self.store.lockURL) {
-            let referencedHomes = try Set(self.store.loadAccounts().accounts.map(\.managedHomePath))
-            for path in existingHomePathsToDelete where path != homeURL.path && !referencedHomes.contains(path) {
-                try? self.removeManagedHomeIfSafe(atPath: path, mutation: .addOrReauth)
-            }
-        }
-        return account
     }
 
-    package func removeManagedAccount(id: UUID) async throws {
+    package func removeManagedAccount(id: UUID) async throws -> ManagedCodexRemovalReceipt {
         try ManagedCodexAccountLock.withLock(at: self.store.lockURL) {
             try self.removeManagedAccountLocked(id: id)
-        }
-    }
-
-    private func removeManagedAccountLocked(id: UUID) throws {
-        let snapshot = try self.store.loadAccounts()
-        guard let account = snapshot.account(id: id) else { return }
-
-        let remaining = snapshot.accounts.filter { $0.id != id }
-        try FileManagedCodexAccountStore.$mutation.withValue(.remove) {
-            try self.store.storeAccounts(ManagedCodexAccountSet(
-                version: snapshot.version,
-                accounts: remaining))
-        }
-
-        let homeStillReferenced = remaining.contains { $0.managedHomePath == account.managedHomePath }
-        if homeStillReferenced == false {
-            try? self.removeManagedHomeIfSafe(atPath: account.managedHomePath, mutation: .remove)
-        }
-    }
-
-    private func removeManagedHomeIfSafe(atPath path: String, mutation: FileManagedCodexAccountStore.Mutation) throws {
-        let homeURL = URL(fileURLWithPath: path, isDirectory: true)
-        try self.homeFactory.validateManagedHomeForDeletion(homeURL)
-        if self.fileManager.fileExists(atPath: homeURL.path) {
-            try self.fileManager.removeItem(at: homeURL)
-            FileManagedCodexAccountStore.logHomeDeletion(mutation: mutation)
         }
     }
 
@@ -318,5 +229,204 @@ package final class ManagedCodexAccountService {
             providerAccountID: existingAccount.providerAccountID,
             workspaceLabel: existingAccount.workspaceLabel,
             workspaceAccountID: existingAccount.effectiveWorkspaceAccountID)
+    }
+}
+
+private struct AuthenticatedCommit {
+    var account: ManagedCodexAccount
+    var replacedHomes: [String]
+}
+
+extension ManagedCodexAccountService {
+    private func preflightRegistry() throws {
+        if let metadataStore = self.store as? any ManagedCodexAccountMetadataLoading {
+            _ = try metadataStore.loadAccountMetadata()
+            return
+        }
+        _ = try self.store.loadAccounts()
+    }
+
+    private func stageNewHome(_ homeURL: URL) throws {
+        do {
+            try self.files.prepareNewHome(homeURL, root: self.homeFactory.root)
+        } catch {
+            throw self.refusingUnsafe(error, path: homeURL.path)
+        }
+    }
+
+    private func loginAndCommit(
+        homeURL: URL,
+        existingAccountID: UUID?,
+        timeout: TimeInterval) async throws -> AuthenticatedCommit
+    {
+        let result = await self.loginRunner.run(homePath: homeURL.path, timeout: timeout)
+        guard case .success = result.outcome else { throw ManagedCodexAccountServiceError.loginFailed(result) }
+        try self.harden(homeURL)
+        let identity = try self.identityReader.loadAccountIdentity(homePath: homeURL.path)
+        guard let rawEmail = identity.email?.trimmingCharacters(in: .whitespacesAndNewlines), !rawEmail.isEmpty else {
+            throw ManagedCodexAccountServiceError.missingEmail
+        }
+        let authenticatedProviderAccountID = Self.providerAccountID(from: identity)
+        let selectedWorkspace = try await self.selectedWorkspaceIdentity(
+            email: rawEmail,
+            homePath: homeURL.path,
+            authenticatedProviderAccountID: authenticatedProviderAccountID)
+        let providerAccountID = selectedWorkspace?.workspaceAccountID ?? authenticatedProviderAccountID
+        let workspaceIdentity = await self.workspaceIdentity(
+            selected: selectedWorkspace,
+            homePath: homeURL.path,
+            providerAccountID: providerAccountID)
+        return try self.commitLogin(
+            homeURL: homeURL,
+            rawEmail: rawEmail,
+            providerAccountID: providerAccountID,
+            workspaceIdentity: workspaceIdentity,
+            existingAccountID: existingAccountID)
+    }
+
+    private func harden(_ homeURL: URL) throws {
+        do {
+            try self.files.hardenStagedHome(homeURL)
+        } catch {
+            throw self.refusingUnsafe(error, path: homeURL.path)
+        }
+    }
+
+    private static func providerAccountID(from identity: CodexAuthBackedAccount) -> String? {
+        switch identity.identity {
+        case let .providerAccount(id):
+            ManagedCodexAccount.normalizeWorkspaceAccountID(id)
+        case .emailOnly, .unresolved:
+            nil
+        }
+    }
+
+    private func workspaceIdentity(
+        selected: CodexOpenAIWorkspaceIdentity?,
+        homePath: String,
+        providerAccountID: String?) async -> CodexOpenAIWorkspaceIdentity?
+    {
+        if let selected { return selected }
+        return await self.resolvedWorkspaceIdentity(homePath: homePath, providerAccountID: providerAccountID)
+    }
+
+    private func commitLogin(
+        homeURL: URL,
+        rawEmail: String,
+        providerAccountID: String?,
+        workspaceIdentity: CodexOpenAIWorkspaceIdentity?,
+        existingAccountID: UUID?) throws -> AuthenticatedCommit
+    {
+        let now = self.now().timeIntervalSince1970
+        return try ManagedCodexAccountLock.withLock(at: self.store.lockURL) {
+            let snapshot = try self.store.loadAccounts()
+            let existing = self.reconciledExistingAccount(
+                authenticatedEmail: rawEmail,
+                providerAccountID: providerAccountID,
+                existingAccountID: existingAccountID,
+                snapshot: snapshot)
+            let persistedMetadata = self.persistedProviderMetadata(
+                authenticatedProviderAccountID: providerAccountID,
+                resolvedWorkspaceIdentity: workspaceIdentity,
+                existingAccount: existing)
+            let account = ManagedCodexAccount(
+                id: existing?.id ?? self.newID(),
+                email: rawEmail,
+                providerAccountID: persistedMetadata.providerAccountID,
+                workspaceLabel: persistedMetadata.workspaceLabel,
+                workspaceAccountID: persistedMetadata.workspaceAccountID,
+                authFingerprint: CodexAuthFingerprint.fingerprint(
+                    homePath: homeURL.path,
+                    fileManager: self.fileManager),
+                managedHomePath: homeURL.path,
+                createdAt: existing?.createdAt ?? now,
+                updatedAt: now,
+                lastAuthenticatedAt: now)
+            let replacedAccountIDs = self.replacedAccountIDs(
+                authenticatedEmail: rawEmail,
+                providerAccountID: providerAccountID,
+                existingAccountID: existingAccountID,
+                matchedAccountID: existing?.id,
+                snapshot: snapshot)
+            let replacedHomes = snapshot.accounts
+                .filter { replacedAccountIDs.contains($0.id) }
+                .map(\.managedHomePath)
+            let updatedSnapshot = ManagedCodexAccountSet(
+                version: snapshot.version,
+                accounts: snapshot.accounts.filter { replacedAccountIDs.contains($0.id) == false } + [account])
+            try self.persist(updatedSnapshot, mutation: .addOrReauth)
+            return AuthenticatedCommit(account: account, replacedHomes: replacedHomes)
+        }
+    }
+
+    private func cleanupReplacedHomes(_ paths: [String], keeping currentPath: String) {
+        try? ManagedCodexAccountLock.withLock(at: self.store.lockURL) {
+            let referencedHomes = try Set(self.store.loadAccounts().accounts.map(\.managedHomePath))
+            for path in paths where path != currentPath && referencedHomes.contains(path) == false {
+                self.cleanupUncommittedHome(URL(fileURLWithPath: path, isDirectory: true))
+            }
+        }
+    }
+
+    private func cleanupUncommittedHome(_ homeURL: URL) {
+        do {
+            let removed = try self.files.removeUncommittedHome(
+                homeURL,
+                root: self.homeFactory.root,
+                protected: self.protectedHomes())
+            if removed {
+                FileManagedCodexAccountStore.logHomeDeletion(mutation: .addOrReauth)
+            }
+        } catch {
+            return
+        }
+    }
+
+    private func removeManagedAccountLocked(id: UUID) throws -> ManagedCodexRemovalReceipt {
+        let snapshot = try self.store.loadAccounts()
+        guard let account = snapshot.account(id: id) else {
+            return ManagedCodexRemovalReceipt(removedAccountID: id, cleanupWarning: nil)
+        }
+        let remaining = snapshot.accounts.filter { $0.id != id }
+        if remaining.contains(where: { $0.managedHomePath == account.managedHomePath }) {
+            try self.persist(
+                ManagedCodexAccountSet(version: snapshot.version, accounts: remaining),
+                mutation: .remove)
+            return ManagedCodexRemovalReceipt(removedAccountID: id, cleanupWarning: nil)
+        }
+        let homeURL = URL(fileURLWithPath: account.managedHomePath, isDirectory: true)
+        let result: ManagedHomeCommitResult
+        do {
+            result = try self.files.commitRemoval(
+                home: homeURL,
+                root: self.homeFactory.root,
+                protected: self.protectedHomes())
+            {
+                try self.persist(
+                    ManagedCodexAccountSet(version: snapshot.version, accounts: remaining),
+                    mutation: .remove)
+            }
+        } catch {
+            throw self.refusingUnsafe(error, path: account.managedHomePath)
+        }
+        if result == .removed {
+            FileManagedCodexAccountStore.logHomeDeletion(mutation: .remove)
+        }
+        let warning = result == .cleanupFailed ? ManagedCodexRemovalReceipt.cleanupWarningMessage : nil
+        return ManagedCodexRemovalReceipt(removedAccountID: id, cleanupWarning: warning)
+    }
+
+    private func persist(
+        _ accounts: ManagedCodexAccountSet,
+        mutation: FileManagedCodexAccountStore.Mutation) throws
+    {
+        try FileManagedCodexAccountStore.$mutation.withValue(mutation) {
+            try self.store.storeAccounts(accounts)
+        }
+    }
+
+    private func refusingUnsafe(_ error: Error, path: String) -> Error {
+        guard error is ManagedPrivateDirectoryError else { return error }
+        return ManagedCodexAccountServiceError.unsafeManagedHome(path)
     }
 }

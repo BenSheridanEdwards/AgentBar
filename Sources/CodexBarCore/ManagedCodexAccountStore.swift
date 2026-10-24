@@ -1,7 +1,15 @@
 import Foundation
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#elseif canImport(Musl)
+import Musl
+#endif
 
 public enum FileManagedCodexAccountStoreError: Error, Equatable, Sendable {
     case unsupportedVersion(Int)
+    case unavailable
 }
 
 public protocol ManagedCodexAccountStoring: Sendable {
@@ -61,17 +69,46 @@ public struct FileManagedCodexAccountStore: ManagedCodexAccountStoring, ManagedC
     }
 
     private func readAccountSet() throws -> ManagedCodexAccountSet {
-        guard self.fileManager.fileExists(atPath: self.fileURL.path) else {
+        let parent = self.fileURL.deletingLastPathComponent()
+        guard let directory = try self.openPrivateDirectory(parent, create: false) else {
             return Self.emptyAccountSet()
         }
+        defer { _ = close(directory) }
+        return try self.readAccountSet(named: self.fileURL.lastPathComponent, in: directory)
+    }
 
-        let data = try Data(contentsOf: self.fileURL)
-        let decoder = JSONDecoder()
-        let accounts = try decoder.decode(ManagedCodexAccountSet.self, from: data)
+    private func readAccountSet(named name: String, in directory: Int32) throws -> ManagedCodexAccountSet {
+        do {
+            try ManagedPrivateDirectory.validateOwnedRegularEntry(name, directory: directory)
+        } catch {
+            throw FileManagedCodexAccountStoreError.unavailable
+        }
+        let descriptor = openat(directory, name, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
+        guard descriptor >= 0 else {
+            if errno == ENOENT { return Self.emptyAccountSet() }
+            throw FileManagedCodexAccountStoreError.unavailable
+        }
+        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        defer { try? handle.close() }
+        do {
+            try ManagedPrivateDirectory.validateOwnedRegularFile(descriptor)
+        } catch {
+            throw FileManagedCodexAccountStoreError.unavailable
+        }
+        let data = try handle.readToEnd() ?? Data()
+        let accounts = try JSONDecoder().decode(ManagedCodexAccountSet.self, from: data)
         guard (1...Self.currentVersion).contains(accounts.version) else {
             throw FileManagedCodexAccountStoreError.unsupportedVersion(accounts.version)
         }
         return accounts
+    }
+
+    private func openPrivateDirectory(_ url: URL, create: Bool) throws -> Int32? {
+        do {
+            return try ManagedPrivateDirectory.open(url, create: create)
+        } catch {
+            throw FileManagedCodexAccountStoreError.unavailable
+        }
     }
 
     public var lockURL: URL? {
@@ -107,15 +144,26 @@ public struct FileManagedCodexAccountStore: ManagedCodexAccountStoring, ManagedC
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let data = try encoder.encode(normalizedAccounts)
-        let directory = self.fileURL.deletingLastPathComponent()
-        if !self.fileManager.fileExists(atPath: directory.path) {
-            try self.fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
-        }
         // Managed account metadata contains account identities and private Codex home paths. Use
         // the same staged 0600 writer as auth.json so a newly-created file is never briefly
-        // readable under a permissive umask.
-        try CredentialFileWriter.writePrivate(data, to: self.fileURL)
+        // readable under a permissive umask. The directory descriptor does not follow a replaced path.
+        try self.writeRegistry(data)
         succeeded = true
+    }
+
+    private func writeRegistry(_ data: Data) throws {
+        let parent = self.fileURL.deletingLastPathComponent()
+        guard let directory = try self.openPrivateDirectory(parent, create: true) else {
+            throw FileManagedCodexAccountStoreError.unavailable
+        }
+        defer { _ = close(directory) }
+        let name = self.fileURL.lastPathComponent
+        do {
+            try ManagedPrivateDirectory.validateOwnedRegularEntry(name, directory: directory)
+        } catch {
+            throw FileManagedCodexAccountStoreError.unavailable
+        }
+        try CredentialFileWriter.writePrivate(data, toFileName: name, inDirectory: directory)
     }
 
     package static func logHomeDeletion(mutation: Mutation) {

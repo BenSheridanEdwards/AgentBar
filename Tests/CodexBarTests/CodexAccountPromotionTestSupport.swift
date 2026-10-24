@@ -504,6 +504,10 @@ final class FixedManagedHomeFactory: ManagedCodexHomeProducing, @unchecked Senda
         self.stagedHomeURL = stagedHomeURL
     }
 
+    var root: URL {
+        self.base.root
+    }
+
     func makeHomeURL() -> URL { self.stagedHomeURL }
 
     func validateManagedHomeForDeletion(_ url: URL) throws {

@@ -71,6 +71,9 @@ extension ManagedCodexHomeFactory {
 extension ManagedCodexAccountService {
     convenience init(fileManager: FileManager = .default) {
         let environment = ProcessInfo.processInfo.environment
+        // Empty environment selects the default live home. Absolute CODEX_HOME is protected separately.
+        let defaultCodexHome = CodexHomeScope.ambientHomeURL(env: [:], fileManager: fileManager)
+        let protectedHomes = Self.protectedCodexHomes(environment: environment, defaultHome: defaultCodexHome)
         self.init(
             store: FileManagedCodexAccountStore(fileManager: fileManager),
             homeFactory: ManagedCodexHomeFactory(
@@ -84,9 +87,20 @@ extension ManagedCodexAccountService {
             identityReader: DefaultManagedCodexIdentityReader(environment: environment),
             workspaceResolver: Self.productionWorkspaceResolver(environment: environment),
             workspaceSelector: CodexWorkspaceAlertSelector(),
+            files: ManagedCodexHomeFilesystem(),
+            protectedHomes: { protectedHomes },
             fileManager: fileManager,
             now: { Date() },
             newID: { UUID() })
+    }
+
+    /// Paths only. This does not read directory contents or touch a live Codex home.
+    private static func protectedCodexHomes(environment: [String: String], defaultHome: URL) -> [URL] {
+        var homes = [defaultHome]
+        if let codexHome = environment["CODEX_HOME"], codexHome.hasPrefix("/") {
+            homes.append(URL(fileURLWithPath: codexHome, isDirectory: true))
+        }
+        return homes
     }
 
     static func productionWorkspaceResolver(environment: [String: String]) -> DefaultManagedCodexWorkspaceResolver {

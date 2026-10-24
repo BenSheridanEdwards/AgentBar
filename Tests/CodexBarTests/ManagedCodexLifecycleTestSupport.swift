@@ -9,6 +9,7 @@ extension ManagedCodexAccountService {
         identityReader: any ManagedCodexIdentityReading,
         workspaceResolver: any ManagedCodexWorkspaceResolving = EmptyLifecycleWorkspaces(),
         workspaceSelector: any ManagedCodexWorkspaceSelecting = CancelLifecycleWorkspaceSelection(),
+        protectedHomes: @escaping @Sendable () throws -> [URL] = { [] },
         fileManager: FileManager = .default)
     {
         self.init(
@@ -18,6 +19,7 @@ extension ManagedCodexAccountService {
             identityReader: identityReader,
             workspaceResolver: workspaceResolver,
             workspaceSelector: workspaceSelector,
+            protectedHomes: protectedHomes,
             fileManager: fileManager,
             now: { Date(timeIntervalSince1970: 100) },
             newID: { UUID() })
