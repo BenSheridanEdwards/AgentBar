@@ -162,7 +162,7 @@ extension CodexBarCLI {
         case "map":
             let mapping = try request.mapping(in: runtime.configFile)
             if request.apply { try request.apply(mapping, to: runtime.configFile) }
-            return try self.accountOutput(mapping, output: output) {
+            return try self.accountOutput(self.sharedMapping(mapping), output: output) {
                 "\(request.apply ? "Mapped" : "Would map") \(mapping.accountKey.rawValue) to \(mapping.ref.accountId)"
             }
         default:
@@ -181,6 +181,14 @@ extension CodexBarCLI {
             throw CocoaError(.fileReadInapplicableStringEncoding)
         }
         return json
+    }
+
+    /// Map JSON is shared output. A private note is reported only as its redacted placeholder.
+    private static func sharedMapping(_ mapping: AccountMapping) -> AccountMapping {
+        guard mapping.note != nil else { return mapping }
+        var copy = mapping
+        copy.note = AccountAnnotationSnapshot.redactedNote
+        return copy
     }
 }
 

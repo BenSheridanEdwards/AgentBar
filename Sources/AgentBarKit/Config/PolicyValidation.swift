@@ -114,9 +114,24 @@ private struct ConfigValidator {
             }
             keys.insert(account.accountKey)
             sources.insert(account.source)
-            result.append(account)
+            result.append(self.normalizedNote(account, path: path))
         }
         return result
+    }
+
+    /// Invalid notes are dropped. Typed status and expiry are already bounded, so they are not repaired here.
+    private mutating func normalizedNote(_ account: AccountMapping, path: String) -> AccountMapping {
+        guard let note = account.note else { return account }
+        var account = account
+        switch AccountNote.normalize(note) {
+        case let .success(normalized):
+            account.note = normalized
+        case let .failure(error):
+            let code = AccountAnnotationMessages.noteCode(error)
+            self.issue("\(path).note", code, AccountAnnotationMessages.note(code), severity: .warning)
+            account.note = nil
+        }
+        return account
     }
 
     private mutating func percent(

@@ -88,6 +88,10 @@ public struct AccountMapping: Codable, Sendable {
     public var label: String
     public var source: AccountSourceRef
     public var credentialRef: CredentialRef?
+    /// Absent means no manual restriction. This is not the live `isActive` selection.
+    public var status: AccountStatus?
+    public var expiresAt: AccountExpiry?
+    public var note: String?
 
     public var ref: AccountRef {
         AccountRef(provider: self.provider, source: self.source.kind, opaqueID: self.source.id)
@@ -98,12 +102,18 @@ public struct AccountMapping: Codable, Sendable {
         provider: AccountProvider,
         label: String,
         source: AccountSourceRef,
-        credentialRef: CredentialRef? = nil)
+        credentialRef: CredentialRef? = nil,
+        status: AccountStatus? = nil,
+        expiresAt: AccountExpiry? = nil,
+        note: String? = nil)
     {
         self.accountKey = accountKey
         self.provider = provider
         self.label = label
         self.source = source
         self.credentialRef = credentialRef
+        self.status = status
+        self.expiresAt = expiresAt
+        self.note = note
     }
 }

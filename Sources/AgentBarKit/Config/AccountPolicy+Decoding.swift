@@ -73,8 +73,10 @@ private enum Field<Value> {
 struct ConfigParser {
     var issues: [PolicyIssue] = []
 
-    mutating func issue(_ path: String, _ code: PolicyIssueCode, _ detail: String) {
-        self.issues.append(PolicyIssue(path: path, code: code, severity: .warning, detail: detail))
+    mutating func issue(
+        _ path: String, _ code: PolicyIssueCode, _ detail: String, severity: PolicyIssueSeverity = .warning)
+    {
+        self.issues.append(PolicyIssue(path: path, code: code, severity: severity, detail: detail))
     }
 
     mutating func object(_ value: ConfigJSON?, path: String) -> [String: ConfigJSON]? {
@@ -226,12 +228,16 @@ struct ConfigParser {
         case let .value(value): credential = value
         case .invalid: self.issue("\(path).credentialRef", .invalidType, "Invalid credential metadata; ignoring it.")
         }
+        let annotations = self.annotations(in: object, path: path)
         return AccountMapping(
             accountKey: key,
             provider: provider,
             label: label,
             source: AccountSourceRef(kind: kind, id: id),
-            credentialRef: credential)
+            credentialRef: credential,
+            status: annotations.status,
+            expiresAt: annotations.expiresAt,
+            note: annotations.note)
     }
 
     mutating func policy(_ object: [String: ConfigJSON]) -> AccountPolicy {
