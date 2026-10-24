@@ -47,8 +47,8 @@ enum CodexBarCLI {
                 await self.runUsageDisplay(path: invocation.path, values: invocation.parsedValues)
             case let path where path.first == "codex-accounts":
                 await self.runCodexAccounts(path: path, values: invocation.parsedValues)
-            case let path where path.first == "accounts":
-                await self.runAccounts(path: path, values: invocation.parsedValues)
+            case let path where ["accounts", "leases"].contains(path.first ?? ""):
+                await self.runAccountManagement(path: path, values: invocation.parsedValues)
             case let path where path.first == "grok-accounts":
                 await self.runGrokAccounts(path: path, values: invocation.parsedValues)
             case ["cost"]:
@@ -87,9 +87,7 @@ enum CodexBarCLI {
                     kind: .args)
             }
         } catch let error as CommanderProgramError {
-            let exitCode: ExitCode = ["guard", "accounts", "grok-accounts"]
-                .contains(argv.first ?? "") ? .usage : .failure
-            Self.exit(code: exitCode, message: error.description, output: errorOutputPreferences, kind: .args)
+            Self.exitCommandParserError(error, argv: argv, output: errorOutputPreferences)
         } catch {
             Self.exit(
                 code: .failure,
@@ -97,6 +95,18 @@ enum CodexBarCLI {
                 output: errorOutputPreferences,
                 kind: .runtime)
         }
+    }
+
+    private static func exitCommandParserError(
+        _ error: CommanderProgramError, argv: [String], output: CLIOutputPreferences?) -> Never
+    {
+        if AccountsSwitchFormat.isShell(argv: argv) {
+            writeStderr("# Invalid Agent Bar accounts switch arguments. See agentbar accounts --help.\n")
+            platformExit(64)
+        }
+        let code: ExitCode = ["guard", "accounts", "grok-accounts", "leases"]
+            .contains(argv.first ?? "") ? .usage : .failure
+        Self.exit(code: code, message: error.description, output: output, kind: .args)
     }
 
     private static func handleHelpAndVersion(_ argv: [String]) {
@@ -190,6 +200,7 @@ enum CodexBarCLI {
         var descriptors = [
             Self.codexAccountsCommandDescriptor(),
             Self.accountsCommandDescriptor(),
+            Self.leasesCommandDescriptor(),
             Self.grokAccountsCommandDescriptor(),
             CommandDescriptor(
                 name: "cards",

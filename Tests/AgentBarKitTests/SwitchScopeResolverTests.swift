@@ -177,7 +177,7 @@ struct SwitchScopeResolverTests {
     }
 
     @Test(arguments: [false, true])
-    func `empty or omitted capabilities allow only handoffs`(includeEmptyEntry: Bool) {
+    func `empty or omitted capabilities refuse account switches but allow provider handoffs`(includeEmptyEntry: Bool) {
         let capabilities = SwitchCapabilities(supportedScopes: includeEmptyEntry ? [.codex: []] : [:])
         #expect(capabilities.isHandoffOnly(.codex))
         #expect(!capabilities.supports(.agent, for: .codex))
@@ -185,6 +185,14 @@ struct SwitchScopeResolverTests {
         #expect(SwitchScopeResolver.resolve(
             requested: .machine,
             from: .codex,
+            to: .codex,
+            policy: SwitchingPolicy(),
+            capabilities: capabilities) == .refused(
+            code: .switcherUnavailable,
+            detail: "No Agent Bar switch adapter is available for this account"))
+        #expect(SwitchScopeResolver.resolve(
+            requested: .machine,
+            from: .claude,
             to: .codex,
             policy: SwitchingPolicy(),
             capabilities: capabilities) == .handoff(

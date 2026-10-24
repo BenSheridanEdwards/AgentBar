@@ -47,6 +47,11 @@ public enum SwitchScopeResolver {
         capabilities: SwitchCapabilities = .current) -> ScopeDecision
     {
         let source: ScopeSource = requested == nil ? .default : .request
+        if capabilities.isHandoffOnly(to), !SwitchCapabilities.current.isHandoffOnly(to), from == nil || from == to {
+            return .refused(
+                code: .switcherUnavailable,
+                detail: "No Agent Bar switch adapter is available for this account")
+        }
         if capabilities.isHandoffOnly(to) || (from != nil && from != to) {
             let warnings: [PolicyWarning] = requested == .machine ? [PolicyWarning("scope-ignored-for-handoff")] : []
             return .handoff(source: source, warnings: warnings)

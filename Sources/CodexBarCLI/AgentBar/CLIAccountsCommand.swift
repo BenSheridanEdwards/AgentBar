@@ -5,6 +5,14 @@ import Commander
 import Foundation
 
 extension CodexBarCLI {
+    static func runAccountManagement(path: [String], values: ParsedValues) async {
+        if path.first == "leases" {
+            await self.runLeases(path: path, values: values)
+        } else {
+            await self.runAccounts(path: path, values: values)
+        }
+    }
+
     static func accountsCommandDescriptor() -> CommandDescriptor {
         let read = CommandSignature.describe(AccountsReadOptions()).flattened()
         return CommandDescriptor(
@@ -30,11 +38,20 @@ extension CodexBarCLI {
                     abstract: "Preview or apply an account mapping",
                     discussion: nil,
                     signature: CommandSignature.describe(AccountsMapOptions()).flattened()),
+                CommandDescriptor(
+                    name: "switch",
+                    abstract: "Plan or apply an Agent Bar account switch",
+                    discussion: nil,
+                    signature: CommandSignature.describe(AccountsSwitchOptions()).flattened()),
             ],
             defaultSubcommandName: "list")
     }
 
     static func runAccounts(path: [String], values: ParsedValues) async {
+        if path == ["accounts", "switch"] {
+            await self.runAccountsSwitch(path: path, values: values)
+            return
+        }
         let signalMonitor = CLITerminationSignalMonitor { signalNumber in
             CLITerminationSignalMonitor.terminateActiveHelpersAndReraise(signalNumber)
         }
@@ -76,11 +93,12 @@ extension CodexBarCLI {
             let document = try await runtime.service.usage(
                 role: request.role, agentID: request.agentID, provider: request.provider)
             return try self.accountOutput(document, output: output) {
-                document.accounts.map {
+                let rows = document.accounts.map {
                     let remaining = $0.remainingPercentBinding.map { "\($0)%" } ?? "unknown"
                     return "\($0.accountKey?.rawValue ?? $0.accountId): \(remaining) remaining; "
                         + ($0.allowedNow ? "allowed" : $0.reason?.rawValue ?? "unavailable")
-                }.joined(separator: "\n")
+                }
+                return (rows + (document.warnings ?? []).map { "Warning: \($0.rawValue)" }).joined(separator: "\n")
             }
         case "chain":
             let document = try await runtime.service.chain(role: request.role)
