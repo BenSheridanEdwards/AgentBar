@@ -74,9 +74,11 @@ package final class ManagedCodexAccountService {
 
     package func authenticateManagedAccount(
         existingAccountID: UUID? = nil,
+        label: String? = nil,
         timeout: TimeInterval = 120)
         async throws -> ManagedCodexAccount
     {
+        let validatedLabel = try label.map(ManagedCodexAccount.validatedLabel)
         try self.preflightRegistry()
         let homeURL = self.homeFactory.makeHomeURL()
         try self.stageNewHome(homeURL)
@@ -84,6 +86,7 @@ package final class ManagedCodexAccountService {
             let committed = try await self.loginAndCommit(
                 homeURL: homeURL,
                 existingAccountID: existingAccountID,
+                label: validatedLabel,
                 timeout: timeout)
             self.cleanupReplacedHomes(committed.replacedHomes, keeping: homeURL.path)
             return committed.account
@@ -237,6 +240,15 @@ private struct AuthenticatedCommit {
     var replacedHomes: [String]
 }
 
+private struct LoginCommitRequest {
+    var homeURL: URL
+    var rawEmail: String
+    var providerAccountID: String?
+    var workspaceIdentity: CodexOpenAIWorkspaceIdentity?
+    var existingAccountID: UUID?
+    var label: String?
+}
+
 extension ManagedCodexAccountService {
     private func preflightRegistry() throws {
         if let metadataStore = self.store as? any ManagedCodexAccountMetadataLoading {
@@ -257,6 +269,7 @@ extension ManagedCodexAccountService {
     private func loginAndCommit(
         homeURL: URL,
         existingAccountID: UUID?,
+        label: String?,
         timeout: TimeInterval) async throws -> AuthenticatedCommit
     {
         let result = await self.loginRunner.run(homePath: homeURL.path, timeout: timeout)
@@ -276,12 +289,13 @@ extension ManagedCodexAccountService {
             selected: selectedWorkspace,
             homePath: homeURL.path,
             providerAccountID: providerAccountID)
-        return try self.commitLogin(
+        return try self.commitLogin(LoginCommitRequest(
             homeURL: homeURL,
             rawEmail: rawEmail,
             providerAccountID: providerAccountID,
             workspaceIdentity: workspaceIdentity,
-            existingAccountID: existingAccountID)
+            existingAccountID: existingAccountID,
+            label: label))
     }
 
     private func harden(_ homeURL: URL) throws {
@@ -310,42 +324,37 @@ extension ManagedCodexAccountService {
         return await self.resolvedWorkspaceIdentity(homePath: homePath, providerAccountID: providerAccountID)
     }
 
-    private func commitLogin(
-        homeURL: URL,
-        rawEmail: String,
-        providerAccountID: String?,
-        workspaceIdentity: CodexOpenAIWorkspaceIdentity?,
-        existingAccountID: UUID?) throws -> AuthenticatedCommit
-    {
+    private func commitLogin(_ request: LoginCommitRequest) throws -> AuthenticatedCommit {
         let now = self.now().timeIntervalSince1970
         return try ManagedCodexAccountLock.withLock(at: self.store.lockURL) {
             let snapshot = try self.store.loadAccounts()
             let existing = self.reconciledExistingAccount(
-                authenticatedEmail: rawEmail,
-                providerAccountID: providerAccountID,
-                existingAccountID: existingAccountID,
+                authenticatedEmail: request.rawEmail,
+                providerAccountID: request.providerAccountID,
+                existingAccountID: request.existingAccountID,
                 snapshot: snapshot)
             let persistedMetadata = self.persistedProviderMetadata(
-                authenticatedProviderAccountID: providerAccountID,
-                resolvedWorkspaceIdentity: workspaceIdentity,
+                authenticatedProviderAccountID: request.providerAccountID,
+                resolvedWorkspaceIdentity: request.workspaceIdentity,
                 existingAccount: existing)
             let account = ManagedCodexAccount(
                 id: existing?.id ?? self.newID(),
-                email: rawEmail,
+                email: request.rawEmail,
                 providerAccountID: persistedMetadata.providerAccountID,
                 workspaceLabel: persistedMetadata.workspaceLabel,
                 workspaceAccountID: persistedMetadata.workspaceAccountID,
                 authFingerprint: CodexAuthFingerprint.fingerprint(
-                    homePath: homeURL.path,
+                    homePath: request.homeURL.path,
                     fileManager: self.fileManager),
-                managedHomePath: homeURL.path,
+                managedHomePath: request.homeURL.path,
                 createdAt: existing?.createdAt ?? now,
                 updatedAt: now,
-                lastAuthenticatedAt: now)
+                lastAuthenticatedAt: now,
+                label: request.label ?? existing?.label)
             let replacedAccountIDs = self.replacedAccountIDs(
-                authenticatedEmail: rawEmail,
-                providerAccountID: providerAccountID,
-                existingAccountID: existingAccountID,
+                authenticatedEmail: request.rawEmail,
+                providerAccountID: request.providerAccountID,
+                existingAccountID: request.existingAccountID,
                 matchedAccountID: existing?.id,
                 snapshot: snapshot)
             let replacedHomes = snapshot.accounts

@@ -10,6 +10,7 @@ import Musl
 public enum FileManagedCodexAccountStoreError: Error, Equatable, Sendable {
     case unsupportedVersion(Int)
     case unavailable
+    case commitFailed
 }
 
 public protocol ManagedCodexAccountStoring: Sendable {
@@ -163,7 +164,11 @@ public struct FileManagedCodexAccountStore: ManagedCodexAccountStoring, ManagedC
         } catch {
             throw FileManagedCodexAccountStoreError.unavailable
         }
-        try CredentialFileWriter.writePrivate(data, toFileName: name, inDirectory: directory)
+        do {
+            try CredentialFileWriter.writePrivate(data, toFileName: name, inDirectory: directory)
+        } catch {
+            throw FileManagedCodexAccountStoreError.commitFailed
+        }
     }
 
     package static func logHomeDeletion(mutation: Mutation) {
@@ -199,7 +204,8 @@ public struct FileManagedCodexAccountStore: ManagedCodexAccountStoring, ManagedC
                 managedHomePath: account.managedHomePath,
                 createdAt: account.createdAt,
                 updatedAt: account.updatedAt,
-                lastAuthenticatedAt: account.lastAuthenticatedAt)
+                lastAuthenticatedAt: account.lastAuthenticatedAt,
+                label: account.label)
         }
         return ManagedCodexAccountSet(version: Self.currentVersion, accounts: migratedAccounts)
     }

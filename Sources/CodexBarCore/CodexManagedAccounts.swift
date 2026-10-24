@@ -12,6 +12,8 @@ public struct ManagedCodexAccount: Codable, Identifiable, Sendable {
     public let createdAt: TimeInterval
     public let updatedAt: TimeInterval
     public let lastAuthenticatedAt: TimeInterval?
+    /// Local alias. Distinct from the provider workspace label and from config account keys.
+    public let label: String?
 
     public init(
         id: UUID,
@@ -23,7 +25,8 @@ public struct ManagedCodexAccount: Codable, Identifiable, Sendable {
         managedHomePath: String,
         createdAt: TimeInterval,
         updatedAt: TimeInterval,
-        lastAuthenticatedAt: TimeInterval?)
+        lastAuthenticatedAt: TimeInterval?,
+        label: String? = nil)
     {
         self.id = id
         self.email = Self.normalizeEmail(email)
@@ -35,6 +38,41 @@ public struct ManagedCodexAccount: Codable, Identifiable, Sendable {
         self.createdAt = createdAt
         self.updatedAt = updatedAt
         self.lastAuthenticatedAt = lastAuthenticatedAt
+        self.label = Self.storedLabel(label)
+    }
+
+    /// Accepts a trimmed alias of 1–128 Unicode scalars and at most 512 UTF-8 bytes.
+    /// The error does not include the rejected text.
+    package static func validatedLabel(_ raw: String) throws -> String {
+        let trimmed = Self.storedLabel(raw) ?? ""
+        guard (1...128).contains(trimmed.unicodeScalars.count), trimmed.utf8.count <= 512 else {
+            throw ManagedCodexAccountLabelError.invalid
+        }
+        guard trimmed.unicodeScalars.allSatisfy(Self.isAllowedLabelScalar) else {
+            throw ManagedCodexAccountLabelError.invalid
+        }
+        return trimmed
+    }
+
+    private static func storedLabel(_ label: String?) -> String? {
+        guard let trimmed = label?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
+            return nil
+        }
+        return trimmed
+    }
+
+    private static func isAllowedLabelScalar(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar.properties.generalCategory {
+        case .control, .lineSeparator, .paragraphSeparator:
+            false
+        default:
+            !self.isBidiControl(scalar.value)
+        }
+    }
+
+    private static func isBidiControl(_ value: UInt32) -> Bool {
+        value == 0x061C || (0x200E...0x200F).contains(value) || (0x202A...0x202E).contains(value)
+            || (0x2066...0x206F).contains(value)
     }
 
     static func normalizeEmail(_ email: String) -> String {
@@ -80,7 +118,16 @@ public struct ManagedCodexAccount: Codable, Identifiable, Sendable {
             managedHomePath: container.decode(String.self, forKey: .managedHomePath),
             createdAt: container.decode(TimeInterval.self, forKey: .createdAt),
             updatedAt: container.decode(TimeInterval.self, forKey: .updatedAt),
-            lastAuthenticatedAt: container.decodeIfPresent(TimeInterval.self, forKey: .lastAuthenticatedAt))
+            lastAuthenticatedAt: container.decodeIfPresent(TimeInterval.self, forKey: .lastAuthenticatedAt),
+            label: container.decodeIfPresent(String.self, forKey: .label))
+    }
+}
+
+package enum ManagedCodexAccountLabelError: Error, Equatable, LocalizedError {
+    case invalid
+
+    public var errorDescription: String? {
+        "The account alias must be 1–128 characters without control characters."
     }
 }
 

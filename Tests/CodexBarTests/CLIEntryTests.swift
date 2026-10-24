@@ -1045,3 +1045,25 @@ struct CLIEntryTestsMCPRouting {
         #expect(stdout.isEmpty)
     }
 }
+
+struct CLIEntryTestsCodexAccountRouting {
+    @Test
+    func `codex account syntax errors use the usage exit code`() {
+        let argv = ["codex-accounts", "bogus"]
+        #expect(throws: CommanderProgramError.unknownSubcommand(command: "codex-accounts", name: "bogus")) {
+            try Program(descriptors: CodexBarCLI.commandDescriptors()).resolve(argv: argv)
+        }
+        #expect(CodexBarCLI.commandParserErrorExitCode(argv: argv).rawValue == 64)
+        #expect(CodexBarCLI.commandParserErrorExitCode(argv: ["codex-accounts", "--bogus"]).rawValue == 64)
+    }
+
+    @Test
+    func `codex account sign-in and removal do not refresh provider plugins`() {
+        var refreshed: [String] = []
+        CodexBarCLI.refreshProviderPlugins(path: ["codex-accounts", "add"]) { refreshed.append("add") }
+        CodexBarCLI.refreshProviderPlugins(path: ["codex-accounts", "remove"]) { refreshed.append("remove") }
+        CodexBarCLI.refreshProviderPlugins(path: ["codex-accounts", "list"]) { refreshed.append("list") }
+        CodexBarCLI.refreshProviderPlugins(path: ["codex-accounts", "promote"]) { refreshed.append("promote") }
+        #expect(refreshed == ["list", "promote"])
+    }
+}

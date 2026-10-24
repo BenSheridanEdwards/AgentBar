@@ -169,11 +169,18 @@ extension CodexBarCLI {
 
         Usage:
           agentbar codex-accounts list [--json] [--pretty]
+          agentbar codex-accounts add [--label <text>] [--json] [--pretty]
           agentbar codex-accounts promote <exact-uuid-or-email> [--json] [--pretty]
+          agentbar codex-accounts remove <exact-uuid-or-email> --confirm [--json] [--pretty]
 
         Description:
           macOS only. List Agent Bar managed accounts without credential contents.
+          Sign in to a new Agent Bar-managed Codex home.
+          Optional local alias for the managed account.
           Promote explicitly replaces system Codex authentication after preserving its account.
+          Remove a managed Codex account and its private home.
+          Confirm removal; required.
+          Exact managed account UUID or unambiguous email.
           Ambiguous emails require an exact UUID. Concurrent account changes fail without overwriting.
           Existing Codex processes may retain their current account; restart them to use the promoted account.
         """
@@ -701,7 +708,7 @@ extension CodexBarCLI {
                        [--period month-to-date|all] [--days <days>] [--group-by project|session]
           agentbar sessions [--json|--json-v2] [--pretty]
           agentbar sessions focus <id>
-          agentbar codex-accounts <list|promote> [--json] [--pretty]
+          agentbar codex-accounts <list|add|promote|remove> [--json] [--pretty]
           agentbar grok-accounts <list|add|remove> [--json] [--pretty]
           agentbar accounts <list|status|chain|recommend|map|switch> [--json]
           agentbar leases <list|renew|release> [--agent <id>] [--account <key>] [--json]
