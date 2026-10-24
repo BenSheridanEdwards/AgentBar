@@ -508,6 +508,9 @@ struct SwitchPlannerTests {
             .overrideReasonRequired: ("override-reason-required", 1),
             .credential: ("credential", 1),
             .switcherUnavailable: ("switcher-unavailable", 69),
+            .accountDisabled: ("account-disabled", 1),
+            .accountExpired: ("account-expired", 1),
+            .accountExhausted: ("account-exhausted", 1),
         ]
         let (raw, exitCode) = try #require(expected[code])
         #expect(code.rawValue == raw)

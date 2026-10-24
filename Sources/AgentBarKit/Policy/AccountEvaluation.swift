@@ -4,6 +4,9 @@ public enum IneligibilityReason: String, Codable, CaseIterable, Sendable {
     case atFloor = "at-floor"
     case usageUnknown = "usage-unknown"
     case claimed, credential, exhausted, hysteresis
+    case accountDisabled = "account-disabled"
+    case accountExpired = "account-expired"
+    case accountExhausted = "account-exhausted"
 }
 
 public struct PolicyWarning: RawRepresentable, Hashable, Codable, Sendable {

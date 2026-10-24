@@ -66,6 +66,9 @@ extension AccountPolicyEngine {
                 }
                 return context.move(to: best, urgency: .atNextBoundary, reason: context.reason(.chainPreferred))
             }
+            if let current, let trigger = annotationTrigger(current.reason) {
+                return context.move(to: best, urgency: .now, reason: trigger, keepReason: true)
+            }
             if let current, current.atOrBelowFloor || current.exhausted || current.reason == .credential {
                 let reason: ReasonCode = if current.exhausted {
                     .currentExhausted
@@ -116,10 +119,15 @@ private struct RecommendationContext {
             handoffRequired: false)
     }
 
-    func move(to target: AccountEvaluation, urgency: Urgency, reason: ReasonCode) -> Recommendation {
+    func move(
+        to target: AccountEvaluation,
+        urgency: Urgency,
+        reason: ReasonCode,
+        keepReason: Bool = false) -> Recommendation
+    {
         let referenceProvider = self.current?.provider ?? (self.isFallback ? self.primaryProvider : nil)
         let handoff = referenceProvider.map { $0 != target.provider } ?? false
-        let text = self.isFallback
+        let text = self.isFallback && !keepReason
             ? self.detail.fallback(
                 role: self.role, provider: self.primaryProvider, until: self.informationalWait, target: target)
             : self.detail.move(from: self.current, to: target)
@@ -131,12 +139,19 @@ private struct RecommendationContext {
             urgency: urgency,
             reason: reason,
             detail: text,
-            waitUntil: self.informationalWait,
+            waitUntil: keepReason ? nil : self.informationalWait,
             handoffRequired: handoff)
     }
 
     func wait(for candidates: [AccountEvaluation], reason: ReasonCode) -> Recommendation {
         let target = Self.nextReset(in: candidates)
+        let annotationOnly = !candidates.isEmpty && candidates.allSatisfy { annotationTrigger($0.reason) != nil }
+        let detail = annotationOnly && target == nil
+            ? "No eligible account until an annotation changes"
+            : self.detail.wait(
+                until: target?.eligibleAt,
+                target: target,
+                bindingWindows: target.map { self.policy.bindingWindows(for: $0.provider) } ?? [])
         return Recommendation(
             action: .wait,
             provider: target?.provider,
@@ -144,10 +159,7 @@ private struct RecommendationContext {
             preferenceRank: target?.preferenceRank,
             urgency: .now,
             reason: reason,
-            detail: self.detail.wait(
-                until: target?.eligibleAt,
-                target: target,
-                bindingWindows: target.map { self.policy.bindingWindows(for: $0.provider) } ?? []),
+            detail: detail,
             waitUntil: target?.eligibleAt,
             handoffRequired: false)
     }
@@ -161,5 +173,14 @@ private struct RecommendationContext {
             first = candidate
         }
         return first
+    }
+}
+
+private func annotationTrigger(_ reason: IneligibilityReason?) -> ReasonCode? {
+    switch reason {
+    case .accountDisabled: .currentAccountDisabled
+    case .accountExpired: .currentAccountExpired
+    case .accountExhausted: .currentAccountExhausted
+    case .atFloor, .usageUnknown, .claimed, .credential, .exhausted, .hysteresis, nil: nil
     }
 }

@@ -99,6 +99,10 @@ public struct AccountUsageView: Codable, Sendable {
     public let measuredAt: Date?
     public let measuredBy: MachineID?
     public let error: String?
+    /// Manual restriction. Nil means no annotation status; it is unrelated to `isActive`.
+    public let status: AccountStatus?
+    public let expiresAt: AccountExpiry?
+    public let note: String?
 
     public init(
         ref: AccountRef,
@@ -112,7 +116,10 @@ public struct AccountUsageView: Codable, Sendable {
         dataConfidence: UsageConfidence? = nil,
         measuredAt: Date? = nil,
         measuredBy: MachineID? = nil,
-        error: String? = nil)
+        error: String? = nil,
+        status: AccountStatus? = nil,
+        expiresAt: AccountExpiry? = nil,
+        note: String? = nil)
     {
         self.ref = ref
         self.accountKey = accountKey
@@ -126,6 +133,9 @@ public struct AccountUsageView: Codable, Sendable {
         self.measuredAt = measuredAt
         self.measuredBy = measuredBy
         self.error = error
+        self.status = status
+        self.expiresAt = expiresAt
+        self.note = note
     }
 
     public var provider: AccountProvider {

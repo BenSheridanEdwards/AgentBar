@@ -27,6 +27,9 @@ public struct ReasonCode: RawRepresentable, Hashable, Codable, Sendable {
     public static let currentAtFloor = Self("current-at-floor")
     public static let currentExhausted = Self("current-exhausted")
     public static let currentUnavailable = Self("current-unavailable")
+    public static let currentAccountDisabled = Self("current-account-disabled")
+    public static let currentAccountExpired = Self("current-account-expired")
+    public static let currentAccountExhausted = Self("current-account-exhausted")
     public static let allExhausted = Self("all-exhausted")
 
     public static func wait(_ role: AgentRole) -> Self {
@@ -105,6 +108,7 @@ public struct ChainEntry: Codable, Hashable, Sendable {
     public let tier: Tier
     public let allowedNow: Bool
     public let remainingPercentBinding: Double?
+    public let reason: IneligibilityReason?
 
     public init(
         rank: Int,
@@ -112,7 +116,8 @@ public struct ChainEntry: Codable, Hashable, Sendable {
         provider: AccountProvider,
         tier: Tier,
         allowedNow: Bool,
-        remainingPercentBinding: Double?)
+        remainingPercentBinding: Double?,
+        reason: IneligibilityReason? = nil)
     {
         self.rank = rank
         self.accountKey = accountKey
@@ -120,10 +125,22 @@ public struct ChainEntry: Codable, Hashable, Sendable {
         self.tier = tier
         self.allowedNow = allowedNow
         self.remainingPercentBinding = remainingPercentBinding
+        self.reason = reason
     }
 
     private enum CodingKeys: String, CodingKey {
-        case rank, accountKey, provider, tier, allowedNow, remainingPercentBinding
+        case rank, accountKey, provider, tier, allowedNow, remainingPercentBinding, reason
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.rank = try container.decode(Int.self, forKey: .rank)
+        self.accountKey = try container.decode(AccountKey.self, forKey: .accountKey)
+        self.provider = try container.decode(AccountProvider.self, forKey: .provider)
+        self.tier = try container.decode(Tier.self, forKey: .tier)
+        self.allowedNow = try container.decode(Bool.self, forKey: .allowedNow)
+        self.remainingPercentBinding = try container.decodeIfPresent(Double.self, forKey: .remainingPercentBinding)
+        self.reason = try container.decodeIfPresent(IneligibilityReason.self, forKey: .reason)
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -134,6 +151,7 @@ public struct ChainEntry: Codable, Hashable, Sendable {
         try container.encode(self.tier, forKey: .tier)
         try container.encode(self.allowedNow, forKey: .allowedNow)
         try container.encodeNullable(self.remainingPercentBinding, forKey: .remainingPercentBinding)
+        try container.encodeNullable(self.reason, forKey: .reason)
     }
 }
 

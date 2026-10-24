@@ -39,6 +39,9 @@ struct AgentBarStatusMappingTests {
         case .overrideReasonRequired: (422, 1, false)
         case .credential: (422, 1, false)
         case .switcherUnavailable: (503, 69, false)
+        case .accountDisabled: (422, 1, false)
+        case .accountExpired: (422, 1, false)
+        case .accountExhausted: (422, 1, false)
         }
         #expect(code.httpStatus == expected.status)
         #expect(code.exitCode == expected.exitCode)

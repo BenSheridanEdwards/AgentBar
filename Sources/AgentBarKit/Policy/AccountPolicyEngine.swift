@@ -38,7 +38,8 @@ public struct AccountPolicyEngine: Sendable {
                 provider: account.provider,
                 tier: account.tier,
                 allowedNow: account.allowedNow,
-                remainingPercentBinding: account.remainingPercentBinding)
+                remainingPercentBinding: account.remainingPercentBinding,
+                reason: account.reason)
         }
         return PolicyEvaluation(
             role: role,
@@ -87,7 +88,7 @@ public struct AccountPolicyEngine: Sendable {
         let claims = max(0, view.accountKey.flatMap { input.claims.counts[$0] } ?? 0)
         let callerHolds = view.accountKey.map { input.claims.heldByCaller.contains($0) } ?? false
         let claimsOthers = max(0, claims - (callerHolds ? 1 : 0))
-        let eligibleAt: Date? = if atFloor, let floor {
+        let quotaEligibleAt: Date? = if atFloor, let floor {
             self.eligibleAt(for: view, threshold: floor, now: input.now)
         } else if exhausted {
             self.eligibleAt(for: view, threshold: 0, now: input.now)
@@ -96,7 +97,10 @@ public struct AccountPolicyEngine: Sendable {
         } else {
             nil
         }
-        let reason = self.ineligibilityReason(
+        // Manual restrictions have no predicted recovery. Measured exhaustion stays on `exhausted`.
+        let annotation = self.annotationReason(for: view, now: input.now)
+        let eligibleAt = annotation == nil ? quotaEligibleAt : nil
+        let reason = annotation ?? self.ineligibilityReason(
             view: view,
             remaining: remaining,
             atFloor: atFloor,
@@ -125,6 +129,14 @@ public struct AccountPolicyEngine: Sendable {
             claimsOthers: claimsOthers,
             usageFresh: fresh,
             warnings: warnings)
+    }
+
+    /// Disabled, then expiry at the snapshot instant, then a manual exhausted mark.
+    private func annotationReason(for view: AccountUsageView, now: Date) -> IneligibilityReason? {
+        if view.status == .disabled { return .accountDisabled }
+        if let expiry = view.expiresAt, now >= expiry.instant { return .accountExpired }
+        if view.status == .exhausted { return .accountExhausted }
+        return nil
     }
 
     private func ineligibilityReason(

@@ -14,7 +14,10 @@ public enum AccountInventoryBuilder: Sendable {
                 ref: mapping.ref,
                 accountKey: mapping.accountKey,
                 label: mapping.label,
-                observation: byRef[mapping.ref])
+                observation: byRef[mapping.ref],
+                status: mapping.status,
+                expiresAt: mapping.expiresAt,
+                note: mapping.note)
         }
         let unmapped = byRef.values.filter { !mappedRefs.contains($0.ref) }.sorted {
             if $0.ref.provider != $1.ref.provider {
@@ -38,7 +41,10 @@ public enum AccountInventoryBuilder: Sendable {
         ref: AccountRef,
         accountKey: AccountKey?,
         label: String,
-        observation: AccountUsageObservation?) -> AccountUsageView
+        observation: AccountUsageObservation?,
+        status: AccountStatus? = nil,
+        expiresAt: AccountExpiry? = nil,
+        note: String? = nil) -> AccountUsageView
     {
         AccountUsageView(
             ref: ref,
@@ -52,6 +58,9 @@ public enum AccountInventoryBuilder: Sendable {
             dataConfidence: observation?.dataConfidence,
             measuredAt: observation?.measuredAt,
             measuredBy: observation?.measuredBy,
-            error: observation.map(\.error) ?? "usage-unavailable")
+            error: observation.map(\.error) ?? "usage-unavailable",
+            status: status,
+            expiresAt: expiresAt,
+            note: note)
     }
 }
