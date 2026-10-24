@@ -3,6 +3,10 @@ import Foundation
 import Testing
 
 struct SwitchApplyFlowTests {
+    enum LiveLeaseSituation: CaseIterable, Sendable {
+        case local, expired, remote, caller, otherProvider
+    }
+
     @Test(arguments: [false, true])
     func `dry runs and no ops do not lock claim audit or perform`(_ noOp: Bool) async throws {
         let fixture = SwitchFlowFixture()
@@ -110,6 +114,47 @@ struct SwitchApplyFlowTests {
         #expect(!fixture.trace.values.contains("lease"))
         #expect(!fixture.trace.values.contains("perform"))
         #expect(await fixture.audit.records.last?.inUse.blocking == true)
+    }
+
+    @Test(arguments: LiveLeaseSituation.allCases, [false, true])
+    func `machine switches protect local live leases without registry or process activity`(
+        _ situation: LiveLeaseSituation,
+        liveKnown: Bool) async throws
+    {
+        let lease = try Lease(
+            leaseId: #require(LeaseID(rawValue: "lse_000001")),
+            accountKey: key(situation == .otherProvider ? "grok-1" : "codex-1"),
+            machine: situation == .remote ? #require(MachineID(rawValue: "remote")) : Fixtures.mini,
+            agentId: situation == .caller ? ServiceFixture.id : #require(AgentID(rawValue: "another-agent")),
+            scope: .machine,
+            claimedAt: Fixtures.now.addingTimeInterval(-600),
+            expiresAt: Fixtures.now.addingTimeInterval(situation == .expired ? 0 : 600))
+        for allowInUse in [false, true] {
+            let fixture = SwitchFlowFixture(
+                initialLeases: [lease],
+                live: liveKnown ? [.codex: key("codex-1")] : [:])
+            #expect(await fixture.registry.list(includeStale: false).isEmpty)
+            let result = try await fixture.service.switchAccount(
+                SwitchRequest(
+                    agentId: ServiceFixture.id.rawValue,
+                    target: "codex-2",
+                    scope: .machine,
+                    apply: true,
+                    allowInUse: allowInUse),
+                current: key("codex-1"))
+            let blocking = situation == .local && !allowInUse
+            #expect(result.applied == !blocking)
+            #expect(result.refusal?.code == (blocking ? .liveAccountInUse : nil))
+            #expect(fixture.trace.values.prefix(4) == ["refresh", "lock", "refresh", "in-use"])
+            #expect(fixture.trace.values.contains("lease") == !blocking)
+            #expect(fixture.trace.values.contains("perform") == !blocking)
+            #expect(await fixture.audit.records.last?.inUse.blocking == blocking)
+            if blocking {
+                #expect(result.refusal?.code.exitCode == 75)
+                #expect(await fixture.leases.values == [lease])
+                #expect(await fixture.audit.records.last?.result == .refused(.liveAccountInUse))
+            }
+        }
     }
 
     @Test

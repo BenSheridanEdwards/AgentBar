@@ -58,10 +58,11 @@ extension CodexBarCLI {
           A live Codex/Grok target returns unset commands and uses-default-home, with a machine-scoped lease.
           --format sh emits only quoted environment commands after apply; diagnostics go to stderr.
           Provider handoffs require the caller to launch the destination provider with the returned environment.
+          Claude handoffs require the target to be the live cswap slot; an unknown live slot is refused too.
           Applied switches use a lock, fresh policy checks, leases and audit. --allow-in-use cannot override
           an agent-scoped lease on the machine-switch target. Use agentbar leases --help to manage claims.
           Exit codes: 0 planned/applied; 1 policy refusal; 64 arguments/target; 69 unavailable/adapter failure;
-          75 lock-busy, live-account-in-use, lease-cap or lease-conflict.
+          75 lock-busy, live-account-in-use, handoff-target-not-live, lease-cap or lease-conflict.
 
         Examples:
           agentbar accounts list --cached --json

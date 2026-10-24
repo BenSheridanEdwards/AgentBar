@@ -333,6 +333,8 @@ it bypasses the floor, not missing/stale usage, credential checks, locks or clai
 | OpenCode Go | Handoff only: no credential or environment change. The caller launches the destination provider. |
 
 A cross-provider result sets `handoffRequired`; Codex/Grok destinations return their per-agent environment.
+Claude handoffs succeed only when the target is the live cswap slot, checked inside the switch lock. A different
+or unknown live slot yields `handoff-target-not-live` (retryable, exit 75) without a machine switch.
 The CLI does not launch the destination agent or alter its parent shell. Existing processes keep their current
 environment. A Codex machine promotion that changes auth returns `codex-app-server-restart-recommended`;
 the CLI does not restart the app-server daemon.
@@ -615,7 +617,7 @@ Account switching uses these exit codes:
 | 1 | Policy refusal: `at-floor`, `usage-unknown`, `credential`, `scope-unsupported`, `override-reason-required`, `approval-required`, `no-recommendation`, or `gui-session-required`. |
 | 64 | Invalid arguments or `unknown-target`. |
 | 69 | Usage/state unavailable, `switcher-unavailable`, or `adapter-failed`. |
-| 75 | Retryable `lock-busy`, `live-account-in-use`, `lease-cap`, or `lease-conflict`. |
+| 75 | Retryable `lock-busy`, `live-account-in-use`, `handoff-target-not-live`, `lease-cap`, or `lease-conflict`. |
 
 For `codexbar dashboard`, `0` includes a valid partial snapshot whose provider rows contain errors. The command exits
 non-zero only when it cannot produce a valid snapshot document.

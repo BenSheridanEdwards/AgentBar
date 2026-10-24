@@ -131,6 +131,9 @@ extension AgentBarService {
             let leases = try await self.loadLeases(now: self.dependencies.clock.now())
             let inputs = InUseInputs(
                 liveAccount: live,
+                accountProviders: Dictionary(
+                    snapshot.config.accounts.map { ($0.accountKey, $0.provider) },
+                    uniquingKeysWith: { first, _ in first }),
                 agents: snapshot.localInUseRecords(records),
                 leases: leases.filter { $0.machine == snapshot.config.machine.id },
                 unclaimedProcesses: processes)

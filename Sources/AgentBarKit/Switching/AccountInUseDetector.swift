@@ -3,17 +3,21 @@ import Foundation
 /// Local, live inputs only: the caller filters expired records and leases, remote machines, and process ancestry.
 public struct InUseInputs: Sendable {
     public let liveAccount: [AccountProvider: AccountKey]
+    /// Resolves lease providers when the live account is unknown; account keys are opaque.
+    public let accountProviders: [AccountKey: AccountProvider]
     public let agents: [AgentRecord]
     public let leases: [Lease]
     public let unclaimedProcesses: [AccountProvider: Int]
 
     public init(
         liveAccount: [AccountProvider: AccountKey] = [:],
+        accountProviders: [AccountKey: AccountProvider] = [:],
         agents: [AgentRecord] = [],
         leases: [Lease] = [],
         unclaimedProcesses: [AccountProvider: Int] = [:])
     {
         self.liveAccount = liveAccount
+        self.accountProviders = accountProviders
         self.agents = agents
         self.leases = leases
         self.unclaimedProcesses = unclaimedProcesses
@@ -40,6 +44,12 @@ public enum AccountInUseDetector {
         let targetHasAgentLease = inputs.leases.contains { $0.accountKey == plan.to && $0.scope == .agent }
         if targetHasAgentLease { reasons.append("target-agent-lease") }
         let live = inputs.liveAccount[plan.provider]
+        if inputs.leases.contains(where: {
+            $0.agentId != caller && ($0.accountKey == live ||
+                (live == nil && inputs.accountProviders[$0.accountKey] == plan.provider))
+        }) {
+            reasons.append("live-account-leased")
+        }
         // Registered PIDs are excluded from process counts. Missing live identity must not hide their activity.
         if inputs.agents.contains(where: {
             $0.id != caller && $0.current?.provider == plan.provider &&

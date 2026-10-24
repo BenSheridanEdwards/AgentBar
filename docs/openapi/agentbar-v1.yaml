@@ -1080,9 +1080,11 @@ components:
             detail: { type: string }
     SwitchRefusalCode:
       type: string
-      enum: [at-floor, usage-unknown, lease-conflict, gui-session-required, adapter-failed, lease-cap, lock-busy, live-account-in-use, scope-unsupported, unknown-target, no-recommendation, approval-required, override-reason-required, credential, switcher-unavailable]
+      enum: [at-floor, usage-unknown, lease-conflict, gui-session-required, adapter-failed, lease-cap, lock-busy, live-account-in-use, handoff-target-not-live, scope-unsupported, unknown-target, no-recommendation, approval-required, override-reason-required, credential, switcher-unavailable]
       description: |
-        `lease-conflict`, `lease-cap`, `lock-busy` and `live-account-in-use` are retryable (CLI exit 75).
+        `lease-conflict`, `lease-cap`, `lock-busy`, `live-account-in-use` and `handoff-target-not-live` are retryable
+        (CLI exit 75). `handoff-target-not-live` means a Claude handoff target is not the live slot, or the live
+        slot cannot be determined; the handoff does not change machine credentials.
         `switcher-unavailable` and `adapter-failed` use CLI exit 69; adapter details never include raw credential output.
         `unknown-target` uses CLI exit 64. Other policy refusals, including `gui-session-required` for a Claude
         switch from SSH, use CLI exit 1.

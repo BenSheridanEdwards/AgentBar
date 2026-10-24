@@ -9,6 +9,7 @@ public enum SwitchRefusalCode: String, Codable, CaseIterable, Sendable {
     case leaseCap = "lease-cap"
     case lockBusy = "lock-busy"
     case liveAccountInUse = "live-account-in-use"
+    case handoffTargetNotLive = "handoff-target-not-live"
     case scopeUnsupported = "scope-unsupported"
     case unknownTarget = "unknown-target"
     case noRecommendation = "no-recommendation"
@@ -19,10 +20,11 @@ public enum SwitchRefusalCode: String, Codable, CaseIterable, Sendable {
 
     public var exitCode: Int32 {
         switch self {
-        case .leaseCap, .leaseConflict, .lockBusy, .liveAccountInUse: 75
+        case .leaseCap, .leaseConflict, .lockBusy, .liveAccountInUse, .handoffTargetNotLive: 75
         case .switcherUnavailable, .adapterFailed: 69
         case .unknownTarget: 64
-        default: 1
+        case .atFloor, .usageUnknown, .guiSessionRequired, .scopeUnsupported, .noRecommendation,
+             .approvalRequired, .overrideReasonRequired, .credential: 1
         }
     }
 }

@@ -872,6 +872,8 @@ Scope resolution: the request's `scope` if given, else `switching.defaultScope.<
 menu adapter uses `machine`. A provider change (Codex → Grok → OpenCode Go, or a planner fallback) changes no
 credential: the result has `handoffRequired: true` and reports `scope: "agent"`, because only that agent is affected.
 Codex and Grok handoff targets return their home environment too. OpenCode Go switches are always handoffs.
+Claude handoffs check the live cswap slot inside the switch lock. A target that is not live, or an unresolved
+live slot, is refused with `handoff-target-not-live` (retryable, exit 75); no machine switch is performed.
 
 **Decision (c): what a Codex switch does by default.** **DECIDED**, Ben, 2026-10-23 16:01 BST: per agent,
 its own `CODEX_HOME`. Both options remain supported through `switching.defaultScope.codex`.
@@ -923,6 +925,7 @@ the process scan for in-use protection. The process scan is macOS-only.
 | --- | --- | --- |
 | Nothing on the live account | allowed | allowed |
 | Registered agent other than the caller on the live account | refused (75) unless `allowInUse` | allowed |
+| Another agent holds an unexpired local lease at any scope on the live account, or on this provider when the live identity is unknown | refused (`live-account-in-use`, 75) unless `allowInUse` | allowed |
 | Unclaimed provider process detected | refused unless `allowInUse` | allowed |
 | Target holds a live agent-scoped lease | refused, including with `allowInUse` | allowed (subject to the claim cap) |
 
@@ -1179,7 +1182,7 @@ agentbar guard --policy --agent "$AGENT_ID" --role executor --json \
 | Command | 0 | 1 | 64 | 69 | 75 |
 | --- | --- | --- | --- | --- | --- |
 | `accounts recommend` / `status` | Computed (including `wait`) | n/a | Bad args | No chain account readable | n/a |
-| `accounts switch` | Planned or applied | Policy refusal or `gui-session-required` | Bad args / `unknown-target` | `switcher-unavailable`, `adapter-failed` or usage unavailable | `lock-busy`, `live-account-in-use`, `lease-cap` or `lease-conflict` |
+| `accounts switch` | Planned or applied | Policy refusal or `gui-session-required` | Bad args / `unknown-target` | `switcher-unavailable`, `adapter-failed` or usage unavailable | `lock-busy`, `live-account-in-use`, `handoff-target-not-live`, `lease-cap` or `lease-conflict` |
 | `agents *` | OK | Unknown agent | Bad args | n/a | Registry lock busy |
 | `guard --policy` | ok | switch or wait needed | Bad args | Usage unavailable | n/a |
 

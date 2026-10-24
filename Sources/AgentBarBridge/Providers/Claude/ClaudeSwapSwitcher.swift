@@ -23,8 +23,7 @@ public struct ClaudeSwapSwitcher: AccountSwitcher {
                 code: .switcherUnavailable,
                 detail: "No Agent Bar adapter is available for this account")
         }
-        // Changing providers transfers the task without changing Claude's machine-wide credentials.
-        if plan.handoffRequired { return SwitchOutcome() }
+        if plan.handoffRequired { return try await self.handoff(plan) }
         guard plan.scope == .machine else {
             throw SwitchRefusal(code: .scopeUnsupported, detail: "Claude does not support scope agent")
         }
@@ -53,5 +52,24 @@ public struct ClaudeSwapSwitcher: AccountSwitcher {
         let list = try? await ClaudeSwapAccountReader.readAccountList(
             executablePath: executablePath, environment: environment)
         return SwitchOutcome(warnings: list?.activeAccountNumber == slot ? [] : ["switch-not-observed"])
+    }
+
+    private func handoff(_ plan: SwitchPlan) async throws(SwitchRefusal) -> SwitchOutcome {
+        let refusal = SwitchRefusal(
+            code: .handoffTargetNotLive,
+            detail: "Agent Bar requires the handoff target to be the live Claude account")
+        guard self.isAvailable, let executablePath = self.config.sanitizedClaudeSwapExecutablePath,
+              plan.targetRef.source == .claudeSwap,
+              let slot = Int(plan.targetRef.opaqueID), slot > 0,
+              self.homes.baseEnvironment["SSH_CONNECTION"] == nil,
+              self.homes.baseEnvironment["SSH_TTY"] == nil
+        else { throw refusal }
+        var environment = self.homes.baseEnvironment
+        environment["HOME"] = self.homes.userHome.path
+        // AgentBarService holds the switch lock here. A handoff cannot change Claude's live credentials.
+        let list = try? await ClaudeSwapAccountReader.readAccountList(
+            executablePath: executablePath, environment: environment)
+        guard list?.activeAccountNumber == slot else { throw refusal }
+        return SwitchOutcome()
     }
 }

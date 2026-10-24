@@ -131,8 +131,42 @@ struct ClaudeSwapSwitcherTests {
         #expect(result.handoffRequired)
         #expect(result.scope == .agent)
         #expect(result.env == nil)
-        #expect(!fixture.exists("launched"))
+        #expect(try fixture.text("list-argv") == "--list\n--json\n")
+        #expect(try fixture.text("observed-home") == fixture.root.path)
+        #expect(!fixture.exists("switch-argv"))
+        #expect(await fixture.leases.leases(now: ClaudeSwitchFixture.now).first?.accountKey.rawValue == "claude-2")
         #expect(await fixture.postChecks.load().isEmpty)
+    }
+
+    @Test(arguments: [(1 as Int?, false), (nil, false), (2, true)])
+    func `provider handoff refuses a different or unresolved live Claude slot`(
+        activeSlot: Int?, failsList: Bool) async throws
+    {
+        let fixture = try ClaudeSwitchFixture(activeSlot: activeSlot, failsList: failsList)
+        defer { fixture.tearDown() }
+        let result = try await fixture.apply(current: "codex-1")
+
+        try await fixture.expectRefusal(result, code: .handoffTargetNotLive)
+        #expect(result.refusal?.code.exitCode == 75)
+        #expect(result.handoffRequired)
+        #expect(result.scope == .agent)
+        #expect(try fixture.text("list-argv") == "--list\n--json\n")
+        #expect(!fixture.exists("switch-argv"))
+    }
+
+    @Test(arguments: ["disabled", "SSH_CONNECTION", "SSH_TTY"])
+    func `provider handoff fails closed when live lookup is unavailable`(_ mode: String) async throws {
+        let fixture = try ClaudeSwitchFixture()
+        defer { fixture.tearDown() }
+        var config = fixture.config
+        config.claudeSwapEnabled = mode != "disabled"
+        let result = try await fixture.apply(
+            config: config,
+            extraEnvironment: mode == "disabled" ? [:] : [mode: ""],
+            current: "codex-1")
+
+        try await fixture.expectRefusal(result, code: .handoffTargetNotLive)
+        #expect(!fixture.exists("launched"))
     }
 
     @Test
@@ -167,7 +201,7 @@ private struct ClaudeSwitchFixture {
     let leases = InMemoryLeaseStore()
     let postChecks = InMemoryPostCheckStore()
 
-    init(activeSlot: Int = 2, failsList: Bool = false, switchReply: String? = nil, exitCode: Int = 0) throws {
+    init(activeSlot: Int? = 2, failsList: Bool = false, switchReply: String? = nil, exitCode: Int = 0) throws {
         self.root = FileManager.default.temporaryDirectory
             .appendingPathComponent("agentbar-claude-switch-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(
@@ -190,7 +224,7 @@ private struct ClaudeSwitchFixture {
         printf '%s\\n' "$@" > "$HOME/list-argv"
         [ "$#" -eq 2 ] && [ "$1" = "--list" ] && [ "$2" = "--json" ] || exit 2
         \(failsList ? "exit 1" : "")
-        printf '%s\\n' '{"schemaVersion":1,"activeAccountNumber":\(activeSlot),"accounts":[
+        printf '%s\\n' '{"schemaVersion":1,"activeAccountNumber":\(activeSlot.map(String.init) ?? "null"),"accounts":[
           {"number":1,"active":\(activeSlot == 1),"usageStatus":"ok"},
           {"number":2,"active":\(activeSlot == 2),"usageStatus":"ok"}]}'
         """

@@ -14,7 +14,7 @@ struct AccountInUseDetectorTests {
         case targetAgentLease
         case callerTargetAgentLease
         case targetMachineLease
-        case unrelatedActivity
+        case liveLeaseWithUnrelatedActivity
         case combined
     }
 
@@ -34,19 +34,59 @@ struct AccountInUseDetectorTests {
                 caller: Self.caller,
                 inputs: self.inputs(situation))
             let hasAgentLease = [.targetAgentLease, .callerTargetAgentLease, .combined].contains(situation)
-            let hasLiveUse = [.otherRegistered, .unclaimedProcess, .combined].contains(situation)
+            let hasLiveUse = [.otherRegistered, .unclaimedProcess, .liveLeaseWithUnrelatedActivity, .combined]
+                .contains(situation)
             let blocks = mode == .machine && (hasAgentLease || (hasLiveUse && !allowInUse))
             #expect(verdict.blocking == blocks, "\(situation), \(mode), override \(allowInUse)")
             if mode != .machine {
                 #expect(verdict.reasons.isEmpty)
             } else {
                 #expect(verdict.reasons.contains("target-agent-lease") == hasAgentLease)
+                #expect(verdict.reasons
+                    .contains("live-account-leased") == (situation == .liveLeaseWithUnrelatedActivity))
                 let registered = situation == .otherRegistered || situation == .combined
                 #expect(verdict.reasons.contains("live-account-in-use") == registered)
                 let process = situation == .unclaimedProcess || situation == .combined
                 #expect(verdict.reasons.contains("unclaimed-provider-process") == process)
             }
         }
+    }
+
+    @Test(arguments: [false, true], [false, true])
+    func `live account leases protect other agents at every scope even when identity is unknown`(
+        liveKnown: Bool,
+        isCaller: Bool) throws
+    {
+        for leaseScope in SwitchScope.allCases {
+            for mode in Mode.allCases {
+                for allowInUse in [false, true] {
+                    let verdict = try AccountInUseDetector.verdict(
+                        plan: self.plan(mode: mode, allowInUse: allowInUse),
+                        caller: Self.caller,
+                        inputs: InUseInputs(
+                            liveAccount: liveKnown ? [.codex: key("codex-1")] : [:],
+                            accountProviders: [key("codex-1"): .codex],
+                            leases: [self.lease(
+                                agent: isCaller ? Self.caller : Self.other,
+                                scope: leaseScope,
+                                account: "codex-1")]))
+                    #expect(verdict.blocking == (mode == .machine && !isCaller && !allowInUse))
+                    #expect(verdict.reasons == (mode == .machine && !isCaller ? ["live-account-leased"] : []))
+                }
+            }
+        }
+    }
+
+    @Test
+    func `unknown live identity ignores other providers leases`() throws {
+        let verdict = try AccountInUseDetector.verdict(
+            plan: self.plan(mode: .machine, allowInUse: false),
+            caller: Self.caller,
+            inputs: InUseInputs(
+                accountProviders: [key("grok-1"): .grok],
+                leases: [self.lease(agent: Self.other, scope: .machine, account: "grok-1")]))
+        #expect(!verdict.blocking)
+        #expect(verdict.reasons.isEmpty)
     }
 
     @Test
@@ -117,7 +157,7 @@ struct AccountInUseDetectorTests {
         case .targetAgentLease: leases = [self.lease(agent: Self.other, scope: .agent)]
         case .callerTargetAgentLease: leases = [self.lease(agent: Self.caller, scope: .agent)]
         case .targetMachineLease: leases = [self.lease(agent: Self.other, scope: .machine)]
-        case .unrelatedActivity:
+        case .liveLeaseWithUnrelatedActivity:
             agents = [self.agent(Self.other, current: "codex-2")]
             leases = [self.lease(agent: Self.other, scope: .agent, account: "codex-1")]
             processes = [.grok: 2]
