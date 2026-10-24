@@ -216,6 +216,10 @@ ancestor `node_modules/@types` packages do not affect the result. SwiftFormat ta
 `make check` and `make lint` use the portable `lint-linux` checks on Linux. On macOS, they run the full
 `lint` checks, including app localization, the AppleScript installer regression, and SwiftFormat.
 
+`./Scripts/lint-declarative.sh` is an opt-in, warning-only ESLint pass (`eslint.config.mjs`) over plugin TypeScript
+that flags imperative loops, parameter reassignment, `var`, `++`/`--`, and related style. It installs pinned ESLint
+into `.build/lint-tools/eslint` and is not part of `make check` or CI; pass `--format json` for machine-readable output.
+
 ```bash
 make test
 ```
