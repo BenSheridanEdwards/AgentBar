@@ -8,6 +8,20 @@ public enum AgentBarServiceError: Error, Equatable, Sendable {
     case registryUnavailable
     case usageUnavailable(detail: String)
 
+    public var httpStatus: Int {
+        switch self {
+        case .invalidRequest: 400
+        case .unknownAgent: 404
+        case .registryFull, .registryBusy: 409
+        case .registryUnavailable, .usageUnavailable: 503
+        }
+    }
+
+    /// Whether an HTTP adapter should suggest a short retry after temporary contention.
+    public var retryable: Bool {
+        self == .registryBusy
+    }
+
     public var dto: ErrorDTO {
         switch self {
         case let .invalidRequest(field, code):

@@ -6,7 +6,8 @@ extension AgentBarService {
         current: AccountKey? = nil,
         surface: SwitchSurface = .cli,
         actor: SwitchAuditActor? = nil,
-        impliedHeartbeat: Bool = false) async throws(AgentBarServiceError) -> SwitchResult
+        impliedHeartbeat: Bool = false,
+        auditsDryRun: Bool = true) async throws(AgentBarServiceError) -> SwitchResult
     {
         let id = try Self.agentID(request.agentId)
         let target = try Self.switchTarget(request.target)
@@ -34,7 +35,8 @@ extension AgentBarService {
             intent: intent,
             surface: surface,
             actor: actor ?? SwitchAuditActor(kind: .agent, agentId: id, role: intent.role),
-            heartbeatAgentID: impliedHeartbeat ? agent?.id : nil)
+            heartbeatAgentID: impliedHeartbeat ? agent?.id : nil,
+            auditsDryRun: auditsDryRun)
         let planning = SwitchPlanner.plan(
             intent,
             outcome: outcome,
@@ -69,6 +71,7 @@ extension AgentBarService {
         let surface: SwitchSurface
         let actor: SwitchAuditActor
         let heartbeatAgentID: AgentID?
+        let auditsDryRun: Bool
     }
 
     private struct LeaseTransaction: Sendable {
@@ -269,7 +272,9 @@ extension AgentBarService {
     {
         var result = result
         let policy = snapshot.config.accountPolicy
-        if policy.audit.enabled, audit || policy.audit.logDryRuns, let provider = result.provider {
+        if policy.audit.enabled, audit || (policy.audit.logDryRuns && context.auditsDryRun),
+           let provider = result.provider
+        {
             let fromBinding = result.from.flatMap {
                 snapshot.evaluate(role: context.intent.role).evaluation(for: $0)?.remainingPercentBinding
             }

@@ -27,6 +27,20 @@ public enum SwitchRefusalCode: String, Codable, CaseIterable, Sendable {
              .approvalRequired, .overrideReasonRequired, .credential: 1
         }
     }
+
+    public var httpStatus: Int {
+        switch self {
+        case .leaseCap, .leaseConflict, .lockBusy, .liveAccountInUse, .handoffTargetNotLive: 409
+        case .switcherUnavailable, .adapterFailed: 503
+        case .atFloor, .usageUnknown, .guiSessionRequired, .scopeUnsupported, .unknownTarget, .noRecommendation,
+             .approvalRequired, .overrideReasonRequired, .credential: 422
+        }
+    }
+
+    /// Whether an HTTP adapter should suggest a short retry after temporary contention.
+    public var retryable: Bool {
+        self == .lockBusy
+    }
 }
 
 public struct SwitchRefusal: Error, Hashable, Codable, Sendable {

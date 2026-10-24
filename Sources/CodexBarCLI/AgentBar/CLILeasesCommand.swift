@@ -61,11 +61,11 @@ extension CodexBarCLI {
     {
         switch request.command {
         case "list":
-            let leases = try await runtime.leases.leases(now: runtime.clock.now()).filter(request.matches)
+            let document = try await runtime.service.leases(agentID: request.agentID, accountKey: request.account)
             return try self.leaseOutput(
-                LeasesDocument(machine: runtime.config.machine.id, leases: leases),
+                document,
                 output: output,
-                text: self.leaseRows(leases))
+                text: self.leaseRows(document.leases))
         case "renew":
             let lease = try await request.renew(in: runtime)
             guard let lease else { throw LeasesCommandError.noLease }

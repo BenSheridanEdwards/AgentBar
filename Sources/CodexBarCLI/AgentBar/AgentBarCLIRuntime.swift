@@ -17,12 +17,14 @@ struct AgentBarCLIRuntime: Sendable {
     let audit: any SwitchAuditing
     let locks: any SwitchLocking
 
+    /// A shared usage cache belongs to one set of paths/homes and one cached/live source mode.
     static func make(
         paths: AgentBarStatePaths,
         homes: AgentBarHomes,
         configURL: URL,
         cached: Bool = false,
         usage: (any UsageSource)? = nil,
+        usageCache: UsageObservationCache? = nil,
         clock: any AgentBarClock = SystemClock(),
         registry: (any AgentRegistryStoring)? = nil,
         inUse: (any InUseSource)? = nil,
@@ -31,11 +33,16 @@ struct AgentBarCLIRuntime: Sendable {
         let file = AgentBarConfigFile(url: configURL)
         let loaded = try file.load()
         let config = try CodexBarConfigStore(fileURL: configURL).load() ?? .init(providers: [])
-        let source: any UsageSource = if let usage {
+        let base: any UsageSource = if let usage {
             usage
         } else {
             CLIAgentBarUsageSource(
                 config: config, paths: paths, homes: homes, configURL: configURL, cached: cached)
+        }
+        let source: any UsageSource = if let usageCache {
+            try CachedUsageSource(cache: usageCache, key: config.encodedData(pretty: false), base: base)
+        } else {
+            base
         }
         let registry = registry ?? FileAgentRegistryStore(
             fileURL: paths.agentRegistry,
