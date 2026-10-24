@@ -31,13 +31,16 @@ struct AgentBarMCPTools: MCPToolHandling {
         }
         let operation: AgentBarOperation
         do {
-            guard let decoded = try MCPToolArguments.decodeRead(name, from: body) else { return .unknownTool }
+            guard let decoded = try Self.decode(name, from: body) else { return .unknownTool }
             operation = decoded
         } catch {
             return self.render(AgentBarOperationResult(.json(error.dto, status: error.httpStatus)), version: version)
         }
-        // Every resolved MCP grant includes read.
-        let result: AgentBarOperationResult = if self.requestTimeout > 0 {
+        // Decode first so apply is normalized, then authorize before any backend or state access.
+        if let refusal = self.scopeRefusal(for: operation, name: name) {
+            return self.render(refusal, version: version)
+        }
+        let result: AgentBarOperationResult = if operation.isRead, self.requestTimeout > 0 {
             await OperationDeadline<AgentBarOperationResult>().run(
                 timeout: self.requestTimeout,
                 sleep: self.sleep,
@@ -48,6 +51,31 @@ struct AgentBarMCPTools: MCPToolHandling {
             await operation.execute(backend: self.backend, grants: self.grants.scopes, surface: .mcp)
         }
         return self.render(result, version: version)
+    }
+
+    private static func decode(_ name: String, from body: Data) throws(AgentBarServiceError) -> AgentBarOperation? {
+        switch name {
+        case "register_agent": try AgentBarOperation.decodeWrite(.register, from: body)
+        case "heartbeat": try AgentBarOperation.decodeWrite(.heartbeat, from: body)
+        case "unregister_agent": try AgentBarOperation.decodeWrite(.unregister, from: body)
+        case "switch_account": try AgentBarOperation.decodeWrite(.switchAccount, from: body)
+        default: try MCPToolArguments.decodeRead(name, from: body)
+        }
+    }
+
+    private func scopeRefusal(for operation: AgentBarOperation, name: String) -> AgentBarOperationResult? {
+        let required: APIScope = switch operation {
+        case .register, .heartbeat, .unregister: .agentsWrite
+        case let .switchAccount(request): request.apply == true ? .accountsSwitch : .read
+        default: .read
+        }
+        guard !self.grants.scopes.contains(required) else { return nil }
+        let detail = required == .accountsSwitch
+            ? "switch_account apply requires the accounts:switch grant " +
+            "(agentbar mcp --allow-switch or mcp.allowSwitch)"
+            : "\(name) requires the \(required.rawValue) grant"
+        return AgentBarOperationResult(.error(
+            status: 403, code: "insufficient-scope", detail: detail, requiredScope: required.rawValue))
     }
 
     private func render(_ result: AgentBarOperationResult, version: MCPProtocolVersion) -> MCPCallOutcome {

@@ -13,6 +13,6 @@ public enum AgentBarMCP {
             tools: AgentBarMCPTools(
                 backend: backend, grants: grants, requestTimeout: requestTimeout, sleep: sleep),
             serverInfo: MCPServerInfo(appVersion: appVersion),
-            instructions: "Agent Bar account usage and policy tools.")
+            instructions: MCPInstructions.text)
     }
 }

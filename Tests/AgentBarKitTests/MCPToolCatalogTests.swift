@@ -146,7 +146,7 @@ struct MCPToolCatalogTests {
             "apply:true is enabled in this session by the accounts:switch grant."))
     }
 
-    private static func catalog(
+    static func catalog(
         version: MCPProtocolVersion = .latest,
         readOnly: Bool = false,
         allowSwitch: Bool? = nil) async throws -> [[String: Any]]
