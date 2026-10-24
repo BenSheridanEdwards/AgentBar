@@ -4,9 +4,10 @@ info:
   version: 1.0.0-draft.4
   summary: Per-account usage, floor state, fallback chains, recommendations, agents, leases, and peers for Agent Bar.
   description: |
-    The Agent Bar API is served by `agentbar serve` on each Mac. Every response is produced by the shared
-    `AgentBarService` (Sources/AgentBarKit), the same service behind the menu bar, the `agentbar` CLI JSON output,
-    and the `agentbar` MCP server. See docs/MULTI_ACCOUNT_ARCHITECTURE.md (Draft 2).
+    This is the planned /api/v1 contract for `agentbar serve` on each Mac. The shared service and DTOs
+    (Sources/AgentBarKit) already back the local `agentbar accounts` and `agentbar leases` commands.
+    HTTP handlers, MCP transport and menu integration remain separate workstreams. See
+    docs/MULTI_ACCOUNT_ARCHITECTURE.md for implementation status.
 
     Rules:
     - Every route requires `Authorization: Bearer <token>`, including loopback requests and `/health`.
@@ -15,9 +16,10 @@ info:
       At cutover (decided by Ben, 2026-10-23; gated on his approval per Mac) Agent Bar moves to upstream's port 8080
       through config (`serve.port`). Wildcard and LAN binds are refused on either port.
     - Switches carry `scope: agent | machine`. When omitted, the provider default from config
-      (`switching.defaultScope`) applies; the provisional Codex default is `agent` (PENDING BEN (c)).
-    - Per-role policy (sub-agent chain order, planner `onExhausted: wait | fallback`) is config. Provisional values are
-      marked in docs/MULTI_ACCOUNT_ARCHITECTURE.md (PENDING BEN (a), (b)).
+      (`accountPolicy.switching.defaultScope`) applies: Codex and Grok default to `agent`, Claude to `machine`.
+      OpenCode Go is a paid, unrestricted handoff target with no floor.
+    - The default floor is 25% of the tighter session/weekly window (Grok uses credits). Executor and subagent
+      fallback order is Codex 1, Codex 2, Grok, then OpenCode Go. Role policy is configurable.
     - Versioning: changes inside v1 are additive. Every body carries `schemaVersion: 1`. Clients must ignore unknown
       fields and treat unknown enum values as "other".
     - Change feed: ETag / If-None-Match on every GET; `?since=` cursors on agents and leases; optional SSE at
@@ -269,7 +271,7 @@ paths:
                       waitUntil: '2026-10-23T16:40:00Z'
                       handoffRequired: false
                 plannerFallback:
-                  summary: 'Both Claude accounts at the floor, roles.planner.onExhausted = fallback (provisional default)'
+                  summary: 'Both Claude accounts at the floor, roles.planner.onExhausted = fallback (default)'
                   value:
                     schemaVersion: 1
                     machine: mini
@@ -299,10 +301,21 @@ paths:
         `read`, so it can plan but never apply a switch.
 
         `scope` chooses what a same-provider switch changes: `agent` (the agent's next process gets its own
-        `CODEX_HOME`, returned in `env`) or `machine` (the Mac's active account, e.g. Codex promote into `~/.codex`,
-        `cswap --switch-to`). When omitted, `switching.defaultScope.<provider>` applies (provisional: codex `agent`,
-        claude `machine`). A provider change is a handoff (`handoffRequired: true`, no credential change, reported as
-        `scope: agent`). An unsupported scope is refused with `refusal.code: scope-unsupported`.
+        `CODEX_HOME` or `GROK_HOME`, returned in `env`) or `machine` (the Mac's active account, e.g. Codex promote
+        into the configured live home, `cswap --switch-to <slot> --json`). When omitted,
+        `accountPolicy.switching.defaultScope.<provider>` applies: codex `agent`, claude `machine`, grok `agent`.
+        A provider change is a handoff (`handoffRequired: true`, no credential change, reported as `scope: agent`);
+        Codex/Grok targets return the next process's home environment. An unsupported scope is refused with
+        `refusal.code: scope-unsupported`. Claude switches from SSH are refused with `gui-session-required`.
+
+        Applied switches re-check usage under `account-switch.lock` before claiming a lease and calling the adapter.
+        An agent-scoped target that already owns the live Codex/Grok home returns `env.unset` for that home variable
+        and `uses-default-home`; its lease is recorded with `scope: machine` to preserve the single writer.
+        A machine switch onto a live agent-scoped lease is refused even with `allowInUse: true`.
+        Machine switches persist a post-check, evaluated on service refresh after `postCheckSeconds` (default 600).
+        A return to the previous account emits `switch-reverted` and an audit record; no background daemon is started.
+        A Codex promote that changes live auth emits `codex-app-server-restart-recommended`;
+        the CLI does not restart the app-server.
       security:
         - bearerAuth: ['accounts:switch']
         - bearerAuth: [read]
@@ -716,8 +729,8 @@ components:
             defaultScope:
               type: object
               description: |
-                Scope used when a switch request omits `scope`, keyed by provider. Provisional: codex `agent`
-                (PENDING BEN (c)), claude `machine`, grok `agent`.
+                Scope used when a switch request omits `scope`, keyed by provider. Defaults: codex `agent`,
+                claude `machine`, grok `agent`.
               propertyNames: { $ref: '#/components/schemas/Provider' }
               additionalProperties: { $ref: '#/components/schemas/SwitchScope' }
     RolePolicy:
@@ -729,7 +742,7 @@ components:
           description: |
             What happens when no account in the role's chain is eligible. `wait` returns `action: wait` with
             `waitUntil` set to the earliest reset; `fallback` continues along `fallbackChain`. Planner/reviewer
-            provisional default `fallback` (PENDING BEN (b)).
+            default `fallback`.
         fallbackChain:
           description: As in config, a role name whose chain is used (e.g. executor), inline chain links, or null (none)
           oneOf:
@@ -1053,12 +1066,26 @@ components:
         handoffRequired: { type: boolean }
         warnings:
           type: array
+          description: |
+            Open-ended warning codes. `uses-default-home` means the agent must unset CODEX_HOME/GROK_HOME and use
+            the live home (the lease is machine-scoped). `switch-reverted` means a due post-check observed the
+            previous account again; `switch-diverged` means it observed a different account. A Codex promote can
+            return `codex-app-server-restart-recommended`; Agent Bar has not restarted the app-server.
+            Other codes include `switch-not-observed`, `audit-unavailable`, `opencodego-low` and `opencodego-exhausted`.
           items: { type: string }
         refusal:
           type: [object, 'null']
           properties:
-            code: { type: string, description: 'e.g. at-floor, usage-unknown, live-account-in-use, lease-cap, lock-busy, scope-unsupported' }
+            code: { $ref: '#/components/schemas/SwitchRefusalCode' }
             detail: { type: string }
+    SwitchRefusalCode:
+      type: string
+      enum: [at-floor, usage-unknown, lease-conflict, gui-session-required, adapter-failed, lease-cap, lock-busy, live-account-in-use, scope-unsupported, unknown-target, no-recommendation, approval-required, override-reason-required, credential, switcher-unavailable]
+      description: |
+        `lease-conflict`, `lease-cap`, `lock-busy` and `live-account-in-use` are retryable (CLI exit 75).
+        `switcher-unavailable` and `adapter-failed` use CLI exit 69; adapter details never include raw credential output.
+        `unknown-target` uses CLI exit 64. Other policy refusals, including `gui-session-required` for a Claude
+        switch from SSH, use CLI exit 1.
     GuardResult:
       type: object
       description: |

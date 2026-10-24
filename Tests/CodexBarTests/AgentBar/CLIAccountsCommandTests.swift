@@ -25,7 +25,7 @@ struct CLIAccountsCommandTests {
         let map = try Self.request(["map", "--key", "claude-2", "--account", "claude-swap:2", "--apply"])
         #expect(map.apply)
         #expect(CodexBarCLI.accountsHelp(version: "fixture").contains("--cached"))
-        #expect(CodexBarCLI.rootHelp(version: "fixture").contains("accounts <list|status|chain|recommend|map>"))
+        #expect(CodexBarCLI.rootHelp(version: "fixture").contains("accounts <list|status|chain|recommend|map|switch>"))
     }
 
     @Test(arguments: [

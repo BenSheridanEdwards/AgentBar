@@ -18,6 +18,7 @@ extension CodexBarCLI {
           remove deletes only a registered home inside Agent Bar's managed-grok-homes directory.
           These explicit add and remove commands apply immediately. Ambiguous emails require an exact UUID.
           Pasted Grok token accounts take precedence over managed homes for usage reads.
+          Use accounts map and accounts switch for per-agent GROK_HOME selection; no machine-wide Grok switch.
           Output also accepts --format text|json. Credentials and home paths are omitted from account rows.
         """
     }
@@ -32,19 +33,43 @@ extension CodexBarCLI {
           agentbar accounts chain [--role <role>] [--cached] [--json]
           agentbar accounts recommend [--role <role>] [--agent <id>] [--current <key>] [--cached] [--json]
           agentbar accounts map --key <key> --account <accountId> [--label <alias>] [--apply] [--json]
+          agentbar accounts switch --agent <id> [--target <key|recommended>] [--current <key>]
+                                   [--role <role>] [--provider <name>] [--scope agent|machine]
+                                   [--override-floor --reason <text>] [--allow-in-use] [--apply]
+                                   [--cached] [--format text|json|sh] [--json] [--pretty]
 
         Description:
-          Inspect local accounts and the shared account policy. Providers: codex, claude, grok, opencodego.
+          Inspect local accounts, plan switches and apply the shared account policy.
+          Providers: codex, claude, grok, opencodego.
           Roles: planner, reviewer, executor, subagent. Without a role, policy defaults to executor.
           Live reads use background interaction. --cached reads saved usage only; stale usage stays unknown.
           Account IDs are machine-local; keys such as codex-1 identify subscriptions across machines.
           map previews the accounts[] entry by default. --apply saves it while preserving other config keys.
           Set AGENTBAR_CONFIG to use an explicit config file. Output also accepts --format text|json.
+          switch is a dry run by default; --apply executes it. Setting switching.dryRunByDefault=false
+          also enables apply without the flag. Omit --target or use recommended to follow the role chain.
+          Pass --current explicitly until the persistent agent registry is available.
+          Default scopes: Codex agent (CODEX_HOME), Claude machine (configured claude-swap), Grok agent
+          (GROK_HOME). OpenCode Go is a paid, unrestricted final handoff with no floor or environment change.
+          The default floor is 25% of the tighter session/weekly window (Grok uses credits).
+          Stale or unknown usage cannot satisfy a floor. --override-floor requires a non-empty --reason.
+          Codex --scope machine promotes credentials; existing app-server processes may need restarting.
+          Claude switches require a GUI session and are refused over SSH. Grok has no machine scope.
+          A live Codex/Grok target returns unset commands and uses-default-home, with a machine-scoped lease.
+          --format sh emits only quoted environment commands after apply; diagnostics go to stderr.
+          Provider handoffs require the caller to launch the destination provider with the returned environment.
+          Applied switches use a lock, fresh policy checks, leases and audit. --allow-in-use cannot override
+          an agent-scoped lease on the machine-switch target. Use agentbar leases --help to manage claims.
+          Exit codes: 0 planned/applied; 1 policy refusal; 64 arguments/target; 69 unavailable/adapter failure;
+          75 lock-busy, live-account-in-use, lease-cap or lease-conflict.
 
         Examples:
           agentbar accounts list --cached --json
           agentbar accounts recommend --role executor --current codex-1 --json
           agentbar accounts map --key claude-2 --account claude-swap:2 --label "Claude 2" --apply
+          agentbar accounts switch --agent worker-1 --current codex-1 --target codex-2 --json
+          agentbar accounts switch --agent worker-1 --target codex-2 --scope agent --apply --format sh
+          agentbar leases list --agent worker-1 --json
         """
     }
 
@@ -57,7 +82,7 @@ extension CodexBarCLI {
           agentbar codex-accounts promote <exact-uuid-or-email> [--json] [--pretty]
 
         Description:
-          macOS only. List CodexBar managed accounts without credential contents.
+          macOS only. List Agent Bar managed accounts without credential contents.
           Promote explicitly replaces system Codex authentication after preserving its account.
           Ambiguous emails require an exact UUID. Concurrent account changes fail without overwriting.
           Existing Codex processes may retain their current account; restart them to use the promoted account.
@@ -363,6 +388,7 @@ extension CodexBarCLI {
                              [--json-output] [--log-level <trace|verbose|debug|info|warning|error|critical>]
                              [-v|--verbose]
                              [--pretty]
+          agentbar config migrate-secrets [--apply] [--format text|json] [--json] [--pretty]
           agentbar config preferences export [--file <preferences.json>]
           agentbar config preferences import --file <preferences.json> [--json]
           agentbar config login --provider copilot [--json]
@@ -378,21 +404,26 @@ extension CodexBarCLI {
                                     [--format text|json] [--json] [--json-only] [--pretty]
 
         Description:
-          Validate or print the CodexBar config file (default: validate).
+          Validate, print or update the Agent Bar config file (default: validate).
           dump prints normalized config JSON with stored credentials redacted by default
           (use --show-secrets to reveal raw values).
+          migrate-secrets previews secret paths only. --apply verifies Keychain writes before replacing
+          plaintext with references; any migration failure leaves the config file unchanged.
+          secretStorage defaults to file. Keychain migration is opt-in, pending app/helper access validation.
           preferences transfers allowlisted UI settings on macOS; import applies in the running app or next launch.
           Export writes JSON to stdout unless --file is supplied. --defaults-domain selects an alternate app domain.
           providers lists persistent provider enablement.
           enable/disable updates the same provider toggle used by Settings.
           set-source stores a supported data source without changing provider enablement; auto clears the override.
-          set-api-key stores a provider API key in the resolved config file and enables that provider by default.
+          set-api-key stores a provider API key using the config secret-storage mode
+          and enables that provider by default.
           For z.ai team usage, add --usage-scope team with BigModel organization and project IDs; this stores
           the key as a token account instead of a provider-level personal key.
 
         Examples:
           agentbar config validate --format json --pretty
           agentbar config dump --pretty
+          agentbar config migrate-secrets --json
           agentbar config providers
           agentbar config enable --provider grok
           agentbar config disable --provider cursor
@@ -579,7 +610,8 @@ extension CodexBarCLI {
           agentbar sessions focus <id>
           agentbar codex-accounts <list|promote> [--json] [--pretty]
           agentbar grok-accounts <list|add|remove> [--json] [--pretty]
-          agentbar accounts <list|status|chain|recommend|map> [--json]
+          agentbar accounts <list|status|chain|recommend|map|switch> [--json]
+          agentbar leases <list|renew|release> [--agent <id>] [--account <key>] [--json]
           agentbar dashboard [--pretty] [--timeout <seconds>] [--output <path>]
           agentbar serve [--host <host>] [--port <port>] [--refresh-interval <seconds>]
                        [--request-timeout <seconds>] [--allowed-host <name> ...]
@@ -591,6 +623,7 @@ extension CodexBarCLI {
                                         [--json-output] [--log-level <trace|verbose|debug|info|warning|error|critical>]
                                         [-v|--verbose]
                                         [--pretty]
+          agentbar config migrate-secrets [--apply] [--json]
           agentbar config enable --provider <name>
           agentbar config disable --provider <name>
           agentbar config set-source --provider <name> --source auto|web|cli|oauth|api

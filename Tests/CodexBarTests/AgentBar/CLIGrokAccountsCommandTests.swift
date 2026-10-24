@@ -235,7 +235,8 @@ private struct GrokCommandFixture {
         [ "${GROK_OAUTH_TOKEN+x}" != x ] || exit 12
         printf '%s\n%s\nunset\n' "$1" "$GROK_HOME" > "$HOME/login-env"
         /bin/cat > "$GROK_HOME/auth.json" <<'AUTH'
-        {"https://auth.x.ai::fixture":{"user_id":"u-synthetic","email":"grok2@example.com","key":"fixture-token","auth_mode":"oidc"}}
+        {"https://auth.x.ai::fixture":{
+          "user_id":"u-synthetic","email":"grok2@example.com","key":"fixture-token","auth_mode":"oidc"}}
         AUTH
         """#
         try Data((login + "\n").utf8).write(to: self.executable)

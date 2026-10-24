@@ -47,12 +47,14 @@ tar -xzf CodexBarCLI-v0.17.0-macos-x86_64.tar.gz
 - Dependencies: Swift 6.2+, Commander package (`https://github.com/steipete/Commander`).
 
 ## Configuration
-CodexBar reads the resolved config file for provider settings, secrets, and ordering. New installs use
-`~/.config/codexbar/config.json`; absolute `XDG_CONFIG_HOME` paths and `CODEXBAR_CONFIG` are supported, and existing
-`~/.codexbar/config.json` installs keep using the legacy file when no XDG config exists.
+Agent Bar reads the resolved config file for provider settings, secrets, ordering and account policy.
+The default is `~/.config/agentbar/config.json`; an absolute `XDG_CONFIG_HOME` selects
+`$XDG_CONFIG_HOME/agentbar/config.json`, and `AGENTBAR_CONFIG` selects an explicit file.
+Saves preserve `machine`, `accounts`, `accountPolicy` and other unknown top-level keys.
 See [Configuration](configuration.md) for the schema and [Providers](providers.md) for every registered provider's
 sources and setup guide. The [provider ID list](provider-ids.md) is generated from the registry;
-`codexbar config providers` lists providers and their configured enablement without fetching usage.
+`agentbar config providers` lists providers and their configured enablement without fetching usage.
+Start account mappings and policy from [the Agent Bar example](agentbar-config.example.json).
 
 ## Command
 - `codexbar` defaults to the `usage` command.
@@ -276,6 +278,142 @@ managed Codex accounts from `managed-codex-accounts.json` plus the live system a
 Each fetch is scoped to that account's Codex home before the normal Codex web/OAuth/CLI strategy runs. Terminal
 usage JSON includes the visible account label in `account`; serve omits it in redacted mode.
 
+### Account policy and switching
+
+`agentbar accounts` provides the shared account inventory and policy for Codex, Claude, Grok and OpenCode Go:
+
+```sh
+agentbar accounts list --cached --json
+agentbar accounts status --role executor --json
+agentbar accounts chain --role executor --json
+agentbar accounts recommend --role executor --agent worker-1 --current codex-1 --json
+agentbar accounts map --key claude-2 --account claude-swap:2 --label "Claude 2"
+agentbar accounts map --key claude-2 --account claude-swap:2 --label "Claude 2" --apply
+```
+
+`list` and `status` accept `--provider`; `status` and `recommend` accept `--agent`; `chain`, `status` and
+`recommend` accept `--role planner|reviewer|executor|subagent`. JSON uses the shared
+[Agent Bar v1 schemas](openapi/agentbar-v1.yaml). Text is the default; `--format json`, `--json` and
+`--pretty` are supported. Machine-local account IDs come from `list`; shared keys such as `codex-1` name the
+same subscription across Macs. `map` previews one `accounts[]` entry and requires `--apply` to save it.
+
+Account reads, including `recommend` and `switch`, fetch live usage by default using background interaction.
+`--cached` uses saved snapshots only; missing, stale (over 600 seconds by default), synthetic or last-known
+usage does not make a floored account eligible. The CLI currently has saved usage for managed Codex accounts
+and retained claude-swap slots; other cached rows may have metadata without usage. Live collection can refresh
+provider credentials and local caches even during a switch dry run.
+
+The default floor is **25% remaining in the tighter of the session and weekly windows** for Codex and Claude;
+Grok uses its credits window. An account at or below the floor is ineligible. A persisted hysteresis latch
+keeps it out of automatic recommendations until a reset or fresh headroom above floor + 5 points. The executor/subagent fallback order is **Codex 1 → Codex 2 →
+all mapped Grok accounts → OpenCode Go**. OpenCode Go is a paid subscription with no floor or claim cap and
+is last in the default chain. Exhausted accounts are skipped by automatic recommendations, but an explicit
+OpenCode Go handoff remains allowed with `opencodego-exhausted`; credentials still need to be usable.
+
+```sh
+# Preview under the shipped dryRunByDefault: true policy.
+agentbar accounts switch --agent worker-1 --current codex-1 --target recommended --json
+# Apply an explicit per-agent target.
+agentbar accounts switch --agent worker-1 --current codex-1 --target codex-2 --scope agent --apply --json
+# Explicit machine-wide Codex promotion (macOS).
+agentbar accounts switch --agent worker-1 --current codex-1 --target codex-2 --scope machine --apply --json
+```
+
+`--agent` is required; omitting `--target` means `recommended`. `--role` selects a chain and defaults to executor
+when no role is known. `--provider` requires the target to belong to that provider. Switching is a dry run by
+default; `--apply` executes it. If `accountPolicy.switching.dryRunByDefault` is set to `false`, omitting
+`--apply` also executes the switch. `--override-floor` needs a non-empty `--reason` (up to 200 characters);
+it bypasses the floor, not missing/stale usage, credential checks, locks or claim caps.
+
+| Target | Default scope and result |
+| --- | --- |
+| Codex | `agent`: returns the managed `CODEX_HOME` and unsets `OPENAI_API_KEY`; does not promote credentials. Explicit `machine` promotes into the live home and preserves the displaced account. |
+| Claude | `machine`: requires enabled, configured claude-swap and invokes `--switch-to <slot> --json`. tcr cannot switch. `SSH_CONNECTION` or `SSH_TTY` causes `gui-session-required`; `agent` scope is unsupported. |
+| Grok | `agent`: returns the managed `GROK_HOME` and unsets `GROK_OAUTH_TOKEN`. `machine` scope is unsupported. See [managed Grok accounts](grok.md#managed-grok-accounts-in-agent-bar). |
+| OpenCode Go | Handoff only: no credential or environment change. The caller launches the destination provider. |
+
+A cross-provider result sets `handoffRequired`; Codex/Grok destinations return their per-agent environment.
+The CLI does not launch the destination agent or alter its parent shell. Existing processes keep their current
+environment. A Codex machine promotion that changes auth returns `codex-app-server-restart-recommended`;
+the CLI does not restart the app-server daemon.
+
+When an agent-scoped Codex/Grok target is the live account, the result keeps `scope: agent` but returns
+`env.unset` for `CODEX_HOME`/`GROK_HOME` and the provider's token override, plus `uses-default-home`.
+The lease uses `scope: machine` so that the live identity has one credential home rather than a refreshable copy.
+After policy and scope checks pass, a target equal to `--current` is a no-op: `applied: false`, without another lease.
+
+`--format sh` emits only quoted `export CODEX_HOME=…`, `export GROK_HOME=…` and allowlisted `unset` commands
+for a successful applied result with an environment. Dry runs, no-ops and refusals leave stdout empty;
+warnings, handoff notices and explanations go to stderr. Preserve the command's exit status before evaluation:
+
+```sh
+if switch_env=$(agentbar accounts switch --agent worker-1 --target codex-2 --scope agent --apply --format sh); then
+  eval "$switch_env"
+fi
+```
+
+Applied switches take `account-switch.lock`, refresh usage and re-plan inside the lock, check in-use state,
+claim a lease, and audit the result. Lock retries are bounded by `switching.lockTimeoutMilliseconds` (500 ms
+by default). Machine switches refuse a live account used by another agent or an unclaimed provider process
+unless `--allow-in-use` is supplied. Caller ancestry and the app-server daemon are excluded from unclaimed
+process counts. An agent-scoped lease on the target always blocks machine promotion, including with
+`--allow-in-use`. An adapter failure rolls back the lease.
+
+Machine switches persist a post-check in `switch-postchecks.json`. After `switching.postCheckSeconds`
+(default 600 seconds), the next service refresh, such as `accounts status`, checks the live identity.
+A return to the previous account produces `switch-reverted`; another identity produces `switch-diverged`.
+Warnings also appear in the audit. There is no timer daemon: checks run on refresh and expire after six
+post-check intervals. Audit is enabled by default, uses opaque account/agent keys, rotates at 1 MiB with
+three retained files, and reports `audit-unavailable` if it cannot write. State files live in
+`~/Library/Application Support/Agent Bar/` with private permissions.
+
+Until ws/agents supplies the persistent registry, each CLI invocation uses an in-memory registry. Pass
+`--current` explicitly for recommendations and switches; cross-invocation protection currently relies on the
+file-backed leases and process scan. Peer lease synchronization, handoff-note validation, menu UI and the
+`/api/v1` HTTP handlers belong to separate workstreams.
+
+### Account leases
+
+```sh
+agentbar leases list --json
+agentbar leases list --agent worker-1 --account codex-2 --json
+agentbar leases renew --agent worker-1 --account codex-2 --json
+agentbar leases release --agent worker-1 --json
+```
+
+`list` shows live claims and accepts either filter. `renew` and `release` require `--agent`, act only on this
+machine's claims, and apply immediately; `--account` narrows the operation. `renew` returns one `Lease` and
+fails if no matching live lease exists. `list` and `release` return `LeasesDocument`; release also reports
+removed lease IDs. Renewing extends expiry by `accountPolicy.leases.ttlSeconds` (600 seconds by default).
+A new account claim replaces that agent's prior claim on this Mac. Floored accounts allow two claims by
+default; OpenCode Go has no cap. Expired claims no longer count. The CLI does not renew leases automatically.
+
+### Config secret migration (H5)
+
+```sh
+agentbar config migrate-secrets --json
+# Opt in after validating Keychain access for both the signed app and its helper.
+agentbar config migrate-secrets --apply --json
+```
+
+`secretStorage` defaults to `"file"`; migration is never automatic. The preview lists paths only and does
+not access the secret store. Apply reloads under the config write lock, writes each secret to the macOS
+Keychain service `com.bensheridanedwards.agentbar.secrets`, verifies it by reading it back, then publishes
+`secretRefs` and `secretStorage: "keychain"` in a `0600` config file. Token-account entries retain an empty
+`token` field. Reports contain `moved`, `kept` and `failed` paths, never secret values.
+
+If any move fails, the command exits 1 and leaves the config file byte-for-byte unchanged; successfully
+written Keychain items may remain for a retry. Loading references hydrates secrets in memory. A missing or
+denied item keeps its reference and reports `missing-secret:<path>` without prompting. Subsequent saves in
+Keychain mode write and verify edited secrets before removing plaintext; a failed field stays available in
+plaintext with `store-failed:<path>`. App/helper Keychain access still needs the signing/ACL check before
+opting in; leave file mode enabled until that is verified.
+
+Migration covers provider `apiKey`, `secretKey`, `cookieHeader`, `pluginSecrets`, token-account tokens and
+StepFun's token pair in `region`. It does not migrate CLI-owned Codex/Grok `auth.json`, Antigravity's OAuth
+file or staging files, Factory's session cache, Gemini-owned credentials/curl bodies, or the Claude
+refresh-failure gate. See [security status](MULTI_ACCOUNT_ARCHITECTURE.md#security-hardening) for the remaining work.
+
 ### Cost JSON payload
 `codexbar cost --format json` emits an array of payloads (one per provider).
 
@@ -468,6 +606,16 @@ separate from quota percentages; zero is retained and unavailable or invalid bal
 - 3: parse/format error
 - 4: CLI timeout
 - 1: unexpected failure
+
+Account switching uses these exit codes:
+
+| Code | Meaning |
+| --- | --- |
+| 0 | Planned, applied or already current; inspect `applied` and `handoffRequired`. |
+| 1 | Policy refusal: `at-floor`, `usage-unknown`, `credential`, `scope-unsupported`, `override-reason-required`, `approval-required`, `no-recommendation`, or `gui-session-required`. |
+| 64 | Invalid arguments or `unknown-target`. |
+| 69 | Usage/state unavailable, `switcher-unavailable`, or `adapter-failed`. |
+| 75 | Retryable `lock-busy`, `live-account-in-use`, `lease-cap`, or `lease-conflict`. |
 
 For `codexbar dashboard`, `0` includes a valid partial snapshot whose provider rows contain errors. The command exits
 non-zero only when it cannot produce a valid snapshot document.

@@ -23,6 +23,7 @@ struct OpenAPIConformanceTests {
         EnumCase("Tier", Tier.self),
         EnumCase("WindowKind", QuotaWindowKind.self),
         EnumCase("SwitchScope", SwitchScope.self),
+        EnumCase("SwitchRefusalCode", SwitchRefusalCode.self),
         EnumCase("Recommendation", RecommendationAction.self, property: "action"),
         EnumCase("Recommendation", Urgency.self, property: "urgency"),
         EnumCase("GuardResult", RecommendationAction.self, property: "action"),
@@ -257,11 +258,12 @@ struct OpenAPIConformanceTests {
                     leaseID: "fixture-lease",
                     leaseExpiresAt: Fixtures.now.addingTimeInterval(600),
                     warnings: ["fixture-warning"])),
+        ] + SwitchRefusalCode.allCases.map { code in
             SwitchResult(
                 plan: plan,
                 applied: false,
-                refusal: SwitchRefusal(code: .switcherUnavailable, detail: "Fixture refusal")),
-        ]
+                refusal: SwitchRefusal(code: code, detail: "Fixture refusal"))
+        }
     }
 }
 
