@@ -4,35 +4,91 @@ info:
   version: 1.0.0-draft.5
   summary: Per-account usage, floor state, fallback chains, recommendations, agents, leases, and peers for Agent Bar.
   description: |
-    This is the planned /api/v1 contract for `agentbar serve` on each Mac. The shared service and DTOs
-    (Sources/AgentBarKit) already back the local `agentbar accounts` and `agentbar leases` commands.
-    HTTP handlers, MCP transport and menu integration remain separate workstreams. See
-    docs/MULTI_ACCOUNT_ARCHITECTURE.md for implementation status.
+    This is the /api/v1 contract served by `agentbar serve` on each Mac. HTTP is a thin adapter over the same
+    AgentBarKit service and DTOs as the local accounts, agents and leases commands. The read routes, agent
+    registration/heartbeat/unregister, account switching, `/health` and `/api/v1/version` are implemented.
+    Peer sync, explicit lease claims and events remain planned, as marked on those operations below.
+    MCP transport and menu integration are separate workstreams. See docs/MULTI_ACCOUNT_ARCHITECTURE.md.
 
     Rules:
     - Every route requires `Authorization: Bearer <token>`, including loopback requests and `/health`.
-    - Tokens are scoped: `read`, `agents:write`, `accounts:switch`, `peer`. FLEET holds a `read` token only.
+      Missing, malformed, invalid or expired credentials return 401 with `WWW-Authenticate: Bearer`;
+      invalid or expired credentials add `error="invalid_token"` to the challenge. A valid token lacking the
+      route's scope returns 403 `insufficient-scope` with `requiredScope`, before the body is acted on.
+      Unknown paths return 404 and unsupported methods return 405 before authentication; neither exposes data.
+    - Tokens use wire scopes `read`, `agents:write`, `accounts:switch`, `peer`. The tokens CLI accepts aliases
+      `register` for `agents:write` and `switch` for `accounts:switch`, always includes `read`, and refuses `peer`.
+      FLEET holds `read` only. Both dry runs and applied account switches require `accounts:switch`;
+      read-only clients plan with `GET /api/v1/recommend`. A missing or false `apply` remains a dry run.
     - Default bind is the Mac's Tailscale IPv4, port 8765 while Agent Bar runs side by side with upstream CodexBar.
       At cutover (decided by Ben, 2026-10-23; gated on his approval per Mac) Agent Bar moves to upstream's port 8080
-      through config (`serve.port`). Wildcard and LAN binds are refused on either port.
+      through config (`serve.port`). Port precedence at startup is `--port` > `serve.port` > 8765; the app-managed
+      helper passes `--port`, so its app setting wins. `serve.bind` and `serve.webUI` are reserved and ignored;
+      use the existing CLI flags. Wildcard and LAN binds are refused. Explicit loopback is allowed with auth.
+      For a MagicDNS name, add it with `--allowed-host`; the default Host allowlist accepts the bound address.
     - Switches carry `scope: agent | machine`. When omitted, the provider default from config
       (`accountPolicy.switching.defaultScope`) applies: Codex and Grok default to `agent`, Claude to `machine`.
       OpenCode Go is a paid, unrestricted handoff target with no floor.
     - The default floor is 25% of the tighter session/weekly window (Grok uses credits). Executor and subagent
       fallback order is Codex 1, Codex 2, Grok, then OpenCode Go. Role policy is configurable.
-    - Versioning: changes inside v1 are additive. Every body carries `schemaVersion: 1`. Clients must ignore unknown
+    - Versioning: changes inside v1 are additive. Documents, results and errors carry `schemaVersion: 1`;
+      the bare Agent record returned by registration follows its own schema. Clients must ignore unknown
       fields and treat unknown enum values as "other".
     - Successful GET responses carry a strong ETag derived from the redacted response body. Matching
       `If-None-Match` returns 304 with no body. `Cache-Control: no-store` remains; programmatic clients keep their
       own ETags. Usage includes `generatedAt`, so it rarely returns 304.
-    - Every supplied `?since=` cursor on agents and leases currently returns 410; refetch without `since`.
+    - Poll no faster than `--refresh-interval` (default 60 seconds). Reads and agent writes share the usage cache;
+      an applied account switch fetches fresh usage. The read budget is a burst of 20 requests per token,
+      refilling at 10 per second; switches, including dry runs, allow one per second. A 429 carries `Retry-After`.
+    - A nonempty `since` cursor on agents and leases currently returns 410; refetch without `since`.
+      An empty `?since=` is an invalid query and returns 400.
       Peer sync, lease claims and `/api/v1/events` are planned and return 501 after authentication and scope checks.
       Webhooks are not part of v1.
-    - POST requests require `Content-Length` and `Content-Type: application/json`, optionally with
-      `charset=utf-8` (case-insensitive). Transfer-Encoding is refused. The transport body cap is 64 KiB;
+    - POST requests require `Content-Length`; implemented write handlers require `Content-Type: application/json`,
+      optionally with `charset=utf-8` (case-insensitive). Transfer-Encoding is refused. The transport body cap is 64 KiB;
       switch and unregister bodies are further limited to 16 KiB after authentication and scope checks.
-      A supplied `Origin` must equal `http://<Host>` or the request is refused with `origin-forbidden`.
+      Implemented POST handlers require a supplied `Origin` to equal `http://<Host>` or return `origin-forbidden`.
+      Deferred lease claims return 501 before handler-level body validation; transport framing still applies.
       No CORS access is granted. OPTIONS and HEAD are refused with 405 and an `Allow` header.
+      Unknown JSON fields, invalid field types, excessive nesting and invalid UTF-8 are rejected.
+      Unknown, duplicate or empty query parameters return 400 `invalid-request`.
+    - Every v1 and health JSON response uses the shared identity redactor, as does CLI JSON for accounts,
+      agents and leases. Emails, token-shaped text, home identities and noncanonical account IDs are removed;
+      canonical Agent Bar identifiers and validated avatars remain. The only switch environment exception is
+      `env.CODEX_HOME` or `env.GROK_HOME`
+      in an applied switch returned to an `accounts:switch` principal. Unmapped accounts appear as in the CLI,
+      with `accountKey: null`. Legacy `/usage`, `/cost`, `/accounts` and dashboard routes retain their identity modes.
+    - Errors use the `Error` schema, except switch refusals, which use `SwitchResult` with 409, 422 or 503.
+      Busy registry/switch locks add `Retry-After: 1`. A conditional 304 has no body.
+
+    Token setup:
+    - On each Mac, run `agentbar tokens create --name fleet` and save the one-time token in FLEET's secret store.
+      This creates a read-only token with no expiry unless `--expires-in-days N` is supplied. `tokens list --json`
+      lists metadata without tokens or digests; `tokens revoke --name fleet` revokes it.
+    - Only SHA-256 digests are persisted, in `~/Library/Application Support/Agent Bar/api-tokens/tokens.json`.
+      The directory is 0700, and the JSON and lock files are 0600; writes are atomic and unsafe paths are refused.
+      `serve` auto-loads the store and checks for changes on every request, so creation and revocation take effect
+      on the next request. An unreadable store disables its tokens while separately configured startup tokens remain.
+    - `AGENTBAR_SERVE_TOKEN` and raw `--token-file` contents grant `read` only. A JSON `--token-file` grants its
+      recorded scopes. These startup sources merge with the token store; duplicate store records are ignored.
+      A `--token-file` pointing at the store is loaded only once and remains reloadable. The app helper's env token
+      is read-only. Tokens must come from the environment or private files, never serve command-line values.
+
+    FLEET examples (replace the example Tailscale address and supply the secret through the client environment):
+
+    ```sh
+    curl -sS -H "Authorization: Bearer $AGENTBAR_FLEET_TOKEN" \
+      "http://100.64.0.1:8765/api/v1/version"
+    curl -sS -H "Authorization: Bearer $AGENTBAR_FLEET_TOKEN" \
+      -H 'If-None-Match: "<etag>"' \
+      "http://100.64.0.1:8765/api/v1/usage?role=executor&include=agents"
+    curl -sS -H "Authorization: Bearer $AGENTBAR_FLEET_TOKEN" \
+      "http://100.64.0.1:8765/api/v1/recommend?role=executor"
+    ```
+
+    Omit `If-None-Match` on the first poll; replace `<etag>` with the prior ETag value on later polls.
+    FLEET receives 403 on every write, including a switch dry run, 410 for a nonempty agents/leases cursor,
+    and 501 for peers or events after authentication. Use port 8080 only after that Mac's configured cutover.
   license:
     name: Proprietary. All rights reserved.
     identifier: LicenseRef-AgentBar-Proprietary
@@ -379,6 +435,17 @@ paths:
         A return to the previous account emits `switch-reverted` and an audit record; no background daemon is started.
         A Codex promote that changes live auth emits `codex-app-server-restart-recommended`;
         the CLI does not restart the app-server.
+
+        Dry-run example for an already registered agent, using a token created with `--scope switch`:
+
+        ```sh
+        curl -sS -H "Authorization: Bearer $AGENTBAR_SWITCH_TOKEN" \
+          -H 'Content-Type: application/json' \
+          --data '{"agentId":"exec-auth-refactor","target":"recommended"}' \
+          "http://100.64.0.1:8765/api/v1/accounts/switch"
+        ```
+
+        curl supplies `Content-Length`. Add `"apply": true` only when applying the switch is intended.
       security:
         - bearerAuth: ['accounts:switch']
       requestBody:
@@ -647,6 +714,7 @@ paths:
       x-agentbar-status: planned
       operationId: claimLease
       summary: Claim (or renew) a lease on an account for an agent on this Mac
+      description: Planned operation; currently returns 501 after authentication and the accounts:switch scope check.
       security:
         - bearerAuth: ['accounts:switch']
       requestBody:
@@ -678,6 +746,7 @@ paths:
       x-agentbar-status: planned
       operationId: listPeers
       summary: Peer Macs and their sync state
+      description: Planned operation; currently returns 501 after authentication and the read scope check.
       security:
         - bearerAuth: [read]
       responses:
@@ -710,8 +779,10 @@ paths:
       operationId: getPeerState
       summary: This Mac's own agents, leases, and usage snapshots, for the paired peer only
       description: |
-        Requires the `peer` scope and a source IP equal to the configured peer's Tailscale IP. The pulling Mac
-        generates its own `peer` token and this Mac stores only its SHA-256 digest, so no token is copied between Macs.
+        Currently returns 501 after authentication and the `peer` scope check. The tokens CLI does not create
+        peer tokens; a read-only token receives 403. Pairing and source-IP checks remain part of planned peer sync:
+        the source IP must equal the configured peer's Tailscale IP, the pulling Mac generates its own `peer`
+        token, and this Mac stores only its SHA-256 digest, so no token is copied between Macs.
       security:
         - bearerAuth: [peer]
       parameters:
@@ -735,6 +806,7 @@ paths:
       x-agentbar-status: planned
       operationId: streamEvents
       summary: Optional server-sent events; refetch the named resource on each event
+      description: Planned operation; currently returns 501 after authentication and the read scope check. Poll usage instead.
       security:
         - bearerAuth: [read]
       responses:
@@ -805,7 +877,7 @@ components:
     Since:
       name: since
       in: query
-      description: Reserved cursor; any supplied cursor currently returns 410. Refetch without since.
+      description: Reserved cursor; a nonempty cursor currently returns 410. An empty value returns 400. Refetch without since.
       schema: { type: string }
     IfNoneMatch:
       name: If-None-Match
@@ -878,7 +950,7 @@ components:
           schema: { $ref: '#/components/schemas/Error' }
           example: { schemaVersion: 1, error: lease-cap, retryAfter: '2026-10-23T14:12:00Z' }
     CursorExpired:
-      description: Every supplied cursor currently returns cursor-expired; refetch without `since`
+      description: Every nonempty cursor currently returns cursor-expired; refetch without `since`
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }

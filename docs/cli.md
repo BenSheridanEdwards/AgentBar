@@ -155,29 +155,37 @@ Start account mappings and policy from [the Agent Bar example](agentbar-config.e
   - `--pretty` formats the document. `--timeout <seconds>` accepts `0...86400`, defaults to `30`, and uses `0` to disable the command deadline.
   - `--output <path>` atomically writes the snapshot to a file (`0644`) instead of stdout — staged in the destination directory, fsync'd, then renamed over the target so readers never observe a partial document. The parent directory must already exist (it is not created), and stdout stays silent on success.
   - Starts no HTTP server and requires no dashboard bearer token. See `docs/dashboard-api.md` for the shared payload contract.
-- `agentbar serve` starts a foreground HTTP server for authenticated usage, cost, account discovery, and dashboard snapshots. The browser dashboard is opt-in.
-  - Every data route, including `/health`, requires `Authorization: Bearer <token>` with the `read` scope on both loopback and Tailscale binds. Tokens are never accepted in query strings. Startup is refused when no token is configured.
-  - Supply a raw token through `AGENTBAR_SERVE_TOKEN` or `--token-file PATH`. Raw tokens must contain at least 32 characters after trimming and grant only `read`; use a cryptographically random token (the app generates 32 random bytes as 64 hex characters). Both sources may be combined.
-  - A token file must be a regular file owned by the current user, at most 64 KiB, with no group or other permissions (`0600` or `0400`); symlinks are rejected. Its first non-empty trimmed line can contain a raw token. Alternatively, use a schema-version-1 JSON document of named SHA-256 digest records, scopes, creation dates, and optional expiry dates. Names and digests must be unique across all sources; unknown scopes fail startup. See [token files](dashboard-api.md) for the record format.
+- `agentbar serve` starts a foreground HTTP server for the Agent Bar `/api/v1` API, legacy usage/cost/account routes, and dashboard snapshots. The browser dashboard is opt-in.
+  - Every data route, including `/health`, requires `Authorization: Bearer <token>` on both loopback and Tailscale binds. Reads require `read`; agent registration, heartbeat and unregister require `agents:write`; account switching requires `accounts:switch` for both dry run and apply. Tokens are never accepted in query strings. Startup is refused when no token is configured.
+  - Run `agentbar tokens create --name fleet` to create a read-only token; `serve` automatically loads the private token store. See [API tokens](#api-tokens) for scopes, expiry and revocation. Store changes take effect on the next request without restarting.
+  - You can also supply a raw token through `AGENTBAR_SERVE_TOKEN` or `--token-file PATH`. Raw tokens must contain at least 32 characters after trimming and grant only `read`; use a cryptographically random token. These startup sources may be combined with the token store.
+  - A token file must be a regular file owned by the current user, at most 64 KiB, with no group or other permissions (`0600` or `0400`); symlinked paths and hardlinks are rejected. Its first non-empty trimmed line can contain a raw token. Alternatively, use a schema-version-1 JSON document of named SHA-256 digest records, scopes, creation dates, and optional expiry dates. Duplicate names/digests in startup sources or unknown scopes fail startup; store records duplicating a startup record are dropped with a warning. See [token files](dashboard-api.md#configuring-the-token) for the format and reload rules.
   - `--dashboard-token` is rejected because it exposes the token in process arguments. `CODEXBAR_DASHBOARD_TOKEN` is ignored; use `AGENTBAR_SERVE_TOKEN`.
   - `--host tailscale` is the default. It requires exactly one local IPv4 address in `100.64.0.0/10` on a `utun*` interface (macOS) or `tailscale*` interface (Linux). An explicit address in that range must belong to such an interface too. Auto-detection fails if none or multiple are found; use `--host <ip>` to select one. For local-only access, explicitly pass `--host 127.0.0.1`, another `127.0.0.0/8` address, or `localhost` (normalized to `127.0.0.1`). Wildcard, LAN, other public, and IPv6 binds are refused.
-  - `--port <port>` defaults to `8765`. `--allowed-host NAME` is repeatable and adds a MagicDNS hostname to the HTTP Host allowlist for a Tailscale bind only. Names accept ASCII letters, digits, hyphens, and dots, without a scheme, port, or path. Loopback Host names are accepted; a Tailscale bind also accepts its bound IP and explicitly allowed names. Other Host headers receive `403`.
+  - Port selection at startup is `--port <port>` > config `serve.port` > `8765`; valid ports are integers from 1 through 65535. Invalid config ports or an unreadable config fall back to `8765` with a warning when no flag overrides them. The listening message names the source. The app-managed helper always passes `--port`, so its setting wins. Config `serve.bind` and `serve.webUI` are reserved and ignored; use `--host` and `--web-ui`.
+  - `--allowed-host NAME` is repeatable and adds a MagicDNS hostname to the HTTP Host allowlist for a Tailscale bind only. Names accept ASCII letters, digits, hyphens, and dots, without a scheme, port, or path. Loopback Host names are accepted; a Tailscale bind also accepts its bound IP and explicitly allowed names. Other Host headers receive `403`.
   - `--allow-plain-http` is a deprecated no-op with a notice; it cannot bypass the bind policy. The listener speaks HTTP, with Tailscale providing link encryption for remote access. No built-in CORS, TLS, or daemon mode.
   - `--web-ui` enables the static HTML at `/` and provider icons at `/icons/*` without bearer authentication; these assets contain no account data. Otherwise they return `404`. The page keeps its token and snapshots in memory only, purges legacy token/snapshot localStorage entries, and requires token entry again after reload. Signing out clears the in-memory token.
-  - Every response, including errors and icons, carries `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, and a restrictive Content Security Policy. The HTML policy permits only its exact hashed script/style and same-origin connections, without `unsafe-inline`.
-  - Authenticated reads share a bucket per token record name: burst 20, refilling at 10 requests/second. Failed authentication has a separate bucket per remote IP: burst 10, refilling one attempt every six seconds. Exhaustion returns `429` with `Retry-After` seconds and `{"schemaVersion":1,"error":"rate-limited"}`; clients should wait before retrying. Missing, invalid, or expired tokens return `401` with `WWW-Authenticate`; a valid token missing `read` returns `403` with `error: "insufficient-scope"` and `requiredScope: "read"`.
+  - Every response, including errors and icons, carries `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Cross-Origin-Resource-Policy: same-origin`, and a restrictive Content Security Policy. HTML adds `Cross-Origin-Opener-Policy: same-origin`; its policy permits only its exact hashed script/style and same-origin connections, without `unsafe-inline`.
+  - Authenticated requests share a bucket per token record name and required scope: reads and agent writes allow burst 20, refilling at 10 requests/second; switch-scoped requests allow burst 1, refilling at 1/second, including dry runs. Failed authentication has a separate bucket per remote IP: burst 10, refilling one attempt every six seconds. Exhaustion returns `429` with `Retry-After` seconds and `{"schemaVersion":1,"error":"rate-limited"}`. Missing, invalid, or expired tokens return `401` with `WWW-Authenticate`; a valid token missing the route's scope returns `403` with `error: "insufficient-scope"` and `requiredScope`.
+  - POST requires one decimal `Content-Length` (`411` if absent); implemented write handlers require `Content-Type: application/json` with optional `charset=utf-8` (`415` otherwise). The transport rejects lengths over 64 KiB with `413` before reading the body. Register/heartbeat accept up to 64 KiB; unregister/switch accept up to 16 KiB. Transfer encoding, duplicate/invalid lengths, and GET bodies return `400`; valid `Expect: 100-continue` receives one interim response. JSON must be a UTF-8 object with no BOM, unknown keys, invalid types, or nesting beyond six levels; strings are bounded to 48 KiB plus field-specific limits. Duplicate JSON keys are not separately detected. Implemented POST handlers require a supplied `Origin` to match `http://<Host>` or return `403 origin-forbidden`; there are no CORS grants. Deferred lease claims return 501 before handler-level body validation; transport framing still applies.
   - `--all-accounts` expands visible Codex profiles and configured token accounts in dashboard snapshots, with neutral numbered labels, no identity and generic errors by default. Explicit `--identity full` includes identifying details; `--identity redacted` exposes only masked emails/plan labels, not account aliases or raw errors. It is a startup opt-in, not a query parameter; it does not change account enumeration in `/usage` or `/cost`.
   - `GET /accounts` and `GET /accounts/<id>` discover saved provider token accounts and managed Codex accounts without fetching usage or exporting credentials. IDs are stable opaque lookup keys; `active` means the configured selection. Discovery includes saved accounts for disabled providers, excludes system/profile-home discovery, follows the identity setting, and requires `read` authentication. See [account discovery](dashboard-api.md#account-discovery).
   - Web usage bars follow the app's **Usage bars fill** setting, read per request on macOS. Dashboard snapshots from both `serve` and `agentbar dashboard` expose it as `host.usageBarsShowUsed`. An absent setting defaults to remaining percentages, including on Linux; quota values are unchanged.
   - Ordinary snapshots, `/accounts`, `/usage`, and `/cost` follow the app's **Hide personal information** setting when `--identity` is absent. Pass `--identity redacted` or `--identity full` to pin the mode. Redacted usage masks email local parts as `redacted@domain`, removes account labels, organizations and dashboard emails, and scrubs email-shaped text in diagnostics/errors. Redacted cost omits project/source paths and scrubs email-shaped text in their names; other project names remain visible. This is identity redaction, not a general secret scrubber. Cache keys include identity mode so a privacy change cannot replay a full-identity response.
   - `/usage`, `/cost`, and `/dashboard/v1/snapshot` restrict `?provider=` to enabled providers. `all` and `both` expand only within that set; a selection with no enabled providers returns `403` with `error: "provider not enabled"`. Account discovery retains the saved-account inventory described above.
-  - `--refresh-interval <seconds>` defaults to `60` and controls the in-memory response cache TTL. Provider config is reloaded for each usage/cost request; cache entries are keyed by the loaded config so provider toggles and source changes do not require restarting `serve`.
-  - `--request-timeout <seconds>` defaults to `30` and bounds each request before returning `504 Gateway Timeout`; use `0` to keep waiting indefinitely. Slow builds continue past the deadline, commit their finished result to the cache, and feed any same-config request already waiting so a 504 self-heals on retry.
-  - Transient refresh failures fall back to the last good response for up to ten refresh intervals (minimum five minutes) so polling clients do not flicker between data and errors; disabled when `--refresh-interval 0`.
-  - After a cached usage or cost response expires, `serve` returns the last-good response immediately while rebuilding it in the background. Dashboard snapshots wait for a rebuild after their normal refresh interval, including when returning to a previously cached used/remaining mode; request deadlines and last-good fallback on failure still apply. `--refresh-interval 0` keeps every request blocking.
+  - `--refresh-interval <seconds>` defaults to `60`. It controls the legacy response cache and the shared usage-observation cache for v1 reads and agent writes; applied switches fetch live, uncached usage. Config is reloaded per request and cache keys include the loaded config. Poll no faster than this interval.
+  - `--request-timeout <seconds>` defaults to `30` and bounds reads before returning `504 Gateway Timeout`; use `0` to keep waiting indefinitely. Shared fetches continue after the deadline and can serve a retry. V1 writes run to completion so a deadline cannot interrupt an account or lease transaction.
+  - Legacy transient refresh failures fall back to the last good response for up to ten refresh intervals (minimum five minutes); disabled when `--refresh-interval 0`. V1 usage failures are not cached.
+  - After a cached legacy `/usage` or `/cost` response expires, `serve` returns the last-good response immediately while rebuilding it in the background. Dashboard snapshots wait for a rebuild after their normal refresh interval, including when returning to a previously cached used/remaining mode; request deadlines and last-good fallback on failure still apply. `--refresh-interval 0` keeps every request blocking.
   - On glibc Linux, `serve` periodically returns freed heap pages to the operating system (30-second maintenance interval). Allocator arena settings remain controlled by the environment. macOS and musl keep their normal allocator behavior. Exited Codex and Grok RPC children release their output pipes after each refresh; child-tree cleanup also reads empty procfs child lists without retaining Foundation read buffers.
-  - Endpoints: `GET /health`, `GET /accounts`, `GET /accounts/<id>`, `GET /usage`, `GET /cost`, and `GET /dashboard/v1/snapshot` (plus `provider=<id|both|all>` and `detail=<full|shell>`). `/` and `/icons/*` require `--web-ui`. See [dashboard API](dashboard-api.md) for payloads.
-  - `GET /health` keeps the legacy `{"status":"ok"}` body plus a `version` field when resolvable; compare against `agentbar --version` to detect an older running server. It still requires a read token.
+  - Under `/api/v1`, read endpoints are `GET /accounts`, `/usage`, `/chain`, `/recommend`, `/agents`, `/leases`, and `/version`; write endpoints are `POST /agents/register`, `/agents/heartbeat`, `/agents/unregister`, and `/accounts/switch`. HTTP handlers call the same AgentBarKit services as the CLI. See the [OpenAPI contract](openapi/agentbar-v1.yaml) for query parameters and schemas.
+  - `POST /api/v1/accounts/switch` always requires `accounts:switch`, checked before body validation or side effects. An absent or false `apply` always means dry run, regardless of the CLI policy default. Read-only clients plan with `GET /api/v1/recommend`; FLEET's read token cannot register or switch, even for a dry run.
+  - `GET /api/v1/peers`, `/api/v1/events`, `/api/v1/peer/state`, and `POST /api/v1/leases` are deferred and return `501 not-implemented` after authentication and their scope check. Peer state requires `peer`, which token creation does not issue; lease claim requires `accounts:switch`. On agents/leases reads, a nonempty `since` cursor returns `410 cursor-expired`: refetch without it. Unknown, duplicate, or empty query parameters (including `since=`) return `400`.
+  - V1 GET successes include an ETag of the redacted body; matching `If-None-Match` returns `304` with an empty body and the ETag. `Cache-Control: no-store` remains; clients may retain ETags themselves. Usage includes `generatedAt`, so its ETag often changes even when quotas do not.
+  - Every v1 and health body uses the shared identity redactor, also used by account/agent/lease CLI JSON. It scrubs emails, home paths and token-shaped text, keeps canonical Agent Bar account IDs and validated avatars, and replaces other account identifiers with `redacted`. Only an applied switch response to an `accounts:switch` principal preserves `env.CODEX_HOME`/`env.GROK_HOME`; CLI `--format sh` also preserves the requesting shell's environment. Unmapped accounts appear as in the CLI with `accountKey: null`.
+  - Legacy endpoints remain `GET /accounts`, `/accounts/<id>`, `/usage`, `/cost`, and `/dashboard/v1/snapshot` with their existing identity modes and query parameters. `/` and `/icons/*` require `--web-ui`. See [dashboard API](dashboard-api.md) for payloads and [API errors](dashboard-api.md#v1-request-and-error-contract) for status handling.
+  - `GET /health` returns `{"schemaVersion":1,"ok":true,"status":"ok","version":…}`; `version` is a string or `null`. The legacy `status` key is retained. `GET /api/v1/version` adds the configured `machine` and `apiVersion` (`1.0.0-draft.5`). Both require `read`.
   - Codex usage responses include every visible Codex account, matching the menu bar switcher. Read scope limits HTTP operations; fetching usage can still invoke provider tools, refresh credentials, and update local caches.
 - `codexbar cache clear` clears local CodexBar caches.
   - `--cookies` removes cached browser-cookie headers from the CodexBar Keychain cache.
@@ -262,6 +270,53 @@ Start account mappings and policy from [the Agent Bar example](agentbar-config.e
     `refresh_failed` with a coarse category (`timeout`, `offline`, `auth_required`, `network_error`) and never
     forwards the raw provider error.
   - Stops cleanly on `SIGINT`/`SIGTERM`/`SIGHUP`.
+
+### API tokens
+
+```sh
+# Read-only token for FLEET; save the one-time stdout value in FLEET's secret store
+agentbar tokens create --name fleet
+# Agent registration plus reads
+agentbar tokens create --name worker --scope register
+# Account switching, agent writes and reads, expiring after 30 days
+agentbar tokens create --name operator --scope switch,register --expires-in-days 30
+agentbar tokens list --json
+agentbar tokens revoke --name worker
+```
+
+`tokens create` defaults to `read` and always includes it. Repeat `--scope` or use a comma-separated list.
+The CLI aliases `register` and `switch` mean wire scopes `agents:write` and `accounts:switch`; the wire names
+are also accepted. `peer` is reserved for future sync and cannot be created. The switch scope covers both
+HTTP dry runs and apply; it does not grant agent writes unless `register` is also requested.
+
+Names match `^[a-z0-9][a-z0-9._-]{0,47}$`; `env` and `token-file` are reserved. Tokens have no expiry unless
+`--expires-in-days N` is supplied (`1...36500`). A token is 32 random bytes encoded as an `abt_`-prefixed
+base64url string. Creation prints it exactly once: text stdout is only the token line, while `--json` returns
+`{schemaVersion, name, scopes, createdAt, expiresAt, token}`. Save it immediately; it cannot be recovered.
+`tokens list [--json]` prints metadata only, including expiry status, never tokens or digests. Revocation accepts
+`--json` too. A second revoke returns exit `1` with `unknown-token`.
+
+The store is `~/Library/Application Support/Agent Bar/api-tokens/tokens.json`: SHA-256 digests and metadata only,
+with no Keychain dependency. The directory is `0700`; the JSON and lock files are `0600`. Writes are atomic under
+a file lock. Symlinks, hardlinks, unsafe paths, wrong ownership or permissions are refused. The store is limited
+to 64 records and 64 KiB. It is separate from provider credentials and the app-managed helper's token.
+
+`serve` automatically merges the store with environment and explicit file records:
+
+| Source | Granted scopes |
+| --- | --- |
+| `AGENTBAR_SERVE_TOKEN` | `read` only. |
+| Raw `--token-file` | `read` only. |
+| JSON `--token-file` | The scopes recorded in the file. |
+| `tokens create` store | `read`, plus requested `agents:write` and/or `accounts:switch`. |
+| App-managed helper's environment token | `read` only. |
+| `tokens create --name fleet` | `read` only. |
+
+Store changes, including revocation, take effect on the next request. An unreadable or corrupt store disables
+its tokens while valid startup tokens continue working. Duplicate store records lose to startup records with a
+warning; `--token-file` pointing to the store loads it once and retains live reload. Other explicit files and
+environment tokens are startup snapshots: change the source and restart to rotate them. See
+[token configuration](dashboard-api.md#configuring-the-token) and [exit codes](#exit-codes).
 
 ### Token accounts
 The CLI reads multi-account tokens from the same resolved config file as the app.
@@ -379,8 +434,9 @@ three retained files, and reports `audit-unavailable` if it cannot write. State 
 The CLI shares a file-backed registry across invocations. `accounts recommend --agent` refreshes a registered
 agent's heartbeat. An applied same-provider switch also updates its registered `current` account; dry runs
 and cross-provider handoffs leave the registration unchanged. A failed implied update reports
-`registry-update-failed` without undoing an applied switch. Peer synchronization, `agents handoff` and
-handoff-note validation, menu UI, HTTP handlers and MCP tools remain separate workstreams.
+`registry-update-failed` without undoing an applied switch. HTTP handlers now use the same service, with the
+scope gates described under `serve`. Peer synchronization, `agents handoff` and handoff-note validation, menu UI
+and MCP tools remain separate workstreams.
 
 ### Agent registry
 
@@ -720,6 +776,16 @@ Agent registry commands use these exit codes:
 | 64 | Bad arguments or `invalid-request`, including size limits, incomplete slots and provider mismatches. |
 | 69 | `registry-unavailable` or other unavailable state; unsafe paths and unsupported schema versions are refused. |
 | 75 | Retryable `registry-busy` or `registry-full`; retry after contention or after capacity is freed. |
+
+API token commands use these exit codes:
+
+| Code | Meaning |
+| --- | --- |
+| 0 | Created, listed or revoked successfully. |
+| 1 | `token-exists` or `unknown-token`. |
+| 64 | Invalid token arguments, name, scope or expiry (`invalid-request`). |
+| 69 | `store-unavailable`, including unsafe paths or permissions. |
+| 75 | `store-busy` or `token-limit`; retry after contention or revoke an unused token. |
 
 For `codexbar dashboard`, `0` includes a valid partial snapshot whose provider rows contain errors. The command exits
 non-zero only when it cannot produce a valid snapshot document.
