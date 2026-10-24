@@ -5,6 +5,7 @@ public enum APIRoute: String, CaseIterable, Sendable {
     case legacyUsage
     case legacyCost
     case dashboardSnapshot
+    case v1Version
     case v1Accounts
     case v1Usage
     case v1Chain
@@ -24,7 +25,7 @@ public enum APIRoute: String, CaseIterable, Sendable {
     public var requiredScope: APIScope {
         switch self {
         case .health, .legacyAccounts, .legacyUsage, .legacyCost, .dashboardSnapshot,
-             .v1Accounts, .v1Usage, .v1Chain, .v1Recommend, .v1Agents, .v1Peers, .v1LeasesList,
+             .v1Version, .v1Accounts, .v1Usage, .v1Chain, .v1Recommend, .v1Agents, .v1Peers, .v1LeasesList,
              .v1Events:
             .read
         case .v1AgentsRegister, .v1AgentsHeartbeat, .v1AgentsUnregister:

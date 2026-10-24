@@ -64,7 +64,7 @@ struct CLIServeRateLimitTests {
                 #expect(await fixture.request().status == .ok)
                 #expect(await fixture.request(token: "no-read").status == .forbidden)
             }
-            #expect(await fixture.request(token: "no-read").status == .tooManyRequests)
+            #expect(await fixture.request(token: "no-read").status == .forbidden)
             #expect(await fixture.request(token: "second").status == .ok)
             #expect(await fixture.request(token: "wrong").status == .unauthorized)
         }
@@ -95,7 +95,9 @@ struct ServeSecurityFixture {
     let clock: ServeSecurityClock
     let hasher: ServeSecurityHasher
 
-    static func withRuntime(body: (Self) async throws -> Void) async throws {
+    static func withRuntime(
+        healthVersion: String? = "test", body: (Self) async throws -> Void) async throws
+    {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = CodexBarConfigStore(fileURL: directory.appendingPathComponent("config.json"))
@@ -118,7 +120,7 @@ struct ServeSecurityFixture {
             costOperations: CLIServeOperationCoordinator(),
             refreshInterval: 60,
             requestTimeout: 5,
-            healthVersion: "test",
+            healthVersion: healthVersion,
             authorizer: APIAuthorizer(records: records, hasher: hasher, clock: clock),
             dashboardIdentityMode: .redacted,
             webUIEnabled: true,
@@ -142,8 +144,12 @@ struct ServeSecurityFixture {
             host: "localhost",
             path: path,
             queryItems: query,
-            authorization: token.map { "Bearer \($0)" },
+            authorization: token.map { "Bearer \(Self.token($0))" },
             remoteAddress: address), runtime: self.runtime)
+    }
+
+    static func token(_ name: String) -> String {
+        name + String(repeating: "-", count: 32)
     }
 
     static func header(_ name: String, in response: CLILocalHTTPResponse) -> String? {
@@ -168,9 +174,9 @@ final class ServeSecurityHasher: APITokenHashing, @unchecked Sendable {
     func digest(of token: String) -> APITokenDigest {
         self.lock.withLock { self.count += 1 }
         let byte: UInt8 = switch token {
-        case "first": 1
-        case "second": 2
-        case "no-read": 3
+        case ServeSecurityFixture.token("first"): 1
+        case ServeSecurityFixture.token("second"): 2
+        case ServeSecurityFixture.token("no-read"): 3
         default: 0
         }
         return Self.digest(byte: byte)

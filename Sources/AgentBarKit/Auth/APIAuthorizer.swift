@@ -10,7 +10,7 @@ public struct APIPrincipal: Hashable, Sendable {
     }
 }
 
-public enum APIAuthFailure: String, Sendable {
+public enum APIAuthFailure: String, Error, Sendable {
     case missing, malformed, invalid, expired, notConfigured
 }
 
@@ -51,12 +51,11 @@ public struct APIAuthorizer: Sendable {
         !self.records.isEmpty
     }
 
-    /// Reads only an Authorization header. All configured digests are compared before expiry or scope checks.
-    public func authorize(authorizationHeader: String?, requiring scope: APIScope) -> APIAuthDecision {
-        guard self.isConfigured else { return .unauthenticated(.notConfigured) }
-        guard let authorizationHeader else { return .unauthenticated(.missing) }
+    public func authenticate(authorizationHeader: String?) -> Result<APIPrincipal, APIAuthFailure> {
+        guard self.isConfigured else { return .failure(.notConfigured) }
+        guard let authorizationHeader else { return .failure(.missing) }
         guard let token = Self.bearerToken(from: authorizationHeader) else {
-            return .unauthenticated(.malformed)
+            return .failure(.malformed)
         }
         let digest = self.hasher.digest(of: token)
         var matchingRecord: APITokenRecord?
@@ -65,15 +64,26 @@ public struct APIAuthorizer: Sendable {
             let matches = self.compareDigests(digest, record.digest)
             if matches, matchingRecord == nil { matchingRecord = record }
         }
-        guard let record = matchingRecord else { return .unauthenticated(.invalid) }
+        guard let record = matchingRecord else { return .failure(.invalid) }
         if let expiresAt = record.expiresAt, expiresAt <= self.clock.now() {
-            return .unauthenticated(.expired)
+            return .failure(.expired)
         }
-        let principal = APIPrincipal(name: record.name, scopes: record.scopes)
+        return .success(APIPrincipal(name: record.name, scopes: record.scopes))
+    }
+
+    public func authorize(_ principal: APIPrincipal, requiring scope: APIScope) -> APIAuthDecision {
         guard principal.scopes.contains(scope) else {
             return .forbidden(principal: principal, requiredScope: scope)
         }
         return .allowed(principal)
+    }
+
+    /// Reads only an Authorization header. All configured digests are compared before expiry or scope checks.
+    public func authorize(authorizationHeader: String?, requiring scope: APIScope) -> APIAuthDecision {
+        switch self.authenticate(authorizationHeader: authorizationHeader) {
+        case let .success(principal): self.authorize(principal, requiring: scope)
+        case let .failure(failure): .unauthenticated(failure)
+        }
     }
 
     public static func bearerToken(from authorization: String?) -> String? {

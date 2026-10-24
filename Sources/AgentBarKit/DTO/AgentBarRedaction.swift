@@ -20,9 +20,15 @@ public enum AgentBarRedaction: Sendable {
     private static let email = Self.expression(#"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"#)
     private static let home = Self.expression(
         #"(?:file://)?(?:/(?:Users|home)/[^/\r\n]+|/var/root(?=/|$|[\s"'<>:,;()\[\]{}]))"#)
-    private static let token = Self.expression(
+    private static let explicitTokenPattern =
         #"(?i:Bearer)\s+\S+|abt_[A-Za-z0-9_-]{20,}|sk-[A-Za-z0-9_-]{16,}"#
-            + #"|eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|[A-Za-z0-9+/=_-]{32,}"#)
+            + #"|eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+"#
+    private static let explicitToken = Self.expression(Self.explicitTokenPattern)
+    private static let token = Self.expression(Self.explicitTokenPattern + #"|[A-Za-z0-9+/=_-]{32,}"#)
+
+    private enum IdentifierKind {
+        case machine, account, agent, qualifiedAgent
+    }
 
     /// Scrubs free text while retaining canonical UUIDs and the suffix of a home path.
     public static func scrub(_ text: String) -> String {
@@ -56,7 +62,12 @@ public enum AgentBarRedaction: Sendable {
         return try AgentBarJSON.encoder().encode(Self.redact(tree, path: [], policy: policy))
     }
 
-    private static func redact(_ value: ConfigJSON, path: [String], policy: Policy) -> ConfigJSON {
+    private static func redact(
+        _ value: ConfigJSON,
+        path: [String],
+        policy: Policy,
+        identifier: IdentifierKind? = nil) -> ConfigJSON
+    {
         switch value {
         case let .string(text):
             if path.last == "accountId" { return .string(Self.accountID(text)) }
@@ -66,17 +77,61 @@ public enum AgentBarRedaction: Sendable {
             {
                 return value
             }
+            if let identifier, let preserved = Self.identifier(text, kind: identifier) {
+                return .string(preserved)
+            }
             return .string(Self.scrub(text))
         case let .array(values):
             // An array element is not an env object, even if a future field reuses its name.
-            return .array(values.map { Self.redact($0, path: path + ["[]"], policy: policy) })
+            return .array(values.map {
+                Self.redact($0, path: path + ["[]"], policy: policy, identifier: identifier)
+            })
         case let .object(values):
             return .object(Dictionary(uniqueKeysWithValues: values.map { key, child in
-                (key, Self.redact(child, path: path + [key], policy: policy))
+                (key, Self.redact(
+                    child,
+                    path: path + [key],
+                    policy: policy,
+                    identifier: Self.identifierKind(for: key, in: values)))
             }))
         default:
             return value
         }
+    }
+
+    private static func identifierKind(for key: String, in object: [String: ConfigJSON]) -> IdentifierKind? {
+        switch key {
+        case "machine", "measuredBy": .machine
+        case "accountKey": .account
+        case "agentId": .agent
+        case "inUseBy": .qualifiedAgent
+        case "id":
+            // A generic provider id is not an Agent Bar identifier. Only the Agent DTO owns this exception.
+            ["name", "origin", "machine", "role", "executor", "lastHeartbeat", "expiresAt"]
+                .allSatisfy { object[$0] != nil } ? .agent : nil
+        default: nil
+        }
+    }
+
+    /// Valid typed identifiers can exceed the free-text heuristic's 32-character threshold.
+    /// Explicit secret formats still become a schema-valid placeholder, including within qualified references.
+    private static func identifier(_ text: String, kind: IdentifierKind) -> String? {
+        if case .qualifiedAgent = kind {
+            let parts = text.split(separator: "/", omittingEmptySubsequences: false)
+            guard parts.count == 2,
+                  let machine = Self.identifier(String(parts[0]), kind: .machine),
+                  let agent = Self.identifier(String(parts[1]), kind: .agent)
+            else { return nil }
+            return "\(machine)/\(agent)"
+        }
+        let valid = switch kind {
+        case .machine: MachineID(rawValue: text) != nil
+        case .account: AccountKey(rawValue: text) != nil
+        case .agent: AgentID(rawValue: text) != nil
+        case .qualifiedAgent: false
+        }
+        guard valid else { return nil }
+        return Self.matches(Self.explicitToken, text) ? "redacted" : text
     }
 
     private static func expression(_ pattern: String) -> NSRegularExpression {

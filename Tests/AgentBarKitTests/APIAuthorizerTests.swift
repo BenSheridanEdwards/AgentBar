@@ -77,6 +77,24 @@ struct APIAuthorizerTests {
             APIPrincipal(name: record.name, scopes: record.scopes)))
     }
 
+    @Test
+    func `authentication exposes a principal before a separate scope decision`() throws {
+        let authorizer = APIAuthorizer(records: [Self.record()], hasher: FixtureHasher(), clock: ManualClock())
+        let principal = try authorizer.authenticate(authorizationHeader: "Bearer fixture").get()
+        #expect(principal == Self.principal)
+        #expect(authorizer.authorize(principal, requiring: .read) == .allowed(Self.principal))
+        #expect(authorizer.authorize(principal, requiring: .accountsSwitch) == .forbidden(
+            principal: Self.principal, requiredScope: .accountsSwitch))
+    }
+
+    @Test
+    func `separate authentication still rejects expired tokens`() {
+        let authorizer = APIAuthorizer(
+            records: [Self.record(expiresAt: Fixtures.now)], hasher: FixtureHasher(), clock: ManualClock())
+        #expect(authorizer.authenticate(authorizationHeader: "Bearer fixture") == .failure(.expired))
+        #expect(authorizer.authenticate(authorizationHeader: nil) == .failure(.missing))
+    }
+
     @Test(arguments: [0, 1, 2, 3])
     func `one hash and every record comparison run regardless of match position`(matchIndex: Int) {
         let records = (0..<3).map { index in

@@ -26,7 +26,7 @@ struct CLIServeDashboardIdentityTests {
                 host: "localhost",
                 path: "/usage",
                 queryItems: [:],
-                authorization: "Bearer fixture-token")
+                authorization: "Bearer fixture-token-012345678901234567890123456789")
             let fullResponse = await CodexBarCLI.handleServeRequest(request, runtime: full)
             let redactedResponse = await CodexBarCLI.handleServeRequest(request, runtime: redacted)
             #expect(fullResponse.status == .ok)
@@ -67,7 +67,7 @@ struct CLIServeDashboardIdentityTests {
                 refreshInterval: 60,
                 requestTimeout: 5,
                 healthVersion: "0.0.0-test",
-                authorizer: makeServeTestAuthorizer(token: "fixture-token"),
+                authorizer: makeServeTestAuthorizer(token: "fixture-token-012345678901234567890123456789"),
                 dashboardIdentityMode: mode)
         }
         let full = runtime(.full)
@@ -89,7 +89,7 @@ struct CLIServeDashboardIdentityTests {
         })
         try store.save(config)
         let (clock, cache) = makeServeTestCache()
-        let showUsed = CodexBarCLI.usageBarsShowUsedFromDefaults()
+        let showUsed = false
         let token = try CodexBarCLI.serveConfigCacheToken(for: config)
         // The requested mode was last collected five minutes ago; the opposite mode is fresh.
         for mode in [showUsed, !showUsed] {
@@ -110,7 +110,7 @@ struct CLIServeDashboardIdentityTests {
             refreshInterval: 60,
             requestTimeout: 5,
             healthVersion: "0.0.0-test",
-            authorizer: makeServeTestAuthorizer(token: "fixture-token"),
+            authorizer: makeServeTestAuthorizer(token: "fixture-token-012345678901234567890123456789"),
             dashboardIdentityMode: .redacted)
         let response = await CodexBarCLI.handleServeRequest(CLILocalHTTPRequest(
             method: "GET",
@@ -118,7 +118,7 @@ struct CLIServeDashboardIdentityTests {
             host: "localhost",
             path: "/dashboard/v1/snapshot",
             queryItems: [:],
-            authorization: "Bearer fixture-token"), runtime: runtime)
+            authorization: "Bearer fixture-token-012345678901234567890123456789"), runtime: runtime)
         #expect(response.status == .ok)
         #expect(response.body != Data("old-mode-snapshot".utf8))
         await cache.operations.shutdown()

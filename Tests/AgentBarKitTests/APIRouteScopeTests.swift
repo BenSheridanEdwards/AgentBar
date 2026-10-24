@@ -9,6 +9,7 @@ struct APIRouteScopeTests {
         .legacyUsage: .read,
         .legacyCost: .read,
         .dashboardSnapshot: .read,
+        .v1Version: .read,
         .v1Accounts: .read,
         .v1Usage: .read,
         .v1Chain: .read,
@@ -53,6 +54,7 @@ struct APIRouteScopeTests {
     @Test func `route scopes match every documented OpenAPI operation`() throws {
         let operations: [String: [APIRoute]] = [
             "GET /health": [.health],
+            "GET /api/v1/version": [.v1Version],
             "GET /api/v1/accounts": [.v1Accounts],
             "GET /api/v1/usage": [.v1Usage],
             "GET /api/v1/chain": [.v1Chain],

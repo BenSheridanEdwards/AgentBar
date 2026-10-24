@@ -78,21 +78,3 @@ extension CodexBarCLI {
             ])
     }
 }
-
-extension ServeRuntime {
-    static func makeAuthenticatedLimiters(clock: any AgentBarClock) -> [APIScope: TokenBucketRateLimiter] {
-        Dictionary(uniqueKeysWithValues: APIScope.allCases.map { scope in
-            let capacity: Int
-            let refill: Double
-            switch scope {
-            case .read, .agentsWrite, .peer:
-                capacity = 20
-                refill = 10
-            case .accountsSwitch:
-                capacity = 1
-                refill = 1
-            }
-            return (scope, TokenBucketRateLimiter(capacity: capacity, refillPerSecond: refill, clock: clock))
-        })
-    }
-}

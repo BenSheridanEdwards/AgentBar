@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Agent Bar API
-  version: 1.0.0-draft.4
+  version: 1.0.0-draft.5
   summary: Per-account usage, floor state, fallback chains, recommendations, agents, leases, and peers for Agent Bar.
   description: |
     This is the planned /api/v1 contract for `agentbar serve` on each Mac. The shared service and DTOs
@@ -22,8 +22,12 @@ info:
       fallback order is Codex 1, Codex 2, Grok, then OpenCode Go. Role policy is configurable.
     - Versioning: changes inside v1 are additive. Every body carries `schemaVersion: 1`. Clients must ignore unknown
       fields and treat unknown enum values as "other".
-    - Change feed: ETag / If-None-Match on every GET; `?since=` cursors on agents and leases; optional SSE at
-      `/api/v1/events`. Webhooks are not part of v1.
+    - Successful GET responses carry a strong ETag derived from the redacted response body. Matching
+      `If-None-Match` returns 304 with no body. `Cache-Control: no-store` remains; programmatic clients keep their
+      own ETags. Usage includes `generatedAt`, so it rarely returns 304.
+    - Every supplied `?since=` cursor on agents and leases currently returns 410; refetch without `since`.
+      Peer sync, lease claims and `/api/v1/events` are planned and return 501 after authentication and scope checks.
+      Webhooks are not part of v1.
   license:
     name: Proprietary. All rights reserved.
     identifier: LicenseRef-AgentBar-Proprietary
@@ -49,6 +53,31 @@ tags:
   - name: peers
   - name: events
 paths:
+  /api/v1/version:
+    get:
+      tags: [peers]
+      operationId: getVersion
+      summary: Machine identity and Agent Bar app and API versions
+      security:
+        - bearerAuth: [read]
+      parameters:
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: Version document
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VersionDocument' }
+        '304': { $ref: '#/components/responses/NotModified' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '504': { $ref: '#/components/responses/Timeout' }
   /api/v1/accounts:
     get:
       tags: [accounts]
@@ -80,8 +109,13 @@ paths:
                     credentialState: ok
                     canSwitchTo: true
         '304': { $ref: '#/components/responses/NotModified' }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '504': { $ref: '#/components/responses/Timeout' }
   /api/v1/usage:
     get:
       tags: [accounts]
@@ -179,8 +213,14 @@ paths:
                     usageFresh: true
                     error: null
         '304': { $ref: '#/components/responses/NotModified' }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '409': { $ref: '#/components/responses/RegistryConflict' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '504': { $ref: '#/components/responses/Timeout' }
   /api/v1/chain:
     get:
       tags: [accounts]
@@ -209,8 +249,13 @@ paths:
                   - { rank: 3, accountKey: grok-1, provider: grok, tier: grok, allowedNow: true, remainingPercentBinding: 80 }
                   - { rank: 4, accountKey: opencodego, provider: opencodego, tier: opencodego, allowedNow: true, remainingPercentBinding: 70 }
         '304': { $ref: '#/components/responses/NotModified' }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '504': { $ref: '#/components/responses/Timeout' }
   /api/v1/recommend:
     get:
       tags: [accounts]
@@ -229,9 +274,12 @@ paths:
           in: query
           description: accountKey the caller is on
           schema: { $ref: '#/components/schemas/AccountKey' }
+        - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
           description: Recommendation
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/RecommendationDocument' }
@@ -287,8 +335,15 @@ paths:
                       detail: Claude is at the floor until 16:40; plan on Codex 2
                       waitUntil: '2026-10-23T16:40:00Z'
                       handoffRequired: true
+        '304': { $ref: '#/components/responses/NotModified' }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '409': { $ref: '#/components/responses/RegistryConflict' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '504': { $ref: '#/components/responses/Timeout' }
   /api/v1/accounts/switch:
     post:
       tags: [accounts]
@@ -412,9 +467,15 @@ paths:
                     stale: false
                     handoffFrom: null
         '304': { $ref: '#/components/responses/NotModified' }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
-        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '409': { $ref: '#/components/responses/RegistryConflict' }
         '410': { $ref: '#/components/responses/CursorExpired' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '504': { $ref: '#/components/responses/Timeout' }
   /api/v1/agents/register:
     post:
       tags: [agents]
@@ -538,11 +599,18 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/LeasesDocument' }
         '304': { $ref: '#/components/responses/NotModified' }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
-        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '409': { $ref: '#/components/responses/RegistryConflict' }
         '410': { $ref: '#/components/responses/CursorExpired' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        '504': { $ref: '#/components/responses/Timeout' }
     post:
       tags: [leases]
+      x-agentbar-status: planned
       operationId: claimLease
       summary: Claim (or renew) a lease on an account for an agent on this Mac
       security:
@@ -564,9 +632,11 @@ paths:
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '501': { $ref: '#/components/responses/NotImplemented' }
   /api/v1/peers:
     get:
       tags: [peers]
+      x-agentbar-status: planned
       operationId: listPeers
       summary: Peer Macs and their sync state
       security:
@@ -589,10 +659,14 @@ paths:
                     leases: 2
                     fingerprintMismatches: []
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
+        '501': { $ref: '#/components/responses/NotImplemented' }
   /api/v1/peer/state:
     get:
       tags: [peers]
+      x-agentbar-status: planned
       operationId: getPeerState
       summary: This Mac's own agents, leases, and usage snapshots, for the paired peer only
       description: |
@@ -609,12 +683,15 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/PeerState' }
         '401': { $ref: '#/components/responses/Unauthorized' }
-        '429': { $ref: '#/components/responses/TooManyRequests' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
         '410': { $ref: '#/components/responses/CursorExpired' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '501': { $ref: '#/components/responses/NotImplemented' }
   /api/v1/events:
     get:
       tags: [events]
+      x-agentbar-status: planned
       operationId: streamEvents
       summary: Optional server-sent events; refetch the named resource on each event
       security:
@@ -626,7 +703,10 @@ paths:
             text/event-stream:
               schema: { type: string }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
+        '501': { $ref: '#/components/responses/NotImplemented' }
   /health:
     get:
       tags: [peers]
@@ -634,17 +714,22 @@ paths:
       summary: Liveness. Authenticated like every other route.
       security:
         - bearerAuth: [read]
+      parameters:
+        - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
           description: OK
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
           content:
             application/json:
-              schema:
-                type: object
-                properties:
-                  ok: { type: boolean }
-                  version: { type: string }
+              schema: { $ref: '#/components/schemas/HealthDocument' }
+              example: { schemaVersion: 1, ok: true, status: ok, version: '0.1.0' }
+        '304': { $ref: '#/components/responses/NotModified' }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
 components:
   securitySchemes:
@@ -657,7 +742,9 @@ components:
         including loopback.
   headers:
     ETag:
-      description: Per-machine revision plus query hash
+      description: |
+        Strong ETag: the first 32 hex characters of SHA-256 of the redacted response body, enclosed in double quotes.
+        Compare with If-None-Match; a match returns 304 with no body. Cache-Control remains no-store.
       schema: { type: string }
   parameters:
     Role:
@@ -676,7 +763,7 @@ components:
     Since:
       name: since
       in: query
-      description: Cursor from a previous response; returns only changes since then
+      description: Reserved cursor; any supplied cursor currently returns 410. Refetch without since.
       schema: { type: string }
     IfNoneMatch:
       name: If-None-Match
@@ -684,9 +771,16 @@ components:
       schema: { type: string }
   responses:
     NotModified:
-      description: Unchanged since the given ETag
+      description: The redacted body matches the given ETag; this response has no body
+      headers:
+        ETag: { $ref: '#/components/headers/ETag' }
     Unauthorized:
       description: Missing or invalid bearer token
+      headers:
+        WWW-Authenticate:
+          description: Bearer challenge; invalid or expired tokens include error="invalid_token"
+          required: true
+          schema: { type: string }
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
@@ -712,7 +806,7 @@ components:
           schema: { $ref: '#/components/schemas/Error' }
           example: { schemaVersion: 1, error: rate-limited }
     BadRequest:
-      description: Invalid body or parameters
+      description: Invalid body or parameters; unknown, duplicate, empty or out-of-bounds query fields are refused
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
@@ -723,7 +817,7 @@ components:
           schema: { $ref: '#/components/schemas/Error' }
           example: { schemaVersion: 1, error: lease-cap, retryAfter: '2026-10-23T14:12:00Z' }
     CursorExpired:
-      description: The cursor is too old; refetch without `since`
+      description: Every supplied cursor currently returns cursor-expired; refetch without `since`
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
@@ -744,7 +838,52 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
           example: { schemaVersion: 1, error: registry-unavailable, detail: Agent registry is unavailable }
+    MethodNotAllowed:
+      description: The path exists but does not accept this method
+      headers:
+        Allow:
+          description: Allowed methods for this path
+          required: true
+          schema: { type: string }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { schemaVersion: 1, error: method-not-allowed }
+    NotImplemented:
+      description: Planned route; authentication and the declared scope are checked before this response
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { schemaVersion: 1, error: not-implemented }
+    ServiceUnavailable:
+      description: Configuration, registry state or usage observations cannot safely be loaded
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { schemaVersion: 1, error: config-unavailable }
+    Timeout:
+      description: The request timed out; an in-flight shared usage fetch may still complete for the next request
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { schemaVersion: 1, error: timeout }
   schemas:
+    HealthDocument:
+      type: object
+      required: [schemaVersion, ok, status, version]
+      properties:
+        schemaVersion: { $ref: '#/components/schemas/SchemaVersion' }
+        ok: { type: boolean, const: true }
+        status: { type: string, const: ok, deprecated: true, description: Legacy liveness status }
+        version: { type: [string, 'null'] }
+    VersionDocument:
+      type: object
+      required: [schemaVersion, machine, version, apiVersion]
+      properties:
+        schemaVersion: { $ref: '#/components/schemas/SchemaVersion' }
+        machine: { $ref: '#/components/schemas/MachineId' }
+        version: { type: [string, 'null'] }
+        apiVersion: { type: string }
     SchemaVersion:
       type: integer
       const: 1
@@ -913,6 +1052,10 @@ components:
           type: array
           description: Present only with `include=leases`
           items: { $ref: '#/components/schemas/Lease' }
+        warnings:
+          type: array
+          items: { type: string }
+          description: Non-fatal warnings, including unavailable registry state or post-check observations
     ChainEntry:
       type: object
       required: [rank, accountKey, provider, tier]

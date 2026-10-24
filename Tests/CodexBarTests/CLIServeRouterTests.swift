@@ -179,7 +179,7 @@ struct CLIServeRouterTests {
     }
 
     @Test
-    func `every data route declares its API scope and only static assets are public`() {
+    func `data routes declare API operations and static assets have no API operation`() {
         #expect(CLIServeRoute.webUI.apiRoute == nil)
         #expect(CLIServeRoute.providerIcon(name: "ProviderIcon-claude").apiRoute == nil)
         #expect(CLIServeRoute.health.apiRoute == .health)
@@ -224,24 +224,6 @@ struct CLIServeRouterTests {
         } catch {
             Issue.record("Unexpected error: \(error)")
         }
-    }
-
-    @Test
-    func `health response reports ok status and build version`() throws {
-        let response = CodexBarCLI.serveHealthResponse(version: "1.2.3")
-        #expect(response.status == .ok)
-        let object = try JSONSerialization.jsonObject(with: response.body) as? [String: Any]
-        #expect(object?["status"] as? String == "ok")
-        #expect(object?["version"] as? String == "1.2.3")
-    }
-
-    @Test
-    func `health response omits version detail when unavailable`() throws {
-        let response = CodexBarCLI.serveHealthResponse(version: nil)
-        #expect(response.status == .ok)
-        let object = try JSONSerialization.jsonObject(with: response.body) as? [String: Any]
-        #expect(object?["status"] as? String == "ok")
-        #expect(object?.keys.contains("version") == false)
     }
 
     @Test

@@ -100,6 +100,18 @@ struct OpenAPIConformanceTests {
         #expect(shape.required == ["model", "provider"])
     }
 
+    @Test func `health schema preserves the legacy status alongside the versioned liveness response`() throws {
+        let shape = try OpenAPISchemaIndex.load().objectShape(schema: "HealthDocument")
+        #expect(shape.properties == ["schemaVersion", "ok", "status", "version"])
+        #expect(shape.required == shape.properties)
+    }
+
+    @Test func `version schema declares the machine app version and API version`() throws {
+        let shape = try OpenAPISchemaIndex.load().objectShape(schema: "VersionDocument")
+        #expect(shape.properties == ["schemaVersion", "machine", "version", "apiVersion"])
+        #expect(shape.required == shape.properties)
+    }
+
     /// Exercise absent nullable values as well as populated fixtures: required keys must survive null encoding.
     @Test func `required nullable properties remain present in wire objects`() throws {
         let observation = AccountUsageObservation(
@@ -156,7 +168,8 @@ struct OpenAPIConformanceTests {
                 policy: .default,
                 accounts: [usage],
                 agents: [agent],
-                fallbackChains: chains)]
+                fallbackChains: chains,
+                warnings: [PolicyWarning("usage-unavailable")])]
         case .chainEntry: return try [#require(outcome.evaluation.chain.first)]
         case .chainDocument:
             return [

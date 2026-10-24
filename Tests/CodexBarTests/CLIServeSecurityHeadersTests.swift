@@ -12,7 +12,10 @@ struct CLIServeSecurityHeadersTests {
     func `every data route has strict headers on success and auth failures`(path: String) async throws {
         try await ServeSecurityFixture.withRuntime { fixture in
             for token in [nil, "wrong", "no-read", "first"] as [String?] {
-                let response = await fixture.request(path: path, token: token, query: ["detail": "shell"])
+                let response = await fixture.request(
+                    path: path,
+                    token: token,
+                    query: path == "/dashboard/v1/snapshot" ? ["detail": "shell"] : [:])
                 let status: Int = switch token {
                 case "first": path == "/cost" ? 403 : (path == "/accounts/missing" ? 404 : 200)
                 case "no-read": 403
