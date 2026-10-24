@@ -9,6 +9,7 @@ protocol MCPToolHandling: Sendable {
 enum MCPCallOutcome: Sendable {
     case result(ConfigJSON)
     case unknownTool
+    case failure(MCPRPCError)
 }
 
 struct MCPServerInfo: Sendable {
@@ -133,6 +134,8 @@ public actor MCPServer {
         switch await self.tools.call(name: name, arguments: params["arguments"], version: version) {
         case let .result(result):
             return MCPMessage.result(result, id: request.id)
+        case let .failure(error):
+            return MCPMessage.error(error, id: request.id)
         case .unknownTool:
             return MCPMessage.error(
                 .init(code: -32602, message: "Unknown tool: \(AgentBarRedaction.scrub(name))"), id: request.id)
