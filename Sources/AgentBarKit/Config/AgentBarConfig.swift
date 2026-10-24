@@ -6,6 +6,7 @@ public struct AgentBarConfig: Codable, Sendable {
     public var accounts: [AccountMapping]
     public var accountPolicy: AccountPolicy
     public var serve: ServeSettings
+    public var mcp: MCPSettings
 
     public static let `default` = AgentBarConfig()
 
@@ -13,12 +14,14 @@ public struct AgentBarConfig: Codable, Sendable {
         machine: MachineConfig = MachineConfig(),
         accounts: [AccountMapping] = [],
         accountPolicy: AccountPolicy = .default,
-        serve: ServeSettings = ServeSettings())
+        serve: ServeSettings = ServeSettings(),
+        mcp: MCPSettings = MCPSettings())
     {
         self.machine = machine
         self.accounts = accounts
         self.accountPolicy = accountPolicy
         self.serve = serve
+        self.mcp = mcp
     }
 }
 
@@ -36,6 +39,16 @@ public struct ServeSettings: Codable, Sendable {
 
     public init(port: Int? = nil) {
         self.configuredPort = port
+    }
+}
+
+public struct MCPSettings: Codable, Sendable {
+    // Preserve absence so config rewrites do not turn the default grant into a configured grant.
+    package var allowSwitch: Bool?
+    var reservedFields: [String: ConfigJSON] = [:]
+
+    public init(allowSwitch: Bool? = nil) {
+        self.allowSwitch = allowSwitch
     }
 }
 

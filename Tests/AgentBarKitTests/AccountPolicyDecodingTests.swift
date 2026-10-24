@@ -3,6 +3,69 @@ import Foundation
 import Testing
 
 struct AccountPolicyDecodingTests {
+    @Test(arguments: [false, true])
+    func `mcp switch opt in round trips with reserved settings`(allowSwitch: Bool) throws {
+        let loaded = try self.load("""
+        {"machine":{"id":"mini"},"mcp":{"allowSwitch":\(allowSwitch),"future":{"values":[true,7,"kept",null]}}}
+        """)
+        let encoded = try AgentBarJSON.encoder().encode(loaded.config)
+        let object = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        let mcp = try #require(object["mcp"] as? [String: Any])
+        #expect(mcp["allowSwitch"] as? Bool == allowSwitch)
+        let future = try #require(mcp["future"] as? NSDictionary)
+        #expect(future == ["values": [true, 7, "kept", NSNull()]] as NSDictionary)
+        #expect(loaded.issues.isEmpty)
+        #expect(try AgentBarJSON.encoder().encode(AgentBarConfigLoader.decode(encoded).config) == encoded)
+        let decoded = try AgentBarJSON.decoder().decode(AgentBarConfig.self, from: encoded)
+        #expect(try AgentBarJSON.encoder().encode(decoded) == encoded)
+    }
+
+    @Test(arguments: [#""yes""#, #""true""#, "1", "0", "1.5", "null", "[]", "{}"])
+    func `invalid mcp switch opt in is repaired with a field issue`(value: String) throws {
+        let loaded = try self.load("""
+        {"machine":{"id":"mini"},"mcp":{"allowSwitch":\(value),"future":"kept"},"serve":{"port":8080}}
+        """)
+        #expect(loaded.issues.contains { $0.path == "mcp.allowSwitch" && $0.code == .invalidValue })
+        #expect(loaded.config.serve.port == 8080)
+        let encoded = try AgentBarJSON.encoder().encode(loaded.config)
+        let object = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        let mcp = try #require(object["mcp"] as? [String: Any])
+        #expect(mcp["allowSwitch"] == nil)
+        #expect(mcp["future"] as? String == "kept")
+        #expect(try AgentBarConfigLoader.decode(encoded).issues.isEmpty)
+    }
+
+    @Test(arguments: ["{}", #"{"machine":{"id":"mini"}}"#, #"{"machine":{"id":"mini"},"mcp":{}}"#])
+    func `unset mcp settings are omitted from encoded config`(json: String) throws {
+        let loaded = try self.load(json)
+        let encoded = try AgentBarJSON.encoder().encode(loaded.config)
+        let object = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        #expect(object["mcp"] == nil)
+        #expect(!loaded.issues.contains { $0.path.hasPrefix("mcp") })
+        #expect(try AgentBarJSON.encoder().encode(AgentBarConfigLoader.decode(encoded).config) == encoded)
+    }
+
+    @Test
+    func `reserved mcp settings survive without adding switch opt in`() throws {
+        let loaded = try self.load(#"{"machine":{"id":"mini"},"mcp":{"future":{"enabled":true}}}"#)
+        let encoded = try AgentBarJSON.encoder().encode(loaded.config)
+        let object = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        let mcp = try #require(object["mcp"] as? NSDictionary)
+        #expect(mcp == ["future": ["enabled": true]] as NSDictionary)
+        #expect(loaded.issues.isEmpty)
+        #expect(try AgentBarJSON.encoder().encode(AgentBarConfigLoader.decode(encoded).config) == encoded)
+    }
+
+    @Test(arguments: ["null", "true", "1", "[]", #""invalid""#])
+    func `malformed mcp sections preserve defaults and sibling config`(value: String) throws {
+        let loaded = try self.load(#"{"machine":{"id":"mini"},"mcp":\#(value),"serve":{"port":8080}}"#)
+        #expect(loaded.issues.contains { $0.path == "mcp" && $0.code == .invalidType })
+        #expect(loaded.config.serve.port == 8080)
+        let encoded = try AgentBarJSON.encoder().encode(loaded.config)
+        let object = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        #expect(object["mcp"] == nil)
+    }
+
     @Test(arguments: [1, 8080, 8765, 65535])
     func `serve port round trips and reserved settings survive`(port: Int) throws {
         let loaded = try self.load("""
