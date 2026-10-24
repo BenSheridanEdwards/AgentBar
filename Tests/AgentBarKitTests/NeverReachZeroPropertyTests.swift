@@ -57,6 +57,56 @@ struct NeverReachZeroPropertyTests {
         #expect(Set(outcome.warnings).count == outcome.warnings.count)
     }
 
+    @Test(arguments: Array(0..<100), [false, true])
+    func `usage drops under the lock never apply a floored target without an override`(
+        _ iteration: Int,
+        _ overrideFloor: Bool) async throws
+    {
+        var generator = SeededGenerator(seed: 0xD20F_1000 &+ UInt64(iteration))
+        let account = generator.element(of: ["codex-1", "codex-2", "claude-1", "claude-2", "grok-1"])
+        let mapping = try #require(Fixtures.standardConfig.accounts.first { $0.accountKey == key(account) })
+        let floor = Double(generator.element(of: [10, 25, 50, 75]))
+        let remaining = Double(generator.index(upperBound: Int(floor) + 1))
+        let window = mapping.provider == .grok ? QuotaWindowKind.credits : .session
+        var config = Fixtures.standardConfig
+        config.accountPolicy.switchFloorPercent = floor
+        config.accountPolicy.providers[mapping.provider]?.floor = .percent(floor)
+        let before = [Fixtures.observation(account, windows: [Fixtures.sample(window, floor + 10)])]
+        let after = [Fixtures.observation(account, windows: [Fixtures.sample(window, remaining)])]
+        let clock = ManualClock()
+        let usage = FallingUsageSource(before: before, after: after)
+        let switcher = RecordingSwitcher()
+        let registry = InMemoryAgentRegistryStore(machine: Fixtures.mini, policy: .init(), clock: clock)
+        let leases = InMemoryLeaseStore()
+        let service = AgentBarService(
+            config: config,
+            dependencies: AgentBarServiceDependencies(
+                usage: usage, registry: registry, switcher: switcher, clock: clock, leases: leases))
+        let result = try await service.switchAccount(SwitchRequest(
+            agentId: ServiceFixture.id.rawValue,
+            target: account,
+            apply: true,
+            overrideFloor: overrideFloor,
+            reason: overrideFloor ? "Fixture explicit override" : nil))
+        let finalInventory = AccountInventoryBuilder.build(mappings: config.accounts, observations: after)
+        let final = Fixtures.policyEngine(policy: config.accountPolicy).evaluate(PolicyInput(
+            accounts: finalInventory, now: Fixtures.now))
+        let target = try #require(final.evaluation(for: key(account)))
+        #expect(target.atOrBelowFloor)
+        #expect(target.exhausted == (remaining == 0))
+        #expect(await usage.calls == 2)
+        if overrideFloor {
+            #expect(result.applied)
+            #expect(result.warnings.contains("floor-override"))
+            #expect(await switcher.plans.first?.overrideFloor == true)
+        } else {
+            #expect(!result.applied)
+            #expect(result.refusal?.code == .atFloor)
+            #expect(await switcher.plans.isEmpty)
+            #expect(await leases.leases(now: Fixtures.now).isEmpty)
+        }
+    }
+
     @Test
     func `SplitMix64 fixture sequence is stable`() {
         var generator = SeededGenerator(seed: 0)
@@ -217,5 +267,21 @@ struct NeverReachZeroPropertyTests {
             }
         }
         return primary
+    }
+}
+
+private actor FallingUsageSource: UsageSource {
+    let before: [AccountUsageObservation]
+    let after: [AccountUsageObservation]
+    private(set) var calls = 0
+
+    init(before: [AccountUsageObservation], after: [AccountUsageObservation]) {
+        self.before = before
+        self.after = after
+    }
+
+    func observations() async throws -> [AccountUsageObservation] {
+        self.calls += 1
+        return self.calls == 1 ? self.before : self.after
     }
 }

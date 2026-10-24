@@ -25,7 +25,7 @@ struct AccountPolicyDecodingTests {
         let baseline = try self.load(#"{"machine":{"id":"mini"}}"#)
         let loaded = try self.load("""
         {"machine":{"id":"mini","future":true},"version":1,"providers":["upstream"],
-         "serve":{"port":8765},"future":{"anything":true},"accountPolicy":{"audit":{"enabled":true}}}
+         "serve":{"port":8765},"future":{"anything":true},"accountPolicy":{"futurePolicy":{"enabled":true}}}
         """)
         #expect(loaded.config.accountPolicy == baseline.config.accountPolicy)
         #expect(loaded.issues == baseline.issues)
@@ -232,6 +232,83 @@ struct AccountPolicyDecodingTests {
         if let issue = test.issue {
             #expect(loaded.issues.contains { $0.code == issue })
         }
+    }
+
+    @Test
+    func `switching and audit settings decode and round trip independently`() throws {
+        let loaded = try self.policy("""
+        "switching":{"lockTimeoutMilliseconds":125,"postCheckSeconds":900},
+        "audit":{"enabled":false,"logDryRuns":true,"maxBytes":8192,"keepFiles":5}
+        """)
+        let policy = loaded.config.accountPolicy
+        #expect(policy.switching.lockTimeoutMilliseconds == 125)
+        #expect(policy.switching.postCheckSeconds == 900)
+        #expect(policy.switching.dryRunByDefault)
+        #expect(policy.defaultScope(for: .codex) == .agent)
+        #expect(policy.audit == AuditPolicy(enabled: false, logDryRuns: true, maxBytes: 8192, keepFiles: 5))
+        #expect(loaded.issues.isEmpty)
+        let encoded = try AgentBarJSON.encoder().encode(loaded.config)
+        let reloaded = try AgentBarConfigLoader.decode(encoded)
+        #expect(reloaded.config.accountPolicy == policy)
+        #expect(reloaded.issues.isEmpty)
+    }
+
+    @Test(arguments: ["null", "false", "[]", "42", #""invalid""#])
+    func `malformed switching and audit sections preserve defaults`(value: String) throws {
+        let loaded = try self.policy(#""switching":\#(value),"audit":\#(value)"#)
+        #expect(loaded.config.accountPolicy == .default)
+        for path in ["accountPolicy.switching", "accountPolicy.audit"] {
+            #expect(loaded.issues.contains { $0.path == path && $0.code == .invalidType })
+        }
+    }
+
+    @Test(arguments: ["null", "true", "1.5", "[]", #""600""#, "9223372036854775808", "1e400"])
+    func `malformed switching and audit integers preserve valid sibling fields`(value: String) throws {
+        let loaded = try self.policy("""
+        "switching":{"lockTimeoutMilliseconds":\(value),"postCheckSeconds":\(value),"dryRunByDefault":false},
+        "audit":{"enabled":false,"logDryRuns":true,"maxBytes":\(value),"keepFiles":\(value)}
+        """)
+        let policy = loaded.config.accountPolicy
+        #expect(policy.switching.lockTimeoutMilliseconds == 500)
+        #expect(policy.switching.postCheckSeconds == 600)
+        #expect(!policy.switching.dryRunByDefault)
+        #expect(policy.audit == AuditPolicy(enabled: false, logDryRuns: true))
+        for field in [
+            "switching.lockTimeoutMilliseconds",
+            "switching.postCheckSeconds",
+            "audit.maxBytes",
+            "audit.keepFiles",
+        ] {
+            #expect(loaded.issues.contains { $0.path == "accountPolicy.\(field)" && $0.code == .invalidType })
+        }
+    }
+
+    @Test
+    func `malformed audit booleans preserve valid size settings`() throws {
+        let loaded = try self.policy("""
+        "audit":{"enabled":"false","logDryRuns":1,"maxBytes":4096,"keepFiles":1}
+        """)
+        #expect(loaded.config.accountPolicy.audit == AuditPolicy(maxBytes: 4096, keepFiles: 1))
+        for field in ["enabled", "logDryRuns"] {
+            #expect(loaded.issues.contains { $0.path == "accountPolicy.audit.\(field)" && $0.code == .invalidType })
+        }
+    }
+
+    @Test
+    func `shipped config example has complete mappings and decided defaults`() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let data = try Data(contentsOf: root.appendingPathComponent("docs/agentbar-config.example.json"))
+        let loaded = try AgentBarConfigLoader.decode(data)
+        #expect(loaded.issues.isEmpty)
+        #expect(loaded.config.accountPolicy == .default)
+        #expect(loaded.config.accounts.map(\.accountKey) == [
+            key("codex-1"), key("codex-2"), key("claude-1"), key("claude-2"),
+            key("grok-1"), key("grok-2"), key("opencodego"),
+        ])
+        #expect(loaded.config.accounts.first { $0.accountKey == key("grok-1") }?.source ==
+            AccountSourceRef(kind: .grokSystem, id: "live"))
+        #expect(loaded.config.accounts.first { $0.accountKey == key("grok-2") }?.source.kind == .grokManaged)
     }
 
     @Test(arguments: ["0", "-1", "1.5", "true", #""600""#, "null", "[]", "9223372036854775808"])

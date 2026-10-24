@@ -13,6 +13,67 @@ fetched via the ACP JSON-RPC `_x.ai/billing` extension method over `grok agent s
 when available, then via the Grok CLI billing REST API using the local login token.
 The grok.com billing gRPC-web endpoint remains a best-effort fallback.
 
+## Managed Grok accounts in Agent Bar
+
+`agentbar grok-accounts add` runs `grok login` in a new private home beneath
+`~/Library/Application Support/Agent Bar/managed-grok-homes/<UUID>/`. Supply
+`--grok-path /absolute/path/to/grok` to select the executable; otherwise the
+command searches `PATH`. The login receives that home's `GROK_HOME` and removes
+`GROK_OAUTH_TOKEN`. It records the authenticated `user_id` and email after login
+and refuses duplicate users. Login instructions appear on stderr, including when
+`--json` is selected.
+
+Use `agentbar grok-accounts list --json` to inspect managed account metadata and
+`agentbar grok-accounts remove <UUID-or-email>` to remove an account and its home.
+Removal only accepts direct managed home directories and refuses symlinks or
+paths outside that root. Registry writes use a writer lock, a `0700` directory,
+and `0600` files. Account listings never include credential contents or home paths.
+
+Managed-home usage uses the OAuth source for each home. The stored owner must
+match the local credential and the fetched identity; a mismatch fails closed as
+`foreign-credential`. Configured pasted Grok token accounts take precedence and
+pause managed-home selection. With no managed homes, Agent Bar keeps one
+`grok-system:live` observation for the existing Grok home. With managed accounts,
+policy account IDs are `grok-managed:<UUID>`; the usage/dashboard home identity is
+`grok-home:<UUID>`. Use the ID from `agentbar accounts list` when creating a policy mapping.
+
+Login must honor `GROK_HOME`. Agent Bar checks that the system home's directory
+and auth-file metadata remain unchanged and that the new home has usable owner
+metadata before recording it. A failed login or invalid owner removes the new
+managed home; existing system credentials are never copied into it.
+
+## Per-agent switching
+
+After signing in, map the machine-local account ID to a shared policy key, then preview or apply a switch:
+
+```sh
+agentbar accounts list --provider grok --json
+agentbar accounts map --key grok-1 --account grok-system:live --label "Grok 1" --apply
+# For a managed account, use grok-managed:<UUID> from accounts list as --account.
+agentbar accounts switch --agent worker-1 --current codex-2 --target grok-1 --json
+agentbar accounts switch --agent worker-1 --current codex-2 --target grok-1 --apply --format sh
+```
+
+Grok supports `scope: agent` only. A managed target returns `GROK_HOME` for the next process and unsets
+`GROK_OAUTH_TOKEN`; it does not copy credentials or start Grok. A system target, or a managed target with
+the same `user_id` as the live account, returns `unset GROK_HOME` and `unset GROK_OAUTH_TOKEN` with
+`uses-default-home`. Its lease is machine-scoped to avoid two writable homes for the live identity.
+After policy and scope checks pass, a target equal to the caller's `--current` is a no-op. Cross-provider switches set
+`handoffRequired`; the caller must launch Grok using the returned environment.
+
+Switches are dry runs under the default policy and require `--apply` to execute. Changing
+`accountPolicy.switching.dryRunByDefault` to `false` also enables apply without that flag. `--format sh`
+emits only shell-quoted environment commands on stdout after a successful apply; diagnostics go to stderr.
+See [account policy and switching](cli.md#account-policy-and-switching) for shell evaluation, refusal codes
+and the current `--current`/registry limitation.
+
+The default floor is 25% remaining in Grok's credits window. Unknown or stale usage cannot satisfy it.
+The default executor chain expands all mapped Grok accounts after Codex 1 and Codex 2, before the paid,
+unrestricted OpenCode Go fallback. With only one Grok account, the same chain remains valid. Applied
+switches share Agent Bar's lock, leases and audit; inspect claims with `agentbar leases list --json`.
+Grok managed `auth.json` files remain CLI-owned credentials in private homes; `config migrate-secrets`
+covers pasted token accounts but does not migrate these files or validate CLI keyring support.
+
 ## Settings source picker
 
 - **Auto**: Grok CLI, then SuperGrok OAuth CLI-proxy, then browser cookies, then bearer gRPC.
@@ -353,6 +414,11 @@ points to `https://status.x.ai`.
 
 ## Key files
 
+- `Sources/CodexBarCore/GrokHomeScope.swift`
+- `Sources/CodexBarCore/ManagedGrokAccountStore.swift`
+- `Sources/CodexBarCLI/GrokHomeAccountCLI.swift`
+- `Sources/CodexBarCLI/AgentBar/CLIGrokAccountsCommand.swift`
+- `Sources/AgentBarBridge/Providers/Grok/GrokHomeSwitcher.swift`
 - `Sources/CodexBarCore/Providers/Grok/GrokProviderDescriptor.swift`
 - `Sources/CodexBarCore/Providers/Grok/GrokAuth.swift`
 - `Sources/CodexBarCore/Providers/Grok/GrokPlan.swift`

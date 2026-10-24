@@ -4,6 +4,8 @@ public enum AccountProvider: String, Codable, CaseIterable, CodingKeyRepresentab
     case claude, codex, grok, opencodego
 
     public var displayName: String {
+        // Provider-specific by design: AgentBarKit's Foundation-only four-provider vocabulary names each subscription;
+        // it has no descriptor registry.
         switch self {
         case .claude: "Claude"
         case .codex: "Codex"
@@ -22,6 +24,7 @@ public enum Tier: String, Codable, CaseIterable, Sendable {
     case offChain = "off-chain"
 
     public init(provider: AccountProvider) {
+        // Provider-specific by design: each subscription maps to its own fallback tier.
         switch provider {
         case .claude: self = .claude
         case .codex: self = .codex

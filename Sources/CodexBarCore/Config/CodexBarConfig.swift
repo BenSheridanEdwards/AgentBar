@@ -3,11 +3,12 @@ import Foundation
 public struct CodexBarConfig: Codable, Sendable {
     public static let currentVersion = 1
 
-    private enum CodingKeys: String, CodingKey {
+    private enum CodingKeys: String, CodingKey, CaseIterable {
         case version
         case providers
         case hooks
         case shareUsageWithCLI
+        case secretStorage
     }
 
     private enum ProviderCodingKeys: String, CodingKey {
@@ -16,7 +17,9 @@ public struct CodexBarConfig: Codable, Sendable {
     }
 
     private static let rawProvidersKey = CodingUserInfoKey(rawValue: "CodexBarConfig.rawProviders")!
+    private static let rawTopLevelKey = CodingUserInfoKey(rawValue: "CodexBarConfig.rawTopLevel")!
     private var unknownProviders: [(index: Int, id: String, enabled: Bool, data: Data)] = []
+    private var unknownTopLevel: [String: OpaqueJSONValue] = [:]
     public var unavailableProviders: [(index: Int, id: String, enabled: Bool)] {
         self.unknownProviders.map { ($0.index, $0.id, $0.enabled) }
     }
@@ -28,17 +31,36 @@ public struct CodexBarConfig: Codable, Sendable {
     /// Opt-in: the app writes a private usage cache that `codexbar usage` falls back to in SSH sessions whose
     /// locked login keychain breaks a provider's own fetch. Off by default; written to the file only when on.
     public var shareUsageWithCLI: Bool
+    public var secretStorage: ConfigSecretStorage
+    /// Privacy-safe diagnostics for repaired values. These are not persisted in the config file.
+    public private(set) var loadIssues: [String] = []
+    /// Tracks successful reads only, so clearing a loaded secret differs from an unavailable reference.
+    var hydratedSecretPaths: Set<String> = []
+
+    var opaqueSecretProviders: [(index: Int, data: Data)] {
+        self.unknownProviders.enumerated().map { ($0.offset, $0.element.data) }
+    }
+
+    mutating func replaceOpaqueSecretProvider(at index: Int, data: Data) {
+        self.unknownProviders[index].data = data
+    }
+
+    mutating func recordLoadIssue(_ issue: String) {
+        self.loadIssues.append(issue)
+    }
 
     public init(
         version: Int = Self.currentVersion,
         providers: [ProviderConfig],
         hooks: HooksConfig? = nil,
-        shareUsageWithCLI: Bool = false)
+        shareUsageWithCLI: Bool = false,
+        secretStorage: ConfigSecretStorage = .file)
     {
         self.version = version
         self.providers = providers
         self.hooks = hooks
         self.shareUsageWithCLI = shareUsageWithCLI
+        self.secretStorage = secretStorage
     }
 
     public init(from decoder: any Decoder) throws {
@@ -76,6 +98,25 @@ public struct CodexBarConfig: Codable, Sendable {
         self.providers = providers
         self.hooks = try container.decodeIfPresent(HooksConfig.self, forKey: .hooks)
         self.shareUsageWithCLI = try container.decodeIfPresent(Bool.self, forKey: .shareUsageWithCLI) ?? false
+        if !container.contains(.secretStorage) {
+            self.secretStorage = .file
+        } else if let storage = try? container.decode(ConfigSecretStorage.self, forKey: .secretStorage) {
+            self.secretStorage = storage
+        } else {
+            self.secretStorage = .file
+            self.loadIssues.append("invalid-secretStorage: Agent Bar uses file storage")
+        }
+
+        let allValues = try decoder.container(keyedBy: ProviderConfigCodingKey.self)
+        let knownKeys = Set(CodingKeys.allCases.map(\.rawValue))
+        let rawValues = decoder.userInfo[Self.rawTopLevelKey] as? [String: Data]
+        for key in allValues.allKeys where !knownKeys.contains(key.stringValue) {
+            if let data = rawValues?[key.stringValue] {
+                self.unknownTopLevel[key.stringValue] = OpaqueJSONValue(data: data)
+            } else {
+                self.unknownTopLevel[key.stringValue] = try allValues.decode(OpaqueJSONValue.self, forKey: key)
+            }
+        }
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -83,6 +124,7 @@ public struct CodexBarConfig: Codable, Sendable {
         try container.encode(self.version, forKey: .version)
         try container.encodeIfPresent(self.hooks, forKey: .hooks)
         if self.shareUsageWithCLI { try container.encode(true, forKey: .shareUsageWithCLI) }
+        if self.secretStorage != .file { try container.encode(self.secretStorage, forKey: .secretStorage) }
         var entries = container.nestedUnkeyedContainer(forKey: .providers)
         var providers = self.providers.makeIterator()
         for unknown in self.unknownProviders {
@@ -95,6 +137,10 @@ public struct CodexBarConfig: Codable, Sendable {
         while let provider = providers.next() {
             try entries.encode(provider)
         }
+        var allValues = encoder.container(keyedBy: ProviderConfigCodingKey.self)
+        for key in self.unknownTopLevel.keys.sorted() {
+            try allValues.encode(self.unknownTopLevel[key], forKey: .init(key))
+        }
     }
 
     /// File I/O keeps opaque records as JSON bytes, including numbers outside Codable's numeric range.
@@ -102,15 +148,27 @@ public struct CodexBarConfig: Codable, Sendable {
         let decoder = JSONDecoder()
         let records = try OpaqueConfigJSON.providers(in: data).entries
         decoder.userInfo[Self.rawProvidersKey] = records.map { data.subdata(in: $0) }
+        decoder.userInfo[Self.rawTopLevelKey] = try OpaqueConfigJSON.objectValues(in: data)
         return try decoder.decode(Self.self, from: data)
     }
 
     public func encodedData(pretty: Bool = true) throws -> Data {
         var known = self
         known.unknownProviders = []
+        known.unknownTopLevel = [:]
         let encoder = JSONEncoder()
         encoder.outputFormatting = pretty ? [.prettyPrinted, .sortedKeys] : [.sortedKeys]
         let data = try encoder.encode(known)
+        let withProviders = try self.insertingUnknownProviders(in: data)
+        guard !self.unknownTopLevel.isEmpty else { return withProviders }
+        var values = try OpaqueConfigJSON.objectValues(in: withProviders)
+        for (key, value) in self.unknownTopLevel {
+            values[key] = value.data
+        }
+        return try OpaqueConfigJSON.objectData(values)
+    }
+
+    private func insertingUnknownProviders(in data: Data) throws -> Data {
         guard !self.unknownProviders.isEmpty else { return data }
         let array = try OpaqueConfigJSON.providers(in: data)
         var records = array.entries.map { data.subdata(in: $0) }
@@ -197,6 +255,9 @@ public struct CodexBarConfig: Codable, Sendable {
         guard !showSecrets else { return self }
         var copy = self
         copy.providers = copy.providers.map { $0.sanitizedForDump() }
+        copy.unknownTopLevel = copy.unknownTopLevel.mapValues { _ in
+            OpaqueJSONValue(data: Data(#""[REDACTED]""#.utf8))
+        }
         // Unknown schemas may put credentials anywhere; only expose listing metadata by default.
         for index in copy.unknownProviders.indices {
             let unknown = copy.unknownProviders[index]
@@ -283,6 +344,30 @@ public struct CodexBarConfig: Codable, Sendable {
             id: provider.instanceID,
             enabled: metadata[provider]?.defaultEnabled,
             region: provider == .alibabatokenplan ? alibabaTokenPlanRegion.rawValue : nil)
+    }
+}
+
+public enum ConfigSecretStorage: String, Codable, Sendable {
+    case file
+    case keychain
+}
+
+/// Disk encoding preserves opaque values as bytes; generic Codable refuses lossy numeric round trips.
+private struct OpaqueJSONValue: Codable, Sendable {
+    let data: Data
+
+    init(data: Data) {
+        self.data = data
+    }
+
+    init(from decoder: any Decoder) throws {
+        let value = try ProviderConfigExtensionValue(from: decoder)
+        self.data = try JSONEncoder().encode(value.requiringExactNumbers())
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        let value = try JSONDecoder().decode(ProviderConfigExtensionValue.self, from: self.data)
+        try value.requiringExactNumbers().encode(to: encoder)
     }
 }
 

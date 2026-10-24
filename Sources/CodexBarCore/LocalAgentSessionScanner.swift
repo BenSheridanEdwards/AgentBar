@@ -468,7 +468,8 @@ public struct LocalAgentSessionScanner: Sendable {
             .filter { seen.insert("\($0.host):\($0.id)").inserted }
     }
 
-    private func processRecords(environment: [String: String]) async -> [AgentProcessRecord] {
+    /// Process-only snapshot for switch safety; never enriches records from session or credential files.
+    package func processRecords(environment: [String: String]) async -> [AgentProcessRecord] {
         if let processOutputProvider = self.processOutputProvider {
             let records = await AgentPSOutputParser.parse(processOutputProvider(environment))
             guard let processEnvironmentProvider = self.processEnvironmentProvider else { return records }

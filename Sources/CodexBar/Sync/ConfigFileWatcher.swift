@@ -48,6 +48,18 @@ final class ConfigFileWatcher: @unchecked Sendable {
         }
     }
 
+    /// Secret-backed config saves determine their final bytes only after the publication guard succeeds.
+    static func withAppWrite(watcher: ConfigFileWatcher?, operation: () throws -> Data) rethrows {
+        guard let watcher else {
+            _ = try operation()
+            return
+        }
+        try watcher.lock.withLock {
+            let data = try operation()
+            watcher.observedHash = CanonicalSyncJSON.hash(data: data)
+        }
+    }
+
     private func arm() {
         guard !self.lock.withLock({ self.stopped }) else { return }
         self.source?.cancel()

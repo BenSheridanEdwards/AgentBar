@@ -487,6 +487,35 @@ struct SwitchPlannerTests {
         }
     }
 
+    @Test(arguments: SwitchRefusalCode.allCases)
+    func `switch execution refusals have stable codes and exit statuses`(
+        _ code: SwitchRefusalCode) throws
+    {
+        let expected: [SwitchRefusalCode: (String, Int32)] = [
+            .atFloor: ("at-floor", 1),
+            .usageUnknown: ("usage-unknown", 1),
+            .leaseConflict: ("lease-conflict", 75),
+            .guiSessionRequired: ("gui-session-required", 1),
+            .adapterFailed: ("adapter-failed", 69),
+            .leaseCap: ("lease-cap", 75),
+            .lockBusy: ("lock-busy", 75),
+            .liveAccountInUse: ("live-account-in-use", 75),
+            .handoffTargetNotLive: ("handoff-target-not-live", 75),
+            .scopeUnsupported: ("scope-unsupported", 1),
+            .unknownTarget: ("unknown-target", 64),
+            .noRecommendation: ("no-recommendation", 1),
+            .approvalRequired: ("approval-required", 1),
+            .overrideReasonRequired: ("override-reason-required", 1),
+            .credential: ("credential", 1),
+            .switcherUnavailable: ("switcher-unavailable", 69),
+        ]
+        let (raw, exitCode) = try #require(expected[code])
+        #expect(code.rawValue == raw)
+        #expect(code.exitCode == exitCode)
+        let data = try AgentBarJSON.encoder().encode(code)
+        #expect(try AgentBarJSON.decoder().decode(SwitchRefusalCode.self, from: data) == code)
+    }
+
     @Test
     func `switch refusals use stable wire codes`() throws {
         let refusal = SwitchRefusal(code: .overrideReasonRequired, detail: "A reason is required")

@@ -57,9 +57,9 @@ public struct SwitchEnvDTO: Codable, Hashable, Sendable {
     public let unset: [String]
 
     public init(outcome: SwitchOutcome) {
-        self.CODEX_HOME = outcome.env?["CODEX_HOME"]
-        self.GROK_HOME = outcome.env?["GROK_HOME"]
-        self.unset = outcome.unsetEnv
+        self.CODEX_HOME = outcome.env?.codexHome
+        self.GROK_HOME = outcome.env?.grokHome
+        self.unset = outcome.env?.unset ?? []
     }
 }
 
@@ -108,14 +108,15 @@ public struct SwitchResult: Codable, Hashable, Sendable {
     public let lease: SwitchLeaseDTO?
     public let policy: SwitchPolicyDTO?
     public let handoffRequired: Bool
-    public let warnings: [String]
+    public private(set) var warnings: [String]
     public let refusal: SwitchRefusal?
 
     public init(
         plan: SwitchPlan,
         applied: Bool,
         outcome: SwitchOutcome? = nil,
-        refusal: SwitchRefusal? = nil)
+        refusal: SwitchRefusal? = nil,
+        warnings: [PolicyWarning] = [])
     {
         self.schemaVersion = AgentBarKit.schemaVersion
         self.applied = applied
@@ -124,7 +125,7 @@ public struct SwitchResult: Codable, Hashable, Sendable {
         self.provider = plan.provider
         self.from = plan.from
         self.to = plan.to
-        if plan.scope == .agent, let outcome, outcome.env != nil || !outcome.unsetEnv.isEmpty {
+        if plan.scope == .agent, let outcome, outcome.env != nil {
             self.env = SwitchEnvDTO(outcome: outcome)
         } else {
             self.env = nil
@@ -139,7 +140,7 @@ public struct SwitchResult: Codable, Hashable, Sendable {
             floorPercent: plan.floorPercent,
             allowed: true)
         self.handoffRequired = plan.handoffRequired
-        self.warnings = Self.uniqueWarnings(plan.warnings.map(\.rawValue) + (outcome?.warnings ?? []))
+        self.warnings = Self.uniqueWarnings((plan.warnings + warnings).map(\.rawValue) + (outcome?.warnings ?? []))
         self.refusal = refusal
     }
 
@@ -149,7 +150,8 @@ public struct SwitchResult: Codable, Hashable, Sendable {
         intent: SwitchIntent,
         outcome: RecommendationOutcome,
         policy: AccountPolicy,
-        capabilities: SwitchCapabilities = .current)
+        capabilities: SwitchCapabilities = .current,
+        additionalWarnings: [PolicyWarning] = [])
     {
         let targetKey: AccountKey? = switch intent.target {
         case let .account(key): key
@@ -159,7 +161,7 @@ public struct SwitchResult: Codable, Hashable, Sendable {
         let provider = target?.provider ?? request.provider
         var scope = intent.scope ?? provider.flatMap(policy.defaultScope(for:)) ?? .agent
         var handoff = false
-        var warnings = outcome.warnings.map(\.rawValue)
+        var warnings = (outcome.warnings + additionalWarnings).map(\.rawValue)
         if let provider {
             let resolution = SwitchScopeResolver.resolve(
                 requested: intent.scope,
@@ -199,6 +201,12 @@ public struct SwitchResult: Codable, Hashable, Sendable {
     private static func uniqueWarnings(_ warnings: [String]) -> [String] {
         var seen: Set<String> = []
         return warnings.filter { seen.insert($0).inserted }
+    }
+
+    func appendingWarning(_ warning: PolicyWarning) -> Self {
+        var result = self
+        result.warnings = Self.uniqueWarnings(result.warnings + [warning.rawValue])
+        return result
     }
 
     private enum CodingKeys: String, CodingKey {

@@ -49,6 +49,57 @@ struct KeychainStringStoreTests {
         self.expectNoUI(backend.query)
     }
 
+    @Test
+    func `custom service is used for queries and prompt metadata`() throws {
+        let backend = Backend(data: Data("synthetic-value".utf8))
+        try KeychainAccessGate.withTaskOverrideForTesting(false) {
+            let store = KeychainStringStore(
+                account: "fixture/apiKey",
+                service: KeychainConfigSecretStore.service,
+                promptKind: .kimiToken,
+                logCategory: "keychain-string-store-tests",
+                operations: backend.operations)
+            let loaded = try store.load()
+            #expect(loaded == "synthetic-value")
+            #expect(backend.context?.service == KeychainConfigSecretStore.service)
+            #expect(backend.query?[kSecAttrService as String] as? String == KeychainConfigSecretStore.service)
+        }
+    }
+
+    @Test
+    func `config secret store uses its service and no UI for every operation`() throws {
+        let backend = Backend(data: Data("synthetic-value".utf8), updateStatus: errSecItemNotFound)
+        let store = KeychainConfigSecretStore(operations: backend.operations)
+        try KeychainAccessGate.withTaskOverrideForTesting(false) {
+            #expect(try store.read(account: "fixture/apiKey") == "synthetic-value")
+            self.expectNoUI(backend.query)
+            #expect(backend.query?[kSecAttrService as String] as? String ==
+                "com.bensheridanedwards.agentbar.secrets")
+            try store.write("synthetic-value", account: "fixture/apiKey")
+            self.expectNoUI(backend.query)
+            #expect(backend.query?[kSecAttrService as String] as? String == KeychainConfigSecretStore.service)
+            #expect(backend.attributes?[kSecAttrAccessible as String] as? String ==
+                kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String)
+            try store.delete(account: "fixture/apiKey")
+            self.expectNoUI(backend.query)
+            #expect(backend.query?[kSecAttrService as String] as? String == KeychainConfigSecretStore.service)
+        }
+        #expect(backend.calls == ["read", "update", "add", "delete"])
+    }
+
+    @Test
+    func `disabled config secret writes and deletes fail without operations`() {
+        let backend = Backend()
+        let store = KeychainConfigSecretStore(operations: backend.operations)
+        KeychainAccessGate.withTaskOverrideForTesting(true) {
+            #expect(throws: ConfigSecretStoreError.unavailable) {
+                try store.write("synthetic-value", account: "fixture/apiKey")
+            }
+            #expect(throws: ConfigSecretStoreError.unavailable) { try store.delete(account: "fixture/apiKey") }
+        }
+        #expect(backend.calls.isEmpty)
+    }
+
     @Test(arguments: [errSecSuccess, errSecItemNotFound])
     func `noninteractive mutations forbid authentication UI`(updateStatus: OSStatus) throws {
         let backend = Backend(updateStatus: updateStatus)

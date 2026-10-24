@@ -2,12 +2,16 @@ import Foundation
 
 /// One transport-neutral service. Reads refresh policy observations but never heartbeat an agent implicitly.
 public actor AgentBarService {
-    private var config: AgentBarConfig
+    var config: AgentBarConfig
     public private(set) var configIssues: [PolicyIssue]
-    private let dependencies: AgentBarServiceDependencies
+    let dependencies: AgentBarServiceDependencies
     private var latches: [AccountKey: FloorLatch] = [:]
     private var refreshSequence = 0
     private var latestLatchRefresh = 0
+    private var latchLoad: Task<[AccountKey: FloorLatch], Never>?
+    private var latchesLoaded = false
+    private var latchSave: Task<Void, Never>?
+    var eventContinuations: [UUID: AsyncStream<SwitchEvent>.Continuation] = [:]
 
     public init(
         config: AgentBarConfig,
@@ -17,6 +21,12 @@ public actor AgentBarService {
         self.config = config
         self.configIssues = issues
         self.dependencies = dependencies
+    }
+
+    deinit {
+        for continuation in self.eventContinuations.values {
+            continuation.finish()
+        }
     }
 
     public func replaceConfig(_ loaded: AgentBarConfigLoader.Loaded) {
@@ -51,7 +61,7 @@ public actor AgentBarService {
     {
         let agent = await self.registeredAgent(agentID)
         let records = await self.dependencies.registry.list(includeStale: false)
-        let snapshot = try await self.refresh()
+        let snapshot = try await self.refresh(caller: agentID)
         let liveRecords = snapshot.visibleRecords(records, includeStale: false)
         let evaluation = snapshot.evaluate(role: role ?? agent?.role)
         let accounts = evaluation.accounts.filter { provider == nil || $0.provider == provider }.map { account in
@@ -66,7 +76,8 @@ public actor AgentBarService {
             policy: snapshot.config.accountPolicy,
             accounts: accounts,
             agents: include.contains(.agents) ? liveRecords.map { snapshot.agentDTO($0) } : nil,
-            fallbackChains: include.contains(.chains) ? snapshot.chains : nil)
+            fallbackChains: include.contains(.chains) ? snapshot.chains : nil,
+            warnings: snapshot.warnings)
     }
 
     public func chain(role: AgentRole?) async throws(AgentBarServiceError) -> ChainDocument {
@@ -86,7 +97,7 @@ public actor AgentBarService {
         current: AccountKey? = nil) async throws(AgentBarServiceError) -> RecommendationDocument
     {
         let agent = await self.registeredAgent(agentID)
-        let snapshot = try await self.refresh()
+        let snapshot = try await self.refresh(caller: agentID)
         let outcome = snapshot.recommend(role: role ?? agent?.role, current: current ?? agent?.current?.accountKey)
         return RecommendationDocument(machine: snapshot.config.machine.id, outcome: outcome)
     }
@@ -98,58 +109,12 @@ public actor AgentBarService {
     {
         let agent = await self.registeredAgent(agentID)
         guard agent != nil || current != nil else { throw .unknownAgent(agentID) }
-        let snapshot = try await self.refresh()
-        return GuardResult(outcome: snapshot.recommend(
-            role: role ?? agent?.role,
-            current: current ?? agent?.current?.accountKey))
-    }
-
-    public func switchAccount(_ request: SwitchRequest) async throws(AgentBarServiceError) -> SwitchResult {
-        let id = try Self.agentID(request.agentId)
-        let target = try Self.switchTarget(request.target)
-        let reason = request.reason.map(AgentRegistrationValidator.sanitize)
-        if let reason, reason.unicodeScalars.count > 200 {
-            throw .invalidRequest(field: "reason", code: "too-long")
-        }
-        let agent = await self.registeredAgent(id)
-        let snapshot = try await self.refresh()
-        let role = request.role ?? agent?.role
-        let outcome = snapshot.recommend(role: role, current: agent?.current?.accountKey)
-        let intent = SwitchIntent(
-            agentID: id,
-            target: target,
-            role: role,
-            scope: request.scope,
-            apply: request.apply,
-            overrideFloor: request.overrideFloor,
-            reason: reason,
-            allowInUse: request.allowInUse,
-            from: agent?.current?.accountKey,
-            switching: snapshot.config.accountPolicy.switching)
-        try Self.validateProvider(request.provider, target: target, outcome: outcome)
-        switch SwitchPlanner.plan(
-            intent,
-            outcome: outcome,
-            policy: snapshot.config.accountPolicy,
-            capabilities: self.dependencies.capabilities)
-        {
-        case let .failure(refusal):
-            return SwitchResult(
-                refusal: refusal,
-                request: request,
-                intent: intent,
-                outcome: outcome,
-                policy: snapshot.config.accountPolicy,
-                capabilities: self.dependencies.capabilities)
-        case let .success(plan):
-            guard intent.apply, !plan.isNoOp else { return SwitchResult(plan: plan, applied: false) }
-            do {
-                let result = try await self.dependencies.switcher.perform(plan)
-                return SwitchResult(plan: plan, applied: true, outcome: result)
-            } catch {
-                return SwitchResult(plan: plan, applied: false, refusal: error)
-            }
-        }
+        let snapshot = try await self.refresh(caller: agentID)
+        let conflict = try await self.leaseConflict(caller: agentID, snapshot: snapshot)
+        return GuardResult(
+            outcome: snapshot.recommend(role: role ?? agent?.role, current: current ?? agent?.current?.accountKey),
+            leaseConflict: conflict,
+            warnings: snapshot.warnings)
     }
 
     public func register(_ request: RegisterAgentRequest) async throws(AgentBarServiceError) -> AgentDTO {
@@ -178,13 +143,17 @@ public actor AgentBarService {
         guard await self.dependencies.registry.agent(heartbeat.agentID) != nil else {
             throw .unknownAgent(heartbeat.agentID)
         }
-        let snapshot = try await self.refresh()
+        let snapshot = try await self.refresh(caller: heartbeat.agentID)
+        let conflict = try await self.leaseConflict(caller: heartbeat.agentID, snapshot: snapshot)
+        try await self.renewLease(caller: heartbeat.agentID, snapshot: snapshot)
         do {
             let record = try await self.dependencies.registry.heartbeat(heartbeat)
             let outcome = snapshot.recommend(role: record.role, current: record.current?.accountKey)
             return HeartbeatResult(
                 agent: snapshot.agentDTO(record),
-                shouldSwitch: outcome.recommendation.action != .stay)
+                shouldSwitch: conflict || outcome.recommendation.action != .stay,
+                leaseConflict: conflict,
+                warnings: snapshot.warnings)
         } catch {
             throw AgentBarServiceError(error)
         }
@@ -199,14 +168,25 @@ public actor AgentBarService {
 
     public func policy() -> PolicyDTO { PolicyDTO(policy: self.config.accountPolicy) }
 
-    private func registeredAgent(_ id: AgentID?) async -> AgentRecord? {
+    func registeredAgent(_ id: AgentID?) async -> AgentRecord? {
         guard let id else { return nil }
         return await self.dependencies.registry.agent(id)
     }
 
-    private func refresh() async throws(AgentBarServiceError) -> Snapshot {
+    func refresh(caller: AgentID? = nil) async throws(AgentBarServiceError) -> Snapshot {
         self.refreshSequence += 1
         let sequence = self.refreshSequence
+        if !self.latchesLoaded {
+            if self.latchLoad == nil {
+                let store = self.dependencies.latchStore
+                self.latchLoad = Task { await store.load() }
+            }
+            let loaded = await self.latchLoad!.value
+            if !self.latchesLoaded {
+                self.latches = loaded
+                self.latchesLoaded = true
+            }
+        }
         let observations: [AccountUsageObservation]
         do {
             observations = try await self.dependencies.usage.observations()
@@ -215,7 +195,7 @@ public actor AgentBarService {
             throw .usageUnavailable(detail: "Usage observations are unavailable")
         }
         let now = self.dependencies.clock.now()
-        let claims = await self.dependencies.claims.claims(now: now)
+        let claims = await self.dependencies.claims.claims(now: now, caller: caller)
         let accounts = AccountInventoryBuilder.build(mappings: self.config.accounts, observations: observations)
         let engine = AccountPolicyEngine(policy: self.config.accountPolicy, options: self.dependencies.engineOptions)
         let updatedLatches = engine.updatedLatches(previous: self.latches, accounts: accounts, now: now)
@@ -224,24 +204,36 @@ public actor AgentBarService {
             self.latches = updatedLatches
             self.latestLatchRefresh = sequence
         }
-        // Capture one config and latch state after the awaits, so a response cannot mix policy revisions.
-        return Snapshot(
+        // Capture config and latches before persistence awaits, so a response cannot mix policy revisions.
+        let snapshot = Snapshot(
             config: self.config,
             accounts: accounts,
             claims: claims,
             latches: updatedLatches,
             now: now,
             engine: engine)
+        if sequence == self.latestLatchRefresh {
+            let previousSave = self.latchSave
+            let store = self.dependencies.latchStore
+            let save = Task {
+                await previousSave?.value
+                await store.save(updatedLatches)
+            }
+            self.latchSave = save
+            await save.value
+        }
+        let warnings = await self.refreshPostChecks(config: snapshot.config, now: now)
+        return snapshot.withWarnings(warnings)
     }
 
-    private static func agentID(_ raw: String) throws(AgentBarServiceError) -> AgentID {
+    static func agentID(_ raw: String) throws(AgentBarServiceError) -> AgentID {
         guard let id = AgentID(rawValue: AgentRegistrationValidator.sanitize(raw)) else {
             throw .invalidRequest(field: "agentId", code: "pattern")
         }
         return id
     }
 
-    private static func switchTarget(_ raw: String?) throws(AgentBarServiceError) -> SwitchTarget {
+    static func switchTarget(_ raw: String?) throws(AgentBarServiceError) -> SwitchTarget {
         guard let raw else { return .recommended }
         let sanitized = AgentRegistrationValidator.sanitize(raw)
         if sanitized == "recommended" { return .recommended }
@@ -251,7 +243,7 @@ public actor AgentBarService {
         return .account(key)
     }
 
-    private static func validateProvider(
+    static func validateProvider(
         _ provider: AccountProvider?,
         target: SwitchTarget,
         outcome: RecommendationOutcome) throws(AgentBarServiceError)
@@ -266,13 +258,20 @@ public actor AgentBarService {
         }
     }
 
-    private struct Snapshot {
+    struct Snapshot: Sendable {
         let config: AgentBarConfig
         let accounts: [AccountUsageView]
         let claims: ClaimSnapshot
         let latches: [AccountKey: FloorLatch]
         let now: Date
         let engine: AccountPolicyEngine
+        var warnings: [PolicyWarning] = []
+
+        func withWarnings(_ warnings: [PolicyWarning]) -> Self {
+            var snapshot = self
+            snapshot.warnings = warnings
+            return snapshot
+        }
 
         var chains: [AgentRole: [ChainEntry]] {
             Dictionary(uniqueKeysWithValues: AgentRole.allCases.map { ($0, self.evaluate(role: $0).chain) })
@@ -300,6 +299,21 @@ public actor AgentBarService {
                 let ttl = record.expiresAt.timeIntervalSince(record.lastHeartbeat)
                 let pruneAt = record.expiresAt.addingTimeInterval(ttl)
                 return self.now < pruneAt && (includeStale || !record.isStale(at: self.now))
+            }
+        }
+
+        func localInUseRecords(_ records: [AgentRecord]) -> [AgentRecord] {
+            self.visibleRecords(records, includeStale: false).filter { $0.machine == self.config.machine.id }.map {
+                var record = $0
+                if let current = record.current, current.accountKey == nil, let id = current.accountId,
+                   let mapping = self.config.accounts.first(where: {
+                       $0.provider == current.provider && $0.ref.accountId == id
+                   })
+                {
+                    record.current = CurrentAccount(
+                        provider: current.provider, accountKey: mapping.accountKey, accountId: id)
+                }
+                return record
             }
         }
 

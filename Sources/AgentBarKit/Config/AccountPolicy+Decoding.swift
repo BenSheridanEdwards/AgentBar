@@ -241,6 +241,12 @@ struct ConfigParser {
         if let switching = self.object(object["switching"], path: "\(path).switching") {
             result.switching = self.switching(switching)
         }
+        if let audit = self.object(object["audit"], path: "\(path).audit") {
+            result.audit.enabled = self.value(audit, "enabled", path: "\(path).audit", default: true)
+            result.audit.logDryRuns = self.value(audit, "logDryRuns", path: "\(path).audit", default: false)
+            result.audit.maxBytes = self.value(audit, "maxBytes", path: "\(path).audit", default: 1_048_576)
+            result.audit.keepFiles = self.value(audit, "keepFiles", path: "\(path).audit", default: 3)
+        }
         if let agents = self.object(object["agents"], path: "\(path).agents") {
             result.agents.ttlSeconds = self.value(agents, "ttlSeconds", path: "\(path).agents", default: 600)
             result.agents.maxAgents = self.value(agents, "maxAgents", path: "\(path).agents", default: 64)
@@ -358,6 +364,8 @@ struct ConfigParser {
         var result = AccountPolicy.default.switching
         let path = "accountPolicy.switching"
         result.dryRunByDefault = self.value(object, "dryRunByDefault", path: path, default: true)
+        result.lockTimeoutMilliseconds = self.value(object, "lockTimeoutMilliseconds", path: path, default: 500)
+        result.postCheckSeconds = self.value(object, "postCheckSeconds", path: path, default: 600)
         if let scopes = self.object(object["defaultScope"], path: "\(path).defaultScope") {
             for key in scopes.keys.sorted() {
                 let scopePath = "\(path).defaultScope.\(key)"
@@ -415,6 +423,7 @@ extension AccountPolicy {
         try container.encode(self.switching, forKey: .init("switching"))
         try container.encode(self.agents, forKey: .init("agents"))
         try container.encode(self.leases, forKey: .init("leases"))
+        try container.encode(self.audit, forKey: .init("audit"))
     }
 }
 

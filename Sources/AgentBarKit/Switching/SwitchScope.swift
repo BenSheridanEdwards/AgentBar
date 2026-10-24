@@ -7,6 +7,7 @@ public enum ScopeSource: String, Codable, CaseIterable, Sendable {
 public struct SwitchCapabilities: Sendable {
     public var supportedScopes: [AccountProvider: Set<SwitchScope>]
 
+    /// Provider-specific by design: the per-provider switch mechanisms that exist today (scopes table).
     public static let current = SwitchCapabilities(supportedScopes: [
         .codex: [.agent, .machine],
         .claude: [.machine],
@@ -25,6 +26,10 @@ public struct SwitchCapabilities: Sendable {
     public func isHandoffOnly(_ provider: AccountProvider) -> Bool {
         self.supportedScopes[provider, default: []].isEmpty
     }
+
+    public func preferredScope(for provider: AccountProvider) -> SwitchScope {
+        self.supports(.agent, for: provider) ? .agent : .machine
+    }
 }
 
 public enum ScopeDecision: Hashable, Sendable {
@@ -42,12 +47,17 @@ public enum SwitchScopeResolver {
         capabilities: SwitchCapabilities = .current) -> ScopeDecision
     {
         let source: ScopeSource = requested == nil ? .default : .request
+        if capabilities.isHandoffOnly(to), !SwitchCapabilities.current.isHandoffOnly(to), from == nil || from == to {
+            return .refused(
+                code: .switcherUnavailable,
+                detail: "No Agent Bar switch adapter is available for this account")
+        }
         if capabilities.isHandoffOnly(to) || (from != nil && from != to) {
             let warnings: [PolicyWarning] = requested == .machine ? [PolicyWarning("scope-ignored-for-handoff")] : []
             return .handoff(source: source, warnings: warnings)
         }
 
-        let scope = requested ?? policy.defaultScope[to] ?? (to == .claude ? .machine : .agent)
+        let scope = requested ?? policy.defaultScope[to] ?? capabilities.preferredScope(for: to)
         guard capabilities.supports(scope, for: to) else {
             return .refused(
                 code: .scopeUnsupported,

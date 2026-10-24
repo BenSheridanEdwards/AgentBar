@@ -2,6 +2,39 @@ import Foundation
 import Testing
 @testable import CodexBarCore
 
+struct StepFunConfigSecretHydrationTests {
+    @Test
+    func `hydrated region supplies the manual access and refresh token pair`() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let pair = "fixture-step-access...fixture-step-refresh"
+        let secrets = InMemoryConfigSecretStore()
+        let store = CodexBarConfigStore(fileURL: directory.appendingPathComponent("config.json"), secrets: secrets)
+        try store.save(CodexBarConfig(providers: [ProviderConfig(
+            id: .stepfun,
+            cookieSource: .manual,
+            region: pair)]))
+
+        let report = try store.migrateSecrets()
+        let loaded = try #require(try store.load())
+        let provider = try #require(loaded.providerConfig(for: .stepfun))
+        let contribution = try #require(StepFunProviderDescriptor.descriptor.settingsSection.credentialContribution(
+            context: ProviderCredentialSettingsContext(config: provider, account: nil)))
+        let settings = try #require(ProviderSettingsSnapshot(contributions: [contribution]).stepfun)
+
+        #expect(report.moved == ["providers.stepfun.region"])
+        #expect(report.failed.isEmpty)
+        #expect(secrets.snapshot()["stepfun/region"] == pair)
+        #expect(provider.region == pair)
+        #expect(settings.manualToken == pair)
+        #expect(settings.cookieSource == .manual)
+        let bytes = try Data(contentsOf: store.fileURL)
+        let text = try #require(String(data: bytes, encoding: .utf8))
+        #expect(!text.contains(pair))
+        #expect(try CodexBarConfig.decode(from: bytes).providerConfig(for: .stepfun)?.region == nil)
+    }
+}
+
 struct StepFunSettingsReaderTests {
     @Test
     func `reads STEPFUN_TOKEN`() {

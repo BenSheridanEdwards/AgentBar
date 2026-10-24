@@ -103,19 +103,26 @@ public struct HeartbeatResult: Codable, Hashable, Sendable {
     public let preferenceRank: Int?
     public let shouldSwitch: Bool
     public let leaseConflict: Bool
+    public let warnings: [PolicyWarning]?
 
-    public init(agent: AgentDTO, shouldSwitch: Bool) {
+    public init(
+        agent: AgentDTO,
+        shouldSwitch: Bool,
+        leaseConflict: Bool = false,
+        warnings: [PolicyWarning] = [])
+    {
         self.schemaVersion = AgentBarKit.schemaVersion
         self.ok = true
         self.expiresAt = agent.expiresAt
         self.tier = agent.tier
         self.preferenceRank = agent.preferenceRank
         self.shouldSwitch = shouldSwitch
-        self.leaseConflict = false
+        self.leaseConflict = leaseConflict
+        self.warnings = warnings.isEmpty ? nil : warnings
     }
 
     private enum CodingKeys: String, CodingKey {
-        case schemaVersion, ok, expiresAt, tier, preferenceRank, shouldSwitch, leaseConflict
+        case schemaVersion, ok, expiresAt, tier, preferenceRank, shouldSwitch, leaseConflict, warnings
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -127,5 +134,6 @@ public struct HeartbeatResult: Codable, Hashable, Sendable {
         try container.encodeNullable(self.preferenceRank, forKey: .preferenceRank)
         try container.encode(self.shouldSwitch, forKey: .shouldSwitch)
         try container.encode(self.leaseConflict, forKey: .leaseConflict)
+        try container.encodeIfPresent(self.warnings, forKey: .warnings)
     }
 }

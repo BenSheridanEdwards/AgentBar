@@ -47,18 +47,21 @@ package struct KeychainStringStore: Sendable {
 
     private let context: KeychainPromptContext?
     private let account: String
+    private let service: String
     private let log: CodexBarLogger
     private let operations: Operations
     private let allowsInteraction: Bool
 
     package init(
         account: String,
+        service: String = ProductIdentity.keychainServicePrefix,
         promptKind: KeychainPromptContext.Kind? = nil,
         logCategory: String,
         allowsInteraction: Bool = true)
     {
         self.init(
             account: account,
+            service: service,
             promptKind: promptKind,
             logCategory: logCategory,
             allowsInteraction: allowsInteraction,
@@ -67,14 +70,16 @@ package struct KeychainStringStore: Sendable {
 
     init(
         account: String,
+        service: String = ProductIdentity.keychainServicePrefix,
         promptKind: KeychainPromptContext.Kind? = nil,
         logCategory: String,
         allowsInteraction: Bool = true,
         operations: Operations)
     {
         self.account = account
+        self.service = service
         self.context = promptKind.map {
-            KeychainPromptContext(kind: $0, service: ProductIdentity.keychainServicePrefix, account: account)
+            KeychainPromptContext(kind: $0, service: service, account: account)
         }
         self.log = CodexBarLog.logger(logCategory)
         self.operations = operations
@@ -84,7 +89,7 @@ package struct KeychainStringStore: Sendable {
     private var query: [String: Any] {
         var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: ProductIdentity.keychainServicePrefix,
+            kSecAttrService as String: self.service,
             kSecAttrAccount as String: self.account,
         ]
         if !self.allowsInteraction {

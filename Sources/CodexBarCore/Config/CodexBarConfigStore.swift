@@ -30,18 +30,32 @@ public struct CodexBarConfigStore: @unchecked Sendable {
 
     public let fileURL: URL
     private let fileManager: FileManager
+    private let secrets: (any ConfigSecretStoring)?
 
     public init(fileURL: URL = Self.defaultURL(), fileManager: FileManager = .default) {
+        self.init(fileURL: fileURL, fileManager: fileManager, secrets: ConfigSecretStores.processDefault())
+    }
+
+    package init(
+        fileURL: URL,
+        fileManager: FileManager = .default,
+        secrets: (any ConfigSecretStoring)?)
+    {
         self.fileURL = fileURL
         self.fileManager = fileManager
+        self.secrets = secrets
     }
 
     public func load() throws -> CodexBarConfig? {
+        try self.loadUnhydrated().map { ConfigSecretMigrator.hydrate($0.normalized(), store: self.secrets) }
+    }
+
+    private func loadUnhydrated() throws -> CodexBarConfig? {
         guard self.fileManager.fileExists(atPath: self.fileURL.path) else { return nil }
         let data = try Data(contentsOf: self.fileURL)
         guard !data.allSatisfy({ $0 == 0x20 || $0 == 0x09 || $0 == 0x0A || $0 == 0x0D }) else { return nil }
         do {
-            return try CodexBarConfig.decode(from: data).normalized()
+            return try CodexBarConfig.decode(from: data)
         } catch {
             throw CodexBarConfigStoreError.decodeFailed(error.localizedDescription)
         }
@@ -57,16 +71,70 @@ public struct CodexBarConfigStore: @unchecked Sendable {
     }
 
     public func save(_ config: CodexBarConfig) throws {
-        let data = try self.encodedData(for: config)
-        try self.saveEncodedData(data)
+        _ = try self.save(config, beforePublish: {})
     }
 
+    /// Encoding is side-effect free. Only an authorized, locked publication may update the secret store.
     public func encodedData(for config: CodexBarConfig) throws -> Data {
         do {
-            return try config.normalized().encodedData()
+            return try ConfigSecretMigrator.prepareForEncoding(config.normalized()).encodedData()
         } catch {
             throw CodexBarConfigStoreError.encodeFailed(error.localizedDescription)
         }
+    }
+
+    /// Revalidate after staging and before any secret mutation. Returns the exact published bytes for file watchers.
+    @discardableResult
+    package func save(_ config: CodexBarConfig, beforePublish: @escaping () throws -> Void) throws -> Data {
+        var published = Data()
+        try self.withWriteLock {
+            published = try self.saveWhileLocked(config, beforePublish: beforePublish)
+        }
+        return published
+    }
+
+    private func saveWhileLocked(
+        _ config: CodexBarConfig,
+        beforePublish: @escaping () throws -> Void = {}) throws -> Data
+    {
+        let prepared = ConfigSecretMigrator.prepareForEncoding(config.normalized())
+        var data = try self.encodedData(for: prepared)
+        try CredentialFileWriter.writePrivate(data, to: self.fileURL) { staged in
+            try beforePublish()
+            guard prepared.secretStorage == .keychain else { return }
+            let result = ConfigSecretMigrator.dehydrate(prepared, store: self.secrets)
+            for path in result.report.failed {
+                CodexBarLog.logger("config-secrets").error("store-failed:\(path)")
+            }
+            let finalData = try self.encodedData(for: result.config)
+            if finalData != data {
+                try CredentialFileWriter.writePrivate(finalData, to: staged)
+                data = finalData
+            }
+        }
+        return data
+    }
+
+    /// A preview reads only the config file; it never reads or writes a secret store.
+    package func migrationPlan() throws -> [SecretMove] {
+        try self.loadUnhydrated().map(ConfigSecretMigrator.plan) ?? []
+    }
+
+    /// Reload under the ordinary config lock. A failed migration never publishes a partial config.
+    package func migrateSecrets() throws -> SecretMigrationReport {
+        var report = SecretMigrationReport(moved: [], kept: [], failed: [])
+        try self.withWriteLock {
+            guard let config = try self.loadUnhydrated() else { return }
+            let paths = ConfigSecretMigrator.plan(config).map(\.path)
+            let result = ConfigSecretMigrator.apply(config, store: self.secrets)
+            guard result.report.failed.isEmpty else {
+                report = SecretMigrationReport(moved: [], kept: paths, failed: result.report.failed)
+                return
+            }
+            try CredentialFileWriter.writePrivate(result.config.encodedData(), to: self.fileURL)
+            report = result.report
+        }
+        return report
     }
 
     public func saveEncodedData(_ data: Data) throws {
@@ -87,7 +155,28 @@ public struct CodexBarConfigStore: @unchecked Sendable {
     package func updateIfAvailable(_ update: (inout CodexBarConfig) throws -> Bool) throws {
         try self.withWriteLock(wait: false) {
             guard var config = try self.load(), try update(&config) else { return }
-            try CredentialFileWriter.writePrivate(self.encodedData(for: config), to: self.fileURL)
+            _ = try self.saveWhileLocked(config)
+        }
+    }
+
+    /// Each value is encoded JSON. Reload and merge under the ordinary config lock so unrelated fields survive.
+    /// An absent or blank file starts with the shared config's version and empty providers array.
+    /// Malformed input or output is never published.
+    package func updateRawJSON(_ update: (inout [String: Data]) throws -> Void) throws {
+        try self.withWriteLock {
+            var values = try [
+                "version": JSONEncoder().encode(CodexBarConfig.currentVersion),
+                "providers": Data("[]".utf8),
+            ]
+            if self.fileManager.fileExists(atPath: self.fileURL.path) {
+                let data = try Data(contentsOf: self.fileURL)
+                if !data.allSatisfy({ $0 == 0x20 || $0 == 0x09 || $0 == 0x0A || $0 == 0x0D }) {
+                    values = try OpaqueConfigJSON.objectValues(in: data)
+                }
+            }
+            try update(&values)
+            let data = try OpaqueConfigJSON.objectData(values)
+            try CredentialFileWriter.writePrivate(data, to: self.fileURL)
         }
     }
 

@@ -34,14 +34,7 @@ enum CodexBarCLI {
         let outputPreferences = CLIOutputPreferences.from(argv: argv)
         let errorOutputPreferences: CLIOutputPreferences? = argv.first == "dashboard" ? nil : outputPreferences
 
-        // Fast path: global help/version before building descriptors.
-        if let helpIndex = argv.firstIndex(where: { $0 == "-h" || $0 == "--help" }) {
-            let command = helpIndex == 0 ? argv.dropFirst().first : argv.first
-            Self.printHelp(for: command)
-        }
-        if argv.contains("-V") || argv.contains("--version") {
-            Self.printVersion()
-        }
+        Self.handleHelpAndVersion(argv)
 
         let program = Program(descriptors: Self.commandDescriptors())
 
@@ -54,6 +47,10 @@ enum CodexBarCLI {
                 await self.runUsageDisplay(path: invocation.path, values: invocation.parsedValues)
             case let path where path.first == "codex-accounts":
                 await self.runCodexAccounts(path: path, values: invocation.parsedValues)
+            case let path where ["accounts", "leases"].contains(path.first ?? ""):
+                await self.runAccountManagement(path: path, values: invocation.parsedValues)
+            case let path where path.first == "grok-accounts":
+                await self.runGrokAccounts(path: path, values: invocation.parsedValues)
             case ["cost"]:
                 await self.runCost(invocation.parsedValues)
             case ["sessions", "list"]:
@@ -90,14 +87,36 @@ enum CodexBarCLI {
                     kind: .args)
             }
         } catch let error as CommanderProgramError {
-            let exitCode: ExitCode = argv.first == "guard" ? .usage : .failure
-            Self.exit(code: exitCode, message: error.description, output: errorOutputPreferences, kind: .args)
+            Self.exitCommandParserError(error, argv: argv, output: errorOutputPreferences)
         } catch {
             Self.exit(
                 code: .failure,
                 message: error.localizedDescription,
                 output: errorOutputPreferences,
                 kind: .runtime)
+        }
+    }
+
+    private static func exitCommandParserError(
+        _ error: CommanderProgramError, argv: [String], output: CLIOutputPreferences?) -> Never
+    {
+        if AccountsSwitchFormat.isShell(argv: argv) {
+            writeStderr("# Invalid Agent Bar accounts switch arguments. See agentbar accounts --help.\n")
+            platformExit(64)
+        }
+        let code: ExitCode = ["guard", "accounts", "grok-accounts", "leases"]
+            .contains(argv.first ?? "") ? .usage : .failure
+        Self.exit(code: code, message: error.description, output: output, kind: .args)
+    }
+
+    private static func handleHelpAndVersion(_ argv: [String]) {
+        // Fast path: global help/version before building descriptors.
+        if let helpIndex = argv.firstIndex(where: { $0 == "-h" || $0 == "--help" }) {
+            let command = helpIndex == 0 ? argv.dropFirst().first : argv.first
+            Self.printHelp(for: command)
+        }
+        if argv.contains("-V") || argv.contains("--version") {
+            Self.printVersion()
         }
     }
 
@@ -180,6 +199,9 @@ enum CodexBarCLI {
 
         var descriptors = [
             Self.codexAccountsCommandDescriptor(),
+            Self.accountsCommandDescriptor(),
+            Self.leasesCommandDescriptor(),
+            Self.grokAccountsCommandDescriptor(),
             CommandDescriptor(
                 name: "cards",
                 abstract: "Print usage as a terminal card grid",
@@ -240,6 +262,7 @@ enum CodexBarCLI {
                         abstract: "Print normalized config JSON",
                         discussion: nil,
                         signature: configDumpSignature),
+                    Self.configMigrateSecretsCommandDescriptor(),
                     CommandDescriptor(
                         name: "providers",
                         abstract: "List provider enablement",

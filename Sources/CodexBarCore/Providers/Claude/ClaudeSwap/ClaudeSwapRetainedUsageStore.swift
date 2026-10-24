@@ -13,9 +13,12 @@ public enum ClaudeSwapRetainedUsageStore {
     private static let fingerprintPrefix = "fp:"
 
     public static func load() -> [ProviderAccountUsageSnapshot] {
-        guard let url = self.resolvedFileURL(),
-              let data = try? Data(contentsOf: url)
-        else { return [] }
+        guard let url = self.resolvedFileURL() else { return [] }
+        return self.load(fileURL: url)
+    }
+
+    package static func load(fileURL: URL) -> [ProviderAccountUsageSnapshot] {
+        guard let data = try? Data(contentsOf: fileURL) else { return [] }
         return self.decode(data)
     }
 
@@ -41,11 +44,12 @@ public enum ClaudeSwapRetainedUsageStore {
 
     public static func save(_ accounts: [ProviderAccountUsageSnapshot]) {
         guard let url = self.resolvedFileURL() else { return }
+        self.save(accounts, fileURL: url)
+    }
+
+    package static func save(_ accounts: [ProviderAccountUsageSnapshot], fileURL: URL) {
         guard let data = self.encode(accounts) else { return }
-        try? FileManager.default.createDirectory(
-            at: url.deletingLastPathComponent(),
-            withIntermediateDirectories: true)
-        try? data.write(to: url, options: .atomic)
+        try? CredentialFileWriter.writePrivate(data, to: fileURL)
     }
 
     /// In-memory equivalent of save/load, used to prove cache-shaped previous snapshots

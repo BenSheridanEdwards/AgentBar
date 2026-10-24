@@ -258,13 +258,22 @@ struct CLIUsageCacheTests {
             selection: TokenAccountCLISelection(label: nil, index: nil, allAccounts: false),
             config: CodexBarConfig(providers: [ProviderConfig(id: .claude, enabled: true, source: .web)]),
             verbose: false,
-            baseEnvironment: [:])
+            baseEnvironment: [
+                "HOME": root.path,
+                "CLAUDE_CONFIG_DIR": root.appendingPathComponent(".claude").path,
+            ],
+            configStore: CodexBarConfigStore(fileURL: root.appendingPathComponent("config.json")))
         let loader: ClaudeWebFetchStrategy.UsageLoader = { _ in
             if let lockStatus { KeychainLockWitness.note(lockStatus) }
             throw failure
         }
-        return await ClaudeWebFetchStrategy.$usageLoaderOverrideForTesting.withValue(loader) {
-            await CodexBarCLI.fetchUsageOutputs(provider: .claude, status: nil, tokenContext: context, command: command)
+        return await CookieHeaderCache.withLegacyBaseURLOverrideForTesting(root.appendingPathComponent("cookies")) {
+            await KeychainCacheStore.withImplicitTestStoreForTesting {
+                await ClaudeWebFetchStrategy.$usageLoaderOverrideForTesting.withValue(loader) {
+                    await CodexBarCLI.fetchUsageOutputs(
+                        provider: .claude, status: nil, tokenContext: context, command: command)
+                }
+            }
         }
     }
 

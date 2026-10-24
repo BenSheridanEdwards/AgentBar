@@ -1238,33 +1238,37 @@ extension GrokWebBillingFetcherTests {
     @Test
     func `web strategy is available from a cached browser session`() async {
         let service = "com.steipete.codexbar.tests.grok-availability.\(UUID().uuidString)"
+        let storage = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: storage) }
         CookieHeaderCache.resetDisplayCacheForTesting()
         defer { CookieHeaderCache.resetDisplayCacheForTesting() }
-        await KeychainCacheStore.withServiceOverrideForTesting(service) {
-            await KeychainCacheStore.withImplicitTestStoreForTesting {
-                CookieHeaderCache.store(
-                    provider: .grok,
-                    cookieHeader: "sso=cached-session",
-                    sourceLabel: "Chrome")
-                let grokHome = FileManager.default.temporaryDirectory
-                    .appendingPathComponent(
-                        "CodexBar-GrokCachedAvailability-\(UUID().uuidString)",
-                        isDirectory: true)
-                let browserDetection = BrowserDetection(cacheTTL: 0)
-                let context = ProviderFetchContext(
-                    runtime: .cli,
-                    sourceMode: .web,
-                    includeCredits: true,
-                    webTimeout: 1,
-                    webDebugDumpHTML: false,
-                    verbose: false,
-                    env: ["GROK_HOME": grokHome.path],
-                    settings: nil,
-                    fetcher: UsageFetcher(),
-                    claudeFetcher: ClaudeUsageFetcher(browserDetection: browserDetection),
-                    browserDetection: browserDetection)
+        await CookieHeaderCache.withLegacyBaseURLOverrideForTesting(storage) {
+            await KeychainCacheStore.withServiceOverrideForTesting(service) {
+                await KeychainCacheStore.withImplicitTestStoreForTesting {
+                    CookieHeaderCache.store(
+                        provider: .grok,
+                        cookieHeader: "sso=cached-session",
+                        sourceLabel: "Chrome")
+                    let grokHome = FileManager.default.temporaryDirectory
+                        .appendingPathComponent(
+                            "CodexBar-GrokCachedAvailability-\(UUID().uuidString)",
+                            isDirectory: true)
+                    let browserDetection = BrowserDetection(cacheTTL: 0)
+                    let context = ProviderFetchContext(
+                        runtime: .cli,
+                        sourceMode: .web,
+                        includeCredits: true,
+                        webTimeout: 1,
+                        webDebugDumpHTML: false,
+                        verbose: false,
+                        env: ["GROK_HOME": grokHome.path],
+                        settings: nil,
+                        fetcher: UsageFetcher(),
+                        claudeFetcher: ClaudeUsageFetcher(browserDetection: browserDetection),
+                        browserDetection: browserDetection)
 
-                #expect(await GrokWebFetchStrategy().isAvailable(context))
+                    #expect(await GrokWebFetchStrategy().isAvailable(context))
+                }
             }
         }
     }
@@ -1272,27 +1276,31 @@ extension GrokWebBillingFetcherTests {
     @Test
     func `validated browser session stages a cache replacement for explicit refresh`() async throws {
         let service = "com.steipete.codexbar.tests.grok-refresh.\(UUID().uuidString)"
+        let storage = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: storage) }
         CookieHeaderCache.resetDisplayCacheForTesting()
         defer { CookieHeaderCache.resetDisplayCacheForTesting() }
-        try await KeychainCacheStore.withServiceOverrideForTesting(service) {
-            try await KeychainCacheStore.withImplicitTestStoreForTesting {
-                let gate = try #require(CookieHeaderCache.beginRefreshReadSuppression(provider: .grok))
-                defer { CookieHeaderCache.endRefreshReadSuppression(gate) }
-                let observation = CookieHeaderCache.observeForConditionalMutation(provider: .grok)
-                let cookie = try #require(Self.cookie(name: "sso", value: "fresh-session"))
-                let sessions = [GrokCookieImporter.SessionInfo(cookies: [cookie], sourceLabel: "Chrome")]
+        try await CookieHeaderCache.withLegacyBaseURLOverrideForTesting(storage) {
+            try await KeychainCacheStore.withServiceOverrideForTesting(service) {
+                try await KeychainCacheStore.withImplicitTestStoreForTesting {
+                    let gate = try #require(CookieHeaderCache.beginRefreshReadSuppression(provider: .grok))
+                    defer { CookieHeaderCache.endRefreshReadSuppression(gate) }
+                    let observation = CookieHeaderCache.observeForConditionalMutation(provider: .grok)
+                    let cookie = try #require(Self.cookie(name: "sso", value: "fresh-session"))
+                    let sessions = [GrokCookieImporter.SessionInfo(cookies: [cookie], sourceLabel: "Chrome")]
 
-                let result = try await GrokWebFetchStrategy.fetchFirstValidCookieSession(
-                    sessions,
-                    cacheObservation: observation)
-                { _, _ in
-                    GrokWebBillingSnapshot(usedPercent: 7, resetsAt: nil)
+                    let result = try await GrokWebFetchStrategy.fetchFirstValidCookieSession(
+                        sessions,
+                        cacheObservation: observation)
+                    { _, _ in
+                        GrokWebBillingSnapshot(usedPercent: 7, resetsAt: nil)
+                    }
+
+                    #expect(result.0.usedPercent == 7)
+                    #expect(CookieHeaderCache.load(provider: .grok)?.cookieHeader == "sso=fresh-session")
+                    let commit = CookieHeaderCache.commitRefreshReadSuppression(gate)
+                    #expect(commit == CookieRefreshCommitSummary(stagedCount: 1, committedCount: 1, failedCount: 0))
                 }
-
-                #expect(result.0.usedPercent == 7)
-                #expect(CookieHeaderCache.load(provider: .grok)?.cookieHeader == "sso=fresh-session")
-                let commit = CookieHeaderCache.commitRefreshReadSuppression(gate)
-                #expect(commit == CookieRefreshCommitSummary(stagedCount: 1, committedCount: 1, failedCount: 0))
             }
         }
     }

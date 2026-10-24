@@ -1,0 +1,288 @@
+import Foundation
+
+extension AgentBarService {
+    public func switchAccount(
+        _ request: SwitchRequest,
+        current: AccountKey? = nil,
+        surface: SwitchSurface = .cli,
+        actor: SwitchAuditActor? = nil) async throws(AgentBarServiceError) -> SwitchResult
+    {
+        let id = try Self.agentID(request.agentId)
+        let target = try Self.switchTarget(request.target)
+        let reason = request.reason.map(AgentRegistrationValidator.sanitize)
+        if let reason, reason.unicodeScalars.count > 200 {
+            throw .invalidRequest(field: "reason", code: "too-long")
+        }
+        let agent = await self.registeredAgent(id)
+        let snapshot = try await self.refresh(caller: id)
+        let intent = SwitchIntent(
+            agentID: id,
+            target: target,
+            role: request.role ?? agent?.role,
+            scope: request.scope,
+            apply: request.apply,
+            overrideFloor: request.overrideFloor,
+            reason: reason,
+            allowInUse: request.allowInUse,
+            from: current ?? agent?.current?.accountKey,
+            switching: snapshot.config.accountPolicy.switching)
+        let outcome = snapshot.recommend(role: intent.role, current: intent.from)
+        try Self.validateProvider(request.provider, target: target, outcome: outcome)
+        let context = ApplyContext(
+            request: request,
+            intent: intent,
+            surface: surface,
+            actor: actor ?? SwitchAuditActor(kind: .agent, agentId: id, role: intent.role))
+        let planning = SwitchPlanner.plan(
+            intent,
+            outcome: outcome,
+            policy: snapshot.config.accountPolicy,
+            capabilities: self.dependencies.capabilities)
+        switch planning {
+        case let .failure(refusal):
+            let result = self.refused(refusal, context: context, snapshot: snapshot)
+            return await self.finish(result, context: context, snapshot: snapshot, audit: intent.apply)
+        case let .success(plan):
+            guard intent.apply, !plan.isNoOp else {
+                let result = SwitchResult(plan: plan, applied: false, warnings: snapshot.warnings)
+                return await self.finish(result, context: context, snapshot: snapshot, audit: false)
+            }
+            do {
+                return try await self.dependencies.locks.withSwitchLock(
+                    timeout: .milliseconds(snapshot.config.accountPolicy.switching.lockTimeoutMilliseconds))
+                {
+                    () async throws(SwitchRefusal) -> SwitchResult in
+                    await self.applyLocked(plan, context: context, initial: snapshot)
+                }
+            } catch {
+                let result = SwitchResult(plan: plan, applied: false, refusal: error, warnings: snapshot.warnings)
+                return await self.finish(result, context: context, snapshot: snapshot, audit: true)
+            }
+        }
+    }
+
+    private struct ApplyContext: Sendable {
+        let request: SwitchRequest
+        let intent: SwitchIntent
+        let surface: SwitchSurface
+        let actor: SwitchAuditActor
+    }
+
+    private struct LeaseTransaction: Sendable {
+        let previous: [Lease]
+        let granted: Lease
+    }
+
+    private func applyLocked(
+        _ initialPlan: SwitchPlan,
+        context: ApplyContext,
+        initial: Snapshot) async -> SwitchResult
+    {
+        let snapshot: Snapshot
+        do {
+            snapshot = try await self.refresh(caller: context.intent.agentID)
+        } catch {
+            let result = SwitchResult(
+                plan: initialPlan,
+                applied: false,
+                refusal: SwitchRefusal(code: .adapterFailed, detail: "Usage observations are unavailable"),
+                warnings: initial.warnings)
+            return await self.finish(result, context: context, snapshot: initial, audit: true)
+        }
+        let outcome = snapshot.recommend(role: context.intent.role, current: context.intent.from)
+        let planning = SwitchPlanner.plan(
+            context.intent,
+            outcome: outcome,
+            policy: snapshot.config.accountPolicy,
+            capabilities: self.dependencies.capabilities)
+        let plan: SwitchPlan
+        switch planning {
+        case let .failure(refusal):
+            let result = self.refused(refusal, context: context, snapshot: snapshot)
+            return await self.finish(result, context: context, snapshot: snapshot, audit: true)
+        case let .success(value): plan = value
+        }
+        if let provider = context.request.provider, provider != plan.provider {
+            let result = SwitchResult(
+                plan: plan,
+                applied: false,
+                refusal: SwitchRefusal(
+                    code: .unknownTarget,
+                    detail: "Recommended provider changed; request a new plan"),
+                warnings: snapshot.warnings)
+            return await self.finish(result, context: context, snapshot: snapshot, audit: true)
+        }
+        guard !plan.isNoOp else {
+            let result = SwitchResult(plan: plan, applied: false, warnings: snapshot.warnings)
+            return await self.finish(result, context: context, snapshot: snapshot, audit: false)
+        }
+        return await self.perform(plan, context: context, snapshot: snapshot)
+    }
+
+    private func perform(_ plan: SwitchPlan, context: ApplyContext, snapshot: Snapshot) async -> SwitchResult {
+        var transaction: LeaseTransaction?
+        var blocking = false
+        var warnings = snapshot.warnings
+        let result: SwitchResult
+        do {
+            let live = await self.dependencies.liveAccounts.liveAccounts(mappings: snapshot.config.accounts)
+            let records = await self.dependencies.registry.list(includeStale: false)
+            let processes = await self.dependencies.inUse.unclaimedProcesses()
+            let leases = try await self.loadLeases(now: self.dependencies.clock.now())
+            let inputs = InUseInputs(
+                liveAccount: live,
+                accountProviders: Dictionary(
+                    snapshot.config.accounts.map { ($0.accountKey, $0.provider) },
+                    uniquingKeysWith: { first, _ in first }),
+                agents: snapshot.localInUseRecords(records),
+                leases: leases.filter { $0.machine == snapshot.config.machine.id },
+                unclaimedProcesses: processes)
+            let verdict = AccountInUseDetector.verdict(plan: plan, caller: plan.agentID, inputs: inputs)
+            blocking = verdict.blocking
+            guard !blocking else {
+                throw SwitchRefusal(code: .liveAccountInUse, detail: "The live account or target home is in use")
+            }
+            let leaseScope: SwitchScope = plan.scope == .agent && live[plan.provider] == plan.to ? .machine : plan.scope
+            let claimed = try await self.claim(plan, scope: leaseScope, snapshot: snapshot)
+            transaction = claimed
+            self.emit(SwitchEvent(
+                at: self.dependencies.clock.now(),
+                phase: .applying,
+                result: SwitchResult(plan: plan, applied: false, warnings: warnings)))
+            let outcome = try await self.dependencies.switcher.perform(plan)
+            if plan.scope == .machine {
+                await self.recordPostCheck(
+                    plan: plan,
+                    previous: live[plan.provider],
+                    lease: claimed.granted,
+                    config: snapshot.config)
+            }
+            result = SwitchResult(
+                plan: plan,
+                applied: true,
+                outcome: SwitchOutcome(
+                    env: outcome.env,
+                    leaseID: claimed.granted.leaseId.rawValue,
+                    leaseExpiresAt: claimed.granted.expiresAt,
+                    warnings: outcome.warnings),
+                warnings: warnings)
+        } catch {
+            if let transaction {
+                do {
+                    try await self.rollback(transaction)
+                } catch {
+                    warnings.append(PolicyWarning("lease-rollback-failed"))
+                }
+            }
+            let refusal = (error as? SwitchRefusal) ?? SwitchRefusal(
+                code: .adapterFailed, detail: "Account switching state is unavailable")
+            result = SwitchResult(plan: plan, applied: false, refusal: refusal, warnings: warnings)
+        }
+        return await self.finish(result, context: context, snapshot: snapshot, audit: true, blocking: blocking)
+    }
+
+    private func claim(_ plan: SwitchPlan, scope: SwitchScope, snapshot: Snapshot) async throws(SwitchRefusal)
+        -> LeaseTransaction
+    {
+        let request = LeaseClaim(
+            accountKey: plan.to, machine: snapshot.config.machine.id, agentId: plan.agentID, scope: scope)
+        let now = self.dependencies.clock.now()
+        let newID = self.dependencies.idGenerator.next()
+        return try await self.dependencies.leases.mutate { leases throws(SwitchRefusal) in
+            let claimed = try LeaseLedger.claim(
+                request,
+                in: leases,
+                policy: snapshot.config.accountPolicy,
+                provider: plan.provider,
+                now: now,
+                newID: newID).get()
+            let previous = LeaseLedger.live(leases, now: now).filter {
+                $0.machine == request.machine && $0.agentId == request.agentId
+            }
+            return (claimed.leases, LeaseTransaction(previous: previous, granted: claimed.granted))
+        }
+    }
+
+    private func rollback(_ transaction: LeaseTransaction) async throws(SwitchRefusal) {
+        let now = self.dependencies.clock.now()
+        try await self.dependencies.leases.mutate { leases throws(SwitchRefusal) in
+            // A heartbeat can renew this claim while the adapter is suspended; identity excludes its expiry.
+            guard let index = leases.firstIndex(where: { lease in
+                var granted = transaction.granted
+                granted.expiresAt = lease.expiresAt
+                return lease == granted
+            }) else { return (leases, ()) }
+            let current = leases[index]
+            let previous = transaction.previous.map { lease in
+                guard current.expiresAt != transaction.granted.expiresAt else { return lease }
+                var renewed = lease
+                renewed.expiresAt = max(lease.expiresAt, current.expiresAt)
+                return renewed
+            }
+            var restored = leases
+            restored.remove(at: index)
+            restored.append(contentsOf: LeaseLedger.live(previous, now: now))
+            return (restored, ())
+        }
+    }
+
+    private func loadLeases(now: Date) async throws(SwitchRefusal) -> [Lease] {
+        do {
+            return try await LeaseLedger.live(self.dependencies.leases.leases(now: now), now: now)
+        } catch {
+            throw SwitchRefusal(code: .adapterFailed, detail: "Account lease state is unavailable")
+        }
+    }
+
+    private func refused(_ refusal: SwitchRefusal, context: ApplyContext, snapshot: Snapshot) -> SwitchResult {
+        SwitchResult(
+            refusal: refusal,
+            request: context.request,
+            intent: context.intent,
+            outcome: snapshot.recommend(role: context.intent.role, current: context.intent.from),
+            policy: snapshot.config.accountPolicy,
+            capabilities: self.dependencies.capabilities,
+            additionalWarnings: snapshot.warnings)
+    }
+
+    private func finish(
+        _ result: SwitchResult,
+        context: ApplyContext,
+        snapshot: Snapshot,
+        audit: Bool,
+        blocking: Bool = false) async -> SwitchResult
+    {
+        var result = result
+        let policy = snapshot.config.accountPolicy
+        if policy.audit.enabled, audit || policy.audit.logDryRuns, let provider = result.provider {
+            let fromBinding = result.from.flatMap {
+                snapshot.evaluate(role: context.intent.role).evaluation(for: $0)?.remainingPercentBinding
+            }
+            let recorded = await self.dependencies.audit.appendReportingFailure(SwitchAuditRecord(
+                ts: self.dependencies.clock.now(),
+                machine: snapshot.config.machine.id,
+                actor: context.actor,
+                surface: context.surface,
+                action: .switch,
+                scope: result.scope,
+                scopeSource: result.scopeSource,
+                applied: result.applied,
+                provider: provider,
+                from: result.from,
+                to: result.to,
+                policy: .init(
+                    fromBinding: fromBinding,
+                    toBinding: result.policy?.targetRemainingBinding,
+                    floor: result.policy?.floorPercent,
+                    override: context.intent.overrideFloor),
+                lease: result.lease.flatMap { LeaseID(rawValue: $0.leaseId) },
+                inUse: .init(blocking: blocking),
+                result: result.refusal.map { .refused($0.code) } ?? .ok,
+                warnings: result.warnings))
+            if !recorded { result = result.appendingWarning(PolicyWarning("audit-unavailable")) }
+        }
+        let phase: SwitchPhase = result.refusal.map { .refused($0.code) } ?? (result.applied ? .applied : .planned)
+        self.emit(SwitchEvent(at: self.dependencies.clock.now(), phase: phase, result: result))
+        return result
+    }
+}

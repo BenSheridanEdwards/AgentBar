@@ -31,6 +31,20 @@ public enum ClaudeSwapAccountReader {
         source: ClaudeSwapAccountSource = .claudeSwap,
         timeout: TimeInterval = ClaudeSwapAccountReader.defaultTimeout) async throws -> ClaudeSwapAccountList
     {
+        try await self.readAccountList(
+            executablePath: executablePath,
+            source: source,
+            timeout: timeout,
+            environment: ProcessInfo.processInfo.environment)
+    }
+
+    /// Account-command callers supply their own HOME and executable search environment.
+    package static func readAccountList(
+        executablePath: String,
+        source: ClaudeSwapAccountSource = .claudeSwap,
+        timeout: TimeInterval = ClaudeSwapAccountReader.defaultTimeout,
+        environment: [String: String]) async throws -> ClaudeSwapAccountList
+    {
         // Handled claude-swap failures print a schema-v1 error envelope to stdout
         // and exit non-zero, so non-zero exits still parse; the parser surfaces
         // the envelope as `ClaudeSwapListParserError.reportedError`.
@@ -39,7 +53,8 @@ public enum ClaudeSwapAccountReader {
             arguments: source.listArguments,
             timeout: timeout,
             acceptsNonZeroExit: true,
-            label: "\(source.label) list")
+            label: "\(source.label) list",
+            environment: environment)
         return try ClaudeSwapListParser.parse(Data(result.utf8))
     }
 
@@ -52,6 +67,18 @@ public enum ClaudeSwapAccountReader {
         accountNumber: Int) async throws
         -> ClaudeSwapAccountSwitchResult
     {
+        try await self.switchAccount(
+            executablePath: executablePath,
+            accountNumber: accountNumber,
+            environment: ProcessInfo.processInfo.environment)
+    }
+
+    /// Agent Bar switch callers supply the complete subprocess environment, including its HOME.
+    package static func switchAccount(
+        executablePath: String,
+        accountNumber: Int,
+        environment: [String: String]) async throws -> ClaudeSwapAccountSwitchResult
+    {
         guard accountNumber > 0 else {
             throw ClaudeSwapSwitchParserError.malformedShape("requested account slot must be positive")
         }
@@ -59,7 +86,8 @@ public enum ClaudeSwapAccountReader {
             executablePath: executablePath,
             arguments: ["--switch-to", String(accountNumber), "--json"],
             acceptsNonZeroExit: true,
-            label: "claude-swap switch")
+            label: "claude-swap switch",
+            environment: environment)
         let parsed = try ClaudeSwapSwitchParser.parse(Data(result.utf8))
         guard parsed.toAccountNumber == accountNumber else {
             throw ClaudeSwapSwitchParserError.mismatchedTarget(
@@ -99,19 +127,39 @@ public enum ClaudeSwapAccountReader {
         return (trimmed as NSString).expandingTildeInPath
     }
 
+    /// Injected invocations expand only the supplied HOME, never another user's home directory.
+    package static func resolvedExecutablePath(
+        _ configuredPath: String,
+        environment: [String: String]) throws -> String
+    {
+        let trimmed = configuredPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            throw ClaudeSwapAccountReaderError.executablePathNotConfigured
+        }
+        guard !trimmed.hasPrefix("/") else { return trimmed }
+        guard trimmed == "~" || trimmed.hasPrefix("~/"),
+              let home = environment["HOME"], home.hasPrefix("/")
+        else {
+            throw CocoaError(.fileReadInvalidFileName)
+        }
+        return URL(fileURLWithPath: home, isDirectory: true)
+            .appendingPathComponent(String(trimmed.dropFirst(2))).path
+    }
+
     private static func run(
         executablePath: String,
         arguments: [String],
         timeout: TimeInterval,
         acceptsNonZeroExit: Bool = false,
-        label: String) async throws -> String
+        label: String,
+        environment: [String: String] = ProcessInfo.processInfo.environment) async throws -> String
     {
         try Task.checkCancellation()
-        let binary = try self.resolvedExecutablePath(executablePath)
+        let binary = try self.resolvedExecutablePath(executablePath, environment: environment)
         let result = try await SubprocessRunner.run(
             binary: binary,
             arguments: arguments,
-            environment: ProcessInfo.processInfo.environment,
+            environment: environment,
             timeout: timeout,
             acceptsNonZeroExit: acceptsNonZeroExit,
             label: label)
@@ -127,13 +175,14 @@ public enum ClaudeSwapAccountReader {
         executablePath: String,
         arguments: [String],
         acceptsNonZeroExit: Bool,
-        label: String) async throws -> String
+        label: String,
+        environment: [String: String]) async throws -> String
     {
-        let binary = try self.resolvedExecutablePath(executablePath)
+        let binary = try self.resolvedExecutablePath(executablePath, environment: environment)
         let result = try await SubprocessRunner.runToCompletion(
             binary: binary,
             arguments: arguments,
-            environment: ProcessInfo.processInfo.environment,
+            environment: environment,
             acceptsNonZeroExit: acceptsNonZeroExit,
             label: label)
         guard result.stdout.utf8.count <= self.maxOutputBytes else {

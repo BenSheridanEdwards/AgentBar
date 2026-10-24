@@ -1,7 +1,39 @@
 import Foundation
 
-/// Locates provider records without interpreting their numbers. JSONDecoder still validates the document.
+/// Locates opaque values without interpreting their numbers. JSONDecoder still validates the document.
 enum OpaqueConfigJSON {
+    static func objectValues(in data: Data) throws -> [String: Data] {
+        _ = try JSONDecoder().decode(ObjectValidation.self, from: data)
+        var scanner = Scanner(bytes: Array(data))
+        if scanner.bytes.starts(with: [0xEF, 0xBB, 0xBF]) { scanner.index = 3 }
+        try scanner.consume(123)
+        var values: [String: Data] = [:]
+        while scanner.current != 125 {
+            let key = try JSONDecoder().decode(String.self, from: data.subdata(in: scanner.value()))
+            try scanner.consume(58)
+            guard values[key] == nil else { throw CocoaError(.coderReadCorrupt) }
+            values[key] = try data.subdata(in: scanner.value())
+            if scanner.current != 44 { break }
+            try scanner.consume(44)
+        }
+        try scanner.consume(125)
+        return values
+    }
+
+    static func objectData(_ values: [String: Data]) throws -> Data {
+        var data = Data("{".utf8)
+        for (index, entry) in values.sorted(by: { $0.key < $1.key }).enumerated() {
+            _ = try JSONDecoder().decode(ValueValidation.self, from: entry.value)
+            if index > 0 { data.append(Data(",".utf8)) }
+            try data.append(JSONEncoder().encode(entry.key))
+            data.append(Data(":".utf8))
+            data.append(entry.value)
+        }
+        data.append(Data("}".utf8))
+        _ = try self.objectValues(in: data)
+        return data
+    }
+
     /// Decoder integer coercion can round fractional tokens too. Inspect spelling before any typed promotion.
     static func hasExactIntegerTokens(in data: Data) -> Bool {
         var scanner = Scanner(bytes: Array(data))
@@ -103,6 +135,18 @@ enum OpaqueConfigJSON {
             }
             guard self.index > start else { throw CocoaError(.coderReadCorrupt) }
             return start..<self.index
+        }
+    }
+
+    private struct ObjectValidation: Decodable {
+        init(from decoder: any Decoder) throws {
+            _ = try decoder.container(keyedBy: ProviderConfigCodingKey.self)
+        }
+    }
+
+    private struct ValueValidation: Decodable {
+        init(from decoder: any Decoder) throws {
+            _ = try decoder.singleValueContainer()
         }
     }
 }

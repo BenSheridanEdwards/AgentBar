@@ -76,6 +76,25 @@ struct SwitchScopeResolverTests {
         #expect(decision == test.decision)
     }
 
+    @Test(arguments: AccountProvider.allCases, [
+        FallbackCase(scopes: [.agent], expected: .agent),
+        FallbackCase(scopes: [.machine], expected: .machine),
+        FallbackCase(scopes: [.agent, .machine], expected: .agent),
+    ])
+    func `missing configured scopes follow injected capabilities for every provider`(
+        provider: AccountProvider,
+        test: FallbackCase)
+    {
+        let capabilities = SwitchCapabilities(supportedScopes: [provider: test.scopes])
+        let decision = SwitchScopeResolver.resolve(
+            requested: nil,
+            from: provider,
+            to: provider,
+            policy: SwitchingPolicy(defaultScope: [:]),
+            capabilities: capabilities)
+        #expect(decision == .credentialSwitch(scope: test.expected, source: .default))
+    }
+
     @Test(arguments: SwitchScope.allCases, [SwitchScope?.none, .agent, .machine])
     func `all provider changes are handoffs under either Codex default`(
         codexDefault: SwitchScope,
@@ -158,7 +177,7 @@ struct SwitchScopeResolverTests {
     }
 
     @Test(arguments: [false, true])
-    func `empty or omitted capabilities allow only handoffs`(includeEmptyEntry: Bool) {
+    func `empty or omitted capabilities refuse account switches but allow provider handoffs`(includeEmptyEntry: Bool) {
         let capabilities = SwitchCapabilities(supportedScopes: includeEmptyEntry ? [.codex: []] : [:])
         #expect(capabilities.isHandoffOnly(.codex))
         #expect(!capabilities.supports(.agent, for: .codex))
@@ -166,6 +185,14 @@ struct SwitchScopeResolverTests {
         #expect(SwitchScopeResolver.resolve(
             requested: .machine,
             from: .codex,
+            to: .codex,
+            policy: SwitchingPolicy(),
+            capabilities: capabilities) == .refused(
+            code: .switcherUnavailable,
+            detail: "No Agent Bar switch adapter is available for this account"))
+        #expect(SwitchScopeResolver.resolve(
+            requested: .machine,
+            from: .claude,
             to: .codex,
             policy: SwitchingPolicy(),
             capabilities: capabilities) == .handoff(
@@ -186,6 +213,11 @@ struct SwitchScopeResolverTests {
     struct CapabilityCase: Sendable {
         let provider: AccountProvider
         let scopes: Set<SwitchScope>
+    }
+
+    struct FallbackCase: Sendable {
+        let scopes: Set<SwitchScope>
+        let expected: SwitchScope
     }
 
     struct ScopeCase: Sendable {

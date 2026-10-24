@@ -51,6 +51,12 @@ extension CodexBarCLI {
             print(Self.usageHelp(version: version))
         case "codex-accounts":
             print(Self.codexAccountsHelp(version: version))
+        case "accounts":
+            print(Self.accountsHelp(version: version))
+        case "leases":
+            print(Self.leasesHelp(version: version))
+        case "grok-accounts":
+            print(Self.grokAccountsHelp(version: version))
         case "cost":
             print(Self.costHelp(version: version))
         case "sessions", "focus":

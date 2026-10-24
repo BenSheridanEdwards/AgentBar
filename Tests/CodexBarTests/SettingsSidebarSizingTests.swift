@@ -12,9 +12,13 @@ struct SettingsSidebarSizingTests {
         try await self.settle(firstWindow)
         let firstContent = try #require(firstWindow.contentView)
         let firstSplit = try #require(self.splitView(in: firstContent))
-        #expect(firstSplit.subviews[0].frame.width == 320)
+        // Native sidebar content can be inset from its split item on newer macOS versions.
+        let inset = firstSplit.subviews[0].frame.width - width.value
+        #expect((0...16).contains(inset))
+        #expect(width.value == 320)
+        #expect(self.isClose(firstSplit.subviews[0].frame.width, 320 + inset))
 
-        firstSplit.setPosition(300, ofDividerAt: 0)
+        firstSplit.setPosition(300 + inset, ofDividerAt: 0)
         try await self.settle(firstWindow)
         #expect(width.value == 300)
 
@@ -22,7 +26,9 @@ struct SettingsSidebarSizingTests {
         try await self.settle(secondWindow)
         let secondContent = try #require(secondWindow.contentView)
         let secondSplit = try #require(self.splitView(in: secondContent))
-        #expect(secondSplit.subviews[0].frame.width == 300)
+        #expect(width.value == 300)
+        #expect(self.isClose(secondSplit.subviews[0].frame.width, 300 + inset))
+        #expect(self.isClose(secondSplit.subviews[0].frame.width - width.value, inset))
 
         let controller = try #require(firstSplit.delegate as? NSSplitViewController)
         let sidebar = try #require(controller.splitViewItems.first)
@@ -78,6 +84,11 @@ struct SettingsSidebarSizingTests {
             }
             try await Task.sleep(for: .milliseconds(10))
         }
+    }
+
+    /// Split view frames are laid out in backing-scale points, so compare within half a point.
+    private func isClose(_ lhs: CGFloat, _ rhs: CGFloat) -> Bool {
+        abs(lhs - rhs) < 0.5
     }
 }
 

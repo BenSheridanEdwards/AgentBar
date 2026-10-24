@@ -80,7 +80,7 @@ for line in sys.stdin:
         if mode in ["full", "redacted"]:
             options += ["--identity", mode]
         server = subprocess.Popen(
-            [binary, "serve", "--port", str(port),
+            [binary, "serve", "--host", "127.0.0.1", "--port", str(port),
              "--request-timeout", "30", *options],
             env=environment, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
         )
@@ -134,7 +134,7 @@ for line in sys.stdin:
 
 
 def main():
-    binaries = list(pathlib.Path(".build").glob("*/debug/CodexBarCLI"))
+    binaries = sorted({path.resolve() for path in [*pathlib.Path(".build").glob("*/debug/CodexBarCLI"), *pathlib.Path(".build").glob("debug/CodexBarCLI")]})
     assert len(binaries) == 1, "Expected one local debug CodexBarCLI"
     with tempfile.TemporaryDirectory(prefix="private-dashboard-fixture-") as directory:
         verify(str(binaries[0].resolve()), pathlib.Path(directory))

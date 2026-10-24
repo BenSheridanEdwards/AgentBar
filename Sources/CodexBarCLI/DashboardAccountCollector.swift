@@ -88,6 +88,8 @@ extension CodexBarCLI {
         guard allAccounts else { return false }
         // Provider-specific by design: Claude-swap supplies account rows; keep normal provider-level usage only.
         if provider == .claude, dashboardClaudeSwapIsEligible(config: config) { return false }
+        // Provider-specific by design: all-account Grok dashboards include managed OAuth homes.
+        if provider == .grok { return true }
         return TokenAccountSupportCatalog.support(for: provider) != nil
             && config.providerConfig(for: provider.instanceID)?.tokenAccounts?.accounts.isEmpty == false
     }
