@@ -5,17 +5,37 @@ public struct AgentBarConfig: Codable, Sendable {
     public var machine: MachineConfig
     public var accounts: [AccountMapping]
     public var accountPolicy: AccountPolicy
+    public var serve: ServeSettings
 
     public static let `default` = AgentBarConfig()
 
     public init(
         machine: MachineConfig = MachineConfig(),
         accounts: [AccountMapping] = [],
-        accountPolicy: AccountPolicy = .default)
+        accountPolicy: AccountPolicy = .default,
+        serve: ServeSettings = ServeSettings())
     {
         self.machine = machine
         self.accounts = accounts
         self.accountPolicy = accountPolicy
+        self.serve = serve
+    }
+}
+
+public struct ServeSettings: Codable, Sendable {
+    public static let defaultPort = 8765
+
+    // Preserve whether the port was configured so startup can report its source accurately.
+    package var configuredPort: Int?
+    var reservedFields: [String: ConfigJSON] = [:]
+
+    public var port: Int {
+        get { self.configuredPort ?? Self.defaultPort }
+        set { self.configuredPort = newValue }
+    }
+
+    public init(port: Int? = nil) {
+        self.configuredPort = port
     }
 }
 

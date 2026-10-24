@@ -57,6 +57,38 @@ struct CLIServeSecurityHeadersTests {
     }
 
     @Test
+    func `every HTTP status carries the complete security policy`() {
+        let statuses: [CLIHTTPStatus] = [
+            .ok, .notModified, .badRequest, .unauthorized, .forbidden, .notFound, .methodNotAllowed,
+            .conflict, .gone, .lengthRequired, .payloadTooLarge, .unsupportedMediaType, .unprocessableEntity,
+            .tooManyRequests, .internalServerError, .notImplemented, .serviceUnavailable, .gatewayTimeout,
+        ]
+        for status in statuses {
+            let response = CodexBarCLI.addingSecurityHeaders(CLILocalHTTPResponse(status: status, body: Data()))
+            Self.expectHeaders(response)
+            #expect(response.status == status)
+            #expect(response.body.isEmpty)
+        }
+    }
+
+    @Test
+    func `HTML responses replace weak opener policies and keep the hashed CSP`() {
+        let original = CLIServeWebUI.response()
+        let response = CodexBarCLI.addingSecurityHeaders(
+            CLILocalHTTPResponse(
+                status: original.status,
+                body: original.body,
+                contentType: original.contentType,
+                extraHeaders: original.extraHeaders + [
+                    ("cross-origin-opener-policy", "unsafe-none"),
+                    ("CROSS-ORIGIN-OPENER-POLICY", "same-origin-allow-popups"),
+                ]),
+            contentSecurityPolicy: CLIServeWebUI.contentSecurityPolicy)
+        Self.expectHeaders(response, html: true)
+        #expect(response.body == original.body)
+    }
+
+    @Test
     func `html CSP hashes match the exact delivered script and style bodies`() throws {
         let response = CLIServeWebUI.response()
         let html = try #require(String(data: response.body, encoding: .utf8))
@@ -89,6 +121,7 @@ struct CLIServeSecurityHeadersTests {
             extraHeaders: [
                 ("cache-control", "public"), ("CACHE-CONTROL", "max-age=3600"),
                 ("content-security-policy", "default-src *"), ("x-frame-options", "SAMEORIGIN"),
+                ("cross-origin-resource-policy", "cross-origin"), ("CROSS-ORIGIN-RESOURCE-POLICY", "same-site"),
                 ("Retry-After", "6"),
             ], usageCacheKeys: ["fixture", nil])
         let response = CodexBarCLI.addingSecurityHeaders(CodexBarCLI.addingSecurityHeaders(original))
@@ -101,12 +134,16 @@ struct CLIServeSecurityHeadersTests {
     }
 
     private static func expectHeaders(_ response: CLILocalHTTPResponse, html: Bool = false) {
-        let expected = [
+        var expected = [
             "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY",
             "Referrer-Policy": "no-referrer", "Cache-Control": "no-store",
+            "Cross-Origin-Resource-Policy": "same-origin",
             "Content-Security-Policy": html ? CLIServeWebUI.contentSecurityPolicy :
                 "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
         ]
+        if html {
+            expected["Cross-Origin-Opener-Policy"] = "same-origin"
+        }
         for (name, value) in expected {
             let headers = response.extraHeaders.filter { $0.0.lowercased() == name.lowercased() }
             #expect(headers.count == 1)

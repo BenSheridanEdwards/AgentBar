@@ -1,3 +1,4 @@
+import AgentBarBridge
 import AgentBarKit
 import CodexBarCore
 import Commander
@@ -19,7 +20,7 @@ struct ServeOptions: CommanderParsable {
     @Option(name: .long("log-level"), help: "Set log level (trace|verbose|debug|info|warning|error|critical)")
     var logLevel: String?
 
-    @Option(name: .long("port"), help: "Local HTTP port (default: 8765)")
+    @Option(name: .long("port"), help: "Local HTTP port (overrides serve.port; default: 8765)")
     var port: Int?
 
     @Option(name: .long("host"), help: "Tailscale IPv4 or explicit loopback (default: tailscale auto-detection)")
@@ -609,7 +610,7 @@ actor CLIServeResponseCache {
     }
 }
 
-private enum CLIServeArgumentError: LocalizedError {
+enum CLIServeArgumentError: LocalizedError {
     case invalidPort
     case invalidRefreshInterval
     case invalidRequestTimeout
@@ -663,18 +664,25 @@ extension CodexBarCLI {
 
     static func runServe(_ values: ParsedValues) async {
         let output = CLIOutputPreferences(format: .json, jsonOnly: true, pretty: false)
-        let port = Self.decodeServePort(from: values)
         let refreshInterval = Self.decodeServeRefreshInterval(from: values)
         let requestTimeout = Self.decodeServeRequestTimeout(from: values)
         let environment = ProcessInfo.processInfo.environment
-
-        guard let port else {
+        let portResolution: (port: UInt16, source: CLIServePortSource)
+        do {
+            portResolution = try Self.resolveServePort(
+                from: values,
+                loadConfig: {
+                    try AgentBarConfigFile.load(url: CodexBarConfigStore.defaultURL(environment: environment))
+                },
+                warning: { Self.writeStderr("\($0)\n") })
+        } catch {
             Self.exit(
                 code: .failure,
                 message: CLIServeArgumentError.invalidPort.localizedDescription,
                 output: output,
                 kind: .args)
         }
+        let port = portResolution.port
 
         guard let refreshInterval else {
             Self.exit(
@@ -761,7 +769,9 @@ extension CodexBarCLI {
         do {
             try await server.run {
                 let mode = CLIServeSecurity.isLoopbackHost(bindHost) ? "local-only" : "Tailscale"
-                Self.writeStderr("Agent Bar server listening on http://\(bindHost):\(port) (\(mode))\n")
+                Self.writeStderr(
+                    "Agent Bar server listening on http://\(bindHost):\(port) " +
+                        "(\(mode); port source: \(portResolution.source.rawValue))\n")
             }
         } catch {
             await Self.shutdownServeRuntime(runtime)
@@ -815,19 +825,6 @@ extension CodexBarCLI {
 
     static func decodeServeWebUI(from values: ParsedValues) -> Bool {
         values.flags.contains("webUIEnabled")
-    }
-
-    static func decodeServePort(from values: ParsedValues) -> UInt16? {
-        let raw = values.options["port"]?.last
-        let parsed: Int
-        if let raw {
-            guard let value = Int(raw) else { return nil }
-            parsed = value
-        } else {
-            parsed = Int(ProductIdentity.defaultServePort)
-        }
-        guard parsed > 0, parsed <= Int(UInt16.max) else { return nil }
-        return UInt16(parsed)
     }
 
     static func decodeServeRefreshInterval(from values: ParsedValues) -> TimeInterval? {

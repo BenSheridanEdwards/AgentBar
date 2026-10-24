@@ -20,6 +20,7 @@ public struct PolicyIssue: Codable, Hashable, Sendable {
 
 public enum PolicyIssueCode: String, Codable, Sendable {
     case invalidType = "invalid-type"
+    case invalidValue = "invalid-value"
     case outOfRange = "out-of-range"
     case floorZero = "floor-zero"
     case nullFloorRequiresUnrestricted = "null-floor-requires-unrestricted"
@@ -83,6 +84,10 @@ private struct ConfigValidator {
         var result = config
         result.accounts = self.accounts(config.accounts)
         result.accountPolicy = self.policy(config.accountPolicy)
+        if !(1...65535).contains(config.serve.port) {
+            self.issue("serve.port", .invalidValue, "Port must be an integer from 1 to 65535; using the default.")
+            result.serve.configuredPort = nil
+        }
         self.validateReferences(result)
         return .init(config: result, issues: self.issues)
     }

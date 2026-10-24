@@ -1,3 +1,4 @@
+import AgentBarKit
 import Foundation
 #if canImport(Darwin)
 import Darwin
@@ -8,7 +9,7 @@ import Musl
 #endif
 
 private let requestReadTimeoutMilliseconds: Int32 = 5000
-/// Ceiling on how long one client may take to deliver a complete request head.
+/// Ceiling on how long one client may take to deliver a complete request (head and body).
 ///
 /// `requestReadTimeoutMilliseconds` only bounds a single `recv`, so a client that
 /// sends one byte just inside that window can hold its connection — and the
@@ -28,7 +29,7 @@ enum CLILocalHTTPAllowedHosts: Equatable, Sendable {
     case any
 }
 
-struct CLILocalHTTPRequest {
+struct CLILocalHTTPRequest: Sendable {
     let method: String
     let target: String
     let host: String
@@ -36,6 +37,13 @@ struct CLILocalHTTPRequest {
     let queryItems: [String: String]
     let authorization: String?
     let remoteAddress: String?
+    let queryPairs: [(String, String?)]
+    let contentType: String?
+    let contentLength: Int?
+    let origin: String?
+    let ifNoneMatch: String?
+    let expectContinue: Bool
+    fileprivate(set) var body: Data
 
     init(
         method: String,
@@ -44,7 +52,14 @@ struct CLILocalHTTPRequest {
         path: String,
         queryItems: [String: String],
         authorization: String?,
-        remoteAddress: String? = nil)
+        remoteAddress: String? = nil,
+        queryPairs: [(String, String?)]? = nil,
+        contentType: String? = nil,
+        contentLength: Int? = nil,
+        origin: String? = nil,
+        ifNoneMatch: String? = nil,
+        expectContinue: Bool = false,
+        body: Data = Data())
     {
         self.method = method
         self.target = target
@@ -53,6 +68,13 @@ struct CLILocalHTTPRequest {
         self.queryItems = queryItems
         self.authorization = authorization
         self.remoteAddress = remoteAddress
+        self.queryPairs = queryPairs ?? queryItems.sorted { $0.key < $1.key }.map { ($0.key, $0.value) }
+        self.contentType = contentType
+        self.contentLength = contentLength
+        self.origin = origin
+        self.ifNoneMatch = ifNoneMatch
+        self.expectContinue = expectContinue
+        self.body = body
     }
 
     static func parse(
@@ -61,58 +83,81 @@ struct CLILocalHTTPRequest {
         remoteAddress: String? = nil)
         -> Result<CLILocalHTTPRequest, CLILocalHTTPRequestParseError>
     {
-        guard let raw = String(data: data, encoding: .utf8),
-              let firstLine = raw.components(separatedBy: "\r\n").first
-        else {
-            return .failure(.invalidRequest)
-        }
-
-        let parts = firstLine.split(separator: " ")
-        guard parts.count >= 3 else { return .failure(.invalidRequest) }
-
-        let method = String(parts[0]).uppercased()
-        let target = String(parts[1])
-        guard target.hasPrefix("/") else { return .failure(.invalidRequest) }
-
-        let headerResult = Self.parseHeaders(raw)
-        let host: String
-        let authorization: String?
-        switch headerResult {
-        case let .success(headers):
-            let hosts = headers.compactMap { name, value in
-                name.lowercased() == "host" ? value : nil
-            }
-            guard let candidate = hosts.first else { return .failure(.missingHost) }
-            guard hosts.count == 1 else { return .failure(.duplicateHost) }
-            guard Self.isAllowedHost(candidate, allowedHosts: allowedHosts) else { return .failure(.disallowedHost) }
-            host = candidate
-
-            let authorizations = headers.compactMap { name, value in
-                name.lowercased() == "authorization" ? value : nil
-            }
-            guard authorizations.count <= 1 else { return .failure(.duplicateAuthorization) }
-            authorization = authorizations.first
+        var parser = CLILocalHTTPParser(allowedHosts: allowedHosts, remoteAddress: remoteAddress)
+        switch parser.append(data) {
+        case let .success(request):
+            return request.map { .success($0) } ?? parser.finish()
         case let .failure(error):
             return .failure(error)
         }
+    }
 
-        let components = URLComponents(string: "http://localhost\(target)")
-        let path = components?.path ?? target
-        var queryItems: [String: String] = [:]
-        for item in components?.queryItems ?? [] {
-            if let value = item.value {
-                queryItems[item.name] = value
-            }
+    fileprivate static func parseHead(
+        _ data: Data,
+        allowedHosts: CLILocalHTTPAllowedHosts,
+        remoteAddress: String?) throws(CLILocalHTTPRequestParseError) -> CLILocalHTTPRequest
+    {
+        guard let raw = String(data: data, encoding: .utf8),
+              let firstLine = raw.components(separatedBy: "\r\n").first
+        else { throw .invalidRequest }
+        let parts = firstLine.split(separator: " ")
+        guard parts.count == 3, ["HTTP/1.0", "HTTP/1.1"].contains(parts[2]) else { throw .invalidRequest }
+        let method = String(parts[0]).uppercased()
+        let target = String(parts[1])
+        guard target.hasPrefix("/"), let components = URLComponents(string: "http://localhost\(target)") else {
+            throw .invalidRequest
         }
-
-        return .success(CLILocalHTTPRequest(
+        let headers = try Self.parseHeaders(raw).get()
+        let hosts = headers.filter { $0.0 == "host" }.map(\.1)
+        guard let host = hosts.first else { throw .missingHost }
+        guard hosts.count == 1 else { throw .duplicateHost }
+        guard Self.isAllowedHost(host, allowedHosts: allowedHosts) else { throw .disallowedHost }
+        let authorizations = headers.filter { $0.0 == "authorization" }.map(\.1)
+        guard authorizations.count <= 1 else { throw .duplicateAuthorization }
+        let contentLength = try Self.parseContentLength(headers, method: method)
+        let singles = ["content-type", "origin", "if-none-match", "expect"]
+        for name in singles where headers.filter({ $0.0 == name }).count > 1 {
+            throw .invalidRequest
+        }
+        let queryPairs = (components.queryItems ?? []).map { ($0.name, $0.value) }
+        var queryItems: [String: String] = [:]
+        for (name, value) in queryPairs {
+            if let value { queryItems[name] = value }
+        }
+        return CLILocalHTTPRequest(
             method: method,
             target: target,
             host: host,
-            path: path,
+            path: components.path,
             queryItems: queryItems,
-            authorization: authorization,
-            remoteAddress: remoteAddress))
+            authorization: authorizations.first,
+            remoteAddress: remoteAddress,
+            queryPairs: queryPairs,
+            contentType: headers.first { $0.0 == "content-type" }?.1,
+            contentLength: contentLength,
+            origin: headers.first { $0.0 == "origin" }?.1,
+            ifNoneMatch: headers.first { $0.0 == "if-none-match" }?.1,
+            expectContinue: headers.first { $0.0 == "expect" }?.1.lowercased() == "100-continue")
+    }
+
+    private static func parseContentLength(
+        _ headers: [(String, String)], method: String) throws(CLILocalHTTPRequestParseError) -> Int?
+    {
+        guard !headers.contains(where: { $0.0 == "transfer-encoding" }) else { throw .unsupportedTransferEncoding }
+        let lengths = headers.filter { $0.0 == "content-length" }.map(\.1)
+        guard lengths.count <= 1 else { throw .invalidRequest }
+        guard let raw = lengths.first else {
+            if method == "POST" { throw .lengthRequired }
+            return nil
+        }
+        guard !raw.isEmpty, raw.utf8.allSatisfy({ (48...57).contains($0) }) else { throw .invalidRequest }
+        var length = 0
+        for byte in raw.utf8 {
+            length = length * 10 + Int(byte - 48)
+            guard length <= CLILocalHTTPParser.maximumBodyBytes else { throw .payloadTooLarge }
+        }
+        guard method != "GET" || length == 0 else { throw .invalidRequest }
+        return length
     }
 
     private static func parseHeaders(_ raw: String) -> Result<[(String, String)], CLILocalHTTPRequestParseError> {
@@ -126,10 +171,13 @@ struct CLILocalHTTPRequest {
             guard let separator = line.firstIndex(of: ":") else {
                 return .failure(.invalidRequest)
             }
-            let name = String(line[..<separator]).trimmingCharacters(in: .whitespacesAndNewlines)
-            let value = String(line[line.index(after: separator)...]).trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !name.isEmpty else { return .failure(.invalidRequest) }
-            headers.append((name, value))
+            let name = String(line[..<separator])
+            let value = String(line[line.index(after: separator)...]).trimmingCharacters(in: .whitespaces)
+            let tokenCharacters = "!#$%&'*+-.^_`|~0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+            guard !name.isEmpty, name.allSatisfy({ tokenCharacters.contains($0) }),
+                  value.utf8.allSatisfy({ $0 == 9 || ($0 >= 32 && $0 != 127) })
+            else { return .failure(.invalidRequest) }
+            headers.append((name.lowercased(), value))
         }
 
         return .success(headers)
@@ -184,16 +232,126 @@ struct CLILocalHTTPRequest {
     }
 }
 
+/// Incremental, bounded framing shared by the socket reader and in-process clients.
+/// The head alone determines rejection and whether an interim response is permitted.
+struct CLILocalHTTPParser {
+    static let maximumHeadBytes = 16384
+    static let maximumBodyBytes = 65536
+    private let allowedHosts: CLILocalHTTPAllowedHosts
+    private let remoteAddress: String?
+    private var headData = Data()
+    private var request: CLILocalHTTPRequest?
+    private var failure: CLILocalHTTPRequestParseError?
+    private var continuePending = false
+
+    init(allowedHosts: CLILocalHTTPAllowedHosts = .loopbackOnly, remoteAddress: String? = nil) {
+        self.allowedHosts = allowedHosts
+        self.remoteAddress = remoteAddress
+    }
+
+    /// Once the head is accepted, never ask the socket for more than the remaining body.
+    var remainingBytes: Int {
+        if let request { return (request.contentLength ?? 0) - request.body.count }
+        return Self.maximumHeadBytes - self.headData.count
+    }
+
+    mutating func append(_ chunk: Data) -> Result<CLILocalHTTPRequest?, CLILocalHTTPRequestParseError> {
+        if let failure { return .failure(failure) }
+        do {
+            return try .success(self.consume(chunk))
+        } catch {
+            self.failure = error
+            self.continuePending = false
+            return .failure(error)
+        }
+    }
+
+    private mutating func consume(_ chunk: Data) throws(CLILocalHTTPRequestParseError) -> CLILocalHTTPRequest? {
+        if self.request == nil {
+            let prefix = chunk.prefix(self.remainingBytes)
+            self.headData.append(prefix)
+            guard let separator = self.headData.range(of: Data("\r\n\r\n".utf8)) else {
+                guard self.headData.count < Self.maximumHeadBytes else { throw .invalidRequest }
+                return nil
+            }
+            var parsed = try CLILocalHTTPRequest.parseHead(
+                self.headData[..<separator.upperBound],
+                allowedHosts: self.allowedHosts,
+                remoteAddress: self.remoteAddress)
+            parsed.body.append(self.headData[separator.upperBound...].prefix(parsed.contentLength ?? 0))
+            self.request = parsed
+            self.headData = Data()
+            self.continuePending = parsed.expectContinue && parsed.contentLength != nil
+            let remaining = self.remainingBytes
+            self.request?.body.append(chunk.dropFirst(prefix.count).prefix(remaining))
+        } else {
+            let remaining = self.remainingBytes
+            self.request?.body.append(chunk.prefix(remaining))
+        }
+        return self.remainingBytes == 0 ? self.request : nil
+    }
+
+    func finish() -> Result<CLILocalHTTPRequest, CLILocalHTTPRequestParseError> {
+        if let failure { return .failure(failure) }
+        guard let request, self.remainingBytes == 0 else { return .failure(.invalidRequest) }
+        return .success(request)
+    }
+
+    mutating func takeContinueResponse() -> Data? {
+        guard self.continuePending else { return nil }
+        self.continuePending = false
+        return Data("HTTP/1.1 100 Continue\r\n\r\n".utf8)
+    }
+}
+
 enum CLILocalHTTPRequestParseError: Error, Equatable {
     case invalidRequest
     case missingHost
     case duplicateHost
     case disallowedHost
     case duplicateAuthorization
+
+    case unsupportedTransferEncoding
+    case lengthRequired
+    case payloadTooLarge
+
+    var response: CLILocalHTTPResponse {
+        let status: CLIHTTPStatus
+        let code: String
+        switch self {
+        case .disallowedHost:
+            status = .forbidden
+            code = "forbidden-host"
+        case .unsupportedTransferEncoding:
+            status = .badRequest
+            code = "unsupported-transfer-encoding"
+        case .lengthRequired:
+            status = .lengthRequired
+            code = "length-required"
+        case .payloadTooLarge:
+            status = .payloadTooLarge
+            code = "payload-too-large"
+        default:
+            status = .badRequest
+            code = "invalid-request"
+        }
+        let body = (try? AgentBarJSON.encodeRedacted(ErrorDTO(error: code))) ??
+            Data(#"{"error":"internal-error","schemaVersion":1}"#.utf8)
+        return CodexBarCLI.addingSecurityHeaders(CLILocalHTTPResponse(status: status, body: body))
+    }
 }
 
-enum CLIHTTPStatus {
+enum CLIHTTPStatus: Sendable {
     case ok
+    case notModified
+    case conflict
+    case gone
+    case lengthRequired
+    case payloadTooLarge
+    case unsupportedMediaType
+    case unprocessableEntity
+    case notImplemented
+    case serviceUnavailable
     case badRequest
     case unauthorized
     case forbidden
@@ -204,6 +362,15 @@ enum CLIHTTPStatus {
     case gatewayTimeout
     var code: Int {
         switch self {
+        case .notModified: 304
+        case .conflict: 409
+        case .gone: 410
+        case .lengthRequired: 411
+        case .payloadTooLarge: 413
+        case .unsupportedMediaType: 415
+        case .unprocessableEntity: 422
+        case .notImplemented: 501
+        case .serviceUnavailable: 503
         case .ok: 200
         case .badRequest: 400
         case .unauthorized: 401
@@ -218,6 +385,15 @@ enum CLIHTTPStatus {
 
     var reason: String {
         switch self {
+        case .notModified: "Not Modified"
+        case .conflict: "Conflict"
+        case .gone: "Gone"
+        case .lengthRequired: "Length Required"
+        case .payloadTooLarge: "Payload Too Large"
+        case .unsupportedMediaType: "Unsupported Media Type"
+        case .unprocessableEntity: "Unprocessable Entity"
+        case .notImplemented: "Not Implemented"
+        case .serviceUnavailable: "Service Unavailable"
         case .ok: "OK"
         case .badRequest: "Bad Request"
         case .unauthorized: "Unauthorized"
@@ -231,7 +407,7 @@ enum CLIHTTPStatus {
     }
 }
 
-struct CLILocalHTTPResponse {
+struct CLILocalHTTPResponse: Sendable {
     let status: CLIHTTPStatus
     let body: Data
     let contentType: String
@@ -255,7 +431,9 @@ struct CLILocalHTTPResponse {
     var serialized: Data {
         var headers = "HTTP/1.1 \(self.status.code) \(self.status.reason)\r\n"
         headers += "Content-Type: \(self.contentType)\r\n"
-        headers += "Content-Length: \(self.body.count)\r\n"
+        if self.status != .notModified {
+            headers += "Content-Length: \(self.body.count)\r\n"
+        }
         headers += "Connection: close\r\n"
         for (name, value) in self.extraHeaders {
             headers += "\(name): \(value)\r\n"
@@ -263,7 +441,7 @@ struct CLILocalHTTPResponse {
         headers += "\r\n"
 
         var data = Data(headers.utf8)
-        data.append(self.body)
+        if self.status != .notModified { data.append(self.body) }
         return data
     }
 }
@@ -310,7 +488,7 @@ final class CLILocalHTTPServer: @unchecked Sendable {
     private let port: UInt16
     private let allowedHosts: CLILocalHTTPAllowedHosts
     private let connectionGate: CLILocalHTTPConnectionGate
-    /// Overall budget for reading one request head. Injectable so tests can use a
+    /// Overall budget for reading one request head and body. Injectable so tests can use a
     /// short deadline instead of occupying an executor thread for the production one.
     private let totalReadTimeout: Int64
     private let handler: Handler
@@ -516,19 +694,8 @@ private func handleClient(
     {
     case let .success(parsedRequest):
         request = parsedRequest
-    case .failure(.disallowedHost):
-        sendResponse(
-            CodexBarCLI.addingSecurityHeaders(CLILocalHTTPResponse(
-                status: .forbidden,
-                body: Data(#"{"error":"forbidden host"}"#.utf8))),
-            to: clientFD)
-        return
-    case .failure:
-        sendResponse(
-            CodexBarCLI.addingSecurityHeaders(CLILocalHTTPResponse(
-                status: .badRequest,
-                body: Data(#"{"error":"invalid request"}"#.utf8))),
-            to: clientFD)
+    case let .failure(error):
+        sendResponse(error.response, to: clientFD)
         return
     }
 
@@ -542,65 +709,57 @@ private func readRequest(
     remoteAddress: String?,
     totalReadTimeoutMilliseconds: Int64) -> Result<CLILocalHTTPRequest, CLILocalHTTPRequestParseError>
 {
-    var data = Data()
+    var parser = CLILocalHTTPParser(allowedHosts: allowedHosts, remoteAddress: remoteAddress)
     var buffer = [UInt8](repeating: 0, count: 4096)
-    let bufferSize = buffer.count
-    var sawHeaderEnd = false
-
     let startedAt = DispatchTime.now().uptimeNanoseconds
 
-    while data.count < 16384 {
-        // Bound the request as a whole, not just each read: a client trickling one
-        // byte per read window would otherwise never time out.
+    while true {
+        // The same total deadline covers both head and body, even for trickling clients.
         let elapsedMilliseconds = Int64((DispatchTime.now().uptimeNanoseconds &- startedAt) / 1_000_000)
         let remainingMilliseconds = totalReadTimeoutMilliseconds - elapsedMilliseconds
-        guard remainingMilliseconds > 0 else {
-            return .failure(.invalidRequest)
-        }
+        guard remainingMilliseconds > 0 else { return .failure(.invalidRequest) }
         let waitMilliseconds = Int32(min(Int64(requestReadTimeoutMilliseconds), remainingMilliseconds))
-        guard waitForReadable(fd, timeoutMilliseconds: waitMilliseconds) else {
-            return .failure(.invalidRequest)
-        }
+        guard waitForReadable(fd, timeoutMilliseconds: waitMilliseconds) else { return .failure(.invalidRequest) }
+        let readSize = min(buffer.count, parser.remainingBytes)
         let count = buffer.withUnsafeMutableBytes { rawBuffer in
-            recv(fd, rawBuffer.baseAddress, bufferSize, 0)
+            recv(fd, rawBuffer.baseAddress, readSize, 0)
         }
-        guard count > 0 else { break }
-        data.append(buffer, count: count)
-        if data.range(of: Data("\r\n\r\n".utf8)) != nil {
-            sawHeaderEnd = true
-            break
+        guard count > 0 else { return parser.finish() }
+        switch parser.append(Data(buffer.prefix(count))) {
+        case let .failure(error):
+            return .failure(error)
+        case let .success(request):
+            if let interim = parser.takeContinueResponse(), !sendData(interim, to: fd) {
+                return .failure(.invalidRequest)
+            }
+            if let request { return .success(request) }
         }
     }
-
-    guard sawHeaderEnd else { return .failure(.invalidRequest) }
-    return CLILocalHTTPRequest.parse(data, allowedHosts: allowedHosts, remoteAddress: remoteAddress)
 }
 
 private func sendResponse(_ response: CLILocalHTTPResponse, to fd: Int32) {
-    let data = response.serialized
+    _ = sendData(response.serialized, to: fd)
+}
+
+private func sendData(_ data: Data, to fd: Int32) -> Bool {
     data.withUnsafeBytes { rawBuffer in
-        guard let base = rawBuffer.baseAddress else { return }
+        guard let base = rawBuffer.baseAddress else { return data.isEmpty }
         var sent = 0
         while sent < data.count {
             let count = send(fd, base.advanced(by: sent), data.count - sent, sendNoSignalFlags())
-            guard count > 0 else { break }
+            if count == -1, errno == EINTR { continue }
+            guard count > 0 else { return false }
             sent += count
         }
+        return true
     }
 }
 
 private func waitForReadable(_ fd: Int32, timeoutMilliseconds: Int32) -> Bool {
     var pollFD = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
-    while true {
-        let result = poll(&pollFD, 1, timeoutMilliseconds)
-        if result > 0 {
-            return (pollFD.revents & Int16(POLLIN)) != 0
-        }
-        if result == -1, errno == EINTR {
-            continue
-        }
-        return false
-    }
+    // An interrupted wait fails closed instead of restarting the full read budget.
+    let result = poll(&pollFD, 1, timeoutMilliseconds)
+    return result > 0 && (pollFD.revents & Int16(POLLIN)) != 0
 }
 
 private func sendNoSignalFlags() -> Int32 {

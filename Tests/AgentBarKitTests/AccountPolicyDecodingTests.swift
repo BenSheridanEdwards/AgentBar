@@ -3,6 +3,41 @@ import Foundation
 import Testing
 
 struct AccountPolicyDecodingTests {
+    @Test(arguments: [1, 8080, 8765, 65535])
+    func `serve port round trips and reserved settings survive`(port: Int) throws {
+        let loaded = try self.load("""
+        {"machine":{"id":"mini"},"serve":{"port":\(port),"bind":"tailscale","webUI":false}}
+        """)
+        let encoded = try AgentBarJSON.encoder().encode(loaded.config)
+        let object = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        let serve = try #require(object["serve"] as? [String: Any])
+        #expect(serve["port"] as? Int == port)
+        #expect(serve["bind"] as? String == "tailscale")
+        #expect(serve["webUI"] as? Bool == false)
+        #expect(loaded.issues.isEmpty)
+        #expect(try AgentBarJSON.encoder().encode(AgentBarConfigLoader.decode(encoded).config) == encoded)
+    }
+
+    @Test(arguments: ["0", "65536", "-1", "1.5", #""x""#, "true", "null", "[]", "1e400"])
+    func `invalid serve ports fall back with a field issue`(value: String) throws {
+        let loaded = try self.load(#"{"machine":{"id":"mini"},"serve":{"port":\#(value)}}"#)
+        #expect(loaded.issues.contains { $0.path == "serve.port" && $0.code.rawValue == "invalid-value" })
+        let encoded = try AgentBarJSON.encoder().encode(loaded.config)
+        let object = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        let serve = try #require(object["serve"] as? [String: Any])
+        #expect(serve["port"] as? Int == 8765)
+    }
+
+    @Test
+    func `absent serve settings encode the default port`() throws {
+        let loaded = try self.load(#"{"machine":{"id":"mini"}}"#)
+        let encoded = try AgentBarJSON.encoder().encode(loaded.config)
+        let object = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        let serve = try #require(object["serve"] as? [String: Any])
+        #expect(serve["port"] as? Int == 8765)
+        #expect(loaded.issues.isEmpty)
+    }
+
     @Test
     func `empty config uses defaults and reports missing machine`() throws {
         let loaded = try self.load("{}")
