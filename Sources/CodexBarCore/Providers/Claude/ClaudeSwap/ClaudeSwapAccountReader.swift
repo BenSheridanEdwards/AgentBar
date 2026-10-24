@@ -31,6 +31,20 @@ public enum ClaudeSwapAccountReader {
         source: ClaudeSwapAccountSource = .claudeSwap,
         timeout: TimeInterval = ClaudeSwapAccountReader.defaultTimeout) async throws -> ClaudeSwapAccountList
     {
+        try await self.readAccountList(
+            executablePath: executablePath,
+            source: source,
+            timeout: timeout,
+            environment: ProcessInfo.processInfo.environment)
+    }
+
+    /// Account-command callers supply their own HOME and executable search environment.
+    package static func readAccountList(
+        executablePath: String,
+        source: ClaudeSwapAccountSource = .claudeSwap,
+        timeout: TimeInterval = ClaudeSwapAccountReader.defaultTimeout,
+        environment: [String: String]) async throws -> ClaudeSwapAccountList
+    {
         // Handled claude-swap failures print a schema-v1 error envelope to stdout
         // and exit non-zero, so non-zero exits still parse; the parser surfaces
         // the envelope as `ClaudeSwapListParserError.reportedError`.
@@ -39,7 +53,8 @@ public enum ClaudeSwapAccountReader {
             arguments: source.listArguments,
             timeout: timeout,
             acceptsNonZeroExit: true,
-            label: "\(source.label) list")
+            label: "\(source.label) list",
+            environment: environment)
         return try ClaudeSwapListParser.parse(Data(result.utf8))
     }
 
@@ -104,14 +119,15 @@ public enum ClaudeSwapAccountReader {
         arguments: [String],
         timeout: TimeInterval,
         acceptsNonZeroExit: Bool = false,
-        label: String) async throws -> String
+        label: String,
+        environment: [String: String] = ProcessInfo.processInfo.environment) async throws -> String
     {
         try Task.checkCancellation()
         let binary = try self.resolvedExecutablePath(executablePath)
         let result = try await SubprocessRunner.run(
             binary: binary,
             arguments: arguments,
-            environment: ProcessInfo.processInfo.environment,
+            environment: environment,
             timeout: timeout,
             acceptsNonZeroExit: acceptsNonZeroExit,
             label: label)

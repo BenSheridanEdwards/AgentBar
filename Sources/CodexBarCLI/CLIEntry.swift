@@ -34,14 +34,7 @@ enum CodexBarCLI {
         let outputPreferences = CLIOutputPreferences.from(argv: argv)
         let errorOutputPreferences: CLIOutputPreferences? = argv.first == "dashboard" ? nil : outputPreferences
 
-        // Fast path: global help/version before building descriptors.
-        if let helpIndex = argv.firstIndex(where: { $0 == "-h" || $0 == "--help" }) {
-            let command = helpIndex == 0 ? argv.dropFirst().first : argv.first
-            Self.printHelp(for: command)
-        }
-        if argv.contains("-V") || argv.contains("--version") {
-            Self.printVersion()
-        }
+        Self.handleHelpAndVersion(argv)
 
         let program = Program(descriptors: Self.commandDescriptors())
 
@@ -54,6 +47,8 @@ enum CodexBarCLI {
                 await self.runUsageDisplay(path: invocation.path, values: invocation.parsedValues)
             case let path where path.first == "codex-accounts":
                 await self.runCodexAccounts(path: path, values: invocation.parsedValues)
+            case let path where path.first == "accounts":
+                await self.runAccounts(path: path, values: invocation.parsedValues)
             case ["cost"]:
                 await self.runCost(invocation.parsedValues)
             case ["sessions", "list"]:
@@ -90,7 +85,7 @@ enum CodexBarCLI {
                     kind: .args)
             }
         } catch let error as CommanderProgramError {
-            let exitCode: ExitCode = argv.first == "guard" ? .usage : .failure
+            let exitCode: ExitCode = ["guard", "accounts"].contains(argv.first ?? "") ? .usage : .failure
             Self.exit(code: exitCode, message: error.description, output: errorOutputPreferences, kind: .args)
         } catch {
             Self.exit(
@@ -98,6 +93,17 @@ enum CodexBarCLI {
                 message: error.localizedDescription,
                 output: errorOutputPreferences,
                 kind: .runtime)
+        }
+    }
+
+    private static func handleHelpAndVersion(_ argv: [String]) {
+        // Fast path: global help/version before building descriptors.
+        if let helpIndex = argv.firstIndex(where: { $0 == "-h" || $0 == "--help" }) {
+            let command = helpIndex == 0 ? argv.dropFirst().first : argv.first
+            Self.printHelp(for: command)
+        }
+        if argv.contains("-V") || argv.contains("--version") {
+            Self.printVersion()
         }
     }
 
@@ -180,6 +186,7 @@ enum CodexBarCLI {
 
         var descriptors = [
             Self.codexAccountsCommandDescriptor(),
+            Self.accountsCommandDescriptor(),
             CommandDescriptor(
                 name: "cards",
                 abstract: "Print usage as a terminal card grid",

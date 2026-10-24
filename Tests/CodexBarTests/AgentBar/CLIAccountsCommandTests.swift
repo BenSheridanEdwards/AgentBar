@@ -1,0 +1,297 @@
+import AgentBarBridge
+import AgentBarKit
+import CodexBarCore
+import Commander
+import Foundation
+import Testing
+@testable import CodexBarCLI
+
+struct CLIAccountsCommandTests {
+    @Test
+    func `accounts defaults to list and parses read and mapping flags`() throws {
+        let program = Program(descriptors: CodexBarCLI.commandDescriptors())
+        let list = try program.resolve(argv: ["accounts", "--json", "--cached"])
+        #expect(list.path == ["accounts", "list"])
+        let request = try AccountsCommandRequest(path: list.path, values: list.parsedValues)
+        #expect(request.cached)
+        #expect(!request.apply)
+        #expect(CLIOutputPreferences.from(values: list.parsedValues).format == .json)
+        let recommend = try Self.request([
+            "recommend", "--role", "executor", "--agent", "fixture-agent", "--current", "codex-1",
+        ])
+        #expect(recommend.role == .executor)
+        #expect(recommend.agentID?.rawValue == "fixture-agent")
+        #expect(recommend.current?.rawValue == "codex-1")
+        let map = try Self.request(["map", "--key", "claude-2", "--account", "claude-swap:2", "--apply"])
+        #expect(map.apply)
+        #expect(CodexBarCLI.accountsHelp(version: "fixture").contains("--cached"))
+        #expect(CodexBarCLI.rootHelp(version: "fixture").contains("accounts <list|status|chain|recommend|map>"))
+    }
+
+    @Test(arguments: [
+        ["recommend", "--role", "invalid"],
+        ["status", "--provider", "invalid"],
+        ["recommend", "--current", "Bad Key"],
+        ["recommend", "--agent", "bad/id"],
+        ["list", "--format", "sh"],
+        ["map", "--key", "codex-2"],
+        ["map", "--key", "Bad Key", "--account", "claude-swap:2"],
+        ["recommend", "--provider", "codex"],
+        ["status", "--current", "codex-1"],
+        ["list", "--role", "executor"],
+    ])
+    func `invalid and inapplicable arguments fail before runtime creation`(_ arguments: [String]) throws {
+        #expect(throws: (any Error).self) { try Self.request(arguments) }
+    }
+
+    @Test
+    func `list JSON is exactly the account index document without private upstream fields`() async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let data = try await fixture.run(["list"])
+        let document = try AgentBarJSON.decoder().decode(AccountsDocument.self, from: data)
+        #expect(document.schemaVersion == 1)
+        #expect(document.machine.rawValue == "fixture-mac")
+        #expect(document.accounts.map(\.accountKey?.rawValue) == ["codex-1", "codex-2", "grok-1", "opencodego"])
+        #expect(document.accounts.first?.isActive == true)
+        let root = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(Set(root.keys) == ["schemaVersion", "machine", "accounts"])
+        let rows = try #require(root["accounts"] as? [[String: Any]])
+        #expect(try Set(#require(rows.first).keys) == [
+            "accountKey", "accountId", "provider", "label", "isActive", "credentialState", "canSwitchTo",
+        ])
+        let text = try #require(String(bytes: data, encoding: .utf8))
+        #expect(!text.contains(fixture.root.path))
+        #expect(!text.contains("@"))
+        #expect(!text.contains("secret"))
+    }
+
+    @Test
+    func `status JSON preserves policy windows timestamps and provider filtering`() async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let data = try await fixture.run(["status", "--role", "executor", "--provider", "codex"])
+        let document = try AgentBarJSON.decoder().decode(UsageDocument.self, from: data)
+        #expect(document.generatedAt == fixture.now)
+        #expect(document.role == .executor)
+        #expect(!document.roleDefaulted)
+        #expect(document.accounts.count == 2)
+        #expect(document.accounts.allSatisfy { $0.provider == .codex })
+        let first = try #require(document.accounts.first)
+        #expect(first.windows[.session]?.remainingPercent == 22)
+        #expect(first.windows[.weekly]?.remainingPercent == 61)
+        #expect(first.remainingPercentBinding == 22)
+        #expect(first.floorPercent == 25)
+        #expect(first.atOrBelowFloor)
+        #expect(!first.allowedNow)
+        #expect(first.reason == .atFloor)
+        #expect(first.measuredAt == fixture.now)
+    }
+
+    @Test
+    func `recommend reproduces the executor worked example`() async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let data = try await fixture.run(["recommend", "--role", "executor", "--current", "codex-1"])
+        let document = try AgentBarJSON.decoder().decode(RecommendationDocument.self, from: data)
+        #expect(document.recommendedNext.action == .switchAccount)
+        #expect(document.recommendedNext.accountKey?.rawValue == "codex-2")
+        #expect(document.recommendedNext.urgency == .now)
+        #expect(!document.recommendedNext.handoffRequired)
+        #expect(document.fallbackChain.map(\.accountKey.rawValue) == ["codex-1", "codex-2", "grok-1", "opencodego"])
+    }
+
+    @Test
+    func `chain JSON contains one requested role or every role`() async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let one = try await AgentBarJSON.decoder().decode(
+            ChainDocument.self, from: fixture.run(["chain", "--role", "executor"]))
+        #expect(one.role == .executor)
+        #expect(one.fallbackChain?.map(\.accountKey.rawValue) == ["codex-1", "codex-2", "grok-1", "opencodego"])
+        #expect(one.fallbackChains == nil)
+        let all = try await AgentBarJSON.decoder().decode(ChainDocument.self, from: fixture.run(["chain"]))
+        #expect(all.role == nil)
+        #expect(Set(all.fallbackChains?.keys.map(\.rawValue) ?? []) == Set(AgentRole.allCases.map(\.rawValue)))
+    }
+
+    @Test
+    func `map previews without writes then applies preserving providers and unrelated exact values`() async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let before = try Data(contentsOf: fixture.configURL)
+        let arguments = ["map", "--key", "claude-2", "--account", "claude-swap:2", "--label", "Claude 2"]
+        let preview = try await AgentBarJSON.decoder().decode(AccountMapping.self, from: fixture.run(arguments))
+        #expect(preview.accountKey.rawValue == "claude-2")
+        #expect(preview.provider == .claude)
+        #expect(preview.source.id == "2")
+        #expect(try Data(contentsOf: fixture.configURL) == before)
+        #expect(!FileManager.default.fileExists(atPath: fixture.paths.root.path))
+        _ = try await fixture.run(arguments + ["--apply"])
+        let saved = try String(contentsOf: fixture.configURL, encoding: .utf8)
+        #expect(saved.contains(#"[{"id":"opencodego","apiKey":"fixture-secret","enabled":true}]"#))
+        #expect(saved.contains(#"{"number":1.000000000000000001,"nested":[true,null]}"#))
+        let config = try AgentBarConfigFile.load(url: fixture.configURL).config
+        #expect(config.accounts.count == 5)
+        #expect(config.accounts.last?.label == "Claude 2")
+    }
+
+    @Test
+    func `mapping apply reloads the account array and rejects duplicate sources`() throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let file = AgentBarConfigFile(url: fixture.configURL)
+        let request = try Self.request(["map", "--key", "claude-2", "--account", "claude-swap:2"])
+        let planned = try request.mapping(in: file)
+        let concurrent = try Self.request(["map", "--key", "claude-1", "--account", "claude-swap:1"])
+        try concurrent.apply(concurrent.mapping(in: file), to: file)
+        try request.apply(planned, to: file)
+        #expect(try file.load().config.accounts.count == 6)
+        let duplicate = try Self.request(["map", "--key", "another-key", "--account", "claude-swap:2"])
+        #expect(throws: AccountsCommandError.duplicateMapping) { try duplicate.mapping(in: file) }
+    }
+
+    @Test(arguments: ["claude-swap:0", "codex-managed:email@example.com", "codex-system:other", "token-account:bad"])
+    func `map rejects invalid identities without changing config`(_ account: String) throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let before = try Data(contentsOf: fixture.configURL)
+        let request = try Self.request(["map", "--key", "new-key", "--account", account])
+        #expect(throws: AccountsCommandError.invalidAccount) {
+            try request.mapping(in: AgentBarConfigFile(url: fixture.configURL))
+        }
+        #expect(try Data(contentsOf: fixture.configURL) == before)
+    }
+
+    @Test
+    func `production runtime is unavailable in test processes`() {
+        #expect(throws: AgentBarStatePathsError.testContext) { try AgentBarCLIRuntime.production(cached: true) }
+    }
+
+    @Test
+    func `map canonicalizes UUIDs and rejects a duplicate with different casing`() throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let file = AgentBarConfigFile(url: fixture.configURL)
+        let id = "ABCDEF12-0000-4000-8000-ABCDEF123456"
+        let request = try Self.request(["map", "--key", "codex-3", "--account", "codex-managed:\(id)"])
+        let mapping = try request.mapping(in: file)
+        #expect(mapping.source.id == id.lowercased())
+        try request.apply(mapping, to: file)
+        let duplicate = try Self.request([
+            "map", "--key", "codex-4", "--account", "codex-managed:\(id.lowercased())",
+        ])
+        #expect(throws: AccountsCommandError.duplicateMapping) { try duplicate.mapping(in: file) }
+    }
+
+    @Test
+    func `map resolves token provider from injected config without exposing its token`() throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let file = AgentBarConfigFile(url: fixture.configURL)
+        let id = UUID()
+        let token = ProviderTokenAccount(
+            id: id, label: "private@example.com", token: "fixture-secret", addedAt: 0, lastUsed: nil)
+        let provider = ProviderConfig(
+            id: .opencodego,
+            tokenAccounts: ProviderTokenAccountData(version: 1, accounts: [token], activeIndex: 0))
+        try file.update { $0["providers"] = try JSONEncoder().encode([provider]) }
+        let request = try Self.request(["map", "--key", "opencodego", "--account", "token-account:\(id.uuidString)"])
+        let mapping = try request.mapping(in: file)
+        #expect(mapping.provider == .opencodego)
+        #expect(mapping.ref.opaqueID == id.uuidString.lowercased())
+        let json = try #require(String(bytes: AgentBarJSON.encoder().encode(mapping), encoding: .utf8))
+        #expect(!json.contains("fixture-secret"))
+        #expect(!json.contains("private@example.com"))
+    }
+
+    private static func request(_ arguments: [String]) throws -> AccountsCommandRequest {
+        let invocation = try Program(descriptors: CodexBarCLI.commandDescriptors())
+            .resolve(argv: ["accounts"] + arguments)
+        return try AccountsCommandRequest(path: invocation.path, values: invocation.parsedValues)
+    }
+}
+
+private struct Fixture {
+    let root: URL
+    let configURL: URL
+    let paths: AgentBarStatePaths
+    let now = Date(timeIntervalSince1970: 1_792_842_000)
+
+    init() throws {
+        self.root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        self.configURL = self.root.appendingPathComponent("config.json")
+        self.paths = AgentBarStatePaths(root: self.root.appendingPathComponent("state"))
+        try FileManager.default.createDirectory(at: self.root, withIntermediateDirectories: true)
+        let mappings = zip(Self.keys, Self.refs).map { key, ref in
+            AccountMapping(
+                accountKey: AccountKey(rawValue: key)!,
+                provider: ref.provider,
+                label: key,
+                source: AccountSourceRef(kind: ref.source, id: ref.opaqueID))
+        }
+        let config = AgentBarConfig(machine: MachineConfig(id: MachineID(rawValue: "fixture-mac")!), accounts: mappings)
+        try AgentBarJSON.encoder().encode(config).write(to: self.configURL)
+        try AgentBarConfigFile(url: self.configURL).update {
+            $0["version"] = Data("1".utf8)
+            $0["providers"] = Data(#"[{"id":"opencodego","apiKey":"fixture-secret","enabled":true}]"#.utf8)
+            $0["unrelated"] = Data(#"{"number":1.000000000000000001,"nested":[true,null]}"#.utf8)
+        }
+    }
+
+    func remove() { try? FileManager.default.removeItem(at: self.root) }
+
+    func run(_ arguments: [String]) async throws -> Data {
+        let invocation = try Program(descriptors: CodexBarCLI.commandDescriptors())
+            .resolve(argv: ["accounts"] + arguments + ["--json"])
+        let runtime = try AgentBarCLIRuntime.make(
+            paths: self.paths,
+            homes: AgentBarHomes(baseEnvironment: ["HOME": self.root.path], userHome: self.root),
+            configURL: self.configURL,
+            usage: FixtureUsage(rows: self.observations),
+            clock: FixtureClock(date: self.now))
+        let output = try await CodexBarCLI.accountsOutput(
+            request: AccountsCommandRequest(path: invocation.path, values: invocation.parsedValues),
+            runtime: runtime,
+            output: CLIOutputPreferences.from(values: invocation.parsedValues))
+        return Data(output.utf8)
+    }
+
+    private var observations: [AccountUsageObservation] {
+        let windows: [[(QuotaWindowKind, Double)]] = [
+            [(.session, 78), (.weekly, 39)], [(.session, 36), (.weekly, 60)],
+            [(.credits, 20)], [(.session, 9), (.weekly, 30), (.monthly, 12)],
+        ]
+        return zip(Self.refs, windows).enumerated().map { index, entry in
+            AccountUsageObservation(
+                ref: entry.0,
+                isActive: index == 0,
+                canSwitchTo: true,
+                credentialState: .ok,
+                windows: entry.1.map { WindowSample(
+                    kind: $0.0,
+                    usedPercent: $0.1,
+                    resetsAt: self.now.addingTimeInterval(3600),
+                    windowMinutes: 300) },
+                measuredAt: self.now)
+        }
+    }
+
+    private static let keys = ["codex-1", "codex-2", "grok-1", "opencodego"]
+    private static let refs = [
+        AccountRef(provider: .codex, source: .codexManaged, opaqueID: "00000000-0000-4000-8000-000000000001"),
+        AccountRef(provider: .codex, source: .codexManaged, opaqueID: "00000000-0000-4000-8000-000000000002"),
+        AccountRef(provider: .grok, source: .grokSystem, opaqueID: "live"),
+        AccountRef(provider: .opencodego, source: .opencodegoAmbient, opaqueID: "default"),
+    ]
+}
+
+private struct FixtureUsage: UsageSource {
+    let rows: [AccountUsageObservation]
+    func observations() async throws -> [AccountUsageObservation] { self.rows }
+}
+
+private struct FixtureClock: AgentBarClock {
+    let date: Date
+    func now() -> Date { self.date }
+}

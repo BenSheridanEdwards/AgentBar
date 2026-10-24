@@ -57,6 +57,7 @@ struct TokenAccountCLIContext {
     let accountsByProvider: [UsageProvider: ProviderTokenAccountData]
     @ProcessEnvironment private(set) var baseEnvironment: [String: String]
     private let managedCodexAccountStoreURL: URL?
+    private let codexSystemObserver: any CodexSystemAccountObserving
     private let tokenWriteback: TokenAccountCLIWriteback
 
     init(
@@ -66,12 +67,14 @@ struct TokenAccountCLIContext {
         resolutionScope: TokenAccountCLIResolutionScope = .configuredAccounts,
         baseEnvironment: [String: String] = ProcessInfo.processInfo.environment,
         managedCodexAccountStoreURL: URL? = nil,
+        codexSystemObserver: any CodexSystemAccountObserving = DefaultCodexSystemAccountObserver(),
         configStore: CodexBarConfigStore = CodexBarConfigStore()) throws
     {
         self.selection = selection
         self.config = config
         self.baseEnvironment = baseEnvironment
         self.managedCodexAccountStoreURL = managedCodexAccountStoreURL
+        self.codexSystemObserver = codexSystemObserver
         self.tokenWriteback = TokenAccountCLIWriteback(store: configStore)
         self.accountsByProvider = switch resolutionScope {
         case .configuredAccounts:
@@ -312,6 +315,7 @@ struct TokenAccountCLIContext {
         }
         return DefaultCodexAccountReconciler(
             storeLoader: storeLoader,
+            systemObserver: self.codexSystemObserver,
             activeSource: activeSource ?? self.providerConfig(for: .codex)?.codexActiveSource ?? .liveSystem,
             baseEnvironment: self.baseEnvironment,
             profileHomePaths: self.providerConfig(for: .codex)?.codexProfileHomePaths ?? [],

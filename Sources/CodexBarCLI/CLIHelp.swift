@@ -2,6 +2,32 @@ import CodexBarCore
 import Foundation
 
 extension CodexBarCLI {
+    static func accountsHelp(version: String) -> String {
+        """
+        Agent Bar \(version)
+
+        Usage:
+          agentbar accounts list [--provider <name>] [--cached] [--json] [--pretty]
+          agentbar accounts status [--role <role>] [--agent <id>] [--provider <name>] [--cached] [--json]
+          agentbar accounts chain [--role <role>] [--cached] [--json]
+          agentbar accounts recommend [--role <role>] [--agent <id>] [--current <key>] [--cached] [--json]
+          agentbar accounts map --key <key> --account <accountId> [--label <alias>] [--apply] [--json]
+
+        Description:
+          Inspect local accounts and the shared account policy. Providers: codex, claude, grok, opencodego.
+          Roles: planner, reviewer, executor, subagent. Without a role, policy defaults to executor.
+          Live reads use background interaction. --cached reads saved usage only; stale usage stays unknown.
+          Account IDs are machine-local; keys such as codex-1 identify subscriptions across machines.
+          map previews the accounts[] entry by default. --apply saves it while preserving other config keys.
+          Set AGENTBAR_CONFIG to use an explicit config file. Output also accepts --format text|json.
+
+        Examples:
+          agentbar accounts list --cached --json
+          agentbar accounts recommend --role executor --current codex-1 --json
+          agentbar accounts map --key claude-2 --account claude-swap:2 --label "Claude 2" --apply
+        """
+    }
+
     static func codexAccountsHelp(version: String) -> String {
         """
         \(ProductIdentity.displayName) \(version)
@@ -532,6 +558,7 @@ extension CodexBarCLI {
           agentbar sessions [--json|--json-v2] [--pretty]
           agentbar sessions focus <id>
           agentbar codex-accounts <list|promote> [--json] [--pretty]
+          agentbar accounts <list|status|chain|recommend|map> [--json]
           agentbar dashboard [--pretty] [--timeout <seconds>] [--output <path>]
           agentbar serve [--host <host>] [--port <port>] [--refresh-interval <seconds>]
                        [--request-timeout <seconds>] [--allowed-host <name> ...]
