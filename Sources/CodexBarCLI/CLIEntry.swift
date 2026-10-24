@@ -42,13 +42,13 @@ enum CodexBarCLI {
         do {
             let invocation = try program.resolve(argv: argv)
             Self.bootstrapLogging(path: invocation.path, values: invocation.parsedValues)
-            UserProviderPluginRegistry.refresh()
+            Self.refreshProviderPlugins(path: invocation.path)
             switch invocation.path {
             case ["cards"], ["usage"]:
                 await self.runUsageDisplay(path: invocation.path, values: invocation.parsedValues)
             case let path where path.first == "codex-accounts":
                 await self.runCodexAccounts(path: path, values: invocation.parsedValues)
-            case let path where ["accounts", "leases", "agents"].contains(path.first ?? ""):
+            case let path where ["accounts", "leases", "agents", "tokens"].contains(path.first ?? ""):
                 await self.runAgentBarManagement(path: path, values: invocation.parsedValues)
             case let path where path.first == "grok-accounts":
                 await self.runGrokAccounts(path: path, values: invocation.parsedValues)
@@ -98,9 +98,17 @@ enum CodexBarCLI {
         }
     }
 
+    private static func refreshProviderPlugins(path: [String]) {
+        if path.first != "tokens" { UserProviderPluginRegistry.refresh() }
+    }
+
     private static func exitCommandParserError(
         _ error: CommanderProgramError, argv: [String], output: CLIOutputPreferences?) -> Never
     {
+        if argv.first == "tokens" {
+            emitTokensOutput(tokensParserError(output: output ?? CLIOutputPreferences.from(argv: argv)))
+            platformExit(self.commandParserErrorExitCode(argv: argv).rawValue)
+        }
         if argv.first == "agents" {
             emitAgentsOutput(agentsError(
                 AgentBarServiceError.invalidRequest(field: "arguments", code: "invalid"),
@@ -119,7 +127,7 @@ enum CodexBarCLI {
     }
 
     static func commandParserErrorExitCode(argv: [String]) -> ExitCode {
-        ["guard", "accounts", "grok-accounts", "leases", "agents"]
+        ["guard", "accounts", "grok-accounts", "leases", "agents", "tokens"]
             .contains(argv.first ?? "") ? .usage : .failure
     }
 
@@ -137,6 +145,8 @@ enum CodexBarCLI {
     private static func runAgentBarManagement(path: [String], values: ParsedValues) async {
         if path.first == "agents" {
             await self.runAgents(path: path, values: values)
+        } else if path.first == "tokens" {
+            await self.runTokens(path: path, values: values)
         } else {
             await self.runAccountManagement(path: path, values: values)
         }
@@ -224,6 +234,7 @@ enum CodexBarCLI {
             Self.accountsCommandDescriptor(),
             Self.leasesCommandDescriptor(),
             Self.agentsCommandDescriptor(),
+            Self.tokensCommandDescriptor(),
             Self.grokAccountsCommandDescriptor(),
             CommandDescriptor(
                 name: "cards",

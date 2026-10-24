@@ -164,6 +164,18 @@ struct CLIServeTokenSourceTests {
                 from: fixture.values, environment: ["AGENTBAR_SERVE_TOKEN": String(repeating: "e", count: 32)])
         }
     }
+
+    @Test
+    func `environment tokens above 64 KiB are refused without echoing their value`() {
+        let token = String(repeating: "e", count: 65537)
+        #expect {
+            try CodexBarCLI.resolveServeTokens(
+                from: ParsedValues(positional: [], options: [:], flags: []),
+                environment: ["AGENTBAR_SERVE_TOKEN": token])
+        } throws: { error in
+            !error.localizedDescription.contains(token)
+        }
+    }
 }
 
 struct ServeTokenTestClock: AgentBarClock {

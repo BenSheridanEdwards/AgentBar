@@ -61,6 +61,8 @@ extension CodexBarCLI {
             leasesHelp(version: version)
         case "agents":
             agentsHelp(version: version)
+        case "tokens":
+            tokensHelp(version: version)
         case "grok-accounts":
             grokAccountsHelp(version: version)
         case "cost":

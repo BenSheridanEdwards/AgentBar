@@ -156,55 +156,6 @@ struct CLIServeConfigSnapshot {
     let cacheToken: String
 }
 
-struct ServeRuntime {
-    let configStore: CodexBarConfigStore
-    let cache: CLIServeResponseCache
-    let providerOperations: CLIServeOperationCoordinator<UsageCommandOutput>
-    let costOperations: CLIServeOperationCoordinator<CostPayload>
-    let refreshInterval: TimeInterval
-    let requestTimeout: TimeInterval
-    let healthVersion: String?
-    let authorizer: APIAuthorizer
-    let webUIEnabled: Bool
-    let authenticatedLimiters: [APIScope: TokenBucketRateLimiter]
-    let failedAuthLimiter: TokenBucketRateLimiter
-    /// Identity detail for serve responses. `nil` means no `--identity` startup
-    /// option was given: expanded snapshots are private, while ordinary snapshots
-    /// follow the app's "Hide personal information" setting. An explicit `--identity redacted` hides email local
-    /// parts from authorized dashboard clients and ignores the app setting.
-    let dashboardIdentityMode: DashboardIdentityMode?
-    let dashboardAllAccounts: Bool
-
-    init(
-        configStore: CodexBarConfigStore,
-        cache: CLIServeResponseCache,
-        providerOperations: CLIServeOperationCoordinator<UsageCommandOutput>,
-        costOperations: CLIServeOperationCoordinator<CostPayload>,
-        refreshInterval: TimeInterval,
-        requestTimeout: TimeInterval,
-        healthVersion: String?,
-        authorizer: APIAuthorizer,
-        dashboardIdentityMode: DashboardIdentityMode? = nil,
-        dashboardAllAccounts: Bool = false,
-        webUIEnabled: Bool = false,
-        clock: any AgentBarClock = SystemClock())
-    {
-        self.configStore = configStore
-        self.cache = cache
-        self.providerOperations = providerOperations
-        self.costOperations = costOperations
-        self.refreshInterval = refreshInterval
-        self.requestTimeout = requestTimeout
-        self.healthVersion = healthVersion
-        self.authorizer = authorizer
-        self.webUIEnabled = webUIEnabled
-        self.authenticatedLimiters = Self.makeAuthenticatedLimiters(clock: clock)
-        self.failedAuthLimiter = TokenBucketRateLimiter(capacity: 10, refillPerSecond: 1.0 / 6, clock: clock)
-        self.dashboardIdentityMode = dashboardIdentityMode
-        self.dashboardAllAccounts = dashboardAllAccounts
-    }
-}
-
 private struct ServeResponseRequest: Sendable {
     let key: String
     let configFingerprint: String
@@ -700,9 +651,13 @@ extension CodexBarCLI {
                 kind: .args)
         }
 
-        let tokenRecords: [APITokenRecord]
+        let tokenSource: CLIServeTokenSource
         do {
-            tokenRecords = try Self.resolveServeTokens(from: values, environment: environment)
+            tokenSource = try Self.resolveServeTokenSource(
+                from: values,
+                environment: environment,
+                store: FileAPITokenStore(paths: AgentBarStatePaths.production(), hasher: SwiftCryptoTokenHasher()),
+                warning: { Self.writeStderr($0 + "\n") })
         } catch {
             Self.exit(
                 code: .failure,
@@ -749,7 +704,8 @@ extension CodexBarCLI {
             refreshInterval: refreshInterval,
             requestTimeout: requestTimeout,
             healthVersion: Self.currentVersion(),
-            authorizer: APIAuthorizer(records: tokenRecords, hasher: SwiftCryptoTokenHasher()),
+            authorizer: tokenSource.authorizer(),
+            tokenSource: tokenSource,
             dashboardIdentityMode: dashboardIdentityMode,
             dashboardAllAccounts: values.flags.contains("allAccounts"),
             webUIEnabled: Self.decodeServeWebUI(from: values))
@@ -891,7 +847,7 @@ extension CodexBarCLI {
             return Self.serveRateLimitedResponse(retryAfterSeconds: seconds)
         }
         // Authorization and throttling precede every data handler, config read, and cache lookup.
-        switch runtime.authorizer.authorize(
+        switch (runtime.tokenSource?.authorizer() ?? runtime.authorizer).authorize(
             authorizationHeader: request.authorization,
             requiring: apiRoute.requiredScope)
         {
