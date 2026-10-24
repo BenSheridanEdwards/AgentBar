@@ -262,6 +262,7 @@ enum CodexBarCLI {
                         abstract: "Print normalized config JSON",
                         discussion: nil,
                         signature: configDumpSignature),
+                    Self.configMigrateSecretsCommandDescriptor(),
                     CommandDescriptor(
                         name: "providers",
                         abstract: "List provider enablement",

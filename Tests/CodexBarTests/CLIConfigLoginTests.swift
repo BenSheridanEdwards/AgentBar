@@ -71,6 +71,43 @@ struct CLIConfigLoginTests {
     }
 
     @Test
+    func `login replaces a migrated token without rejecting its own secret update`() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let secrets = InMemoryConfigSecretStore()
+        let store = CodexBarConfigStore(fileURL: root.appendingPathComponent("config.json"), secrets: secrets)
+        let account = ProviderTokenAccount(
+            id: UUID(),
+            label: "Migrated fixture",
+            token: "previous-fixture-token",
+            addedAt: 1,
+            lastUsed: nil,
+            externalIdentifier: "github:user:42")
+        try store.save(CodexBarConfig(
+            providers: [ProviderConfig(
+                id: .copilot,
+                tokenAccounts: ProviderTokenAccountData(version: 1, accounts: [account], activeIndex: 0))],
+            secretStorage: .keychain))
+        let reference = "copilot/tokenAccount/\(account.id.uuidString)"
+        #expect(secrets.snapshot()[reference] == "previous-fixture-token")
+        var events: [String] = []
+        try await CodexBarCLI.loginCopilot(store: store, transport: Self.transport()) {
+            events.append($0.status)
+        }
+        #expect(events == ["authorization_pending", "authorized"])
+        #expect(secrets.snapshot()[reference] == "synthetic-device-token")
+        let saved = try #require(store.load()?.providerConfig(for: .copilot)?.tokenAccounts?.accounts)
+        #expect(saved.count == 1)
+        #expect(saved.first?.id == account.id)
+        #expect(saved.first?.token == "synthetic-device-token")
+        let persisted = try String(contentsOf: store.fileURL, encoding: .utf8)
+        #expect(!persisted.contains("previous-fixture-token"))
+        #expect(!persisted.contains("synthetic-device-token"))
+        let raw = try CodexBarConfig.decode(from: Data(persisted.utf8))
+        #expect(raw.providerConfig(for: .copilot)?.secretRefs["tokenAccounts.\(account.id.uuidString)"] == reference)
+    }
+
+    @Test
     func `failed token polling leaves config untouched and never emits success`() async throws {
         let store = Self.temporaryStore()
         defer { try? FileManager.default.removeItem(at: store.fileURL.deletingLastPathComponent()) }

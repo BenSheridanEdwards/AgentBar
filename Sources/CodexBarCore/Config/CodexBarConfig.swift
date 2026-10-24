@@ -34,6 +34,20 @@ public struct CodexBarConfig: Codable, Sendable {
     public var secretStorage: ConfigSecretStorage
     /// Privacy-safe diagnostics for repaired values. These are not persisted in the config file.
     public private(set) var loadIssues: [String] = []
+    /// Tracks successful reads only, so clearing a loaded secret differs from an unavailable reference.
+    var hydratedSecretPaths: Set<String> = []
+
+    var opaqueSecretProviders: [(index: Int, data: Data)] {
+        self.unknownProviders.enumerated().map { ($0.offset, $0.element.data) }
+    }
+
+    mutating func replaceOpaqueSecretProvider(at index: Int, data: Data) {
+        self.unknownProviders[index].data = data
+    }
+
+    mutating func recordLoadIssue(_ issue: String) {
+        self.loadIssues.append(issue)
+    }
 
     public init(
         version: Int = Self.currentVersion,

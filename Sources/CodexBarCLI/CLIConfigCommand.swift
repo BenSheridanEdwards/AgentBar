@@ -15,6 +15,8 @@ extension CodexBarCLI {
             self.runConfigValidate(values)
         case ["config", "dump"]:
             self.runConfigDump(values)
+        case ["config", "migrate-secrets"]:
+            self.runConfigMigrateSecrets(values)
         case ["config", "providers"]:
             self.runConfigProviders(values)
         case ["config", "enable"]:

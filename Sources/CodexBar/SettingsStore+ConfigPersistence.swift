@@ -337,11 +337,10 @@ extension SettingsStore {
         watcher: ConfigFileWatcher?,
         permit: SettingsConfigPersistenceCoordinator.WritePermit) throws
     {
-        let data = try store.encodedData(for: config)
         var publicationLocked = false
         defer { if publicationLocked { permit.endPublication() } }
-        try ConfigFileWatcher.withAppWrite(data, watcher: watcher) {
-            try store.saveEncodedData(data) {
+        try ConfigFileWatcher.withAppWrite(watcher: watcher) {
+            try store.save(config) {
                 try permit.beginPublication(validating: store)
                 publicationLocked = true
             }

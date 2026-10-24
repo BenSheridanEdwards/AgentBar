@@ -90,8 +90,7 @@ extension CodexBarCLI {
         provider.apiKey = nil
         provider.enabled = true
         config.setProviderConfig(provider)
-        let data = try store.encodedData(for: config)
-        try store.saveEncodedData(data) {
+        try store.save(config) {
             try Task.checkCancellation()
             guard try store.load()?.encodedData() == originalBytes else {
                 throw CLIArgumentError("Config changed during login. Please try again.")
