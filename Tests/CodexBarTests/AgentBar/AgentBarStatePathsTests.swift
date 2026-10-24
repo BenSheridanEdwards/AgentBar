@@ -12,6 +12,7 @@ struct AgentBarStatePathsTests {
             (paths.switchLock, "account-switch.lock"),
             (paths.leases, "leases.json"),
             (paths.leasesLock, "leases.json.lock"),
+            (paths.agentsDirectory, "agents"),
             (paths.audit, "account-switch-audit.jsonl"),
             (paths.latches, "floor-latches.json"),
             (paths.postChecks, "switch-postchecks.json"),
@@ -22,6 +23,10 @@ struct AgentBarStatePathsTests {
             #expect(url.deletingLastPathComponent() == root)
             #expect(url.lastPathComponent == filename)
         }
+        #expect(paths.agentRegistry.deletingLastPathComponent() == paths.agentsDirectory)
+        #expect(paths.agentRegistry.lastPathComponent == "registry.json")
+        #expect(paths.agentRegistryLock.deletingLastPathComponent() == paths.agentsDirectory)
+        #expect(paths.agentRegistryLock.lastPathComponent == "registry.json.lock")
         #expect(!FileManager.default.fileExists(atPath: root.path))
     }
 
