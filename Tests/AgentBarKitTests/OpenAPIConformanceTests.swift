@@ -164,7 +164,9 @@ struct OpenAPIConformanceTests {
                 ChainDocument(machine: Fixtures.mini, fallbackChains: chains),
             ]
         case .recommendation: return [outcome.recommendation]
-        case .recommendationDocument: return [RecommendationDocument(machine: Fixtures.mini, outcome: outcome)]
+        case .recommendationDocument:
+            return [RecommendationDocument(
+                machine: Fixtures.mini, outcome: outcome, warnings: [PolicyWarning("registry-update-failed")])]
         case .modelSlot:
             return try [
                 #require(agent.executor),

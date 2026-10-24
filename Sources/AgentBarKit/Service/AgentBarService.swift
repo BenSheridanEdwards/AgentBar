@@ -1,6 +1,6 @@
 import Foundation
 
-/// One transport-neutral service. Reads refresh policy observations but never heartbeat an agent implicitly.
+/// One transport-neutral service. Implied heartbeats require an explicit transport authorization flag.
 public actor AgentBarService {
     var config: AgentBarConfig
     public private(set) var configIssues: [PolicyIssue]
@@ -99,27 +99,32 @@ public actor AgentBarService {
     public func recommend(
         role: AgentRole? = nil,
         agentID: AgentID? = nil,
-        current: AccountKey? = nil) async throws(AgentBarServiceError) -> RecommendationDocument
+        current: AccountKey? = nil,
+        impliedHeartbeat: Bool = false) async throws(AgentBarServiceError) -> RecommendationDocument
     {
         let agent = try await self.registeredAgent(agentID)
         let snapshot = try await self.refresh(caller: agentID)
         let outcome = snapshot.recommend(role: role ?? agent?.role, current: current ?? agent?.current?.accountKey)
-        return RecommendationDocument(machine: snapshot.config.machine.id, outcome: outcome)
+        let warnings = await self.impliedHeartbeat(agentID: impliedHeartbeat ? agent?.id : nil)
+        return RecommendationDocument(
+            machine: snapshot.config.machine.id, outcome: outcome, warnings: snapshot.warnings + warnings)
     }
 
     public func guardCheck(
         agentID: AgentID,
         role: AgentRole? = nil,
-        current: AccountKey? = nil) async throws(AgentBarServiceError) -> GuardResult
+        current: AccountKey? = nil,
+        impliedHeartbeat: Bool = false) async throws(AgentBarServiceError) -> GuardResult
     {
         let agent = try await self.registeredAgent(agentID)
         guard agent != nil || current != nil else { throw .unknownAgent(agentID) }
         let snapshot = try await self.refresh(caller: agentID)
         let conflict = try await self.leaseConflict(caller: agentID, snapshot: snapshot)
+        let warnings = await self.impliedHeartbeat(agentID: impliedHeartbeat ? agent?.id : nil)
         return GuardResult(
             outcome: snapshot.recommend(role: role ?? agent?.role, current: current ?? agent?.current?.accountKey),
             leaseConflict: conflict,
-            warnings: snapshot.warnings)
+            warnings: snapshot.warnings + warnings)
     }
 
     public func policy() -> PolicyDTO { PolicyDTO(policy: self.config.accountPolicy) }
@@ -130,6 +135,22 @@ public actor AgentBarService {
             return try await self.dependencies.registry.agent(id)
         } catch {
             throw AgentBarServiceError(error)
+        }
+    }
+
+    /// This is a registry-only write: callers must finish lease operations before entering it.
+    func impliedHeartbeat(
+        agentID: AgentID?,
+        current: CurrentAccount? = nil) async -> [PolicyWarning]
+    {
+        guard let agentID else { return [] }
+        do {
+            _ = try await self.dependencies.registry.heartbeat(AgentHeartbeat(
+                agentID: agentID, current: current.map { .some($0) }))
+            return []
+        } catch {
+            // An optional update must never undo a completed switch or reveal storage paths.
+            return [PolicyWarning("registry-update-failed")]
         }
     }
 
@@ -277,16 +298,16 @@ public actor AgentBarService {
                         provider: current.provider, accountKey: mapping.accountKey, accountId: id)
                 }
                 return record
-            }
+            }.filter { !$0.accountUses.isEmpty }
         }
 
         func inUseBy(_ account: AccountEvaluation, records: [AgentRecord]) -> [String] {
-            records.filter { record in
-                guard let current = record.current, !record.isStale(at: self.now),
-                      current.provider == account.provider
-                else { return false }
-                if let key = current.accountKey { return key == account.accountKey }
-                return current.accountId == account.view.ref.accountId
+            self.localInUseRecords(records).filter { record in
+                record.accountUses.contains { use in
+                    guard use.provider == account.provider else { return false }
+                    if let key = use.accountKey { return key == account.accountKey }
+                    return record.current?.accountId == account.view.ref.accountId
+                }
             }.map { "\($0.machine.rawValue)/\($0.id.rawValue)" }.sorted()
         }
 

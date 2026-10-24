@@ -5,7 +5,8 @@ extension AgentBarService {
         _ request: SwitchRequest,
         current: AccountKey? = nil,
         surface: SwitchSurface = .cli,
-        actor: SwitchAuditActor? = nil) async throws(AgentBarServiceError) -> SwitchResult
+        actor: SwitchAuditActor? = nil,
+        impliedHeartbeat: Bool = false) async throws(AgentBarServiceError) -> SwitchResult
     {
         let id = try Self.agentID(request.agentId)
         let target = try Self.switchTarget(request.target)
@@ -32,7 +33,8 @@ extension AgentBarService {
             request: request,
             intent: intent,
             surface: surface,
-            actor: actor ?? SwitchAuditActor(kind: .agent, agentId: id, role: intent.role))
+            actor: actor ?? SwitchAuditActor(kind: .agent, agentId: id, role: intent.role),
+            heartbeatAgentID: impliedHeartbeat ? agent?.id : nil)
         let planning = SwitchPlanner.plan(
             intent,
             outcome: outcome,
@@ -66,6 +68,7 @@ extension AgentBarService {
         let intent: SwitchIntent
         let surface: SwitchSurface
         let actor: SwitchAuditActor
+        let heartbeatAgentID: AgentID?
     }
 
     private struct LeaseTransaction: Sendable {
@@ -156,6 +159,15 @@ extension AgentBarService {
                     previous: live[plan.provider],
                     lease: claimed.granted,
                     config: snapshot.config)
+            }
+            if !plan.handoffRequired {
+                let current = CurrentAccount(
+                    provider: plan.provider,
+                    accountKey: plan.to,
+                    accountId: snapshot.config.accounts.first { $0.accountKey == plan.to }?.ref.accountId)
+                warnings += await self.impliedHeartbeat(
+                    agentID: context.heartbeatAgentID,
+                    current: current)
             }
             result = SwitchResult(
                 plan: plan,

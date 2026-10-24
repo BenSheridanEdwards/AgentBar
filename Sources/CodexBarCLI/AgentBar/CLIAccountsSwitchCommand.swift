@@ -36,7 +36,7 @@ extension CodexBarCLI {
     {
         do {
             let result = try await runtime.service.switchAccount(
-                request.request, current: request.current, surface: .cli)
+                request.request, current: request.current, surface: .cli, impliedHeartbeat: true)
             return try self.accountsSwitchResult(result, format: request.format, pretty: request.pretty)
         } catch {
             return self.accountsSwitchError(error, format: request.format, pretty: request.pretty)

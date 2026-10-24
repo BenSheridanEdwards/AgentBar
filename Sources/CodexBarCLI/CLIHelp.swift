@@ -48,7 +48,7 @@ extension CodexBarCLI {
           Set AGENTBAR_CONFIG to use an explicit config file. Output also accepts --format text|json.
           switch is a dry run by default; --apply executes it. Setting switching.dryRunByDefault=false
           also enables apply without the flag. Omit --target or use recommended to follow the role chain.
-          Pass --current explicitly until the persistent agent registry is available.
+          A registered --agent supplies its current account; --current explicitly overrides it.
           Default scopes: Codex agent (CODEX_HOME), Claude machine (configured claude-swap), Grok agent
           (GROK_HOME). OpenCode Go is a paid, unrestricted final handoff with no floor or environment change.
           The default floor is 25% of the tighter session/weekly window (Grok uses credits).

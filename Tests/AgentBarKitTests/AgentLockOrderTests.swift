@@ -29,8 +29,10 @@ struct AgentLockOrderTests {
             _ = try await fixture.service
                 .unregister(UnregisterAgentRequest(agentId: AgentLifecycleFixture.first.rawValue))
         case .switchAccount:
-            let result = try await fixture.service.switchAccount(SwitchRequest(
-                agentId: AgentLifecycleFixture.first.rawValue, target: "codex-2", scope: .agent, apply: true))
+            let result = try await fixture.service.switchAccount(
+                SwitchRequest(
+                    agentId: AgentLifecycleFixture.first.rawValue, target: "codex-2", scope: .agent, apply: true),
+                impliedHeartbeat: true)
             #expect(result.applied)
         case .list:
             _ = try await fixture.service.agents(includeStale: true)
@@ -49,6 +51,14 @@ struct AgentLockOrderTests {
             let heartbeat = try #require(names.firstIndex(of: "registry.heartbeat.exit"))
             let renewal = try #require(names.lastIndex(of: "lease.mutate.enter"))
             #expect(heartbeat < renewal)
+        }
+        if operation == .switchAccount {
+            let lease = try #require(names.lastIndex(of: "lease.mutate.exit"))
+            let heartbeat = try #require(names.firstIndex(of: "registry.heartbeat.enter"))
+            let completed = try #require(names.lastIndex(of: "registry.heartbeat.exit"))
+            let unlocked = try #require(names.lastIndex(of: "switch.exit"))
+            #expect(lease < heartbeat)
+            #expect(completed < unlocked)
         }
         if operation == .list {
             #expect(!names.contains("switch.acquire"))
@@ -100,8 +110,10 @@ struct AgentLockOrderTests {
                         case .unregister:
                             _ = try await fixture.service.unregister(UnregisterAgentRequest(agentId: id.rawValue))
                         case .switchAccount:
-                            _ = try await fixture.service.switchAccount(SwitchRequest(
-                                agentId: id.rawValue, target: "codex-2", scope: .agent, apply: true))
+                            _ = try await fixture.service.switchAccount(
+                                SwitchRequest(
+                                    agentId: id.rawValue, target: "codex-2", scope: .agent, apply: true),
+                                impliedHeartbeat: true)
                         case .list:
                             _ = try await fixture.service.agents()
                         case .usage:

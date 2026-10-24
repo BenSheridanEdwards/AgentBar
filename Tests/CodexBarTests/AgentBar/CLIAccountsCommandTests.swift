@@ -102,6 +102,59 @@ struct CLIAccountsCommandTests {
     }
 
     @Test
+    func `recommend uses persisted current and refreshes only the registered heartbeat`() async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let first = try fixture.runtime()
+        let registered = try await first.service.register(RegisterAgentRequest(
+            name: "Worker 2",
+            origin: "Fixture",
+            role: .executor,
+            executor: ModelSlotRequest(model: "fixture-model", provider: .codex),
+            id: "worker-2",
+            currentTask: "Keep this task",
+            current: CurrentAccountRequest(provider: .codex, accountKey: "codex-1")))
+        let now = fixture.now.addingTimeInterval(60)
+        let second = try fixture.runtime(clock: FixtureClock(date: now))
+        let invocation = try Program(descriptors: CodexBarCLI.commandDescriptors())
+            .resolve(argv: ["accounts", "recommend", "--agent", "worker-2", "--json"])
+        let output = try await CodexBarCLI.accountsOutput(
+            request: AccountsCommandRequest(path: invocation.path, values: invocation.parsedValues),
+            runtime: second,
+            output: CLIOutputPreferences.from(values: invocation.parsedValues))
+        let document = try AgentBarJSON.decoder().decode(RecommendationDocument.self, from: Data(output.utf8))
+        #expect(document.recommendedNext.action == .switchAccount)
+        #expect(document.recommendedNext.accountKey?.rawValue == "codex-2")
+        #expect(document.recommendedNext.urgency == .now)
+        let updated = try #require(try await first.registry.agent(registered.id))
+        #expect(updated.lastHeartbeat == now)
+        #expect(updated.current?.accountKey?.rawValue == "codex-1")
+        #expect(updated.currentTask == "Keep this task")
+        #expect(updated.executor == ModelSlot(model: "fixture-model", provider: .codex))
+        #expect(updated.registeredAt == registered.registeredAt)
+    }
+
+    @Test
+    func `runtime reports recovered registry exactly once without exposing paths`() async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let runtime = try fixture.runtime()
+        _ = try await runtime.service.register(RegisterAgentRequest(
+            name: "Worker", origin: "Fixture", role: .executor, executor: nil, id: "worker"))
+        try Data("invalid registry JSON".utf8).write(to: fixture.paths.agentRegistry)
+        let buffer = CLIStderrBuffer()
+        try await CodexBarCLI.$stderrBuffer.withValue(buffer) {
+            () async throws in
+            #expect(try await runtime.registry.list(includeStale: true).isEmpty)
+            #expect(try await runtime.registry.list(includeStale: true).isEmpty)
+        }
+        #expect(buffer.contents == "Agent Bar warning: registry-recovered (0 unreadable agent record(s) "
+            + "quarantined; affected agents must re-register)\n")
+        #expect(buffer.contents.split(separator: "\n").count == 1)
+        #expect(!buffer.contents.contains(fixture.root.path))
+    }
+
+    @Test
     func `chain JSON contains one requested role or every role`() async throws {
         let fixture = try Fixture()
         defer { fixture.remove() }
@@ -244,17 +297,22 @@ private struct Fixture {
     func run(_ arguments: [String]) async throws -> Data {
         let invocation = try Program(descriptors: CodexBarCLI.commandDescriptors())
             .resolve(argv: ["accounts"] + arguments + ["--json"])
-        let runtime = try AgentBarCLIRuntime.make(
-            paths: self.paths,
-            homes: AgentBarHomes(baseEnvironment: ["HOME": self.root.path], userHome: self.root),
-            configURL: self.configURL,
-            usage: FixtureUsage(rows: self.observations),
-            clock: FixtureClock(date: self.now))
+        let runtime = try self.runtime()
         let output = try await CodexBarCLI.accountsOutput(
             request: AccountsCommandRequest(path: invocation.path, values: invocation.parsedValues),
             runtime: runtime,
             output: CLIOutputPreferences.from(values: invocation.parsedValues))
         return Data(output.utf8)
+    }
+
+    func runtime(clock: (any AgentBarClock)? = nil) throws -> AgentBarCLIRuntime {
+        try AgentBarCLIRuntime.make(
+            paths: self.paths,
+            homes: AgentBarHomes(baseEnvironment: ["HOME": self.root.path], userHome: self.root),
+            configURL: self.configURL,
+            usage: FixtureUsage(rows: self.observations),
+            clock: clock ?? FixtureClock(date: self.now),
+            inUse: NoInUseProcesses())
     }
 
     private var observations: [AccountUsageObservation] {

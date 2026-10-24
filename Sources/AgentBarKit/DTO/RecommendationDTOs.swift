@@ -7,14 +7,16 @@ public struct RecommendationDocument: Codable, Hashable, Sendable {
     public let roleDefaulted: Bool
     public let recommendedNext: Recommendation
     public let fallbackChain: [ChainEntry]
+    public let warnings: [PolicyWarning]
 
-    public init(machine: MachineID, outcome: RecommendationOutcome) {
+    public init(machine: MachineID, outcome: RecommendationOutcome, warnings: [PolicyWarning] = []) {
         self.schemaVersion = AgentBarKit.schemaVersion
         self.machine = machine
         self.role = outcome.evaluation.role
         self.roleDefaulted = outcome.evaluation.roleDefaulted
         self.recommendedNext = outcome.recommendation
         self.fallbackChain = outcome.evaluation.chain
+        self.warnings = Array(Set(outcome.warnings + warnings)).sorted { $0.rawValue < $1.rawValue }
     }
 }
 

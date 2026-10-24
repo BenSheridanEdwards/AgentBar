@@ -186,7 +186,7 @@ struct AgentBarServiceTests {
     }
 
     @Test
-    func `read calls and switching never imply a heartbeat or update the registered account`() async throws {
+    func `reads and switching do not imply a heartbeat or update the registered account by default`() async throws {
         let switcher = RecordingSwitcher()
         let fixture = ServiceFixture(switcher: switcher)
         let registered = try await fixture.register()

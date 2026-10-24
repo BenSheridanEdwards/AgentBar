@@ -3,6 +3,18 @@ import Foundation
 import Testing
 
 struct DTOEncodingTests {
+    @Test func `recommendation warnings are deduplicated sorted and round trip`() throws {
+        let outcome = self.outcome(current: "codex-1")
+        let warning = PolicyWarning("registry-update-failed")
+        let document = RecommendationDocument(
+            machine: Fixtures.mini, outcome: outcome, warnings: [warning, warning])
+        #expect(document.warnings == Array(Set(outcome.warnings + [warning])).sorted { $0.rawValue < $1.rawValue })
+        let data = try AgentBarJSON.encoder().encode(document)
+        #expect(try AgentBarJSON.decoder().decode(RecommendationDocument.self, from: data) == document)
+        let object = try self.object(document)
+        #expect(object["warnings"] as? [String] == document.warnings.map(\.rawValue))
+    }
+
     @Test func `unmapped unrestricted usage explicitly encodes every nullable field`() throws {
         let observation = AccountUsageObservation(
             ref: AccountRef(provider: .opencodego, source: .opencodegoAmbient, opaqueID: "ambient"),

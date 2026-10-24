@@ -961,6 +961,9 @@ components:
         fallbackChain:
           type: array
           items: { $ref: '#/components/schemas/ChainEntry' }
+        warnings:
+          type: array
+          items: { type: string }
     ModelSlot:
       type: [object, 'null']
       additionalProperties: false

@@ -22,6 +22,57 @@ struct AccountInUseDetectorTests {
         case machine, agent, handoff
     }
 
+    enum SlotSituation: CaseIterable, Sendable {
+        case planner, executor, providerOnly, caller, differentAccount, differentProvider
+    }
+
+    @Test(arguments: SlotSituation.allCases, [false, true])
+    func `slot accounts protect the live provider without treating descriptive slots as activity`(
+        _ situation: SlotSituation,
+        allowInUse: Bool) throws
+    {
+        let provider: AccountProvider = situation == .executor ? .codex : .claude
+        let live = key("\(provider.rawValue)-1")
+        let target = key("\(provider.rawValue)-2")
+        let inventory = Fixtures.replacing(Fixtures.view("claude-2", windows: [Fixtures.sample(.session, 70)]))
+        let outcome = Fixtures.policyEngine().recommend(PolicyInput(
+            accounts: inventory, current: live, now: Fixtures.now))
+        let plan = try SwitchPlanner.plan(
+            SwitchIntent(
+                agentID: Self.caller,
+                target: .account(target),
+                scope: .machine,
+                allowInUse: allowInUse,
+                from: live),
+            outcome: outcome,
+            policy: .default).get()
+        let slot = ModelSlot(
+            model: "fixture-model",
+            provider: situation == .differentProvider ? .grok : provider,
+            accountKey: situation == .providerOnly ? nil : (situation == .differentAccount ? target : live))
+        let record = AgentRecord(
+            id: situation == .caller ? Self.caller : Self.other,
+            registration: AgentRegistration(
+                name: "Synthetic slot agent",
+                origin: "Test runner",
+                role: .executor,
+                planner: situation == .executor ? nil : slot,
+                executor: situation == .executor ? slot : nil),
+            machine: Fixtures.mini,
+            now: Fixtures.now,
+            ttlSeconds: 600)
+        for liveKnown in [false, true] {
+            let verdict = AccountInUseDetector.verdict(
+                plan: plan,
+                caller: Self.caller,
+                inputs: InUseInputs(liveAccount: liveKnown ? [provider: live] : [:], agents: [record]))
+            let liveUse = [.planner, .executor].contains(situation) ||
+                (!liveKnown && situation == .differentAccount)
+            #expect(verdict.blocking == (liveUse && !allowInUse))
+            #expect(verdict.reasons == (liveUse ? ["live-account-in-use"] : []))
+        }
+    }
+
     @Test(arguments: Situation.allCases, [false, true])
     func `in use rules preserve machine safety across scopes and overrides`(
         _ situation: Situation,
