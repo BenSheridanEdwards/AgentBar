@@ -949,7 +949,7 @@ private final class TestManagedCodexHomeFactory: ManagedCodexHomeProducing, @unc
     }
 
     func validateManagedHomeForDeletion(_ url: URL) throws {
-        try ManagedCodexHomeFactory(root: self.root).validateManagedHomeForDeletion(url)
+        try ManagedCodexHomeFactory(root: self.root, newID: { UUID() }).validateManagedHomeForDeletion(url)
     }
 }
 
@@ -962,7 +962,7 @@ private struct UnsafeManagedCodexHomeFactory: ManagedCodexHomeProducing {
     }
 
     func validateManagedHomeForDeletion(_ url: URL) throws {
-        try ManagedCodexHomeFactory(root: self.root).validateManagedHomeForDeletion(url)
+        try ManagedCodexHomeFactory(root: self.root, newID: { UUID() }).validateManagedHomeForDeletion(url)
     }
 }
 

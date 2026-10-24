@@ -147,7 +147,7 @@ struct CodexReauthenticationRoutingTests {
         let runner = ReauthenticationRecordingRunner()
         let coordinator = ManagedCodexAccountCoordinator(service: ManagedCodexAccountService(
             store: managedStore,
-            homeFactory: ManagedCodexHomeFactory(root: root.appendingPathComponent("managed")),
+            homeFactory: ManagedCodexHomeFactory(root: root.appendingPathComponent("managed"), newID: { UUID() }),
             loginRunner: runner,
             identityReader: UnusedReauthenticationIdentityReader()))
         let store = UsageStore(

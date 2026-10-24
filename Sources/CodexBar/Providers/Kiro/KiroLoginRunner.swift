@@ -16,10 +16,13 @@ enum KiroLoginRunner {
             loginPATH: loginPATH)
 
         return await CLILoginRunner.run(
-            executable: BinaryLocator.resolveKiroCLIBinary(env: env, loginPATH: loginPATH),
-            environment: env,
-            timeout: timeout,
-            outputDrainTimeout: outputDrainTimeout,
+            .init(
+                executable: BinaryLocator.resolveKiroCLIBinary(env: env, loginPATH: loginPATH),
+                environment: env,
+                workingDirectory: URL(fileURLWithPath: FileManager.default.currentDirectoryPath),
+                timeout: timeout,
+                outputDrainTimeout: outputDrainTimeout),
+            processRunner: FoundationCLILoginProcessRunner(sleep: BoundedTaskJoinTiming.sleep),
             onProgress: onProgress)
     }
 }

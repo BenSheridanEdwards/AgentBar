@@ -1,3 +1,4 @@
+import CodexBarCore
 import Foundation
 import Testing
 @testable import CodexBar
@@ -22,7 +23,7 @@ struct CodexLoginRunnerTests {
         try script.write(to: codex, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: codex.path)
 
-        let result = await CodexLoginRunner.run(
+        let result = await runFixtureCodexLogin(
             homePath: homeDir.path,
             timeout: 30,
             environment: ["PATH": binDir.path],
@@ -46,7 +47,7 @@ struct CodexLoginRunnerTests {
             at: root.appendingPathComponent("codex"),
             blockAfterAcknowledgment: blockAfterAcknowledgment)
 
-        let result = await CodexLoginRunner.run(
+        let result = await runFixtureCodexLogin(
             homePath: root.path,
             timeout: blockAfterAcknowledgment ? 30 : 120,
             outputDrainTimeout: 0.5,

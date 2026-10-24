@@ -39,7 +39,7 @@ final class CodexAccountPromotionService {
     init(
         store: any ManagedCodexAccountStoring,
         homeFactory: any ManagedCodexHomeProducing,
-        workspaceResolver: any ManagedCodexWorkspaceResolving = DefaultManagedCodexWorkspaceResolver(),
+        workspaceResolver: any ManagedCodexWorkspaceResolving,
         snapshotLoader: any CodexAccountReconciliationSnapshotLoading,
         authMaterialReader: any CodexAuthMaterialReading,
         liveAuthSwapper: any CodexLiveAuthSwapping,
@@ -73,8 +73,9 @@ final class CodexAccountPromotionService {
     {
         self.init(
             store: FileManagedCodexAccountStore(fileManager: fileManager),
-            homeFactory: ManagedCodexHomeFactory(fileManager: fileManager),
-            workspaceResolver: DefaultManagedCodexWorkspaceResolver(),
+            homeFactory: ManagedCodexHomeFactory(
+                root: ManagedCodexHomeFactory.defaultRootURL(fileManager: fileManager), newID: { UUID() }),
+            workspaceResolver: ManagedCodexAccountService.productionWorkspaceResolver(environment: baseEnvironment),
             snapshotLoader: settingsStore,
             authMaterialReader: DefaultCodexAuthMaterialReader(),
             liveAuthSwapper: DefaultCodexLiveAuthSwapper(),

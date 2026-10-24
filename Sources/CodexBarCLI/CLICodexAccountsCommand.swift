@@ -50,7 +50,10 @@ extension CodexBarCLI {
             }
             let transaction = CodexAccountPromotionTransaction(
                 store: store,
-                homeFactory: CLICodexManagedHomeFactory(),
+                homeFactory: ManagedCodexHomeFactory(
+                    root: FileManagedCodexAccountStore.defaultURL().deletingLastPathComponent()
+                        .appendingPathComponent("managed-codex-homes", isDirectory: true),
+                    newID: { UUID() }),
                 authMaterialReader: DefaultCodexAuthMaterialReader(),
                 liveAuthSwapper: DefaultCodexLiveAuthSwapper(),
                 baseEnvironment: ProcessInfo.processInfo.environment)
@@ -151,20 +154,6 @@ enum CodexAccountCLIError: Error, LocalizedError, Equatable {
         case .unknownAccount: "No matching managed Codex account."
         case .ambiguousAccount: "Several managed accounts share that email. Use an exact UUID."
         case .unsafeHome: "Managed account home is outside the managed home directory."
-        }
-    }
-}
-
-private struct CLICodexManagedHomeFactory: ManagedCodexHomeProducing {
-    private var root: URL {
-        FileManagedCodexAccountStore.defaultURL().deletingLastPathComponent()
-            .appendingPathComponent("managed-codex-homes", isDirectory: true)
-    }
-
-    func makeHomeURL() -> URL { self.root.appendingPathComponent(UUID().uuidString, isDirectory: true) }
-    func validateManagedHomeForDeletion(_ url: URL) throws {
-        guard url.standardizedFileURL.path.hasPrefix(self.root.standardizedFileURL.path + "/") else {
-            throw CodexAccountCLIError.unsafeHome
         }
     }
 }

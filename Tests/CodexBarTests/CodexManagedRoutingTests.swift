@@ -683,7 +683,9 @@ struct CodexManagedRoutingTests {
             plan: "pro",
             accountId: "managed-account-id")
 
-        let reader = DefaultManagedCodexIdentityReader()
+        let reader = DefaultManagedCodexIdentityReader(environment: [
+            "CODEX_HOME": CodexCredentialFixtures.root.appendingPathComponent("unrelated-home").path,
+        ])
         let account = try reader.loadAccountIdentity(homePath: managedHome.path)
 
         #expect(account.email == "managed@example.com")
