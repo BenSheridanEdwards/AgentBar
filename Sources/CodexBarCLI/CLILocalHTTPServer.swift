@@ -12,8 +12,8 @@ private let requestReadTimeoutMilliseconds: Int32 = 5000
 /// Ceiling on how long one client may take to deliver a complete request (head and body).
 ///
 /// `requestReadTimeoutMilliseconds` only bounds a single `recv`, so a client that
-/// sends one byte just inside that window can hold its connection — and the
-/// cooperative-executor thread serving it — indefinitely. Both the Host allowlist
+/// sends one byte just inside that window can hold its connection and its socket
+/// worker indefinitely. Both the Host allowlist
 /// and the bearer-token check run only after the head has been read, so without an
 /// overall bound a few such clients exhaust `maximumConnections` pre-auth.
 private let requestTotalReadTimeoutMilliseconds: Int64 = 10000
@@ -489,7 +489,7 @@ final class CLILocalHTTPServer: @unchecked Sendable {
     private let allowedHosts: CLILocalHTTPAllowedHosts
     private let connectionGate: CLILocalHTTPConnectionGate
     /// Overall budget for reading one request head and body. Injectable so tests can use a
-    /// short deadline instead of occupying an executor thread for the production one.
+    /// short deadline instead of occupying a socket worker for the production one.
     private let totalReadTimeout: Int64
     private let handler: Handler
     private let stateLock = NSLock()
@@ -527,7 +527,25 @@ final class CLILocalHTTPServer: @unchecked Sendable {
         self.stateLock.unlock()
     }
 
-    func run(onListening: @Sendable () -> Void = {}) async throws {
+    func run(onListening: @escaping @Sendable () -> Void = {}) async throws {
+        let priority = Task.currentPriority
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                CLILocalHTTPSocketIO.queue.async {
+                    do {
+                        try self.acceptConnections(priority: priority, onListening: onListening)
+                        continuation.resume()
+                    } catch {
+                        continuation.resume(throwing: error)
+                    }
+                }
+            }
+        } onCancel: {
+            self.stop()
+        }
+    }
+
+    private func acceptConnections(priority: TaskPriority, onListening: @Sendable () -> Void) throws {
         ignoreSIGPIPE()
 
         #if canImport(Darwin)
@@ -618,7 +636,7 @@ final class CLILocalHTTPServer: @unchecked Sendable {
             let allowedHosts = self.allowedHosts
             let connectionGate = self.connectionGate
             let remoteAddress = Self.remoteIPv4Address(clientAddress)
-            Task {
+            Task(priority: priority) {
                 defer {
                     closeSocket(clientFD)
                     connectionGate.release()
@@ -686,21 +704,35 @@ private func handleClient(
     handler: @Sendable (CLILocalHTTPRequest) async -> CLILocalHTTPResponse) async
 {
     let request: CLILocalHTTPRequest
-    switch readRequest(
-        clientFD,
-        allowedHosts: allowedHosts,
-        remoteAddress: remoteAddress,
-        totalReadTimeoutMilliseconds: totalReadTimeoutMilliseconds)
-    {
+    let parsed = await CLILocalHTTPSocketIO.run {
+        readRequest(
+            clientFD,
+            allowedHosts: allowedHosts,
+            remoteAddress: remoteAddress,
+            totalReadTimeoutMilliseconds: totalReadTimeoutMilliseconds)
+    }
+    switch parsed {
     case let .success(parsedRequest):
         request = parsedRequest
     case let .failure(error):
-        sendResponse(error.response, to: clientFD)
+        await CLILocalHTTPSocketIO.run { sendResponse(error.response, to: clientFD) }
         return
     }
 
     let response = await handler(request)
-    sendResponse(response, to: clientFD)
+    await CLILocalHTTPSocketIO.run { sendResponse(response, to: clientFD) }
+}
+
+/// Blocking accept, poll, recv and send must never occupy Swift's bounded cooperative pool.
+/// Connection admission still bounds concurrent readers; async handlers run on their caller's priority.
+private enum CLILocalHTTPSocketIO {
+    static let queue = DispatchQueue(label: "agentbar.http.socket-io", qos: .userInitiated, attributes: .concurrent)
+
+    static func run<Value: Sendable>(_ operation: @escaping @Sendable () -> Value) async -> Value {
+        await withCheckedContinuation { continuation in
+            self.queue.async { continuation.resume(returning: operation()) }
+        }
+    }
 }
 
 private func readRequest(
