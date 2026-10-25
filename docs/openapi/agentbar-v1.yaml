@@ -230,7 +230,7 @@ paths:
                 revision: 4182
                 role: executor
                 roleDefaulted: false
-                policy: { switchFloorPercent: 25, hysteresisPercent: 5, maxUsageAgeSeconds: 600, maxClaimsPerAccount: 2 }
+                policy: { excludedProviders: [grok], switchFloorPercent: 25, hysteresisPercent: 5, maxUsageAgeSeconds: 600, maxClaimsPerAccount: 2 }
                 accounts:
                   - accountKey: codex-1
                     accountId: codex-managed:6F0C2A1E-0000-4000-8000-000000000001
@@ -1074,7 +1074,13 @@ components:
         windowMinutes: { type: [integer, 'null'] }
     Policy:
       type: object
+      required: [excludedProviders]
       properties:
+        excludedProviders:
+          type: array
+          items: { $ref: '#/components/schemas/Provider' }
+          default: [grok]
+          description: Providers excluded from work recommendations, guard targets and switches. An explicit empty list allows all providers.
         switchFloorPercent: { type: number }
         hysteresisPercent: { type: number }
         maxUsageAgeSeconds: { type: integer }
@@ -1271,7 +1277,7 @@ components:
         urgency: { type: string, enum: [none, now, atNextBoundary] }
         reason:
           type: string
-          description: 'Machine-readable code, e.g. current-at-floor, chain-preferred, all-exhausted, current-account-disabled, current-account-expired, current-account-exhausted, planner-wait, planner-fallback (and <role>-wait / <role>-fallback for other roles). Annotation triggers stay specific when the target is a provider fallback.'
+          description: 'Machine-readable code, e.g. current-at-floor, chain-preferred, all-exhausted, current-account-disabled, current-account-expired, current-account-exhausted, current-provider-excluded, planner-wait, planner-fallback (and <role>-wait / <role>-fallback for other roles). Annotation and provider exclusion triggers stay specific when the target is a provider fallback.'
         detail: { type: string }
         waitUntil:
           type: [string, 'null']

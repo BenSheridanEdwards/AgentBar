@@ -1,6 +1,7 @@
 import Foundation
 
 public struct PolicyDTO: Codable, Hashable, Sendable {
+    public let excludedProviders: [AccountProvider]
     public let switchFloorPercent: Double
     public let hysteresisPercent: Double
     public let maxUsageAgeSeconds: Int
@@ -9,6 +10,7 @@ public struct PolicyDTO: Codable, Hashable, Sendable {
     public let switching: PolicySwitchingDTO
 
     public init(policy: AccountPolicy) {
+        self.excludedProviders = policy.excludedProviders
         self.switchFloorPercent = policy.switchFloorPercent
         self.hysteresisPercent = policy.hysteresisPercent
         self.maxUsageAgeSeconds = policy.maxUsageAgeSeconds

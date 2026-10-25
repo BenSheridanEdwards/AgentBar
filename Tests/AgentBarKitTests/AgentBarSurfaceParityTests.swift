@@ -3,6 +3,26 @@ import Testing
 @testable import AgentBarKit
 
 struct AgentBarSurfaceParityTests {
+    @Test(arguments: [[AccountProvider.grok], [], [.codex, .opencodego]])
+    func `HTTP and MCP usage policy expose configured provider exclusions`(
+        excludedProviders: [AccountProvider]) async throws
+    {
+        var config = Fixtures.standardConfig
+        config.accountPolicy.excludedProviders = excludedProviders
+        let fixture = ServiceFixture(config: config)
+        let handler = APIFixtures.handler(service: fixture.service)
+        let response = await handler.handle(APIFixtures.request("/api/v1/usage"))
+        #expect(response.status == 200)
+        let http = try MCPFixtures.object(JSONSerialization.jsonObject(with: response.body))
+        let httpPolicy = try MCPFixtures.object(http["policy"])
+        #expect(httpPolicy["excludedProviders"] as? [String] == excludedProviders.map(\.rawValue))
+        let result = try await MCPToolFixtures.call("get_usage", service: fixture.service)
+        #expect(result["isError"] as? Bool == false)
+        let document = try MCPFixtures.object(result["structuredContent"])
+        let policy = try MCPFixtures.object(document["policy"])
+        #expect(policy["excludedProviders"] as? [String] == excludedProviders.map(\.rawValue))
+    }
+
     @Test(arguments: [false, true])
     func `list accounts text and structured content equal the HTTP response`(filtered: Bool) async throws {
         try await self.expectParity(
