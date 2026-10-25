@@ -23,16 +23,35 @@ struct ProviderPluginTransportTests {
 
     @Test
     func `QuickJS host requests retain the fetch task priority`() async throws {
+        let probe = PluginExecutorProbe()
         let runtime = try Self.runtime(
             .quickJS,
             body: "await ctx.http.get('https://example.com'); return { identity: { loginMethod: 'ok' } };",
             transport: ProviderHTTPTransportHandler { request in
-                #expect(Task.currentPriority == .high)
+                probe.record(priority: Task.currentPriority)
                 return (Data("{}".utf8), HTTPURLResponse(
                     url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
             })
         let fetch = Task(priority: .high) { try await runtime.fetchUsage() }
         #expect(try await fetch.value.identity?.loginMethod == "ok")
+        #expect(probe.priority == .high)
+    }
+
+    @available(macOS 15.0, *)
+    @Test(arguments: [false, true])
+    func `QuickJS host requests retain a dedicated executor through transport actor hops`(
+        actorTransport: Bool) async throws
+    {
+        let probe = PluginExecutorProbe()
+        let transport: any ProviderHTTPTransport = actorTransport
+            ? PluginExecutorTransport(probe: probe)
+            : ProviderHTTPTransportHandler { request in PluginExecutorTransport.response(request, probe: probe) }
+        let runtime = try Self.runtime(
+            .quickJS,
+            body: "await ctx.http.get('https://example.com'); return { identity: { loginMethod: 'ok' } };",
+            transport: transport)
+        #expect(try await runtime.fetchUsage().identity?.loginMethod == "ok")
+        #expect(probe.hasPreferredExecutor)
     }
 
     @Test(arguments: Self.engines)
@@ -388,6 +407,48 @@ struct ProviderPluginTransportTests {
             }
             #expect(await transport.count == ([401, 501].contains(status) ? 1 : 2))
         }
+    }
+}
+
+@available(macOS 15.0, *)
+private actor PluginExecutorTransport: ProviderHTTPTransport {
+    let probe: PluginExecutorProbe
+
+    init(probe: PluginExecutorProbe) {
+        self.probe = probe
+    }
+
+    func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+        Self.response(request, probe: self.probe)
+    }
+
+    nonisolated static func response(_ request: URLRequest, probe: PluginExecutorProbe) -> (Data, URLResponse) {
+        let hasPreferredExecutor = withUnsafeCurrentTask { $0?.unownedTaskExecutor != nil }
+        probe.record(hasPreferredExecutor)
+        return (Data("{}".utf8), HTTPURLResponse(
+            url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+    }
+}
+
+private final class PluginExecutorProbe: @unchecked Sendable {
+    private let lock = NSLock()
+    private var preferred = false
+    private var recordedPriority: TaskPriority?
+
+    func record(_ preferred: Bool) {
+        self.lock.withLock { self.preferred = preferred }
+    }
+
+    func record(priority: TaskPriority) {
+        self.lock.withLock { self.recordedPriority = priority }
+    }
+
+    var hasPreferredExecutor: Bool {
+        self.lock.withLock { self.preferred }
+    }
+
+    var priority: TaskPriority? {
+        self.lock.withLock { self.recordedPriority }
     }
 }
 

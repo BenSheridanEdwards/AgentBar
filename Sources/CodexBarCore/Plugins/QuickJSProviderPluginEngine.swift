@@ -841,7 +841,7 @@ final class QuickJSProviderPluginEngine: ProviderPluginEngine, @unchecked Sendab
         let box = QuickJSBlockingResult<Value>()
         // This native worker has no current Swift task. Carry the fetch caller's priority across the
         // bridge so its required host work cannot be starved by higher-priority callers awaiting it.
-        let task = Task.detached(priority: self.fetchState?.priority) {
+        let run: @Sendable () async -> Void = {
             box.markStarted()
             do {
                 let value = try await operation()
@@ -849,6 +849,16 @@ final class QuickJSProviderPluginEngine: ProviderPluginEngine, @unchecked Sendab
             } catch {
                 box.finish(.failure(error))
             }
+        }
+        let task: Task<Void, Never> = if #available(macOS 15.0, *) {
+            Task.detached(
+                executorPreference: QuickJSHostTaskExecutor.shared,
+                priority: self.fetchState?.priority,
+                operation: {
+                    await TaskExecutorPreference.$current.withValue(QuickJSHostTaskExecutor.shared, operation: run)
+                })
+        } else {
+            Task.detached(priority: self.fetchState?.priority, operation: run)
         }
         defer { task.cancel() }
         return try box.value(timeout: timeout, fetchDeadline: fetchDeadline, watchdog: self.watchdog)
@@ -996,6 +1006,23 @@ final class QuickJSProviderPluginEngine: ProviderPluginEngine, @unchecked Sendab
         }
         guard !cqjs_is_exception(result) else { throw self.scriptErrorFromException() }
         return result
+    }
+}
+
+/// Synchronous runtime construction can occupy cooperative workers while they wait for native QuickJS
+/// initialization. Required host requests must still progress: their task groups, transports and timers
+/// inherit this executor preference instead of queuing behind more synchronous runtime constructors.
+@available(macOS 15.0, *)
+private final class QuickJSHostTaskExecutor: TaskExecutor, @unchecked Sendable {
+    static let shared = QuickJSHostTaskExecutor()
+    private let queue = DispatchQueue(
+        label: ProductIdentity.label("quickjs.host"), qos: .userInitiated, attributes: .concurrent)
+
+    func enqueue(_ job: consuming ExecutorJob) {
+        let unownedJob = UnownedJob(job)
+        self.queue.async {
+            unownedJob.runSynchronously(on: self.asUnownedTaskExecutor())
+        }
     }
 }
 
