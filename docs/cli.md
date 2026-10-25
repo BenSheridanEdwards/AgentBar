@@ -335,6 +335,13 @@ usage JSON includes the visible account label in `account`; serve omits it in re
 
 ### Account policy and switching
 
+
+Work account policy defaults to `policy.excludedProviders: ["grok"]` (Ben, 25 Oct 2026, 17:00 GMT).
+Builders (executor and subagent) use Codex 1 → Codex 2 → OpenCode Go. Planners and reviewers use
+Claude first, then Codex, then OpenCode Go. Grok remains visible with usage but is excluded from work
+recommendations, guard targets and switches, including explicit targets. `--override-floor` and
+`--allow-in-use` do not bypass exclusions. Set `policy.excludedProviders` to `[]` explicitly to re-enable Grok.
+
 `agentbar accounts` provides the shared account inventory and policy for Codex, Claude, Grok and OpenCode Go:
 
 ```sh
@@ -379,8 +386,7 @@ provider credentials and local caches even during a switch dry run.
 
 The default floor is **25% remaining in the tighter of the session and weekly windows** for Codex and Claude;
 Grok uses its credits window. An account at or below the floor is ineligible. A persisted hysteresis latch
-keeps it out of automatic recommendations until a reset or fresh headroom above floor + 5 points. The executor/subagent fallback order is **Codex 1 → Codex 2 →
-all mapped Grok accounts → OpenCode Go**. OpenCode Go is a paid subscription with no floor or claim cap and
+keeps it out of automatic recommendations until a reset or fresh headroom above floor + 5 points. The executor/subagent fallback order is **Codex 1 → Codex 2 → OpenCode Go**. OpenCode Go is a paid subscription with no floor or claim cap and
 is last in the default chain. Exhausted accounts are skipped by automatic recommendations, but an explicit
 OpenCode Go handoff remains allowed with `opencodego-exhausted`; credentials still need to be usable.
 

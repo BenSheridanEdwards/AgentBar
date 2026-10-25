@@ -415,3 +415,21 @@ require Command, Control or Option. `none` disables an action. Modifier order an
 Omitted actions retain their defaults. Duplicate assignments (including conflicts with defaults) and
 reserved commands are rejected. Reserved combinations are `cmd+r`, `cmd+,`, `cmd+q`, `cmd+h`, `cmd+m`,
 `cmd+w` and `alt+cmd+h`; Escape, Tab, Return and up/down arrows remain available to menu navigation.
+
+## Work provider exclusions
+
+Work account policy defaults to `policy.excludedProviders: ["grok"]` (Ben, 25 Oct 2026, 17:00 GMT).
+Builders (executor and subagent) use Codex 1 → Codex 2 → OpenCode Go. Planners and reviewers use
+Claude first, then Codex, then OpenCode Go. Grok remains visible with usage but is excluded from work
+recommendations, guard targets and switches, including explicit targets. `--override-floor` and
+`--allow-in-use` do not bypass exclusions. Set `policy.excludedProviders` to `[]` explicitly to re-enable Grok.
+
+In the shared Agent Bar JSON config, add `"policy": {"excludedProviders": ["grok"]}` alongside
+`accountPolicy`. Exclusions are stored internally with account policy; direct `AccountPolicy` JSON also
+accepts `excludedProviders`. In a shared config, `policy.excludedProviders` takes precedence over
+`accountPolicy.excludedProviders`; config encoding writes the canonical `policy` field. Provider ids are
+`claude`, `codex`, `grok`, and `opencodego`. Missing or malformed lists use `["grok"]`; an explicit empty list is valid. Unknown ids produce a field warning and are ignored;
+a nonempty list containing no valid ids retains the safe default. Existing chains cannot override
+exclusions. Excluded chain/status rows keep measured usage, show `allowedNow: false` and
+`reason: "excluded-provider"`, and have no predicted recovery time. Explicit switches return
+`excluded-provider` (CLI exit 1, HTTP 422, MCP error). Grok tracking and the menu remain enabled.
