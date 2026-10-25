@@ -192,3 +192,6 @@
 "spent" = "spent";
 "under pace" = "under pace";
 "used" = "used";
+"No usage fetched yet" = "No usage fetched yet";
+"Stale · retrying at %@" = "Stale · retrying at %@";
+"Rate limited · retrying at %@" = "Rate limited · retrying at %@";

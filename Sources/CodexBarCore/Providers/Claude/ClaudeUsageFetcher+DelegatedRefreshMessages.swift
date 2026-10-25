@@ -46,17 +46,14 @@ extension ClaudeUsageFetcher {
     }
 
     /// The unreadable terminal state comes back as the typed `ClaudeOAuthUnreadableCredentialsError` so the
-    /// pipeline can hand off to the Claude CLI usage fallback; everything else stays a plain OAuth failure.
+    /// pipeline can hand off to the Claude CLI usage fallback. Usage backoff retains its typed retry deadline.
     static func delegatedRefreshFailureError(
         for result: ClaudeOAuthDelegatedRefreshCoordinator.AttemptResult,
         retryError: Error) -> Error
     {
+        if ClaudeUsageError.isClaudeOAuthUsageRateLimit(retryError) { return retryError }
         let message = self.delegatedRefreshFailureMessage(for: result, retryError: retryError)
-        var isRateLimited = false
-        if let oauthError = retryError as? ClaudeOAuthFetchError, case .rateLimited = oauthError {
-            isRateLimited = true
-        }
-        if result.isUnreadableAfterRefresh, !isRateLimited {
+        if result.isUnreadableAfterRefresh {
             return ClaudeOAuthUnreadableCredentialsError(message: message)
         }
         return ClaudeUsageError.oauthFailed(message)

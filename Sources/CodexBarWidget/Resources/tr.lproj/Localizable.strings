@@ -192,3 +192,6 @@
 "spent" = "Kota tükendi";
 "under pace" = "planlanan hızın altında kullanım";
 "used" = "kullanıldı";
+"No usage fetched yet" = "Henüz kullanım getirilmedi";
+"Stale · retrying at %@" = "Eski veriler · %@ saatinde yeniden denenecek";
+"Rate limited · retrying at %@" = "İstek sınırına ulaşıldı · %@ saatinde yeniden denenecek";

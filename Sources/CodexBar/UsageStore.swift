@@ -9,12 +9,19 @@ import SweetCookieKit
 
 @MainActor
 extension UsageStore {
+    enum CodexCreditsSource {
+        case none
+        case api
+        case dashboardWeb
+    }
+
     nonisolated static let resetBoundaryRefreshGraceSeconds: TimeInterval = 30
     nonisolated static let resetBoundaryRefreshMinimumDelaySeconds: TimeInterval = 5
 
     var menuObservationToken: Int {
         _ = self.snapshots
         _ = self.errors
+        _ = self.claudeUsageRetryAt
         _ = self.diagnostics
         _ = self.knownLimitsAvailabilityByProvider
         _ = self.lastSourceLabels
@@ -164,14 +171,10 @@ final class UsageStore {
         }
     }
 
-    enum CodexCreditsSource {
-        case none
-        case api
-        case dashboardWeb
-    }
-
     var snapshots: [ProviderInstanceID: UsageSnapshot] = [:]
     var errors: [ProviderInstanceID: String] = [:]
+    var claudeUsageRetryAt: Date?
+    var claudeUsageRetryTokenAccountID: UUID?
     var diagnostics: [ProviderInstanceID: String] = [:]
     var geminiMigrationObservation: GeminiMigrationObservation = .none
     var knownLimitsAvailabilityByProvider: [ProviderInstanceID: UsageLimitsAvailability] = [:]

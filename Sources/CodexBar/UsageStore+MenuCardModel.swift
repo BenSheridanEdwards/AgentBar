@@ -17,6 +17,7 @@ enum UsageMenuCardContext {
         var plan: UsageMenuCardView.Model.PlanOverride = .automatic
         var planEmphasis: UsageMenuCardView.Model.PlanEmphasis = .none
         var lastKnownUsageCapturedAt: Date?
+        var usageRetryAt: Date?
         var subtitle: String?
         var sourceLabel: String?
         var credits: CreditsSnapshot?
@@ -103,6 +104,10 @@ extension UsageStore {
             account: account,
             now: now)
         let presentation = isLive ? self.userFacingErrorPresentation(for: provider) : nil
+        let retryAt = provider == .claude ? account?
+            .usageRetryAt ?? (isLive ? self.currentClaudeUsageRetryAt() : nil) : nil
+        let retryMessage = ClaudeUsageBackoffPresentation.message(
+            retryAt: retryAt, hasUsage: snapshot != nil, now: now)
         let lastError = account?.error ?? codexProjection?.userFacingErrors.usage
             ?? (isLive && isSettings ? self.userFacingError(for: provider) : presentation?.message)
         // Settings keeps its error preview intact; menu cards have a dedicated secondary stale-usage line.
@@ -139,7 +144,8 @@ extension UsageStore {
             accountPrivacyOrdinal: account?.privacyOrdinal,
             planOverride: account?.plan ?? .automatic,
             planEmphasis: account?.planEmphasis ?? .none,
-            lastKnownUsageCapturedAt: account?.lastKnownUsageCapturedAt
+            lastKnownUsageCapturedAt: (retryMessage == nil ? nil : snapshot?.updatedAt)
+                ?? account?.lastKnownUsageCapturedAt
                 ?? lastKnownUsageCapturedAt
                 ?? (isLive ? self.browserSessionLastKnownUsageCapturedAt(for: provider, snapshot: snapshot) : nil),
             isRefreshing: isSettings ? self.refreshingProviders.contains(provider.instanceID)
@@ -161,7 +167,7 @@ extension UsageStore {
             copilotBudgetExtrasEnabled: self.settings.copilotBudgetExtrasEnabled,
             showsAllUsageLanes: isSettings,
             sourceLabel: account?.sourceLabel ?? (!isSettings && isLive ? self.sourceLabel(for: provider) : nil),
-            subtitleOverride: account?.subtitle,
+            subtitleOverride: retryMessage ?? account?.subtitle,
             // Provider-specific by design: Kilo's menu explains its automatic source fallback.
             kiloAutoMode: !isSettings && provider == .kilo && self.settings.kiloUsageDataSource == .auto,
             hidePersonalInfo: self.settings.hidePersonalInfo,

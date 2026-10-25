@@ -110,6 +110,8 @@ public enum ClaudeSwapRetainedUsageStore {
         var updatedAt: Date
         /// Legacy records predate source-reported fallbacks and decode as live.
         var usesLastKnownUsage: Bool?
+        var usageRetryAt: Date?
+        var usageIsTemporarilyUnavailable: Bool?
 
         init?(account: ProviderAccountUsageSnapshot) {
             guard let source = ClaudeSwapAccountSource(identitySource: account.id.source),
@@ -130,6 +132,8 @@ public enum ClaudeSwapRetainedUsageStore {
             self.extraRateWindows = snapshot.extraRateWindows
             self.updatedAt = snapshot.updatedAt
             self.usesLastKnownUsage = account.usesLastKnownUsage ? true : nil
+            self.usageRetryAt = account.usageRetryAt
+            self.usageIsTemporarilyUnavailable = account.usageIsTemporarilyUnavailable ? true : nil
         }
 
         var account: ProviderAccountUsageSnapshot {
@@ -142,6 +146,8 @@ public enum ClaudeSwapRetainedUsageStore {
                 displayLabel: "",
                 isActive: false,
                 usesLastKnownUsage: self.usesLastKnownUsage ?? false,
+                usageRetryAt: self.usageRetryAt,
+                usageIsTemporarilyUnavailable: self.usageIsTemporarilyUnavailable ?? false,
                 snapshot: UsageSnapshot(
                     primary: self.primary,
                     secondary: self.secondary,

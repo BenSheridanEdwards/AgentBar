@@ -25,7 +25,8 @@ public enum ClaudeSwapAccountProjection {
         from list: ClaudeSwapAccountList,
         source: ClaudeSwapAccountSource = .claudeSwap,
         previousAccounts: [ProviderAccountUsageSnapshot] = [],
-        now: Date = Date()) -> [ProviderAccountUsageSnapshot]
+        now: Date = Date(),
+        backoffStore: ClaudeUsageBackoffStore? = .current) -> [ProviderAccountUsageSnapshot]
     {
         let previousByID = Dictionary(
             previousAccounts.map { ($0.id, $0) },
@@ -45,6 +46,10 @@ public enum ClaudeSwapAccountProjection {
                 source: source,
                 previous: previousByID[id],
                 now: now)
+            let email = row.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let storedRetryAt = try? backoffStore?.retryAt(
+                accountID: email.isEmpty ? "unidentified:claude" : "email:\(email)", now: now)
+            let retryAt = [row.usageRetryAt, storedRetryAt].compactMap(\.self).max()
             return ProviderAccountUsageSnapshot(
                 id: id,
                 provider: .claude,
@@ -53,7 +58,10 @@ public enum ClaudeSwapAccountProjection {
                 historyAccountKey: self.historyAccountKey(for: row, source: source),
                 isActive: row.isActive,
                 canActivate: list.supportsAccountSwitching && self.canActivate(row),
-                usesLastKnownUsage: projected.usesLastKnownUsage,
+                usesLastKnownUsage: projected.usesLastKnownUsage ||
+                    (projected.snapshot != nil && retryAt.map { $0 > now } == true),
+                usageRetryAt: retryAt,
+                usageIsTemporarilyUnavailable: row.usageStatus == .unavailable,
                 snapshot: projected.snapshot,
                 error: self.errorText(for: row, source: source, usage: projected, now: now),
                 sourceLabel: source.label)
@@ -170,6 +178,9 @@ public enum ClaudeSwapAccountProjection {
                 source: source,
                 updatedAt: row.usageFetchedAt ?? now)
             {
+                if row.usageRateLimited || row.usageRetryAt.map({ $0 > now }) == true {
+                    return .lastKnown(projected)
+                }
                 if row.usageStatus == .ok {
                     return .live(projected)
                 }

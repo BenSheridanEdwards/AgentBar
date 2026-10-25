@@ -2725,3 +2725,7 @@
 "Grok account ownership changed. Re-authenticate this account." = "Chủ tài khoản Grok đã thay đổi. Hãy xác thực lại tài khoản này.";
 
 "Stale · reset elapsed" = "Dữ liệu cũ · đã qua thời điểm đặt lại";
+
+"Stale · retrying at %@" = "Dữ liệu cũ · thử lại lúc %@";
+
+"Rate limited · retrying at %@" = "Đã đạt giới hạn yêu cầu · thử lại lúc %@";

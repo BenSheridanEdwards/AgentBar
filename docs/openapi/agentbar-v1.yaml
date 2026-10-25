@@ -1138,6 +1138,10 @@ components:
         isActive: { type: boolean }
         credentialState: { type: string, enum: [ok, expired, needsReauth, unknown] }
         canSwitchTo: { type: boolean }
+        usageRetryAt:
+          type: [string, 'null']
+          format: date-time
+          description: Earliest permitted usage refresh after throttling; independent of quota reset time.
         status:
           type: [string, 'null']
           description: |

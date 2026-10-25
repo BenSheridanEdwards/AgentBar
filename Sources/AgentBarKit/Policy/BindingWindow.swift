@@ -8,6 +8,7 @@ extension AccountPolicyEngine {
     }
 
     func usageFresh(_ view: AccountUsageView, now: Date) -> Bool {
+        if let retryAt = view.usageRetryAt, retryAt > now { return false }
         guard let measuredAt = view.measuredAt else { return false }
         return now.timeIntervalSince(measuredAt) <= Double(self.policy.maxUsageAgeSeconds)
     }

@@ -192,3 +192,6 @@
 "spent" = "已耗盡";
 "under pace" = "使用速度較慢";
 "used" = "已用";
+"No usage fetched yet" = "尚未獲取用量";
+"Stale · retrying at %@" = "資料已過時 · %@ 重試";
+"Rate limited · retrying at %@" = "請求受限 · %@ 重試";

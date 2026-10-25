@@ -5,6 +5,52 @@ import Testing
 
 @MainActor
 struct ClaudeSwapAccountMenuDisplayTests {
+    @Test(arguments: [true, false])
+    func `cswap backoff has the same neutral message on account cards and Overview`(hasUsage: Bool) throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let settings = AgentBarAccountMenuTests().makeSettings(root: root)
+        defer { settings.configFileWatcher?.stop(); try? FileManager.default.removeItem(at: root) }
+        settings.claudeSwapEnabled = true
+        settings.claudeSwapShowSingleAccount = true
+        settings.mergedOverviewAllAccounts = true
+        let lastGood = hasUsage
+            ? #", "lastGoodFetchedAt":"2026-10-25T10:00:00Z", "lastGoodUsage":{"fiveHour":{"pct":25}}"#
+            : ""
+        let list = try ClaudeSwapListParser.parse(Data("""
+        {"schemaVersion":1,"activeAccountNumber":1,"accounts":[{
+          "number":1,"email":"fixture@example.invalid","active":true,"usageStatus":"http-429",
+          "usageRetryAt":"2061-10-26T12:00:00Z"\(lastGood)
+        }]}
+        """.utf8))
+        let store = UsageStore(
+            fetcher: UsageFetcher(environment: [:]),
+            browserDetection: BrowserDetection(cacheTTL: 0),
+            settings: settings,
+            startupBehavior: .testing,
+            environmentBase: [:])
+        store.claudeSwapAccountSnapshots = ClaudeSwapAccountProjection.accountSnapshots(from: list)
+        let account = try #require(store.claudeSwapAccountSnapshots.first)
+        let retryAt = try #require(ISO8601DateParser.parse("2061-10-26T12:00:00Z"))
+        let formatter = DateFormatter()
+        // Match the app: the system short time style, not a fixed 24-hour clock.
+        formatter.timeStyle = .short
+        formatter.dateStyle = .none
+        let expected = L(
+            hasUsage ? "Stale · retrying at %@" : "Rate limited · retrying at %@",
+            formatter.string(from: retryAt))
+        let model = store.menuCardModel(
+            for: .claude,
+            context: ClaudeSwapAccountMenuDisplay.cardContext(
+                for: account, planLabel: nil, adapterError: nil, switchError: nil),
+            now: retryAt.addingTimeInterval(-60))
+        #expect(model.subtitleText == expected)
+        #expect(model.subtitleStyle == .info)
+        #expect(model.metrics.isEmpty == !hasUsage)
+        let overview = try #require(store.mergedOverviewRows(for: [.claude]).first?.model)
+        #expect(overview.subtitleText == expected)
+        #expect(overview.subtitleStyle == .info)
+    }
+
     private func account(_ slot: String, active: Bool = false, canActivate: Bool? = nil)
         -> ProviderAccountUsageSnapshot
     {
@@ -62,6 +108,7 @@ struct ClaudeSwapAccountMenuDisplayTests {
             displayLabel: "Fixture",
             isActive: false,
             usesLastKnownUsage: true,
+            usageIsTemporarilyUnavailable: true,
             snapshot: UsageSnapshot(
                 primary: .init(usedPercent: 25, windowMinutes: 300, resetsAt: nil, resetDescription: nil),
                 secondary: nil,
@@ -94,6 +141,21 @@ struct ClaudeSwapAccountMenuDisplayTests {
         #expect(model.subtitleStyle == .error)
         #expect(model.subtitleText.contains("HTTP 429"))
         #expect(model.lastKnownUsageText != nil)
+    }
+
+    @Test
+    func `a blocked discovery still selects a stale card without claiming it is active`() {
+        let account = ProviderAccountUsageSnapshot(
+            id: .init(source: "claude-swap", opaqueID: "1"),
+            provider: .claude,
+            displayLabel: "Fixture",
+            isActive: false,
+            usageRetryAt: Date(timeIntervalSince1970: 2_900_000_000),
+            snapshot: nil,
+            error: nil,
+            sourceLabel: "claude-swap")
+        #expect(self.display([account, self.account("2")]).displayedAccount?.id == account.id)
+        #expect(!account.isActive)
     }
 
     @Test

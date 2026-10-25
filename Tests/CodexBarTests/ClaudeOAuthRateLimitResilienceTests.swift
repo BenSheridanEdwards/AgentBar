@@ -5,6 +5,34 @@ import Testing
 
 @Suite(.serialized)
 struct ClaudeOAuthRateLimitResilienceTests {
+    @MainActor
+    @Test(arguments: [true, false])
+    func `typed OAuth backoff is neutral on the card and Overview`(hasUsage: Bool) async throws {
+        let store = try self.makeStore(suite: "ClaudeOAuthRateLimit-neutral")
+        let retryAt = Date(timeIntervalSince1970: 2_900_000_000)
+        if hasUsage {
+            store._setSnapshotForTesting(self.snapshot(usedPercent: 28), provider: .claude)
+            store.lastSourceLabels[.claude] = "oauth"
+        }
+        try self.installRateLimitDescriptor(store, retryAt: retryAt)
+        await self.refreshWithStableClaudeCredentials(store)
+
+        let formatter = DateFormatter()
+        // Match the app: the system short time style, not a fixed 24-hour clock.
+        formatter.timeStyle = .short
+        formatter.dateStyle = .none
+        let expected = L(
+            hasUsage ? "Stale · retrying at %@" : "Rate limited · retrying at %@",
+            formatter.string(from: retryAt))
+        let card = store.menuCardModel(for: .claude)
+        #expect(card.subtitleText == expected)
+        #expect(card.subtitleStyle == .info)
+        #expect(card.metrics.isEmpty == !hasUsage)
+        let overview = try #require(store.mergedOverviewRows(for: [.claude]).first?.model)
+        #expect(overview.subtitleText == expected)
+        #expect(overview.subtitleStyle == .info)
+    }
+
     @Test
     func `classifier accepts only the canonical O auth rate limit`() {
         let canonical = ClaudeOAuthFetchError.usageRateLimitDescription
@@ -171,7 +199,7 @@ struct ClaudeOAuthRateLimitResilienceTests {
     }
 
     @MainActor
-    private func installRateLimitDescriptor(_ store: UsageStore) throws {
+    private func installRateLimitDescriptor(_ store: UsageStore, retryAt: Date? = nil) throws {
         let baseSpec = try #require(store.providerSpecs[.claude])
         let descriptor = ProviderDescriptor(
             id: .claude,
@@ -180,7 +208,7 @@ struct ClaudeOAuthRateLimitResilienceTests {
             tokenCost: baseSpec.descriptor.tokenCost,
             fetchPlan: ProviderFetchPlan(
                 sourceModes: [.auto, .oauth],
-                pipeline: ProviderFetchPipeline { _ in [ClaudeOAuthRateLimitStrategy()] }),
+                pipeline: ProviderFetchPipeline { _ in [ClaudeOAuthRateLimitStrategy(retryAt: retryAt)] }),
             cli: baseSpec.descriptor.cli)
         store.providerSpecs[.claude] = ProviderSpec(
             style: baseSpec.style,
@@ -243,12 +271,14 @@ struct ClaudeOAuthRateLimitResilienceTests {
 private struct ClaudeOAuthRateLimitStrategy: ProviderFetchStrategy {
     let id = "test.claude-oauth-rate-limit"
     let kind: ProviderFetchKind = .oauth
+    var retryAt: Date?
 
     func isAvailable(_: ProviderFetchContext) async -> Bool {
         true
     }
 
     func fetch(_: ProviderFetchContext) async throws -> ProviderFetchResult {
+        if let retryAt { throw ClaudeOAuthFetchError.rateLimited(retryAfter: retryAt) }
         throw ClaudeUsageError.oauthFailed(ClaudeOAuthFetchError.usageRateLimitDescription)
     }
 

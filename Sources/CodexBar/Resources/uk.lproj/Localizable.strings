@@ -2725,3 +2725,7 @@
 "Grok account ownership changed. Re-authenticate this account." = "Власник облікового запису Grok змінився. Повторно автентифікуйте цей обліковий запис.";
 
 "Stale · reset elapsed" = "Застарілі дані · час скидання минув";
+
+"Stale · retrying at %@" = "Застарілі дані · повтор о %@";
+
+"Rate limited · retrying at %@" = "Ліміт запитів · повтор о %@";

@@ -86,6 +86,8 @@ public struct AgentBarAccountLabels: Sendable, Equatable {
                 isActive: account.isActive,
                 canActivate: account.canActivate,
                 usesLastKnownUsage: account.usesLastKnownUsage,
+                usageRetryAt: account.usageRetryAt,
+                usageIsTemporarilyUnavailable: account.usageIsTemporarilyUnavailable,
                 snapshot: account.snapshot,
                 error: account.error,
                 sourceLabel: account.sourceLabel)
