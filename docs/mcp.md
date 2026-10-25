@@ -336,11 +336,7 @@ ACP quota or guard extension appears.
 - Agent Bar's Claude usage probes use `--strict-mcp-config` and do not load this MCP server, avoiding
   recursive probing through the user's MCP setup.
 
-
-Work account policy defaults to `policy.excludedProviders: ["grok"]` (Ben, 25 Oct 2026, 17:00 GMT).
-Builders (executor and subagent) use Codex 1 → Codex 2 → OpenCode Go. Planners and reviewers use
-Claude first, then Codex, then OpenCode Go. Grok remains visible with usage but is excluded from work
-recommendations, guard targets and switches, including explicit targets. `--override-floor` and
-`--allow-in-use` do not bypass exclusions. Set `policy.excludedProviders` to `[]` explicitly to re-enable Grok.
+See the [work provider exclusion policy](configuration.md#work-provider-exclusions) for the default
+Grok exclusion, effective role order and explicit re-enablement.
 
 HTTP callers use `/api/v1/recommend`; there is no HTTP guard route. Both transports share the same policy.

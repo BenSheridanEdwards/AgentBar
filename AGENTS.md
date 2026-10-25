@@ -53,9 +53,5 @@
 - Claude CLI status line is custom + user-configurable; never rely on it for usage parsing by default. A user-enabled, opt-in statusLine JSON feed is permitted as an explicit data source (owner ruling, #2733): it must be off by default, clearly labeled as sourced from the user's own statusLine config, and fail soft when the format drifts.
 - Cookie imports: use the shared default browser order; `BrowserCookieAccessGate` ensures no background/settings prompts, host-matching cookie rows before Safe Storage access, at most one interactive Keychain read per manual action, denial cooldowns even on manual retries (only `codexbar cookie refresh --allow-keychain-prompt` overrides), and traversal stopping at the first validated session. Restrict a provider to a browser subset only with a documented technical reason next to the code.
 
-
-Work account policy defaults to `policy.excludedProviders: ["grok"]` (Ben, 25 Oct 2026, 17:00 GMT).
-Builders (executor and subagent) use Codex 1 → Codex 2 → OpenCode Go. Planners and reviewers use
-Claude first, then Codex, then OpenCode Go. Grok remains visible with usage but is excluded from work
-recommendations, guard targets and switches, including explicit targets. `--override-floor` and
-`--allow-in-use` do not bypass exclusions. Set `policy.excludedProviders` to `[]` explicitly to re-enable Grok.
+Follow the [work provider exclusion policy](docs/configuration.md#work-provider-exclusions) for the default
+Grok exclusion, effective role order and explicit re-enablement.

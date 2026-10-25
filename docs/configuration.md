@@ -419,8 +419,8 @@ reserved commands are rejected. Reserved combinations are `cmd+r`, `cmd+,`, `cmd
 ## Work provider exclusions
 
 Work account policy defaults to `policy.excludedProviders: ["grok"]` (Ben, 25 Oct 2026, 17:00 GMT).
-Builders (executor and subagent) use Codex 1 → Codex 2 → OpenCode Go. Planners and reviewers use
-Claude first, then Codex, then OpenCode Go. Grok remains visible with usage but is excluded from work
+The effective order for builders (executor and subagent) is Codex 1 → Codex 2 → OpenCode Go. Planners and
+reviewers use Claude first, then Codex, then OpenCode Go. Grok remains visible with usage but is excluded from work
 recommendations, guard targets and switches, including explicit targets. `--override-floor` and
 `--allow-in-use` do not bypass exclusions. Set `policy.excludedProviders` to `[]` explicitly to re-enable Grok.
 
@@ -428,8 +428,14 @@ In the shared Agent Bar JSON config, add `"policy": {"excludedProviders": ["grok
 `accountPolicy`. Exclusions are stored internally with account policy; direct `AccountPolicy` JSON also
 accepts `excludedProviders`. In a shared config, `policy.excludedProviders` takes precedence over
 `accountPolicy.excludedProviders`; config encoding writes the canonical `policy` field. Provider ids are
-`claude`, `codex`, `grok`, and `opencodego`. Missing or malformed lists use `["grok"]`; an explicit empty list is valid. Unknown ids produce a field warning and are ignored;
-a nonempty list containing no valid ids retains the safe default. Existing chains cannot override
-exclusions. Excluded chain/status rows keep measured usage, show `allowedNow: false` and
-`reason: "excluded-provider"`, and have no predicted recovery time. Explicit switches return
-`excluded-provider` (CLI exit 1, HTTP 422, MCP error). Grok tracking and the menu remain enabled.
+`claude`, `codex`, `grok`, and `opencodego`. If neither field is configured, the default is `["grok"]`;
+an absent canonical field preserves a configured legacy value. Malformed lists use `["grok"]`, and an explicit
+empty list is valid. Unknown ids produce a field warning, and any invalid entry retains the default Grok
+exclusion alongside valid entries. For example, `["Grok", "opencodego"]` excludes both `grok` and
+`opencodego`. An invalid `policy.excludedProviders` still takes precedence over a valid value under
+`accountPolicy`; a malformed `policy` object also restores the default Grok exclusion. Existing chains cannot
+override exclusions. Excluded chain/status rows keep measured usage, show `allowedNow: false` and
+`reason: "excluded-provider"`, and have no predicted recovery time. If an eligible replacement is available,
+an excluded current provider requires an immediate handoff with reason `current-provider-excluded`.
+Heartbeat requires leaving it even when usage is unknown. Explicit switches return `excluded-provider`
+(CLI exit 1, HTTP 422, MCP error). Grok tracking and the menu remain enabled.

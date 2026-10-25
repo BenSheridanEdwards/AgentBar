@@ -19,12 +19,8 @@ Also available as a [Linux desktop app](Integrations/Linux/README.md) with usage
 
 <img src="docs/codexbar.png" alt="CodexBar menu popover with provider tiles, usage bars, and reset countdowns" width="520" />
 
-
-Work account policy defaults to `policy.excludedProviders: ["grok"]` (Ben, 25 Oct 2026, 17:00 GMT).
-Builders (executor and subagent) use Codex 1 → Codex 2 → OpenCode Go. Planners and reviewers use
-Claude first, then Codex, then OpenCode Go. Grok remains visible with usage but is excluded from work
-recommendations, guard targets and switches, including explicit targets. `--override-floor` and
-`--allow-in-use` do not bypass exclusions. Set `policy.excludedProviders` to `[]` explicitly to re-enable Grok.
+See the [work provider exclusion policy](docs/configuration.md#work-provider-exclusions) for the default
+Grok exclusion, effective role order and explicit re-enablement.
 
 ## Why
 
