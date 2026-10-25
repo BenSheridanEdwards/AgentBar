@@ -360,7 +360,7 @@ struct CostUsageScannerBreakdownTests {
         #expect(projects.first(where: { $0.path == nil })?.totalTokens == 10)
         #expect(cache.files.values.first(where: { $0.projectPath == projectAWorktree })?
             .canonicalProjectPath == projectA)
-        #expect(cache.codexProjectMetadataVersion == 1)
+        #expect(cache.codexProjectMetadataVersion == 2)
 
         let appended = try "\n" + env.jsonl([
             self.codexTokenCount(
@@ -1187,6 +1187,82 @@ struct CostUsageScannerBreakdownTests {
     }
 
     @Test
+    func `version one project metadata repairs cached nested roots without source changes`() async throws {
+        let env = try CostUsageTestEnvironment()
+        defer { env.cleanup() }
+        let day = try env.makeLocalNoon(year: 2026, month: 5, day: 18)
+        let project = env.root.appendingPathComponent("project", isDirectory: true).resolvingSymlinksInPath()
+        try await self.runGit(["init", "-q", project.path])
+        let model = "gpt-5.4"
+        var files: [URL] = []
+        for (id, input, output) in [("first", 10, 1), ("second", 20, 2)] {
+            let directory = project.appendingPathComponent(id, isDirectory: true)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let file = try env.writeCodexSessionFile(
+                day: day,
+                filename: "\(id).jsonl",
+                contents: env.jsonl([
+                    self.codexSessionMeta(timestamp: env.isoString(for: day), id: id, cwd: directory.path),
+                    self.codexTurnContext(timestamp: env.isoString(for: day), model: model),
+                    self.codexTokenCount(
+                        timestamp: env.isoString(for: day.addingTimeInterval(1)),
+                        model: model,
+                        last: (input: input, cached: 0, output: output)),
+                ]))
+            files.append(file)
+        }
+        let sourceContents = try files.map { try Data(contentsOf: $0) }
+        let sourceDates = try files.map {
+            try $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+        }
+        var options = CostUsageScanner.Options(
+            codexSessionsRoot: env.codexSessionsRoot,
+            cacheRoot: env.cacheRoot,
+            codexTraceDatabaseURL: env.root.appendingPathComponent("missing-traces.sqlite"))
+        options.refreshMinIntervalSeconds = 60
+        let initial = CostUsageScanner.loadDailyReport(
+            provider: .codex, since: day, until: day, now: day, options: options)
+        #expect(initial.summary?.totalTokens == 33)
+
+        var cache = CostUsageStoreAccess.read(cacheRoot: env.cacheRoot)
+        try #require(cache.files.count == 2)
+        let originalDays = cache.days
+        // Version one persisted the input directory when best-effort Git discovery timed out.
+        // Its nonnil value must not bypass the repaired resolver forever on unchanged rollouts.
+        cache.codexProjectMetadataVersion = 1
+        for path in cache.files.keys {
+            let originalPath = cache.files[path]?.projectPath
+            cache.files[path]?.canonicalProjectPath = originalPath
+        }
+        CostUsageStoreAccess.replace(cacheRoot: env.cacheRoot, cache: cache)
+        let range = CostUsageScanner.CostUsageDayRange(since: day, until: day)
+        let legacyProjects = CostUsageScanner.buildCodexProjectBreakdownsFromCache(
+            cache: cache, range: range, modelsDevCacheRoot: env.cacheRoot)
+        #expect(legacyProjects.count == 2)
+
+        // Keep the regular refresh interval and every rollout byte/mtime unchanged. Only the
+        // metadata version can request the repair; this is neither append nor force-rescan setup.
+        let refreshed = CostUsageScanner.loadDailyReport(
+            provider: .codex, since: day, until: day, now: day.addingTimeInterval(1), options: options)
+        #expect(refreshed.summary?.totalTokens == 33)
+        cache = CostUsageStoreAccess.read(cacheRoot: env.cacheRoot)
+        #expect(cache.codexProjectMetadataVersion == 2)
+        #expect(cache.files.count == 2)
+        #expect(cache.days == originalDays)
+        #expect(cache.files.values.allSatisfy { $0.canonicalProjectPath == project.path })
+        let projects = CostUsageScanner.buildCodexProjectBreakdownsFromCache(
+            cache: cache, range: range, modelsDevCacheRoot: env.cacheRoot)
+        #expect(projects.count == 1)
+        #expect(projects.first?.path == project.path)
+        #expect(projects.first?.totalTokens == 33)
+        #expect(projects.first?.sources.count == 2)
+        #expect(try files.map { try Data(contentsOf: $0) } == sourceContents)
+        #expect(try files.map {
+            try $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+        } == sourceDates)
+    }
+
+    @Test
     func `codex project metadata migration drops unscanned legacy files`() throws {
         let env = try CostUsageTestEnvironment()
         defer { env.cleanup() }
@@ -1255,7 +1331,7 @@ struct CostUsageScannerBreakdownTests {
         #expect(narrow.summary?.totalTokens == 10)
 
         cache = CostUsageStoreAccess.read(cacheRoot: env.cacheRoot)
-        #expect(cache.codexProjectMetadataVersion == 1)
+        #expect(cache.codexProjectMetadataVersion == 2)
         #expect(cache.scanSinceKey == "2026-05-17")
         #expect(cache.scanUntilKey == "2026-05-19")
         #expect(cache.files[olderFile.path] == nil)
