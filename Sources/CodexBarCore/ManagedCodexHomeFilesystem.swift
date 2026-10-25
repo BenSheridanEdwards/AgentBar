@@ -25,6 +25,10 @@ package protocol ManagedCodexHomeOperating: Sendable {
 }
 
 package struct ManagedCodexHomeFilesystem: ManagedCodexHomeOperating, Sendable {
+    #if DEBUG
+    @TaskLocal package static var failAfterCreateForTesting = false
+    #endif
+
     package init() {}
 
     package func prepareNewHome(_ home: URL, root: URL) throws {
@@ -85,6 +89,21 @@ package struct ManagedCodexHomeFilesystem: ManagedCodexHomeOperating, Sendable {
         guard mkdirat(directory, name, mode_t(0o700)) == 0 else {
             throw ManagedPrivateDirectoryError.unsafe
         }
+        do {
+            try self.hardenCreatedHome(name, directory: directory)
+        } catch {
+            // mkdir succeeded. A later open or mode failure must not leave an unregistered home.
+            _ = unlinkat(directory, name, AT_REMOVEDIR)
+            throw error
+        }
+    }
+
+    private func hardenCreatedHome(_ name: String, directory: Int32) throws {
+        #if DEBUG
+        if Self.failAfterCreateForTesting {
+            throw ManagedPrivateDirectoryError.unavailable
+        }
+        #endif
         let child = openat(directory, name, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW)
         guard child >= 0 else { throw ManagedPrivateDirectoryError.unsafe }
         defer { _ = close(child) }

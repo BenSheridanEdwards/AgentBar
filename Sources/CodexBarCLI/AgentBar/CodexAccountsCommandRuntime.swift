@@ -183,7 +183,7 @@ extension CodexBarCLI {
         runtime: CodexAccountsCommandRuntime,
         output: CLIOutputPreferences) async throws -> String
     {
-        let account = try await runtime.service.authenticateManagedAccount(label: label)
+        let account = try await self.signInCodexAccount(label: label, runtime: runtime)
         if output.usesJSONOutput {
             return try self.codexAccountsJSON([CodexAccountAddRow(account)], pretty: output.pretty)
         }
@@ -191,6 +191,30 @@ extension CodexBarCLI {
             return "Added \(account.id.uuidString) \(account.email)"
         }
         return "Added \(account.id.uuidString) \(account.email) alias \(alias)"
+    }
+
+    /// Ctrl-C must cancel this task. `codex login` is in its own process group, so the terminal
+    /// signal reaches only agentbar and would otherwise leave credentials in an unregistered home.
+    @MainActor
+    private static func signInCodexAccount(
+        label: String?,
+        runtime: CodexAccountsCommandRuntime) async throws -> ManagedCodexAccount
+    {
+        let task = Task { @MainActor in
+            try await runtime.service.authenticateManagedAccount(label: label)
+        }
+        let monitor = CLITerminationSignalMonitor { _ in task.cancel() }
+        defer { monitor.cancel() }
+        do {
+            return try await withTaskCancellationHandler {
+                try await task.value
+            } onCancel: {
+                task.cancel()
+            }
+        } catch is CancellationError {
+            throw ManagedCodexAccountServiceError.loginFailed(
+                CLILoginRunner.Result(outcome: .cancelled, output: ""))
+        }
     }
 
     @MainActor

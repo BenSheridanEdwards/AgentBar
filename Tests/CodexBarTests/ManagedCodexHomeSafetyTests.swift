@@ -204,6 +204,65 @@ struct ManagedCodexHomeSafetyTests {
     }
 
     @Test
+    func `removal refuses a managed UUID home protected by its exact path`() async throws {
+        let world = try SafetyWorld()
+        let home = try world.makeHome()
+        let sentinel = home.appendingPathComponent("keep")
+        try Data("live-managed".utf8).write(to: sentinel)
+        let account = try world.persist(home: home, email: "live@example.com")
+        let registry = try Data(contentsOf: world.registry)
+        await #expect(throws: ManagedCodexAccountServiceError.self) {
+            try await world.service(protected: [home]).removeManagedAccount(id: account.id)
+        }
+        #expect(try Data(contentsOf: world.registry) == registry)
+        #expect(try String(contentsOf: sentinel, encoding: .utf8) == "live-managed")
+        #expect(try world.store.loadAccountMetadata().accounts.map(\.id) == [account.id])
+        #expect(try world.quarantines().isEmpty)
+        #expect(FileManager.default.fileExists(atPath: home.path))
+    }
+
+    @Test
+    func `removal refuses a managed UUID home protected only by a symlink`() async throws {
+        let world = try SafetyWorld()
+        let home = try world.makeHome()
+        let sentinel = home.appendingPathComponent("keep")
+        try Data("linked-live".utf8).write(to: sentinel)
+        let alias = world.ancestor.appendingPathComponent("codex-home-alias")
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: home)
+        let account = try world.persist(home: home, email: "linked@example.com")
+        let registry = try Data(contentsOf: world.registry)
+        await #expect(throws: ManagedCodexAccountServiceError.self) {
+            try await world.service(protected: [alias]).removeManagedAccount(id: account.id)
+        }
+        #expect(try Data(contentsOf: world.registry) == registry)
+        #expect(try String(contentsOf: sentinel, encoding: .utf8) == "linked-live")
+        #expect(try world.store.loadAccountMetadata().accounts.map(\.id) == [account.id])
+        #expect(try world.quarantines().isEmpty)
+        #expect(FileManager.default.fileExists(atPath: home.path))
+        #expect(FileManager.default.fileExists(atPath: alias.path))
+    }
+
+    @Test
+    func `a home create that fails after mkdir leaves no directory and does not sign in`() async throws {
+        let world = try SafetyWorld()
+        let homeID = UUID()
+        let marker = world.ancestor.appendingPathComponent("login-ran")
+        let service = world.service(
+            homeID: homeID,
+            login: ScriptedLogin(marker: marker, result: .init(outcome: .success, output: "ok")),
+            identity: FixedIdentity(email: "user@example.com"))
+        await #expect(throws: ManagedCodexAccountServiceError.self) {
+            try await ManagedCodexHomeFilesystem.$failAfterCreateForTesting.withValue(true) {
+                try await service.authenticateManagedAccount()
+            }
+        }
+        #expect(!FileManager.default.fileExists(atPath: world.home(homeID).path))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: world.managedRoot.path).isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: marker.path))
+        #expect(try world.store.loadAccountMetadata().accounts.isEmpty)
+    }
+
+    @Test
     func `default ambient and aliased live homes stay in place while a separate copy can be removed`() async throws {
         let world = try SafetyWorld()
         let live = world.ancestor.appendingPathComponent("live-codex", isDirectory: true)

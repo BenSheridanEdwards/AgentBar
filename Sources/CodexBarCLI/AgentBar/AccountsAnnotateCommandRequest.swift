@@ -81,7 +81,12 @@ struct AccountsAnnotateOptions: CommanderParsable {
         name: .long("expires"),
         help: "Expiry date through the end of that UTC day, or an ISO-8601 timestamp.")
     var expires: String?
-    @Option(name: .long("note"), help: "Private local note; content is withheld from shared JSON output.")
+    @Option(
+        name: .long("note"),
+        help: """
+        Private local note. Annotate JSON reports [redacted]; \
+        list, status, the HTTP API and MCP show the note after identity redaction.
+        """)
     var note: String?
     @Flag(name: .long("clear-expires"), help: "Remove the account expiry")
     var clearExpires: Bool = false

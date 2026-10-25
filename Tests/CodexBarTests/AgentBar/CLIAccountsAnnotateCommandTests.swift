@@ -198,7 +198,9 @@ struct CLIAccountsAnnotateCommandTests {
         #expect(help.contains("Preview or apply account status, expiry and a private note."))
         #expect(help.contains("Expiry date through the end of that UTC day, or an ISO-8601 timestamp."))
         #expect(help.contains("Save annotations; otherwise preview only."))
-        #expect(help.contains("Private local note; content is withheld from shared JSON output."))
+        #expect(help.contains("Annotate JSON reports [redacted]"))
+        #expect(help.contains("identity redaction"))
+        #expect(!help.contains("content is withheld from shared JSON output"))
         #expect(CodexBarCLI.rootHelp(version: "fixture").contains("annotate"))
     }
 
@@ -291,6 +293,14 @@ struct CLIAccountsAnnotateCommandTests {
         let blocked = try #require(recommend.fallbackChain.first { $0.accountKey.rawValue == "codex-1" })
         #expect(!blocked.allowedNow)
         #expect(blocked.reason == .accountDisabled)
+        let chainText = try await CodexBarCLI.accountsOutput(
+            request: Self.request(["chain", "--role", "executor"]),
+            runtime: runtime,
+            output: .from(argv: []))
+        #expect(chainText.contains("codex-1 (skipped: account-disabled)"))
+        #expect(!chainText.contains("codex-1 →"))
+        #expect(chainText.contains("→ codex-2"))
+        #expect(!chainText.contains("codex-2 (skipped:"))
         let usage = try CodexBarCLI.usageAccountOutput(
             provider: .codex,
             codexAccount: Self.codexAccount(),
@@ -384,6 +394,8 @@ struct CLIAccountsAnnotateCommandTests {
         let example = try String(
             contentsOf: repo.appendingPathComponent("docs/agentbar-config.example.json"), encoding: .utf8)
         #expect(cli.contains("agentbar codex-accounts add"))
+        #expect(cli.contains("Ctrl-C cancels the login"))
+        #expect(cli.contains("(skipped: reason)"))
         #expect(cli.contains("agentbar codex-accounts remove"))
         #expect(cli.contains("--confirm"))
         #expect(cli.contains("~/Library/Application Support/Agent Bar/managed-codex-accounts.json"))

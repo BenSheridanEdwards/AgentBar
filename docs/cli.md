@@ -368,7 +368,8 @@ or a failed write. Exit 75 is config-lock contention.
 Manual `disabled`, an expiry the snapshot time has reached, and manual `exhausted` block chain
 selection, recommendations and switches. `--override-floor`, `--allow-in-use` and an already-current
 target do not bypass them. Measured quota exhaustion stays a separate reason. Clearing the restriction
-restores ordinary eligibility. Menu badges for these states are deferred to `ws/menubar`.
+restores ordinary eligibility. Text `accounts chain` keeps blocked accounts in configured order and
+marks each `key (skipped: reason)`. Menu badges for these states are deferred to `ws/menubar`.
 
 Account reads, including `recommend` and `switch`, fetch live usage by default using background interaction.
 `--cached` uses saved snapshots only; missing, stale (over 600 seconds by default), synthetic or last-known
@@ -920,6 +921,7 @@ The optional label is a local alias of 1–128 Unicode scalars. It is not the pr
 and it does not create an `accounts[]` mapping. Login instructions go to stderr. JSON prints one row
 with `id`, `email`, a nullable `label`, and `isSystemAccount: false`. When several workspaces are
 discovered, add keeps the exact authenticated workspace and refuses an unresolved choice.
+Ctrl-C cancels the login, stops the Codex process, and removes the uncommitted home. No registry row is saved.
 
 `agentbar codex-accounts remove <exact-uuid-or-email> --confirm [--json]` removes that managed account
 and its private home. `--confirm` is required before any registry or filesystem access. The selector is

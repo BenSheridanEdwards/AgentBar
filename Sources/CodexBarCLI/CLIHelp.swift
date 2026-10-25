@@ -51,7 +51,8 @@ extension CodexBarCLI {
           Preview or apply account status, expiry and a private note.
           Expiry date through the end of that UTC day, or an ISO-8601 timestamp.
           Save annotations; otherwise preview only.
-          Private local note; content is withheld from shared JSON output.
+          Private local note. Annotate JSON reports [redacted]; list, status, the HTTP API
+          and MCP show the note after identity redaction.
           annotate exits 0 for a preview or a saved edit, 64 for invalid options or a missing or
           ambiguous key, 69 when config cannot be read or written, and 75 when the config lock is busy.
           Set AGENTBAR_CONFIG to use an explicit config file. Output also accepts --format text|json.
@@ -190,6 +191,7 @@ extension CodexBarCLI {
           Remove a managed Codex account and its private home.
           Confirm removal; required.
           Exact managed account UUID or unambiguous email.
+          Ctrl-C cancels the login, stops the Codex process, and removes the uncommitted home.
           Ambiguous emails require an exact UUID. Concurrent account changes fail without overwriting.
           Existing Codex processes may retain their current account; restart them to use the promoted account.
         """

@@ -122,6 +122,16 @@ extension CodexBarCLI {
         self.platformExit(result.exitCode)
     }
 
+    private static func chainLine(_ entries: [ChainEntry]) -> String {
+        entries.map { entry in
+            let key = entry.accountKey.rawValue
+            guard entry.allowedNow else {
+                return "\(key) (skipped: \(entry.reason?.rawValue ?? "unavailable"))"
+            }
+            return key
+        }.joined(separator: " → ")
+    }
+
     /// Returns the same wire documents as the shared service; no CLI-specific JSON envelope.
     static func accountsOutput(
         request: AccountsCommandRequest,
@@ -156,11 +166,9 @@ extension CodexBarCLI {
         case "chain":
             let document = try await runtime.service.chain(role: request.role)
             return try self.accountOutput(document, output: output) {
-                if let chain = document
-                    .fallbackChain { return chain.map(\.accountKey.rawValue).joined(separator: " → ") }
+                if let chain = document.fallbackChain { return self.chainLine(chain) }
                 return AgentRole.allCases.map { role in
-                    "\(role.rawValue): " + (document.fallbackChains?[role] ?? [])
-                        .map(\.accountKey.rawValue).joined(separator: " → ")
+                    "\(role.rawValue): " + self.chainLine(document.fallbackChains?[role] ?? [])
                 }.joined(separator: "\n")
             }
         case "recommend":

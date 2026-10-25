@@ -124,6 +124,20 @@ struct CLICodexAccountsCommandTests {
         #expect(try Self.onlyRow(emojiResult).label == emoji)
     }
 
+    @Test(.timeLimit(.minutes(1)))
+    func `interrupting sign-in removes the staged home and adds no account`() async throws {
+        let fixture = try Fixture()
+        let result = try await self.cancelledSignIn(fixture, interrupt: true)
+        try self.expectCancelledSignIn(result, fixture: fixture)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func `cancelling sign-in removes the staged home and adds no account`() async throws {
+        let fixture = try Fixture()
+        let result = try await self.cancelledSignIn(fixture, interrupt: false)
+        try self.expectCancelledSignIn(result, fixture: fixture)
+    }
+
     @Test(arguments: Fixture.signInFailures)
     func `documented sign-in failures leave no account`(_ failure: SignInFailure) async throws {
         let fixture = try Fixture(failure: failure)
@@ -263,6 +277,40 @@ struct CLICodexAccountsCommandTests {
     }
 
     @Test
+    func `confirmed removal refuses a protected managed home and a symlink to it`() async throws {
+        let fixture = try Fixture()
+        let home = fixture.homes.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        let sentinel = home.appendingPathComponent("keep")
+        try Data("managed-live".utf8).write(to: sentinel)
+        let account = try fixture.persist(email: "ada@example.com", home: home)
+        let registry = try Data(contentsOf: fixture.registry)
+
+        fixture.protect(home)
+        let byPath = await fixture.run(["codex-accounts", "remove", account.id.uuidString, "--confirm", "--json"])
+        #expect(byPath.exitCode == 1)
+        #expect(try Data(contentsOf: fixture.registry) == registry)
+        #expect(try String(contentsOf: sentinel, encoding: .utf8) == "managed-live")
+        #expect(try fixture.savedAccounts().map(\.id) == [account.id])
+        #expect(try fixture.quarantines().isEmpty)
+        #expect(!byPath.stdout.contains(home.path))
+        #expect(!byPath.stderr.contains(home.path))
+
+        let alias = fixture.root.appendingPathComponent("home-alias")
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: home)
+        fixture.protect(alias)
+        let byAlias = await fixture.run(["codex-accounts", "remove", account.email, "--confirm"])
+        #expect(byAlias.exitCode == 1)
+        #expect(try Data(contentsOf: fixture.registry) == registry)
+        #expect(try String(contentsOf: sentinel, encoding: .utf8) == "managed-live")
+        #expect(try fixture.savedAccounts().map(\.id) == [account.id])
+        #expect(try fixture.quarantines().isEmpty)
+        #expect(FileManager.default.fileExists(atPath: alias.path))
+        #expect(!byAlias.stdout.contains(home.path))
+        #expect(!byAlias.stderr.contains(home.path))
+    }
+
+    @Test
     func `unsafe removal is refused without deleting the live home`() async throws {
         let fixture = try Fixture()
         let account = try fixture.persist(email: "ada@example.com", home: fixture.liveHome)
@@ -387,8 +435,69 @@ struct CLICodexAccountsCommandTests {
         #expect(help.contains("Remove a managed Codex account and its private home."))
         #expect(help.contains("Confirm removal; required."))
         #expect(help.contains("Exact managed account UUID or unambiguous email."))
+        #expect(help.contains("Ctrl-C cancels the login"))
         #expect(CodexBarCLI.rootHelp(version: "synthetic")
             .contains("agentbar codex-accounts <list|add|promote|remove>"))
+    }
+
+    private func cancelledSignIn(
+        _ fixture: Fixture,
+        interrupt: Bool) async throws -> CodexAccountsCommandResult
+    {
+        fixture.login.blocksUntilCancelled = true
+        let task = Task { await fixture.run(["codex-accounts", "add", "--json"]) }
+        let started = await fixture.waitForStagedCredential()
+        if interrupt {
+            CLITerminationSignalMonitor.simulateTerminationForTesting()
+        } else {
+            task.cancel()
+        }
+        let result = await self.nextResult(of: task)
+        if result == nil || !started {
+            task.cancel()
+            _ = await task.value
+        }
+        #expect(started)
+        return try #require(result)
+    }
+
+    private func expectCancelledSignIn(
+        _ result: CodexAccountsCommandResult,
+        fixture: Fixture) throws
+    {
+        let visible = result.stdout + result.stderr
+        #expect(result.exitCode == 1)
+        #expect(visible.contains("Codex sign-in was cancelled; Agent Bar did not add an account."))
+        #expect(!visible.contains("synthetic-auth"))
+        #expect(!visible.contains(fixture.homes.path))
+        #expect(try fixture.savedAccounts().isEmpty)
+        #expect(try fixture.quarantines().isEmpty)
+        let children = try FileManager.default.contentsOfDirectory(
+            at: fixture.homes, includingPropertiesForKeys: nil)
+        #expect(children.isEmpty)
+    }
+
+    /// The sign-in task runs on the main actor. A task group created there never gets to its
+    /// timeout child, so a login that ignores cancellation would stall the suite. Detached tasks
+    /// record whichever happens first, and a timeout cancels the command before this returns.
+    private func nextResult(of task: Task<CodexAccountsCommandResult, Never>) async -> CodexAccountsCommandResult? {
+        let race = SignInRace()
+        let watcher = Task.detached {
+            let value = await task.value
+            race.finish(value)
+        }
+        let timer = Task.detached {
+            try? await Task.sleep(for: .seconds(5))
+            race.finish(nil)
+        }
+        let result = await race.result()
+        timer.cancel()
+        watcher.cancel()
+        if result == nil {
+            task.cancel()
+            _ = await task.value
+        }
+        return result
     }
 
     private static func onlyRow(_ result: CodexAccountsCommandResult) throws -> CommandAccountRow {
@@ -703,9 +812,26 @@ private final class Fixture {
         }.sorted()
     }
 
+    private func stagedCredentialExists() -> Bool {
+        guard let homes = try? FileManager.default.contentsOfDirectory(
+            at: self.homes, includingPropertiesForKeys: nil) else { return false }
+        return homes.contains {
+            FileManager.default.fileExists(atPath: $0.appendingPathComponent("auth.json").path)
+        }
+    }
+
     func quarantines() throws -> [URL] {
         try FileManager.default.contentsOfDirectory(at: self.homes, includingPropertiesForKeys: nil)
             .filter { $0.lastPathComponent.hasPrefix(".removing-") }
+    }
+
+    func waitForStagedCredential() async -> Bool {
+        let deadline = Date().addingTimeInterval(5)
+        while Date() < deadline {
+            if self.stagedCredentialExists() { return true }
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        return self.stagedCredentialExists()
     }
 
     func clearImmutable() {
@@ -777,6 +903,42 @@ private final class Fixture {
     }
 }
 
+private final class SignInRace: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<CodexAccountsCommandResult?, Never>?
+    private var finished: CodexAccountsCommandResult??
+
+    func result() async -> CodexAccountsCommandResult? {
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                self.lock.lock()
+                if let finished = self.finished {
+                    self.lock.unlock()
+                    continuation.resume(returning: finished)
+                } else {
+                    self.continuation = continuation
+                    self.lock.unlock()
+                }
+            }
+        } onCancel: {
+            self.finish(nil)
+        }
+    }
+
+    func finish(_ value: CodexAccountsCommandResult?) {
+        self.lock.lock()
+        guard self.finished == nil else {
+            self.lock.unlock()
+            return
+        }
+        self.finished = .some(value)
+        let continuation = self.continuation
+        self.continuation = nil
+        self.lock.unlock()
+        continuation?.resume(returning: value)
+    }
+}
+
 private enum WorkspaceChoice {
     case single
     case authenticated
@@ -786,7 +948,21 @@ private final class MarkerLogin: ManagedCodexLoginRunning, @unchecked Sendable {
     var marker: URL?
     var outcome: CLILoginRunner.Result.Outcome = .success
 
-    func run(homePath _: String, timeout _: TimeInterval) async -> CLILoginRunner.Result {
+    var blocksUntilCancelled = false
+
+    func run(homePath: String, timeout _: TimeInterval) async -> CLILoginRunner.Result {
+        if self.blocksUntilCancelled {
+            let auth = URL(fileURLWithPath: homePath, isDirectory: true).appendingPathComponent("auth.json")
+            try? Data("synthetic-auth".utf8).write(to: auth)
+            while !Task.isCancelled {
+                do {
+                    try await Task.sleep(for: .milliseconds(20))
+                } catch {
+                    break
+                }
+            }
+            return CLILoginRunner.Result(outcome: .cancelled, output: "")
+        }
         if let marker { try? Data("ran".utf8).write(to: marker) }
         CodexBarCLI.writeStderr(Fixture.instructions)
         return CLILoginRunner.Result(outcome: self.outcome, output: Fixture.providerDiagnostic)

@@ -313,7 +313,8 @@ struct AccountAnnotationPolicyTests {
     func `service usage recommend and chain honour a disabled annotation`() async throws {
         var config = Fixtures.standardConfig
         config.accounts[0].status = .disabled
-        config.accounts[0].note = "sk-policy-secret"
+        // Long enough for the shared identity redactor to treat the note as a token.
+        config.accounts[0].note = "sk-policy-secret-token"
         let fixture = ServiceFixture(config: config)
         let usage = try await fixture.service.usage(role: .executor)
         let row = try #require(usage.accounts.first { $0.accountKey == key("codex-1") })
@@ -325,13 +326,14 @@ struct AccountAnnotationPolicyTests {
         #expect(row.credentialState == .ok)
         #expect(row.isActive)
         #expect(row.canSwitchTo)
-        let usageText = try String(bytes: AgentBarJSON.encoder().encode(usage), encoding: .utf8)
-        #expect(usageText?.contains("sk-policy-secret") == false)
+        let usageText = try #require(String(bytes: AgentBarJSON.encodeRedacted(usage), encoding: .utf8))
+        #expect(usageText.contains("sk-policy-secret-token") == false)
+        #expect(usageText.contains("[redacted-token]"))
         let recommendation = try await fixture.service.recommend(role: .executor, current: key("codex-1"))
         #expect(recommendation.recommendedNext.reason.rawValue == "current-account-disabled")
         #expect(recommendation.recommendedNext.urgency == .now)
         #expect(recommendation.recommendedNext.accountKey == key("codex-2"))
-        #expect(recommendation.recommendedNext.detail.contains("sk-policy-secret") == false)
+        #expect(recommendation.recommendedNext.detail.contains("sk-policy-secret-token") == false)
         let chain = try await fixture.service.chain(role: .executor)
         let entries = try #require(chain.fallbackChain)
         #expect(entries.map(\.accountKey.rawValue).contains("codex-1"))
