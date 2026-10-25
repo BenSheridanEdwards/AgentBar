@@ -74,7 +74,8 @@ extension StatusItemController {
             guard let model = row.model else { continue }
             menu.addItem(self.makeMenuCardItem(
                 UsageMenuCardView(model: model, width: context.menuWidth),
-                id: "missingMappedCodex-\(index)", width: context.menuWidth,
+                id: "missingMappedCodex-\(index)",
+                width: context.menuWidth,
                 heightCacheScope: row.id,
                 heightCacheFingerprint: model.heightFingerprint(section: "card"),
                 containsInteractiveControls: false))

@@ -47,6 +47,8 @@ extension UsageStore {
             self.widgetAccountSnapshotStore?.save(self.widgetVerifiedTokenSnapshots)
         }
         self.tokenAccountLiveStateProviders.remove(provider.instanceID)
+        self.mappedAmbientAccountRefreshTasks.removeValue(forKey: provider)?.cancel()
+        self.mappedAmbientAccountSnapshots.removeValue(forKey: provider)
         if provider == .codex {
             self.codexAccountSnapshots = []
             self.lastCodexUsagePublicationGuard = nil

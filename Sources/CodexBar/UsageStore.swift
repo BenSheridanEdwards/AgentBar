@@ -9,6 +9,9 @@ import SweetCookieKit
 
 @MainActor
 extension UsageStore {
+    nonisolated static let resetBoundaryRefreshGraceSeconds: TimeInterval = 30
+    nonisolated static let resetBoundaryRefreshMinimumDelaySeconds: TimeInterval = 5
+
     var menuObservationToken: Int {
         _ = self.snapshots
         _ = self.errors
@@ -18,6 +21,7 @@ extension UsageStore {
         _ = self.lastFetchAttempts
         _ = (self.accountSnapshots, self.tokenAccountLiveStateProviders, self.codexAccountSnapshots)
         _ = self.grokManagedAccountSnapshots
+        _ = self.mappedAmbientAccountSnapshots
         _ = self.kiloScopeSnapshots
         _ = self.claudeSwapAccountSnapshots
         _ = self.claudeSwapLastError
@@ -118,14 +122,28 @@ extension UsageStore {
     var preferredSnapshot: UsageSnapshot? {
         self.enabledProviders().lazy.compactMap { self.snapshots[$0] }.first
     }
+
+    func isStale(provider: UsageProvider) -> Bool {
+        self.errors[provider.instanceID] != nil
+    }
+
+    func knownLimitsAvailability(for provider: UsageProvider) -> UsageLimitsAvailability? {
+        self.knownLimitsAvailabilityByProvider[provider.instanceID]
+    }
+
+    func hasSatisfiedUsageFetch(for provider: UsageProvider) -> Bool {
+        self.snapshot(for: provider.instanceID) != nil ||
+            self.knownLimitsAvailability(for: provider)?.isUnavailable == true
+    }
+
+    func needsUsageRefreshRetry(for provider: UsageProvider) -> Bool {
+        self.isStale(provider: provider) || !self.hasSatisfiedUsageFetch(for: provider)
+    }
 }
 
 @MainActor
 @Observable
 final class UsageStore {
-    nonisolated static let resetBoundaryRefreshGraceSeconds: TimeInterval = 30
-    nonisolated static let resetBoundaryRefreshMinimumDelaySeconds: TimeInterval = 5
-
     private struct ProviderAvailabilityCacheEntry {
         let available: Bool
         let configRevision: Int
@@ -163,6 +181,16 @@ final class UsageStore {
     @ObservationIgnored var widgetVerifiedTokenSnapshots: WidgetVerifiedTokenSnapshots = [:]
     @ObservationIgnored let widgetAccountSnapshotStore: (any WidgetAccountSnapshotStoring)?
     var tokenAccountLiveStateProviders: Set<ProviderInstanceID> = []
+    @ObservationIgnored var mappedAccountSnapshotsRevision: UInt64 = 0
+    var mappedAmbientAccountSnapshots: [UsageProvider: MappedAmbientAccountSnapshot] = [:] {
+        didSet {
+            if !self.mappedAmbientAccountSnapshots.isEmpty || !oldValue.isEmpty {
+                self.mappedAccountSnapshotsRevision &+= 1
+            }
+        }
+    }
+
+    @ObservationIgnored var mappedAmbientAccountRefreshTasks: [UsageProvider: Task<Void, Never>] = [:]
     var codexAccountSnapshots: [CodexAccountUsageSnapshot] = []
     var codexSettingsRefreshingAccountIDs: Set<String> = []
     var kiloScopeSnapshots: [KiloScopeSnapshot] = []
@@ -177,7 +205,14 @@ final class UsageStore {
         }
 
     @ObservationIgnored var grokManagedAccountRefreshTask: Task<Void, Never>?
-    var grokManagedAccountSnapshots: [String: ProviderAccountUsageSnapshot] = [:]
+    var grokManagedAccountSnapshots: [String: ProviderAccountUsageSnapshot] = [:] {
+        didSet {
+            if !self.grokManagedAccountSnapshots.isEmpty || !oldValue.isEmpty {
+                self.mappedAccountSnapshotsRevision &+= 1
+            }
+        }
+    }
+
     var claudeSwapAccountSnapshots: [ProviderAccountUsageSnapshot] = []
     var claudeSwapLastRefreshAt: Date?
     var claudeSwapLastError: String?
@@ -715,23 +750,6 @@ final class UsageStore {
 
     func style(for provider: UsageProvider) -> IconStyle {
         self.providerSpecs[provider]?.style ?? .codex
-    }
-
-    func isStale(provider: UsageProvider) -> Bool {
-        self.errors[provider.instanceID] != nil
-    }
-
-    func knownLimitsAvailability(for provider: UsageProvider) -> UsageLimitsAvailability? {
-        self.knownLimitsAvailabilityByProvider[provider.instanceID]
-    }
-
-    func hasSatisfiedUsageFetch(for provider: UsageProvider) -> Bool {
-        self.snapshot(for: provider.instanceID) != nil ||
-            self.knownLimitsAvailability(for: provider)?.isUnavailable == true
-    }
-
-    func needsUsageRefreshRetry(for provider: UsageProvider) -> Bool {
-        self.isStale(provider: provider) || !self.hasSatisfiedUsageFetch(for: provider)
     }
 
     func isEnabled(_ provider: UsageProvider) -> Bool {

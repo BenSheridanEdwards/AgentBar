@@ -209,9 +209,14 @@ struct AgentBarReviewFixesTests {
                     resetDescription: nil),
                 updatedAt: now.addingTimeInterval(-7200))
             let account = ProviderAccountUsageSnapshot(
-                id: .init(source: "claude-swap", opaqueID: "2"), provider: .claude,
-                displayLabel: "Claude (Gmail)", isActive: false, usesLastKnownUsage: true,
-                snapshot: snapshot, error: "Usage unavailable.", sourceLabel: "claude-swap")
+                id: .init(source: "claude-swap", opaqueID: "2"),
+                provider: .claude,
+                displayLabel: "Claude (Gmail)",
+                isActive: false,
+                usesLastKnownUsage: true,
+                snapshot: snapshot,
+                error: "Usage unavailable.",
+                sourceLabel: "claude-swap")
             let model = store.menuCardModel(for: .claude, context: ClaudeSwapAccountMenuDisplay.cardContext(
                 for: account, planLabel: nil, adapterError: "Adapter failed", switchError: nil))
             #expect(model.subtitleStyle != .error)

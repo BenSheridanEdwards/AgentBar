@@ -335,6 +335,7 @@ extension UsageStore {
         if provider == .grok {
             self.scheduleMappedGrokAccountRefresh(generation: generation)
         }
+        self.scheduleMappedAmbientAccountRefresh(provider: provider, generation: generation)
 
         let tokenAccountPreparation = self.tokenAccountRefreshPreparation(for: provider)
         if self.shouldFetchAllTokenAccounts(provider: provider, accounts: tokenAccountPreparation.accounts) {
