@@ -11,6 +11,7 @@ struct ExcludedProviderTests {
         let outcome = AccountPolicyEngine(policy: .default).recommend(PolicyInput(
             role: role, accounts: inventory, current: key("grok-1"), now: Fixtures.now))
         #expect(outcome.recommendation.accountKey == nil)
+        #expect(outcome.recommendation.detail == "No eligible account until provider exclusions or annotations change")
         let grok = try #require(outcome.evaluation.evaluation(for: key("grok-1")))
         #expect(!grok.allowedNow)
         #expect(grok.reason?.rawValue == "excluded-provider")
@@ -43,14 +44,14 @@ struct ExcludedProviderTests {
     }
 
     @Test(arguments: [true, false])
-    func `config missing exclusion defaults safely and an empty list reenables Grok`(excluded: Bool) throws {
-        let field = excluded ? "" : #", "policy":{"excludedProviders":[]}"#
+    func `config missing exclusion defaults safely and an empty list reenables Grok`(omitField: Bool) throws {
+        let field = omitField ? "" : #", "policy":{"excludedProviders":[]}"#
         let loaded = try AgentBarConfigLoader.decode(Data("{\"machine\":{\"id\":\"mini\"}\(field)}".utf8))
         let outcome = AccountPolicyEngine(policy: loaded.config.accountPolicy).recommend(PolicyInput(
             role: .executor, accounts: Fixtures.workedInventory.filter { $0.provider == .grok }, now: Fixtures.now))
-        #expect(outcome.recommendation.accountKey == (excluded ? nil : key("grok-1")))
-        #expect(outcome.evaluation.accounts.first?.allowedNow == !excluded)
-        if !excluded {
+        #expect(outcome.recommendation.accountKey == (omitField ? nil : key("grok-1")))
+        #expect(outcome.evaluation.accounts.first?.allowedNow == !omitField)
+        if !omitField {
             let plan = try SwitchPlanner.plan(
                 SwitchIntent(
                     agentID: ServiceFixture.id, target: .account(key("grok-1"))),
@@ -70,6 +71,113 @@ struct ExcludedProviderTests {
         let evaluated = AccountPolicyEngine(policy: loaded.config.accountPolicy).evaluate(PolicyInput(
             accounts: Fixtures.workedInventory, now: Fixtures.now))
         #expect(evaluated.evaluation(for: key("grok-1"))?.allowedNow == false)
+    }
+
+    @Test(
+        arguments: [#"["Grok","opencodego"]"#, #"["xai","codex"]"#, #"["codex",null]"#],
+        ["policy", "accountPolicy"])
+    func `mixed invalid exclusions preserve valid exclusions and the safe default`(
+        list: String, section: String) throws
+    {
+        let data = Data("{\"machine\":{\"id\":\"mini\"},\"\(section)\":{\"excludedProviders\":\(list)}}".utf8)
+        let loaded = try AgentBarConfigLoader.decode(data)
+        #expect(!loaded.issues.isEmpty)
+        let evaluation = AccountPolicyEngine(policy: loaded.config.accountPolicy).evaluate(PolicyInput(
+            accounts: Fixtures.workedInventory, now: Fixtures.now))
+        for account in ["grok-1", list.contains("opencodego") ? "opencodego" : "codex-1"] {
+            let row = try #require(evaluation.evaluation(for: key(account)))
+            #expect(!row.allowedNow)
+            #expect(row.reason == .excludedProvider)
+        }
+    }
+
+    @Test(arguments: [#""grok""#, "null"], ["policy", "accountPolicy"])
+    func `wrong exclusion types retain the safe default`(value: String, section: String) throws {
+        let data = Data("{\"machine\":{\"id\":\"mini\"},\"\(section)\":{\"excludedProviders\":\(value)}}".utf8)
+        let loaded = try AgentBarConfigLoader.decode(data)
+        #expect(loaded.config.accountPolicy.excludedProviders == [.grok])
+        #expect(loaded.issues.contains { $0.path == "\(section).excludedProviders" && $0.code == .invalidType })
+    }
+
+    @Test(arguments: [#""grok""#, "null", #"["xai","codex"]"#])
+    func `invalid policy exclusions override an empty account policy list safely`(value: String) throws {
+        let data = Data("""
+        {"machine":{"id":"mini"},"accountPolicy":{"excludedProviders":[]},
+         "policy":{"excludedProviders":\(value)}}
+        """.utf8)
+        let loaded = try AgentBarConfigLoader.decode(data)
+        let evaluation = AccountPolicyEngine(policy: loaded.config.accountPolicy).evaluate(PolicyInput(
+            accounts: Fixtures.workedInventory, now: Fixtures.now))
+        #expect(evaluation.evaluation(for: key("grok-1"))?.reason == .excludedProvider)
+        #expect(!loaded.issues.isEmpty)
+    }
+
+    @Test
+    func `explicit empty policy exclusions override account policy and duplicate valid ids stay valid`() throws {
+        let loaded = try AgentBarConfigLoader.decode(Data(#"""
+        {"machine":{"id":"mini"},"accountPolicy":{"excludedProviders":["grok"]},
+         "policy":{"excludedProviders":[]}}
+        """#.utf8))
+        #expect(loaded.config.accountPolicy.excludedProviders.isEmpty)
+        let duplicate = try AgentBarConfigLoader.decode(Data(#"""
+        {"machine":{"id":"mini"},"policy":{"excludedProviders":["codex","codex"]}}
+        """#.utf8))
+        #expect(duplicate.config.accountPolicy.excludedProviders == [.codex])
+        #expect(duplicate.issues.contains { $0.code == .duplicateEntry })
+    }
+
+    @Test(arguments: ["null", #""invalid""#])
+    func `malformed policy cannot inherit an empty legacy exclusion list`(value: String) throws {
+        let data = Data("""
+        {"machine":{"id":"mini"},"accountPolicy":{"excludedProviders":[]},"policy":\(value)}
+        """.utf8)
+        let loaded = try AgentBarConfigLoader.decode(data)
+        #expect(loaded.config.accountPolicy.excludedProviders == [.grok])
+        #expect(loaded.issues.contains { $0.path == "policy" && $0.code == .invalidType })
+    }
+
+    @Test(arguments: AgentRole.allCases)
+    func `excluded current provider requires an immediate handoff to an eligible Codex account`(
+        role: AgentRole) async throws
+    {
+        var config = Fixtures.standardConfig
+        config.accounts = config.accounts.filter { [.codex, .grok].contains($0.provider) }
+        let fixture = ServiceFixture(config: config)
+        try await fixture.register(ServiceFixture.request(current: "grok-1", role: role, provider: .grok))
+        let recommendation = try await fixture.service.recommend(agentID: ServiceFixture.id).recommendedNext
+        #expect(recommendation.action == .switchProvider)
+        #expect(recommendation.accountKey == key("codex-2"))
+        #expect(recommendation.urgency == .now)
+        #expect(recommendation.reason.rawValue == "current-provider-excluded")
+        let result = try await fixture.service.guardCheck(agentID: ServiceFixture.id)
+        #expect(!result.ok)
+        #expect(result.action == .switchProvider)
+        #expect(result.urgency == .now)
+        #expect(result.reason?.rawValue == "current-provider-excluded")
+        #expect(result.target?.provider == .codex)
+        #expect(result.target?.accountKey == key("codex-2"))
+        #expect(result.target?.handoffRequired == true)
+    }
+
+    @Test(arguments: [false, true])
+    func `heartbeat requires leaving an excluded provider even when its usage is unavailable`(
+        allUsageUnavailable: Bool) async throws
+    {
+        let usage = StubUsageSource(Fixtures.observations.filter { $0.ref.provider != .grok })
+        let fixture = ServiceFixture(usage: usage)
+        try await fixture.register(ServiceFixture.request(current: "grok-1", provider: .grok))
+        await usage.setFailing(allUsageUnavailable)
+        let result = try await fixture.service.heartbeat(HeartbeatRequest(agentId: ServiceFixture.id.rawValue))
+        #expect(result.shouldSwitch)
+        #expect(!result.leaseConflict)
+        #expect(result.warnings?.contains(PolicyWarning("usage-unknown")) == true)
+        if allUsageUnavailable {
+            #expect(result.warnings?.contains(PolicyWarning("usage-unavailable")) == true)
+        } else {
+            let guardResult = try await fixture.service.guardCheck(agentID: ServiceFixture.id)
+            #expect(!guardResult.ok)
+            #expect(guardResult.target?.provider == .codex)
+        }
     }
 
     @Test

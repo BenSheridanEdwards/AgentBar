@@ -366,7 +366,7 @@ struct CLIAccountsCommandTests {
         for target in ["grok-1", "grok-2", "recommended"] {
             let invocation = try Program(descriptors: CodexBarCLI.commandDescriptors()).resolve(argv: [
                 "accounts", "switch", "--agent", "fixture-agent", "--target", target, "--role", role,
-                "--current", "grok-1", "--json", "--override-floor", "--reason", "fixture",
+                "--current", "grok-1", "--json", "--override-floor", "--allow-in-use", "--reason", "fixture",
             ])
             let output = try await CodexBarCLI.accountsSwitchOutput(
                 request: AccountsSwitchCommandRequest(path: invocation.path, values: invocation.parsedValues),

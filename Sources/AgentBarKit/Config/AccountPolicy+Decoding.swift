@@ -157,8 +157,14 @@ struct ConfigParser {
         if let policy = self.object(object["accountPolicy"], path: "accountPolicy") {
             result.accountPolicy = self.policy(policy)
         }
-        if let policy = self.object(object["policy"], path: "policy"), let excluded = policy["excludedProviders"] {
-            result.accountPolicy.excludedProviders = self.excludedProviders(excluded, path: "policy.excludedProviders")
+        if let policy = self.object(object["policy"], path: "policy") {
+            if let excluded = policy["excludedProviders"] {
+                result.accountPolicy.excludedProviders = self.excludedProviders(
+                    excluded,
+                    path: "policy.excludedProviders")
+            }
+        } else if object["policy"] != nil {
+            result.accountPolicy.excludedProviders = AccountPolicy.default.excludedProviders
         }
         if let serve = self.object(object["serve"], path: "serve") {
             result.serve = self.serve(serve)

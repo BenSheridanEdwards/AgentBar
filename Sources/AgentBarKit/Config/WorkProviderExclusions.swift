@@ -9,8 +9,10 @@ extension ConfigParser {
         }
         if values.isEmpty { return [] }
         var seen: Set<AccountProvider> = []
-        let providers = values.enumerated().compactMap { index, value -> AccountProvider? in
+        var hasInvalidEntry = false
+        var providers = values.enumerated().compactMap { index, value -> AccountProvider? in
             guard let provider = self.enumValue(value, as: AccountProvider.self, path: "\(path)[\(index)]") else {
+                hasInvalidEntry = true
                 return nil
             }
             guard seen.insert(provider).inserted else {
@@ -19,6 +21,9 @@ extension ConfigParser {
             }
             return provider
         }
-        return providers.isEmpty ? [.grok] : providers
+        if hasInvalidEntry, seen.insert(.grok).inserted {
+            providers.append(.grok)
+        }
+        return providers
     }
 }
