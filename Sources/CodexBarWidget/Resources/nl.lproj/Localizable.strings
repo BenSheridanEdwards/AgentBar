@@ -192,3 +192,6 @@
 "spent" = "Quotum is uitgeput";
 "under pace" = "gebruik beneden het geplande tempo";
 "used" = "gebruikt";
+"No usage fetched yet" = "Er is nog geen gebruik opgehaald";
+"Stale · retrying at %@" = "Verouderd · nieuwe poging om %@";
+"Rate limited · retrying at %@" = "Aanvraaglimiet bereikt · nieuwe poging om %@";

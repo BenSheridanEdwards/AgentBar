@@ -2728,3 +2728,7 @@
 "Grok account ownership changed. Re-authenticate this account." = "مالک حساب Grok تغییر کرده است. این حساب را دوباره احراز هویت کنید.";
 
 "Stale · reset elapsed" = "داده قدیمی · زمان بازنشانی گذشته است";
+
+"Stale · retrying at %@" = "داده‌های قدیمی · تلاش دوباره در %@";
+
+"Rate limited · retrying at %@" = "محدودیت درخواست · تلاش دوباره در %@";

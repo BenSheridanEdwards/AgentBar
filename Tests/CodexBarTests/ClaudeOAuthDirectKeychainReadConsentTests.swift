@@ -116,14 +116,19 @@ struct ClaudeOAuthDirectKeychainReadConsentTests {
     }
 
     @Test
-    func `rate limited retries stay plain oauth failures even when unreadable`() {
+    func `rate limited retries preserve the deadline even when credentials are unreadable`() {
         let result = ClaudeOAuthDelegatedRefreshCoordinator.AttemptResult(
             .attemptedFailed("touch failed"),
             isUnreadableAfterRefresh: true)
+        let deadline = Date(timeIntervalSince1970: 1_800_000_000)
         let error = ClaudeUsageFetcher.delegatedRefreshFailureError(
             for: result,
-            retryError: ClaudeOAuthFetchError.rateLimited(retryAfter: nil))
-        #expect(error is ClaudeUsageError)
+            retryError: ClaudeOAuthFetchError.rateLimited(retryAfter: deadline))
+        guard case let ClaudeOAuthFetchError.rateLimited(retryAt) = error else {
+            Issue.record("Expected a typed usage backoff")
+            return
+        }
+        #expect(retryAt == deadline)
         #expect(!(error is ClaudeOAuthUnreadableCredentialsError))
     }
 

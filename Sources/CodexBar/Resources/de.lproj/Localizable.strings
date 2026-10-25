@@ -2722,3 +2722,7 @@
 "Grok account ownership changed. Re-authenticate this account." = "Der Inhaber des Grok-Kontos hat sich geändert. Authentifiziere dieses Konto erneut.";
 
 "Stale · reset elapsed" = "Veraltet · Zurücksetzung verstrichen";
+
+"Stale · retrying at %@" = "Veraltet · neuer Versuch um %@";
+
+"Rate limited · retrying at %@" = "Anfragelimit erreicht · neuer Versuch um %@";

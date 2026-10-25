@@ -2726,3 +2726,7 @@
 "Grok account ownership changed. Re-authenticate this account." = "Pemilik akun Grok berubah. Autentikasi ulang akun ini.";
 
 "Stale · reset elapsed" = "Data lama · waktu reset telah lewat";
+
+"Stale · retrying at %@" = "Data lama · mencoba lagi pukul %@";
+
+"Rate limited · retrying at %@" = "Batas permintaan tercapai · mencoba lagi pukul %@";

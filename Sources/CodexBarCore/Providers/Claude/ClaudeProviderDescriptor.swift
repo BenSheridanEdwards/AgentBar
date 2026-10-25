@@ -771,7 +771,9 @@ struct ClaudeOAuthFetchStrategy: ProviderFetchStrategy {
     }
 
     func shouldFallback(on error: Error, context: ProviderFetchContext) -> Bool {
-        guard !Task.isCancelled, !ClaudeOAuthFetchError.isCancellation(error) else {
+        guard !Task.isCancelled, !ClaudeOAuthFetchError.isCancellation(error),
+              !ClaudeUsageError.isClaudeOAuthUsageRateLimit(error)
+        else {
             return false
         }
         // The unreadable terminal state (#2634): Claude Code's Keychain item is closed to us (no consent)
@@ -1190,7 +1192,9 @@ struct ClaudeCLIFetchStrategy: ProviderFetchStrategy {
     }
 
     func shouldFallback(on error: Error, context: ProviderFetchContext) -> Bool {
-        guard context.runtime == .app, context.sourceMode == .auto else { return false }
+        guard context.runtime == .app, context.sourceMode == .auto,
+              !ClaudeUsageError.isClaudeOAuthUsageRateLimit(error)
+        else { return false }
         guard !ClaudeStatusProbe.isSubscriptionQuotaUnavailableDescription(error.localizedDescription) else {
             return false
         }

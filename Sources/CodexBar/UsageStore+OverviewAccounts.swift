@@ -23,16 +23,26 @@ extension UsageStore {
         let account = self.settings.accountLabel(for: provider, tokenAccount: accountSnapshot.account)
         let label = account.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
         let mappedLabel = self.settings.configuredTokenAccountLabel(for: provider, id: account.id)
+        let isPending = accountSnapshot.cacheKey.isEmpty && accountSnapshot.snapshot == nil
+        let pendingError = isPending ? self.errors[provider.instanceID] : nil
+        let pendingRetryAt: Date? = if provider == .claude, isPending,
+                                       self.settings.effectiveSelectedTokenAccount(for: .claude)?.id == account.id
+        {
+            self.currentClaudeUsageRetryAt()
+        } else {
+            nil
+        }
         return self.menuCardModel(
             for: provider,
             context: .account(.init(
                 snapshot: accountSnapshot.snapshot,
-                error: accountSnapshot.error,
+                error: accountSnapshot.error ?? pendingError,
                 info: AccountInfo(email: label.isEmpty ? nil : label, plan: nil),
                 displayLabel: mappedLabel,
                 historySelection: self.planUtilizationHistorySelection(
                     for: provider,
                     account: accountSnapshot.account),
+                usageRetryAt: accountSnapshot.usageRetryAt ?? pendingRetryAt,
                 tokenAccountID: accountSnapshot.account.id)))
     }
 

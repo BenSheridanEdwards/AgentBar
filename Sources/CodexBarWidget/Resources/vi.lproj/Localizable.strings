@@ -192,3 +192,6 @@
 "spent" = "Hạn mức đã cạn kiệt";
 "under pace" = "sử dụng dưới tốc độ dự kiến";
 "used" = "đã dùng";
+"No usage fetched yet" = "Chưa tìm nạp mức sử dụng";
+"Stale · retrying at %@" = "Dữ liệu cũ · thử lại lúc %@";
+"Rate limited · retrying at %@" = "Đã đạt giới hạn yêu cầu · thử lại lúc %@";

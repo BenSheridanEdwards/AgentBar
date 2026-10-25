@@ -49,7 +49,8 @@ extension UsageStore {
         provider: UsageProvider,
         account: ProviderTokenAccount,
         snapshot: UsageSnapshot,
-        sourceLabel: String?)
+        sourceLabel: String?,
+        fetchError: (any Error)? = nil)
     {
         let support = TokenAccountSupportCatalog.support(for: provider)
         let cookieSource = self.settings.providerConfig(for: provider)?.cookieSource ?? .auto
@@ -61,7 +62,8 @@ extension UsageStore {
             snapshot: snapshot,
             error: nil,
             sourceLabel: sourceLabel,
-            cacheKey: self.tokenAccountSnapshotCacheKey(provider: provider, account: account))
+            cacheKey: self.tokenAccountSnapshotCacheKey(provider: provider, account: account),
+            fetchError: fetchError)
         var snapshots = self.accountSnapshots[provider.instanceID] ?? []
         if let index = snapshots.firstIndex(where: { $0.account.id == account.id }) {
             snapshots[index] = cached

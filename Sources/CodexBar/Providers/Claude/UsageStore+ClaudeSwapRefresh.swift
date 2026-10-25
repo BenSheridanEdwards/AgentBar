@@ -77,7 +77,7 @@ extension UsageStore {
         }
     }
 
-    /// Runs the optional adapter independently so it cannot delay the ambient Claude card.
+    /// Starts the adapter read; the provider refresh drains it before polling OAuth so its deadlines take effect.
     func scheduleClaudeSwapAccountRefresh(generation: UInt64? = nil) {
         self.claudeSwapRefreshTask?.cancel()
         guard self.shouldFetchClaudeSwapAccounts() else {
@@ -89,6 +89,20 @@ extension UsageStore {
             guard let self else { return }
             await self.refreshClaudeSwapAccounts(generation: generation)
         }
+    }
+
+    func waitForClaudeSwapAccountRefresh(generation: UInt64) async -> Bool {
+        let configurationGeneration = self.claudeSwapTransientState.configurationGeneration
+        while let task = self.claudeSwapRefreshTask {
+            await task.value
+            guard self.isCurrentProviderRefreshGeneration(.claude, generation: generation),
+                  self.claudeSwapTransientState.configurationGeneration == configurationGeneration
+            else { return false }
+            // A cancelled read may have been replaced while awaiting it; import that replacement too.
+            if self.claudeSwapRefreshTask == task { break }
+        }
+        return self.isCurrentProviderRefreshGeneration(.claude, generation: generation) &&
+            self.claudeSwapTransientState.configurationGeneration == configurationGeneration
     }
 
     func refreshClaudeSwapAccounts(generation: UInt64? = nil) async {
@@ -131,6 +145,10 @@ extension UsageStore {
             else {
                 return
             }
+            if let retryAt = ClaudeUsageBackoffPresentation.retryAt(from: error) {
+                self.retainClaudeSwapUsageDuringBackoff(retryAt: retryAt)
+                return
+            }
             // Retain the last successful snapshots as stale data; the settings
             // pane surfaces the adapter error and last refresh time.
             let message = (error as? LocalizedError)?.errorDescription
@@ -140,6 +158,39 @@ extension UsageStore {
                 self.claudeSwapRevision &+= 1
             }
         }
+    }
+
+    func retainClaudeSwapUsageDuringBackoff(retryAt: Date, now: Date = Date()) {
+        let retained = ClaudeSwapRetainedUsageStore.previousAccounts(inMemory: self.claudeSwapAccountSnapshots)
+        let previous = self.settings.agentBarAccountLabels.claudeSwapAccounts(
+            retained, includeMissing: self.settings.claudeSwapSource == .claudeSwap, missingError: nil)
+        self.claudeSwapAccountSnapshots = previous.map { account in
+            let email = account.accountEmail?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let sharedRetry = email.flatMap {
+                try? ClaudeUsageBackoffStore.current?.retryAt(accountID: "email:\($0)", now: now)
+            }
+            // The opaque collector is deferred as a whole, including rows without a matching alias.
+            let deadline = [account.usageRetryAt, sharedRetry, retryAt]
+                .compactMap(\.self).max()
+            return ProviderAccountUsageSnapshot(
+                id: account.id,
+                provider: account.provider,
+                displayLabel: account.displayLabel.isEmpty ? L("Account") + " " + account.id.opaqueID : account
+                    .displayLabel,
+                accountEmail: account.accountEmail,
+                historyAccountKey: account.historyAccountKey,
+                isActive: false,
+                canActivate: account.canActivate,
+                usesLastKnownUsage: account.snapshot != nil,
+                usageRetryAt: deadline,
+                usageIsTemporarilyUnavailable: true,
+                snapshot: account.snapshot,
+                error: nil,
+                sourceLabel: account.sourceLabel)
+        }
+        self.claudeSwapLastError = nil
+        self.claudeSwapRevision &+= 1
+        self.persistWidgetSnapshot(reason: "claude-swap-backoff")
     }
 
     func recordClaudeSwapPlanUtilizationHistory(_ accounts: [ProviderAccountUsageSnapshot]) async {

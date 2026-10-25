@@ -192,3 +192,6 @@
 "spent" = "Cota esgotado";
 "under pace" = "uso por debaixo do ritmo previsto";
 "used" = "usado";
+"No usage fetched yet" = "Aínda non se obtivo ningún uso";
+"Stale · retrying at %@" = "Datos antigos · novo intento ás %@";
+"Rate limited · retrying at %@" = "Límite de solicitudes · novo intento ás %@";

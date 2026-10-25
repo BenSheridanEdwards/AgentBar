@@ -8,11 +8,10 @@ enum ClaudeOAuthUsageRateLimitGate {
 
     static func blockedUntil(
         accessToken: String,
-        interaction: ProviderInteraction = ProviderInteractionContext.current,
+        interaction _: ProviderInteraction = ProviderInteractionContext.current,
         now: Date = Date()) -> Date?
     {
-        guard interaction != .userInitiated else { return nil }
-        return self.currentBlockedUntil(accessToken: accessToken, now: now)
+        self.currentBlockedUntil(accessToken: accessToken, now: now)
     }
 
     static func currentBlockedUntil(accessToken: String, now: Date = Date()) -> Date? {

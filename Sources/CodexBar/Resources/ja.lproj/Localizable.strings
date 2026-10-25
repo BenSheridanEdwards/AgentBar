@@ -2724,3 +2724,7 @@
 "Grok account ownership changed. Re-authenticate this account." = "Grok アカウントの所有者が変更されました。このアカウントで再認証してください。";
 
 "Stale · reset elapsed" = "古いデータ · リセット時刻を経過";
+
+"Stale · retrying at %@" = "古いデータ · %@ に再試行";
+
+"Rate limited · retrying at %@" = "リクエスト制限中 · %@ に再試行";
