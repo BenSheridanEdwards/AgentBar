@@ -41,15 +41,17 @@ public enum ClaudeSwapAccountProjection {
         let labels = self.displayLabels(for: ordered, duplicateEmails: duplicateEmails)
         return zip(ordered, labels).map { row, label in
             let id = ProviderAccountIdentity(source: source.label, opaqueID: String(row.number))
-            let projected = self.usageSnapshot(
-                for: row,
-                source: source,
-                previous: previousByID[id],
-                now: now)
             let email = row.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             let storedRetryAt = try? backoffStore?.retryAt(
                 accountID: email.isEmpty ? "unidentified:claude" : "email:\(email)", now: now)
             let retryAt = [row.usageRetryAt, storedRetryAt].compactMap(\.self).max()
+            let status = self.usageStatus(for: row, retryAt: retryAt, now: now)
+            let projected = self.usageSnapshot(
+                for: row,
+                state: UsageState(status: status, retryAt: retryAt),
+                source: source,
+                previous: previousByID[id],
+                now: now)
             return ProviderAccountUsageSnapshot(
                 id: id,
                 provider: .claude,
@@ -61,9 +63,9 @@ public enum ClaudeSwapAccountProjection {
                 usesLastKnownUsage: projected.usesLastKnownUsage ||
                     (projected.snapshot != nil && retryAt.map { $0 > now } == true),
                 usageRetryAt: retryAt,
-                usageIsTemporarilyUnavailable: row.usageStatus == .unavailable,
+                usageIsTemporarilyUnavailable: status == .unavailable,
                 snapshot: projected.snapshot,
-                error: self.errorText(for: row, source: source, usage: projected, now: now),
+                error: self.errorText(for: status, source: source, usage: projected, now: now),
                 sourceLabel: source.label)
         }
     }
@@ -162,13 +164,35 @@ public enum ClaudeSwapAccountProjection {
         }
     }
 
+    /// A cached authentication sentinel is not a fresh authentication failure while this account's
+    /// usage request is rate limited. Keep independent ownership and Keychain failures visible.
+    private static func usageStatus(
+        for row: ClaudeSwapAccountRow,
+        retryAt: Date?,
+        now: Date) -> ClaudeSwapUsageStatus
+    {
+        guard row.usageRateLimited || retryAt.map({ $0 > now }) == true else { return row.usageStatus }
+        return switch row.usageStatus {
+        case .ok, .unavailable, .tokenExpired, .reloginRequired, .noCredentials:
+            .unavailable
+        case .apiKey, .keychainUnavailable, .foreignCredential, .unknown:
+            row.usageStatus
+        }
+    }
+
+    private struct UsageState {
+        let status: ClaudeSwapUsageStatus
+        let retryAt: Date?
+    }
+
     private static func usageSnapshot(
         for row: ClaudeSwapAccountRow,
+        state: UsageState,
         source: ClaudeSwapAccountSource,
         previous: ProviderAccountUsageSnapshot?,
         now: Date) -> ProjectedUsage
     {
-        switch row.usageStatus {
+        switch state.status {
         case .ok, .unavailable:
             // claude-swap serves a per-account cache, so an `ok` row can carry a
             // measurement fetched minutes ago. Prefer its own fetch time over `now`.
@@ -178,10 +202,10 @@ public enum ClaudeSwapAccountProjection {
                 source: source,
                 updatedAt: row.usageFetchedAt ?? now)
             {
-                if row.usageRateLimited || row.usageRetryAt.map({ $0 > now }) == true {
+                if row.usageRateLimited || state.retryAt.map({ $0 > now }) == true {
                     return .lastKnown(projected)
                 }
-                if row.usageStatus == .ok {
+                if state.status == .ok {
                     return .live(projected)
                 }
                 if let pruned = self.prunedAtLimitSnapshot(
@@ -192,7 +216,7 @@ public enum ClaudeSwapAccountProjection {
                     return .live(pruned)
                 }
             }
-            guard row.usageStatus == .unavailable else { return .none }
+            guard state.status == .unavailable else { return .none }
             if let reported = self.lastGoodSnapshot(for: row, source: source) {
                 return .lastKnown(reported)
             }
@@ -375,13 +399,13 @@ public enum ClaudeSwapAccountProjection {
     }
 
     private static func errorText(
-        for row: ClaudeSwapAccountRow,
+        for status: ClaudeSwapUsageStatus,
         source: ClaudeSwapAccountSource,
         usage: ProjectedUsage,
         now: Date) -> String?
     {
         let tool = source.label
-        return switch row.usageStatus {
+        return switch status {
         case .ok:
             usage.snapshot == nil ? "No usage windows reported." : nil
         case .tokenExpired:
