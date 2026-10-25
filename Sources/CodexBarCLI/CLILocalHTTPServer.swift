@@ -531,7 +531,7 @@ final class CLILocalHTTPServer: @unchecked Sendable {
         let priority = Task.currentPriority
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-                CLILocalHTTPSocketIO.queue.async {
+                CLILocalHTTPSocketIO.makeQueue(label: "agentbar.http.accept").async {
                     do {
                         try self.acceptConnections(priority: priority, onListening: onListening)
                         continuation.resume()
@@ -703,8 +703,9 @@ private func handleClient(
     totalReadTimeoutMilliseconds: Int64,
     handler: @Sendable (CLILocalHTTPRequest) async -> CLILocalHTTPResponse) async
 {
+    let queue = CLILocalHTTPSocketIO.makeQueue(label: "agentbar.http.connection")
     let request: CLILocalHTTPRequest
-    let parsed = await CLILocalHTTPSocketIO.run {
+    let parsed = await CLILocalHTTPSocketIO.run(on: queue) {
         readRequest(
             clientFD,
             allowedHosts: allowedHosts,
@@ -715,22 +716,31 @@ private func handleClient(
     case let .success(parsedRequest):
         request = parsedRequest
     case let .failure(error):
-        await CLILocalHTTPSocketIO.run { sendResponse(error.response, to: clientFD) }
+        await CLILocalHTTPSocketIO.run(on: queue) { sendResponse(error.response, to: clientFD) }
         return
     }
 
     let response = await handler(request)
-    await CLILocalHTTPSocketIO.run { sendResponse(response, to: clientFD) }
+    await CLILocalHTTPSocketIO.run(on: queue) { sendResponse(response, to: clientFD) }
 }
 
 /// Blocking accept, poll, recv and send must never occupy Swift's bounded cooperative pool.
 /// Connection admission still bounds concurrent readers; async handlers run on their caller's priority.
-private enum CLILocalHTTPSocketIO {
-    static let queue = DispatchQueue(label: "agentbar.http.socket-io", qos: .userInitiated, attributes: .concurrent)
+enum CLILocalHTTPSocketIO {
+    static func makeQueue(label: String) -> DispatchQueue {
+        // Serial queues use overcommit workers, unlike a shared concurrent queue on Linux.
+        // Give each listener and admitted connection its own queue so blocked reads cannot
+        // consume the workers needed to accept or serve another client. The connection gate
+        // bounds the number of active client queues.
+        DispatchQueue(label: label, qos: .userInitiated)
+    }
 
-    static func run<Value: Sendable>(_ operation: @escaping @Sendable () -> Value) async -> Value {
+    static func run<Value: Sendable>(
+        on queue: DispatchQueue,
+        _ operation: @escaping @Sendable () -> Value) async -> Value
+    {
         await withCheckedContinuation { continuation in
-            self.queue.async { continuation.resume(returning: operation()) }
+            queue.async { continuation.resume(returning: operation()) }
         }
     }
 }
