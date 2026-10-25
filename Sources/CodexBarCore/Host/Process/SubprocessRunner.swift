@@ -205,7 +205,9 @@ public enum SubprocessRunner {
 
         let pid = process.processIdentifier
         let processGroup: pid_t? = setpgid(pid, pid) == 0 || getpgid(pid) == pid ? pid : nil
-        defer { ownership?.reap(processGroup: processGroup) }
+        // Cancellation handlers run synchronously on the cancelling task. Queue their blocking grace
+        // periods, then await this same per-process queue before returning so all cleanup is complete.
+        let cleanupQueue = DispatchQueue(label: ProductIdentity.label("subprocess.cleanup"), qos: .utility)
 
         let killedByTimeout = TimeoutState()
         if timeout.isFinite {
@@ -216,7 +218,9 @@ public enum SubprocessRunner {
                 timeoutWillFire?()
                 guard process.isRunning else { return }
                 killedByTimeout.set()
-                self.terminateProcess(process, processGroup: processGroup)
+                cleanupQueue.async {
+                    self.terminateProcess(process, processGroup: processGroup)
+                }
             }
             killedByTimeout.timer = timeoutTimer
             timeoutTimer.resume()
@@ -232,7 +236,9 @@ public enum SubprocessRunner {
                 return code
             } onCancel: {
                 killedByTimeout.timer?.cancel()
-                self.terminateProcess(process, processGroup: processGroup)
+                cleanupQueue.async {
+                    self.terminateProcess(process, processGroup: processGroup)
+                }
             }
             killedByTimeout.timer?.cancel()
 
@@ -273,6 +279,7 @@ public enum SubprocessRunner {
             self.log.debug(
                 "Subprocess exit",
                 metadata: logMetadata(duration: duration, exitCode: exitCode))
+            await self.cleanup(on: cleanupQueue) { ownership?.reap(processGroup: processGroup) }
             return SubprocessResult(stdout: stdout, stderr: stderr)
         } catch {
             let duration = Date().timeIntervalSince(start)
@@ -280,10 +287,22 @@ public enum SubprocessRunner {
                 "Subprocess error",
                 metadata: logMetadata(duration: duration))
             // Safety net: ensure the process is dead (may already be killed by timeout timer).
-            self.terminateProcess(process, processGroup: processGroup)
-            stdoutCapture.stop()
-            stderrCapture.stop()
+            await self.cleanup(on: cleanupQueue) {
+                self.terminateProcess(process, processGroup: processGroup)
+                stdoutCapture.stop()
+                stderrCapture.stop()
+                ownership?.reap(processGroup: processGroup)
+            }
             throw error
+        }
+    }
+
+    private static func cleanup(on queue: DispatchQueue, _ operation: @escaping @Sendable () -> Void) async {
+        await withCheckedContinuation { continuation in
+            queue.async {
+                operation()
+                continuation.resume()
+            }
         }
     }
 }
