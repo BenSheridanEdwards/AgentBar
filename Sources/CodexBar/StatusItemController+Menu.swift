@@ -685,13 +685,7 @@ extension StatusItemController {
 
     private func addMenuCards(to menu: NSMenu, context: MenuCardContext, captureMenu: NSMenu? = nil) -> Bool {
         let fleetProjection = self.fleetAccountProjection(for: context.currentProvider)
-        if self.addFleetFallback(fleetProjection, to: menu, context: context) {
-            return false
-        }
-
-        if let codexAccountDisplay = context.codexAccountDisplay, codexAccountDisplay.showAll {
-            self.addCodexAccountMenuCards(
-                codexAccountDisplay, to: menu, captureMenu: captureMenu ?? menu, context: context)
+        if self.addMappedAccountMenuCards(to: menu, context: context) {
             self.addFleetAccountMenuCards(fleetProjection.additionalAccounts, to: menu, context: context)
             return false
         }
@@ -700,10 +694,21 @@ extension StatusItemController {
         // the stacked token-account branch below would return before rendering the adapter rows.
         if ClaudeSwapMenuPrecedence.prefersClaudeSwap(
             provider: context.currentProvider,
-            accountCount: self.store.claudeSwapAccountSnapshots.count,
+            accountCount: self.store.claudeSwapPresentationAccounts.count,
             showSingleAccount: self.settings.claudeSwapShowSingleAccount)
         {
             self.addClaudeSwapMenuCards(to: menu, captureMenu: captureMenu ?? menu, context: context)
+            self.addFleetAccountMenuCards(fleetProjection.additionalAccounts, to: menu, context: context)
+            return false
+        }
+
+        if self.addFleetFallback(fleetProjection, to: menu, context: context) {
+            return false
+        }
+
+        if let codexAccountDisplay = context.codexAccountDisplay, codexAccountDisplay.showAll {
+            self.addCodexAccountMenuCards(
+                codexAccountDisplay, to: menu, captureMenu: captureMenu ?? menu, context: context)
             self.addFleetAccountMenuCards(fleetProjection.additionalAccounts, to: menu, context: context)
             return false
         }
@@ -1091,6 +1096,7 @@ extension StatusItemController {
             selectedAccountID: display.activeVisibleAccountID,
             width: width,
             hidePersonalInfo: self.settings.hidePersonalInfo,
+            accountLabels: self.settings.agentBarAccountLabels,
             onSelect: { [weak self, weak menu] account in
                 guard let self else { return }
                 self.handleCodexVisibleAccountSelection(account, menu: menu)

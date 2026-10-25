@@ -1,3 +1,4 @@
+import AgentBarBridge
 import AppKit
 import CodexBarCore
 import Observation
@@ -257,6 +258,8 @@ final class SettingsStore {
     @ObservationIgnored lazy var httpServer = HTTPServerController(
         configURL: self.configStore.fileURL.deletingLastPathComponent().appendingPathComponent("http-server.json"),
         tokenStore: KeychainHTTPServerTokenStore())
+    var agentBarAccountLabels = AgentBarAccountLabels()
+    @ObservationIgnored var agentBarClaudeSwapDefaultPath: String?
     @ObservationIgnored let configStore: CodexBarConfigStore
     @ObservationIgnored let antigravityOAuthCredentialsStore: AntigravityOAuthCredentialsStore
     @ObservationIgnored let keychainAccessPolicy: SettingsStoreKeychainAccessPolicy
@@ -404,6 +407,7 @@ final class SettingsStore {
             userDefaults: userDefaults, config: config, hadExistingConfig: hadExistingConfig)
         self.userDefaults = userDefaults
         self.configStore = configStore
+        self.agentBarAccountLabels = .load(url: configStore.fileURL)
         self.antigravityOAuthCredentialsStore = antigravityOAuthCredentialsStore
         self.keychainAccessPolicy = keychainAccessPolicy
         self.config = config
@@ -696,7 +700,7 @@ extension SettingsStore {
             mergeIcons: userDefaults.object(forKey: "mergeIcons") as? Bool ?? true,
             mergedOverviewLayoutRaw: userDefaults.string(forKey: "mergedOverviewLayout")
                 ?? MergedOverviewLayout.detailed.rawValue,
-            mergedOverviewAllAccounts: userDefaults.bool(forKey: "mergedOverviewAllAccounts"),
+            mergedOverviewAllAccounts: userDefaults.object(forKey: "mergedOverviewAllAccounts") as? Bool ?? true,
             switcherShowsIcons: userDefaults.object(forKey: "switcherShowsIcons") as? Bool ?? true,
             mergeIconsStacked: userDefaults.object(forKey: "mergeIconsStacked") as? Bool ?? false,
             mergeIconStackedTopProviderRaw: userDefaults.string(forKey: "mergeIconStackedTopProvider"),
@@ -933,7 +937,7 @@ extension SettingsStore {
         if let layout = userDefaults.string(forKey: "multiAccountMenuLayout") {
             return layout
         }
-        let legacyShowAll = userDefaults.object(forKey: "showAllTokenAccountsInMenu") as? Bool ?? false
+        let legacyShowAll = userDefaults.object(forKey: "showAllTokenAccountsInMenu") as? Bool ?? true
         return legacyShowAll ? MultiAccountMenuLayout.stacked.rawValue : MultiAccountMenuLayout.segmented.rawValue
     }
 

@@ -12,7 +12,9 @@ extension UsageStore {
         let accounts = projection.visibleAccounts
         guard accounts.count > 1 else { return nil }
         let labels = CodexAccountSwitcherLabeling.labels(
-            for: accounts, hidePersonalInfo: self.settings.hidePersonalInfo)
+            for: accounts,
+            hidePersonalInfo: self.settings.hidePersonalInfo,
+            accountLabels: self.settings.agentBarAccountLabels)
         let ordinals = CodexAccountSwitcherLabeling.ordinals(for: accounts)
         let records = Self.codexAccountSnapshots(self.codexAccountSnapshots, reconciledWith: projection)
         let rows = accounts.map { account in

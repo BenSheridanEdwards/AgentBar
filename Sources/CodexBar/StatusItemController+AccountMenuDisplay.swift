@@ -47,7 +47,7 @@ extension StatusItemController {
         // with token-account cards or the segmented token-account switcher.
         if ClaudeSwapMenuPrecedence.prefersClaudeSwap(
             provider: provider,
-            accountCount: self.store.claudeSwapAccountSnapshots.count,
+            accountCount: self.store.claudeSwapPresentationAccounts.count,
             showSingleAccount: self.settings.claudeSwapShowSingleAccount)
         {
             return nil

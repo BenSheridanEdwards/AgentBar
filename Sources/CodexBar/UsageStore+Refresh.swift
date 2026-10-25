@@ -332,6 +332,11 @@ extension UsageStore {
             self.scheduleClaudeSwapAccountRefresh(generation: generation)
         }
 
+        if provider == .grok {
+            await self.refreshMappedGrokAccounts(generation: generation)
+            guard self.isCurrentProviderRefreshGeneration(provider, generation: generation) else { return nil }
+        }
+
         let tokenAccountPreparation = self.tokenAccountRefreshPreparation(for: provider)
         if self.shouldFetchAllTokenAccounts(provider: provider, accounts: tokenAccountPreparation.accounts) {
             await self.refreshTokenAccounts(

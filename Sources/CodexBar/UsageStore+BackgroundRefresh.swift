@@ -54,6 +54,9 @@ extension UsageStore {
         if provider == .kilo {
             self.kiloScopeSnapshots = []
         }
+        if provider == .grok {
+            self.grokManagedAccountSnapshots = [:]
+        }
         if provider == .claude {
             self.widgetUsagePreservationBlockedProviders.insert(provider.instanceID)
             self.clearClaudeSwapAccountState()

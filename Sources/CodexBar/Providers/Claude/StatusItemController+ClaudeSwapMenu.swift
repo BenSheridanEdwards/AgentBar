@@ -7,7 +7,7 @@ extension StatusItemController {
         captureMenu: NSMenu,
         context: MenuCardContext)
     {
-        let accounts = self.store.claudeSwapAccountSnapshots
+        let accounts = self.store.claudeSwapPresentationAccounts
         let display = ClaudeSwapAccountMenuDisplay(
             accounts: accounts,
             layout: self.settings.multiAccountMenuLayout,
@@ -89,7 +89,7 @@ extension StatusItemController {
 
     func handleClaudeSwapAccountSelection(_ id: ProviderAccountIdentity, menu: NSMenu?) {
         guard self.store.claudeSwapTransientState.task == nil,
-              let account = self.store.claudeSwapAccountSnapshots.first(where: { $0.id == id })
+              let account = self.store.claudeSwapPresentationAccounts.first(where: { $0.id == id })
         else { return }
         if !ClaudeSwapAccountMenuDisplay.activatesAccount(account) {
             // Inspect sentinel diagnostics without asking the adapter to activate that slot.
@@ -107,7 +107,7 @@ extension StatusItemController {
     private func startClaudeSwapAccountSwitch(_ accountID: ProviderAccountIdentity, menu: NSMenu?) {
         guard self.store.claudeSwapTransientState.task == nil,
               self.store.shouldFetchClaudeSwapAccounts(),
-              self.store.claudeSwapAccountSnapshots.contains(where: { $0.id == accountID && $0.canActivate })
+              self.store.claudeSwapPresentationAccounts.contains(where: { $0.id == accountID && $0.canActivate })
         else { return }
         self.advanceMenuInteraction(for: menu)
         self.claudeSwapInspectedAccountID = nil

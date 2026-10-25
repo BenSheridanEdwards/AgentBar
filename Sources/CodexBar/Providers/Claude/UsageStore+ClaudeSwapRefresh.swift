@@ -114,7 +114,7 @@ extension UsageStore {
                 previousAccounts: ClaudeSwapRetainedUsageStore.previousAccounts(
                     inMemory: self.claudeSwapAccountSnapshots))
             ClaudeSwapRetainedUsageStore.save(snapshots)
-            self.claudeSwapAccountSnapshots = snapshots
+            self.claudeSwapAccountSnapshots = self.settings.agentBarAccountLabels.claudeSwapAccounts(snapshots)
             self.claudeSwapLastRefreshAt = Date()
             self.claudeSwapLastError = nil
             self.claudeSwapRevision &+= 1
