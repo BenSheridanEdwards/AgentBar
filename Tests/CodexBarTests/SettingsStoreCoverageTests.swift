@@ -212,7 +212,7 @@ struct SettingsStoreCoverageTests {
         let configStore = testConfigStore(suiteName: suite)
 
         let initial = Self.makeSettingsStore(userDefaults: defaults, configStore: configStore)
-        #expect(initial.multiAccountMenuLayout == .stacked)
+        #expect(initial.multiAccountMenuLayout == .segmented)
 
         initial.multiAccountMenuLayout = .stacked
         #expect(defaults.string(forKey: "multiAccountMenuLayout") == MultiAccountMenuLayout.stacked.rawValue)

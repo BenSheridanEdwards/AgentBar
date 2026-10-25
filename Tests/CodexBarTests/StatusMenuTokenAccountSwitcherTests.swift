@@ -116,7 +116,6 @@ final class StatusMenuTokenAccountSwitcherTests: XCTestCase {
         let settings = self.makeSettings()
         settings.statusChecksEnabled = false
         settings.refreshFrequency = .manual
-        settings.multiAccountMenuLayout = .segmented
         settings.mergeIcons = false
         self.enableOnlyClaude(settings)
         settings.addTokenAccount(provider: .claude, label: "Primary", token: "Bearer sk-ant-oat-primary")

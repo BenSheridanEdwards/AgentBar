@@ -189,6 +189,44 @@ struct ClaudeSwapLastGoodProjectionTests {
         #expect(account.canActivate == true)
     }
 
+    @Test(arguments: [true, false])
+    func `retention prunes expired tertiary windows and keeps current tertiary only usage`(expired: Bool) throws {
+        let window = RateWindow(
+            usedPercent: 25,
+            windowMinutes: 300,
+            resetsAt: self.now.addingTimeInterval(expired ? -60 : 3600),
+            resetDescription: nil)
+        let previous = ProviderAccountUsageSnapshot(
+            id: .init(source: "claude-swap", opaqueID: "1"),
+            provider: .claude,
+            displayLabel: "fixture@example.invalid",
+            accountEmail: "fixture@example.invalid",
+            isActive: false,
+            usesLastKnownUsage: true,
+            snapshot: UsageSnapshot(
+                primary: expired ? .init(
+                    usedPercent: 10, windowMinutes: 300, resetsAt: nil, resetDescription: nil) : nil,
+                secondary: nil,
+                tertiary: window,
+                updatedAt: self.fetchedAt),
+            error: "Usage unavailable.",
+            sourceLabel: "claude-swap")
+        let account = try #require(ClaudeSwapAccountProjection.accountSnapshots(
+            from: .init(activeAccountNumber: nil, accounts: [.init(
+                number: 1,
+                email: "fixture@example.invalid",
+                isActive: false,
+                usageStatus: .unavailable,
+                fiveHour: nil,
+                sevenDay: nil)]),
+            previousAccounts: [previous],
+            now: self.now).first)
+        #expect(account.usesLastKnownUsage)
+        #expect(account.snapshot?.updatedAt == self.fetchedAt)
+        #expect(account.snapshot?.tertiary?.usedPercent == (expired ? nil : 25))
+        #expect(account.snapshot?.primary?.usedPercent == (expired ? 10 : nil))
+    }
+
     @Test
     func `reported last known usage replaces an older locally retained limit`() throws {
         let first = try #require(self.snapshots(for: ClaudeSwapAccountRow(

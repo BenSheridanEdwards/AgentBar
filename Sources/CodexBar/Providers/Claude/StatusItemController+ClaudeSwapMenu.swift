@@ -3,11 +3,11 @@ import CodexBarCore
 
 extension StatusItemController {
     func addClaudeSwapMenuCards(
+        accounts: [ProviderAccountUsageSnapshot],
         to menu: NSMenu,
         captureMenu: NSMenu,
         context: MenuCardContext)
     {
-        let accounts = self.store.claudeSwapPresentationAccounts
         let display = ClaudeSwapAccountMenuDisplay(
             accounts: accounts,
             layout: self.settings.multiAccountMenuLayout,

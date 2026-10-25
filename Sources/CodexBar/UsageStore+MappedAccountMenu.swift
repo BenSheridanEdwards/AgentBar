@@ -48,6 +48,7 @@ extension UsageStore {
         var context = UsageMenuCardContext.Account(
             snapshot: nil, error: nil, info: AccountInfo(email: entry.label, plan: nil), displayLabel: entry.label)
         var found = false
+        var awaitingRefresh = false
         switch entry.ref.source {
         case .tokenAccount:
             let accounts = self.settings.tokenAccounts(for: provider)
@@ -55,6 +56,7 @@ extension UsageStore {
                 found = true
                 let record = self.validTokenAccountSnapshots(provider: provider, accounts: accounts)
                     .first { $0.id == account.id }
+                awaitingRefresh = record == nil
                 context.snapshot = record?.snapshot
                 context.error = record?.error
                 context.sourceLabel = record?.sourceLabel
@@ -62,18 +64,26 @@ extension UsageStore {
                 context.historySelection = self.planUtilizationHistorySelection(for: provider, account: account)
             }
         case .codexManaged, .codexSystem:
+            let projection = self.settings.codexVisibleAccountProjectionForMenuDisplay
+            awaitingRefresh = projection == nil
             if let account = self.mappedCodexAccount(entry) {
                 found = true
                 let record = self.codexAccountSnapshots.first {
                     $0.id == account.id && Self.codexPriorSnapshotAccountMatches($0.account, account: account)
                 }
+                awaitingRefresh = record == nil
                 context.snapshot = record?.snapshot
                 context.error = CodexAccountHealth.status(for: account, error: record?.error).label
+                context.privacyOrdinal = projection.flatMap {
+                    CodexAccountSwitcherLabeling.ordinals(for: $0.visibleAccounts)[account.id]
+                }.flatMap { PersonalInfoRedactor.AccountOrdinal($0) }
                 context.credits = record?.credits
                 context.sourceLabel = record?.sourceLabel
                 context.historySelection = self.codexPlanUtilizationHistorySelection(forVisibleAccount: account)
             }
         case .grokManaged:
+            // Discovery publishes a record even for a missing account or a failed load.
+            awaitingRefresh = self.grokManagedAccountSnapshots[entry.ref.opaqueID] == nil
             if let record = self.grokManagedAccountSnapshots[entry.ref.opaqueID] {
                 found = true
                 context.snapshot = record.snapshot
@@ -83,6 +93,7 @@ extension UsageStore {
         case .grokSystem, .opencodegoAmbient:
             // A selected or recently removed token still owns its cached snapshot until ambient refresh starts.
             found = true
+            awaitingRefresh = true
             if self.settings.effectiveSelectedTokenAccount(for: provider) == nil,
                !self.tokenAccountLiveStateProviders.contains(provider.instanceID)
             {
@@ -92,6 +103,7 @@ extension UsageStore {
             } else if let record = self.mappedAmbientAccountSnapshots[provider],
                       record.configRevision == self.settings.providerConfigRevision(for: provider)
             {
+                awaitingRefresh = false
                 context.snapshot = record.snapshot
                 context.error = record.error
                 context.sourceLabel = record.sourceLabel
@@ -100,7 +112,11 @@ extension UsageStore {
             break
         }
         if context.snapshot == nil, context.error == nil {
-            context.error = found ? L("Usage unavailable.") : L("Mapped account was not found.")
+            if awaitingRefresh {
+                context.subtitle = L("No usage fetched yet")
+            } else {
+                context.error = found ? L("Usage unavailable.") : L("Mapped account was not found.")
+            }
         }
         return context
     }

@@ -65,9 +65,12 @@ public enum ClaudeSwapAccountProjection {
         adapterError: String?,
         switchError: String? = nil) -> String?
     {
-        switchError.map { "Account switch failed: \($0)" }
-            ?? accountError
-            ?? adapterError.map { "Showing the last successful update: \($0)" }
+        if let switchError { return "Account switch failed: \(switchError)" }
+        let diagnostics = [
+            accountError,
+            adapterError.map { "Showing the last successful update: \($0)" },
+        ].compactMap(\.self)
+        return diagnostics.isEmpty ? nil : diagnostics.joined(separator: "\n")
     }
 
     /// claude-swap holds `disabled` slots out of its own rotation while keeping
@@ -242,10 +245,14 @@ public enum ClaudeSwapAccountProjection {
         }
         let primary = retained(snapshot.primary)
         let secondary = retained(snapshot.secondary)
+        let tertiary = retained(snapshot.tertiary)
         let extra = (snapshot.extraRateWindows ?? []).filter { retained($0.window) != nil }
-        guard primary != nil || secondary != nil || !extra.isEmpty else { return nil }
+        guard primary != nil || secondary != nil || tertiary != nil || !extra.isEmpty else { return nil }
         return snapshot.replacing(
-            primary: .value(primary), secondary: .value(secondary), extraRateWindows: .value(extra))
+            primary: .value(primary),
+            secondary: .value(secondary),
+            tertiary: .value(tertiary),
+            extraRateWindows: .value(extra))
     }
 
     /// Drops windows whose reset is in the past so a mixed snapshot cannot keep showing

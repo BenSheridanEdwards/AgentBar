@@ -56,8 +56,6 @@ struct AppBrandingTests {
         let allowed = Set(#"""
         # CodexBar temporary terminal launch\n
         ClaudeOAuthPendingCodexBarOAuthKeychainCacheClearV1
-        CodexBar
-        CodexBar Cursor.app local auth
         CodexBar QuickJS TypeScript transpiler
         CodexBar QuickJS provider plugin
         CodexBar pipe capture
@@ -102,23 +100,141 @@ struct AppBrandingTests {
         https://github.com/steipete/CodexBar/blob/main/docs/keychain-prompts.md
         Claude OAuth credentials expired and CodexBar cannot read them back
         """#.split(separator: "\n").map { String($0).trimmingCharacters(in: .whitespaces) })
-        let regex = try NSRegularExpression(pattern: #""((?:[^"\\]|\\.)*)""#)
         let files = try #require(FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil))
         for case let file as URL in files where ["swift", "js", "ts"].contains(file.pathExtension) {
             let source = try String(contentsOf: file, encoding: .utf8)
-            for line in source.components(separatedBy: .newlines)
-                where !line.trimmingCharacters(in: .whitespaces).hasPrefix("//")
+            for literal in try Self.sourceLiterals(in: source, language: file.pathExtension)
+                where literal.value.contains("CodexBar")
             {
-                let text = line as NSString
-                for match in regex.matches(in: line, range: NSRange(location: 0, length: text.length)) {
-                    let literal = text.substring(with: match.range(at: 1)).trimmingCharacters(in: .whitespaces)
-                    if literal.contains("CodexBar") {
-                        #expect(
-                            allowed.contains(literal),
-                            "Unreviewed legacy literal in \(file.lastPathComponent): \(literal)")
-                    }
-                }
+                #expect(
+                    allowed.contains(literal.value) || Self.isCompatibilityLiteral(
+                        literal,
+                        file: file.lastPathComponent),
+                    "Unreviewed legacy literal in \(file.lastPathComponent): \(literal.value)")
             }
+        }
+    }
+
+    @Test
+    func `branding scanner covers Swift single line multiline and raw multiline strings`() throws {
+        let source = ##"""
+        // "Ignored CodexBar comment"
+        let single = "CodexBar single line"
+        let multiline = """
+        CodexBar multiline
+        with "quoted" text
+        """
+        let raw = #"""
+        CodexBar raw multiline
+        """#
+        /* "Ignored CodexBar block comment" */
+        """##
+        let values = try Self.sourceLiterals(in: source, language: "swift").map(\.value)
+        #expect(values == [
+            "CodexBar single line",
+            "CodexBar multiline\nwith \"quoted\" text",
+            "CodexBar raw multiline",
+        ])
+    }
+
+    @Test(arguments: ["js", "ts"])
+    func `branding scanner covers JavaScript and TypeScript template literals`(language: String) throws {
+        let source = #"""
+        // `Ignored CodexBar comment`
+        const single = 'CodexBar single quotes';
+        const template = `CodexBar ${account}
+        template with "quoted" text`;
+        const escaped = `CodexBar \`escaped\` ticks`;
+        /* `Ignored CodexBar block comment` */
+        """#
+        let values = try Self.sourceLiterals(in: source, language: language).map(\.value)
+        #expect(values == [
+            "CodexBar single quotes",
+            "CodexBar ${account}\ntemplate with \"quoted\" text",
+            #"CodexBar \`escaped\` ticks"#,
+        ])
+    }
+
+    @Test
+    func `bare legacy brand is allowed only in its compatibility context`() throws {
+        let source = #"""
+        request.setValue("CodexBar", forHTTPHeaderField: "User-Agent")
+        Text("CodexBar")
+        let title = "CodexBar"
+        """#
+        let literals = try Self.sourceLiterals(in: source, language: "swift")
+            .filter { $0.value == "CodexBar" }
+        #expect(literals.map { Self.isCompatibilityLiteral($0, file: "Example.swift") } == [true, false, false])
+        let marker = try #require(Self.sourceLiterals(
+            in: #"static let persistedCookieMarker = "CodexBar Cursor.app local auth""#,
+            language: "swift").first)
+        #expect(Self.isCompatibilityLiteral(marker, file: "CursorAppAuth.swift"))
+        #expect(!Self.isCompatibilityLiteral(marker, file: "Other.swift"))
+    }
+
+    private struct SourceLiteral {
+        let value: String
+        let prefix: String
+        let suffix: String
+
+        var line: String {
+            (self.prefix + "\"" + self.value + "\"" + self.suffix).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+    }
+
+    private static func sourceLiterals(in source: String, language: String) throws -> [SourceLiteral] {
+        // Match comments before literals so quotes/backticks inside comments cannot open strings.
+        // Single-line quotes cannot consume newlines; triple quotes and templates deliberately can.
+        var pattern = #"//[^\n]*|/\*[\s\S]*?\*/|"""([\s\S]*?)"""|"((?:[^"\\\r\n]|\\[^\r\n])*)""#
+        if language != "swift" {
+            pattern += #"|'((?:[^'\\\r\n]|\\[^\r\n])*)'|`((?:[^`\\]|\\[\s\S])*)`"#
+        }
+        let regex = try NSRegularExpression(pattern: pattern)
+        let text = source as NSString
+        return regex.matches(in: source, range: NSRange(location: 0, length: text.length)).compactMap { match in
+            guard let valueRange = (1..<match.numberOfRanges).map({ match.range(at: $0) })
+                .first(where: { $0.location != NSNotFound })
+            else { return nil }
+            let lineRange = text.lineRange(for: match.range)
+            let prefixRange = NSRange(location: lineRange.location, length: match.range.location - lineRange.location)
+            let suffixStart = NSMaxRange(match.range)
+            let suffixRange = NSRange(location: suffixStart, length: NSMaxRange(lineRange) - suffixStart)
+            return SourceLiteral(
+                value: text.substring(with: valueRange).trimmingCharacters(in: .whitespacesAndNewlines),
+                prefix: text.substring(with: prefixRange),
+                suffix: text.substring(with: suffixRange).trimmingCharacters(in: .newlines))
+        }
+    }
+
+    private static func isCompatibilityLiteral(_ literal: SourceLiteral, file: String) -> Bool {
+        if literal.value == "CodexBar Cursor.app local auth" {
+            // HTTPCookie.comment marker for recognizing previously persisted Cursor sessions, not a Keychain label.
+            return file == "CursorAppAuth.swift"
+                && literal.line == #"static let persistedCookieMarker = "CodexBar Cursor.app local auth""#
+        }
+        guard literal.value == "CodexBar" else { return false }
+        if literal.prefix.hasSuffix("request.setValue("),
+           ["User-Agent", "MM-API-Source"].contains(where: {
+               literal.suffix == ", forHTTPHeaderField: \"\($0)\")"
+           })
+        {
+            return true
+        }
+        if ["User-Agent", "Client-Name"].contains(where: { literal.prefix.hasSuffix("\"\($0)\": ") }) {
+            return true
+        }
+        switch file {
+        case "Localization.swift":
+            return literal.line == #"return UserDefaults(suiteName: "CodexBar") ?? .standard"#
+        case "KeychainPromptCoordinator.swift":
+            return literal.line == #"return executableURL.lastPathComponent == "CodexBar""#
+        case "OllamaUIErrorMapper.swift":
+            return literal.line == #"for product in ["Agent Bar", "CodexBar"] {"#
+        case "CLIIO.swift":
+            return literal.line == #"!["CodexBar", ProductIdentity.displayName, "#
+                + "ProductIdentity.executableName].contains(trimmed)"
+        default:
+            return false
         }
     }
 }

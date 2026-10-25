@@ -107,6 +107,7 @@ struct CursorSessionIdentity: Equatable, Sendable {
 
 #if os(macOS) || os(Linux)
 struct CursorAppAuthSession: Equatable, Sendable {
+    /// HTTPCookie.comment identifies sessions persisted by earlier builds; it is not a UI or Keychain label.
     static let persistedCookieMarker = "CodexBar Cursor.app local auth"
 
     let accessToken: String

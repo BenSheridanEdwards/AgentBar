@@ -5,13 +5,13 @@ import Testing
 @MainActor
 struct ClaudeSwapRichUsageCardTests {
     @Test
-    func `adapter last known usage reaches the account card with a neutral age notice`() async throws {
+    func `last known usage retains its age and actionable authentication diagnostic`() async throws {
         try await ClaudeSwapRichUsageFixture.withFixture { fixture in
             #expect(fixture.arguments == "--list\n--json\n")
             let model = try fixture.model(for: "2")
             #expect(model.metrics.map(\.percent) == [62, 41])
-            #expect(model.subtitleStyle != .error)
-            #expect(model.subtitleText.isEmpty)
+            #expect(model.subtitleStyle == .error)
+            #expect(model.subtitleText.contains("Token expired."))
             #expect(model.lastKnownUsageText?.contains("last-known usage") == true)
             #expect(model.planEmphasis == .none)
             #expect(model.planText == nil)
@@ -62,8 +62,9 @@ struct ClaudeSwapRichUsageCardTests {
             #expect(!failedSwitch.subtitleText.contains("example.invalid"))
             #expect(failedSwitch.metrics.map(\.percent) == [62, 41])
             let failedAdapter = try fixture.model(for: "2", adapterError: "Fixture list failed")
-            #expect(failedAdapter.subtitleStyle != .error)
-            #expect(failedAdapter.subtitleText.isEmpty)
+            #expect(failedAdapter.subtitleStyle == .error)
+            #expect(failedAdapter.subtitleText.contains("Fixture list failed"))
+            #expect(failedAdapter.subtitleText.contains("Token expired."))
             #expect(failedAdapter.lastKnownUsageText?.contains("last-known usage") == true)
         }
     }
