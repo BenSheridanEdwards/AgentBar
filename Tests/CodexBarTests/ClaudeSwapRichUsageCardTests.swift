@@ -5,13 +5,13 @@ import Testing
 @MainActor
 struct ClaudeSwapRichUsageCardTests {
     @Test
-    func `adapter last known usage reaches the account card beside its error and age`() async throws {
+    func `adapter last known usage reaches the account card with a neutral age notice`() async throws {
         try await ClaudeSwapRichUsageFixture.withFixture { fixture in
             #expect(fixture.arguments == "--list\n--json\n")
             let model = try fixture.model(for: "2")
             #expect(model.metrics.map(\.percent) == [62, 41])
-            #expect(model.subtitleStyle == .error)
-            #expect(model.subtitleText.contains("Token expired"))
+            #expect(model.subtitleStyle != .error)
+            #expect(model.subtitleText.isEmpty)
             #expect(model.lastKnownUsageText?.contains("last-known usage") == true)
             #expect(model.planEmphasis == .none)
             #expect(model.planText == nil)
@@ -45,7 +45,8 @@ struct ClaudeSwapRichUsageCardTests {
         try await ClaudeSwapRichUsageFixture.withFixture { fixture in
             let model = try fixture.model(for: "3")
             #expect(model.metrics.map(\.percent) == [12, 30])
-            #expect(model.subtitleText.contains("Usage unavailable"))
+            #expect(model.subtitleStyle != .error)
+            #expect(model.subtitleText.isEmpty)
             #expect(model.lastKnownUsageText?.contains("last-known usage") == true)
             #expect(!model.subtitleText.contains("deferred"))
         }
@@ -61,7 +62,8 @@ struct ClaudeSwapRichUsageCardTests {
             #expect(!failedSwitch.subtitleText.contains("example.invalid"))
             #expect(failedSwitch.metrics.map(\.percent) == [62, 41])
             let failedAdapter = try fixture.model(for: "2", adapterError: "Fixture list failed")
-            #expect(failedAdapter.subtitleText.contains("Token expired"))
+            #expect(failedAdapter.subtitleStyle != .error)
+            #expect(failedAdapter.subtitleText.isEmpty)
             #expect(failedAdapter.lastKnownUsageText?.contains("last-known usage") == true)
         }
     }

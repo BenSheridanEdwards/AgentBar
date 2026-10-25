@@ -215,6 +215,7 @@ struct ClaudeSwapMenuBarSnapshotTests {
             copilotTokenStore: InMemoryCopilotTokenStore(),
             tokenAccountStore: InMemoryTokenAccountStore())
         settings.providerDetectionCompleted = true
+        settings.claudeSwapEnabled = true
         settings.refreshFrequency = .manual
         settings.statusChecksEnabled = false
         return UsageStore(

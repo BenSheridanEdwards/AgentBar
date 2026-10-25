@@ -86,10 +86,15 @@ extension UsageStore {
             if self.settings.effectiveSelectedTokenAccount(for: provider) == nil,
                !self.tokenAccountLiveStateProviders.contains(provider.instanceID)
             {
-                found = true
                 context.snapshot = self.presentationSnapshot(for: provider)
                 context.error = self.userFacingError(for: provider)
                 context.sourceLabel = self.lastSourceLabels[provider.instanceID]
+            } else if let record = self.mappedAmbientAccountSnapshots[provider],
+                      record.configRevision == self.settings.providerConfigRevision(for: provider)
+            {
+                context.snapshot = record.snapshot
+                context.error = record.error
+                context.sourceLabel = record.sourceLabel
             }
         case .claudeSwap:
             break

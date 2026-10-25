@@ -53,13 +53,13 @@ struct ClaudeSwapAccountMenuDisplay {
         switchError: String?,
         historySelection: PlanUtilizationHistorySelection? = nil) -> UsageMenuCardContext
     {
-        .account(.init(
+        let suppressUsageErrors = account.usesLastKnownUsage && account.snapshot != nil
+        return .account(.init(
             snapshot: account.snapshot,
-            error: account.usesLastKnownUsage && account.snapshot != nil ? nil
-                : ClaudeSwapAccountProjection.displayError(
-                    accountError: account.error,
-                    adapterError: adapterError,
-                    switchError: switchError),
+            error: ClaudeSwapAccountProjection.displayError(
+                accountError: suppressUsageErrors ? nil : account.error,
+                adapterError: suppressUsageErrors ? nil : adapterError,
+                switchError: switchError),
             info: AccountInfo(email: account.displayLabel, plan: nil),
             privacyOrdinal: self.privacyOrdinal(for: account),
             historySelection: historySelection,

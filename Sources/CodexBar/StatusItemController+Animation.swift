@@ -1270,7 +1270,8 @@ extension StatusItemController {
         }
 
         let isStale = self.menuBarIsStale(for: provider)
-        let hasSatisfiedUsageFetch = self.store.hasSatisfiedUsageFetch(for: provider)
+        let hasSatisfiedUsageFetch = self.store.menuBarSnapshot(for: provider.instanceID) != nil ||
+            self.store.hasSatisfiedUsageFetch(for: provider)
         // Provider-specific by design: Warp animates while its first remote refresh is still in flight.
         if provider == .warp, !hasSatisfiedUsageFetch, self.store.refreshingProviders.contains(provider.instanceID) {
             return true

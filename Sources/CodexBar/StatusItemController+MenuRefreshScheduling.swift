@@ -120,6 +120,8 @@ extension StatusItemController {
             "credits=\(self.store.credits == nil ? "0" : "1")",
             "planHistoryRevision=\(self.store.planUtilizationHistoryRevision)",
             "claudeSwapRevision=\(self.store.claudeSwapRevision)",
+            // Independent mapped fetches can finish after the primary provider stops refreshing.
+            "mappedAccountRevision=\(self.store.mappedAccountSnapshotsRevision)",
         ]
 
         for provider in self.store.enabledFirstPartyProvidersForDisplay() {
