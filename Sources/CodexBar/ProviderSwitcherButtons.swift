@@ -1,6 +1,18 @@
 import AppKit
 
-final class PaddedToggleButton: NSButton {
+class ProviderSwitcherButton: NSButton {
+    /// Tabs commit selection in their parent view rather than NSButton's native tracking loop.
+    var onAccessibilityPress: (() -> Void)?
+
+    override func accessibilityPerformPress() -> Bool {
+        guard let onAccessibilityPress else { return super.accessibilityPerformPress() }
+        guard self.isEnabled else { return false }
+        onAccessibilityPress()
+        return true
+    }
+}
+
+final class PaddedToggleButton: ProviderSwitcherButton {
     var contentPadding = NSEdgeInsets(top: 4, left: 7, bottom: 4, right: 7) {
         didSet {
             if oldValue.top != self.contentPadding.top ||
@@ -21,7 +33,7 @@ final class PaddedToggleButton: NSButton {
     }
 }
 
-final class InlineIconToggleButton: NSButton {
+final class InlineIconToggleButton: ProviderSwitcherButton {
     private let iconView = NSImageView()
     private let titleField = NSTextField(labelWithString: "")
     private let stack = NSStackView()
@@ -145,7 +157,7 @@ final class InlineIconToggleButton: NSButton {
     }
 }
 
-final class StackedToggleButton: NSButton {
+final class StackedToggleButton: ProviderSwitcherButton {
     private let iconView = NSImageView()
     private let titleField = NSTextField(labelWithString: "")
     private let stack = NSStackView()

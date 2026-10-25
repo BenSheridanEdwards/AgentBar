@@ -227,6 +227,9 @@ extension StatusItemController {
     }
 
     func deferSwitcherMenuRebuildIfStillVisible(_ menu: NSMenu, provider: UsageProvider?) {
+        // Explicit tab navigation leaves the outgoing native action. Its last hover must not
+        // defer the requested tab's content indefinitely; background data updates still defer.
+        self.highlightedMenuItems.removeValue(forKey: ObjectIdentifier(menu))
         self.providerSwitcherUpdateToken &+= 1
         let updateToken = self.providerSwitcherUpdateToken
         #if DEBUG
