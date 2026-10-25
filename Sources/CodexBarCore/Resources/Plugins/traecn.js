@@ -7,7 +7,7 @@ defineProvider({
   cookieDomains: ["api.trae.cn"],
   async fetchUsage(ctx) {
     const domain = "api.trae.cn";
-    const signIn = "Sign in to Trae CN at trae.cn, then refresh CodexBar.";
+    const signIn = "Sign in to Trae CN at trae.cn, then refresh Agent Bar.";
     const malformed = () => {
       throw ctx.fail.parseFailure("Trae CN usage response format changed.");
     };

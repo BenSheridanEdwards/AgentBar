@@ -111,7 +111,7 @@ struct ProductIdentityTests {
             "AGENTBAR_MENU_LAYOUT_UTTYPE": ProductIdentity.menuLayoutItemTypeIdentifier,
             "AGENTBAR_DEFAULT_SERVE_PORT": String(ProductIdentity.defaultServePort),
             "AGENTBAR_ADHOC_TEAM_ID": ProductIdentity.fallbackTeamID,
-            "AGENTBAR_COPYRIGHT": "Copyright © 2026 Ben Sheridan-Edwards. All rights reserved.",
+            "AGENTBAR_COPYRIGHT": "Agent Bar. Copyright © 2026 Ben Sheridan-Edwards. All rights reserved.",
         ]
         for (key, value) in expected {
             #expect(values[key] == value, "Swift and packaging identity disagree: \(key)")
