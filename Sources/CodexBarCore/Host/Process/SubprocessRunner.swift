@@ -207,7 +207,7 @@ public enum SubprocessRunner {
         let processGroup: pid_t? = setpgid(pid, pid) == 0 || getpgid(pid) == pid ? pid : nil
         // Cancellation handlers run synchronously on the cancelling task. Queue their blocking grace
         // periods, then await this same per-process queue before returning so all cleanup is complete.
-        let cleanupQueue = DispatchQueue(label: ProductIdentity.label("subprocess.cleanup"), qos: .utility)
+        let cleanupQueue = self.makeCleanupQueue()
 
         let killedByTimeout = TimeoutState()
         if timeout.isFinite {
@@ -295,6 +295,11 @@ public enum SubprocessRunner {
             }
             throw error
         }
+    }
+
+    static func makeCleanupQueue() -> DispatchQueue {
+        // Leave QoS unspecified so submissions can inherit the caller's priority.
+        DispatchQueue(label: ProductIdentity.label("subprocess.cleanup"))
     }
 
     private static func cleanup(on queue: DispatchQueue, _ operation: @escaping @Sendable () -> Void) async {

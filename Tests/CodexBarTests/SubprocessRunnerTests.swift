@@ -9,6 +9,11 @@ import Glibc
 #endif
 
 struct SubprocessRunnerTests {
+    @Test
+    func `cleanup queue leaves QoS unspecified for submitting callers`() {
+        #expect(SubprocessRunner.makeCleanupQueue().qos.qosClass == .unspecified)
+    }
+
     @Test(arguments: [Double(Int.max) / 1_000_000_000, Double.greatestFiniteMagnitude])
     func `large finite subprocess timeouts retain successful output`(timeout: Double) async throws {
         let result = try await SubprocessRunner.run(
