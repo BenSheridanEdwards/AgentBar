@@ -2715,3 +2715,13 @@
 "Primary" = "Основне";
 "Secondary" = "Додаткове";
 "Tertiary" = "Третє";
+
+"Usage unavailable." = "Дані про використання недоступні.";
+
+"Managed Grok account metadata is unavailable." = "Метадані керованого облікового запису Grok недоступні.";
+
+"Mapped account was not found." = "Зіставлений обліковий запис не знайдено.";
+
+"Grok account ownership changed. Re-authenticate this account." = "Власник облікового запису Grok змінився. Повторно автентифікуйте цей обліковий запис.";
+
+"Stale · reset elapsed" = "Застарілі дані · час скидання минув";

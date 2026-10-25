@@ -96,11 +96,8 @@ extension SettingsStore {
 
     private var defaultMappedClaudeSwapExecutablePath: String {
         guard self.agentBarAccountLabels.hasClaudeSwapAccounts else { return "" }
-        if let path = self.agentBarClaudeSwapDefaultPath { return path }
-        let path = Self.isRunningTests ? "~/.local/bin/cswap" :
-            (TTYCommandRunner.which("cswap") ?? "~/.local/bin/cswap")
-        self.agentBarClaudeSwapDefaultPath = path
-        return path
+        // Keep the conventional default pure; the reader expands the path when it launches.
+        return "~/.local/bin/cswap"
     }
 
     var claudeSwapSource: ClaudeSwapAccountSource {

@@ -359,7 +359,10 @@ extension SettingsStore {
     }
 
     var multiAccountMenuLayout: MultiAccountMenuLayout {
-        get { MultiAccountMenuLayout(rawValue: self.defaultsState.multiAccountMenuLayoutRaw) ?? .stacked }
+        get {
+            MultiAccountMenuLayout(rawValue: self.defaultsState.multiAccountMenuLayoutRaw)
+                ?? (self.agentBarAccountLabels.entries.isEmpty ? .segmented : .stacked)
+        }
         set {
             self.setDefault(\.multiAccountMenuLayoutRaw, newValue.rawValue, key: "multiAccountMenuLayout")
             self.noteBackgroundWorkSettingsChanged()
@@ -880,7 +883,12 @@ extension SettingsStore {
     }
 
     var mergedOverviewAllAccounts: Bool {
-        get { self.defaultsState.mergedOverviewAllAccounts }
+        get {
+            if self.userDefaults.object(forKey: "mergedOverviewAllAccounts") != nil {
+                return self.defaultsState.mergedOverviewAllAccounts
+            }
+            return !self.agentBarAccountLabels.entries.isEmpty
+        }
         set { self.setDefault(\.mergedOverviewAllAccounts, newValue, key: "mergedOverviewAllAccounts") }
     }
 

@@ -12,6 +12,7 @@ enum UsageMenuCardContext {
         var error: String?
         var info: AccountInfo?
         var privacyOrdinal: PersonalInfoRedactor.AccountOrdinal?
+        var displayLabel: String?
         var historySelection: PlanUtilizationHistorySelection?
         var plan: UsageMenuCardView.Model.PlanOverride = .automatic
         var planEmphasis: UsageMenuCardView.Model.PlanEmphasis = .none
@@ -134,6 +135,7 @@ extension UsageStore {
                     ? self.accountInfo(for: provider)
                     : AccountInfo(email: nil, plan: nil)),
             accountIsAuthoritative: account?.info != nil || mappedLabel != nil,
+            accountLabelOverride: account?.displayLabel ?? mappedLabel,
             accountPrivacyOrdinal: account?.privacyOrdinal,
             planOverride: account?.plan ?? .automatic,
             planEmphasis: account?.planEmphasis ?? .none,

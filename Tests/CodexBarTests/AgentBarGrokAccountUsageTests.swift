@@ -67,6 +67,44 @@ struct AgentBarGrokAccountUsageTests {
         if case .success = result.result { Issue.record("A foreign usage identity must never be published") }
     }
 
+    @Test(arguments: ["owner@example.com", nil])
+    func `managed Grok accepts a successful fetch with verified credentials even without payload email`(
+        email: String?) async
+    {
+        let owner = ManagedGrokAccount(
+            id: UUID(),
+            email: "owner@example.com",
+            userID: "owner",
+            managedHomePath: "/fixture/grok",
+            createdAt: 0,
+            updatedAt: 0,
+            lastAuthenticatedAt: nil)
+        let outcome = await AgentBarGrokAccountUsage.fetch(
+            account: owner,
+            environment: [:],
+            loadCredentials: { _ in self.credentials(userID: "owner") },
+            perform: { _ in
+                .init(
+                    result: .success(.init(
+                        usage: UsageSnapshot(
+                            primary: nil,
+                            secondary: nil,
+                            updatedAt: Date(),
+                            identity: .init(
+                                providerID: .grok,
+                                accountEmail: email,
+                                accountOrganization: nil,
+                                loginMethod: nil)),
+                        credits: nil,
+                        dashboard: nil,
+                        sourceLabel: "fixture",
+                        strategyID: "fixture",
+                        strategyKind: .oauth)),
+                    attempts: [])
+            })
+        if case let .failure(error) = outcome.result { Issue.record("Expected success: \(error)") }
+    }
+
     private func credentials(userID: String) -> GrokCredentials {
         GrokCredentials(
             accessToken: "fixture",

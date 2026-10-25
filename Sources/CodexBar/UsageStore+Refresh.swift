@@ -333,8 +333,7 @@ extension UsageStore {
         }
 
         if provider == .grok {
-            await self.refreshMappedGrokAccounts(generation: generation)
-            guard self.isCurrentProviderRefreshGeneration(provider, generation: generation) else { return nil }
+            self.scheduleMappedGrokAccountRefresh(generation: generation)
         }
 
         let tokenAccountPreparation = self.tokenAccountRefreshPreparation(for: provider)

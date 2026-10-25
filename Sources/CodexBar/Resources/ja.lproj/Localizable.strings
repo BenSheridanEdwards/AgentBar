@@ -2714,3 +2714,13 @@
 "Primary" = "プライマリ";
 "Secondary" = "セカンダリ";
 "Tertiary" = "ターシャリ";
+
+"Usage unavailable." = "使用状況を取得できません。";
+
+"Managed Grok account metadata is unavailable." = "管理対象の Grok アカウントのメタデータを取得できません。";
+
+"Mapped account was not found." = "割り当てられたアカウントが見つかりません。";
+
+"Grok account ownership changed. Re-authenticate this account." = "Grok アカウントの所有者が変更されました。このアカウントで再認証してください。";
+
+"Stale · reset elapsed" = "古いデータ · リセット時刻を経過";

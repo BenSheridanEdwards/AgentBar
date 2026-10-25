@@ -35,9 +35,17 @@ extension StatusItemController {
         context: MenuCardContext) -> Bool
     {
         let provider = context.currentProvider
+        let snapshots = display.snapshots.map { record in
+            TokenAccountUsageSnapshot(
+                account: self.settings.accountLabel(for: provider, tokenAccount: record.account),
+                snapshot: record.snapshot,
+                error: record.error,
+                sourceLabel: record.sourceLabel,
+                cacheKey: record.cacheKey)
+        }
         let projected = Self.projectedTokenAccounts(
             provider: provider,
-            snapshots: display.snapshots,
+            snapshots: snapshots,
             selectedAccountID: self.settings.effectiveSelectedTokenAccount(for: provider)?.id)
         let plan = self.compactAccountPlan(for: provider, accounts: projected)
         guard plan.usesCompactLayout else { return false }
@@ -70,9 +78,14 @@ extension StatusItemController {
         context: MenuCardContext) -> Bool
     {
         guard !display.showsWorkspaceGroups else { return false }
+        let labels = CodexAccountSwitcherLabeling.labels(
+            for: display.accounts,
+            hidePersonalInfo: self.settings.hidePersonalInfo,
+            accountLabels: self.settings.agentBarAccountLabels)
         let projected = Self.projectedCodexAccounts(
             display: display,
-            includeOptionalCredits: self.settings.showOptionalCreditsAndExtraUsage)
+            includeOptionalCredits: self.settings.showOptionalCreditsAndExtraUsage,
+            labels: labels)
         let plan = self.compactAccountPlan(for: .codex, accounts: projected)
         guard plan.usesCompactLayout else { return false }
         let snapshotsByAccountID = Dictionary(
@@ -248,7 +261,8 @@ extension StatusItemController {
 
     static func projectedCodexAccounts(
         display: CodexAccountMenuDisplay,
-        includeOptionalCredits: Bool = true) -> [ProviderAccountUsageSnapshot]
+        includeOptionalCredits: Bool = true,
+        labels: [String: String] = [:]) -> [ProviderAccountUsageSnapshot]
     {
         let snapshotsByAccountID = Dictionary(uniqueKeysWithValues: display.snapshots.map { ($0.account.id, $0) })
         return display.accounts.map { account in
@@ -259,7 +273,7 @@ extension StatusItemController {
             return ProviderAccountUsageSnapshot(
                 id: ProviderAccountIdentity(source: "codex-account", opaqueID: account.id),
                 provider: .codex,
-                displayLabel: account.menuDisplayName,
+                displayLabel: labels[account.id] ?? account.menuDisplayName,
                 isActive: isActive,
                 canActivate: !isActive,
                 snapshot: Self.snapshotIncludingMonthlyCredit(

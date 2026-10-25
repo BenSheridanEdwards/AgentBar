@@ -126,7 +126,8 @@ struct CodexBarApp: App {
             }
             CommandGroup(replacing: .help) {
                 Button(L("Agent Bar Help")) {
-                    guard let url = URL(string: "https://github.com/steipete/CodexBar/blob/main/README.md")
+                    guard let url =
+                        URL(string: "https://github.com/VolitionDigitalEnterprises/AgentBar/blob/main/README.md")
                     else { return }
                     NSWorkspace.shared.open(url)
                 }

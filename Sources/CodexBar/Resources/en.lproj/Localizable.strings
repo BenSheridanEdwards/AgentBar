@@ -2719,3 +2719,13 @@
 "Primary" = "Primary";
 "Secondary" = "Secondary";
 "Tertiary" = "Tertiary";
+
+"Usage unavailable." = "Usage unavailable.";
+
+"Managed Grok account metadata is unavailable." = "Managed Grok account metadata is unavailable.";
+
+"Mapped account was not found." = "Mapped account was not found.";
+
+"Grok account ownership changed. Re-authenticate this account." = "Grok account ownership changed. Re-authenticate this account.";
+
+"Stale · reset elapsed" = "Stale · reset elapsed";

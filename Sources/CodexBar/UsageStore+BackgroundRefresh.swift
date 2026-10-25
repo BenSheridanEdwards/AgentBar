@@ -55,6 +55,8 @@ extension UsageStore {
             self.kiloScopeSnapshots = []
         }
         if provider == .grok {
+            self.grokManagedAccountRefreshTask?.cancel()
+            self.grokManagedAccountRefreshTask = nil
             self.grokManagedAccountSnapshots = [:]
         }
         if provider == .claude {

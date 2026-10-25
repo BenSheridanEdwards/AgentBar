@@ -628,7 +628,6 @@ extension UsageStore {
         let limit = Self.tokenAccountMenuSnapshotLimit
         let mappedIDs = Set(self.settings.agentBarAccountLabels.entries
             .filter { $0.ref.source == .tokenAccount }.map(\.ref.opaqueID))
-        if accounts.contains(where: { mappedIDs.contains($0.id.uuidString.lowercased()) }) { return accounts }
         if accounts.count <= limit {
             return accounts
         }
@@ -637,6 +636,8 @@ extension UsageStore {
             limited.removeLast()
             limited.append(selected)
         }
+        let included = Set(limited.map(\.id))
+        limited += accounts.filter { !included.contains($0.id) && mappedIDs.contains($0.id.uuidString.lowercased()) }
         return limited
     }
 
@@ -650,9 +651,6 @@ extension UsageStore {
             snapshots: snapshots,
             activeVisibleAccountID: activeVisibleAccountID)
         let limit = Self.tokenAccountMenuSnapshotLimit
-        if self.settings.agentBarAccountLabels.entries.contains(where: { $0.ref.provider == .codex }) {
-            return accounts
-        }
         if accounts.count <= limit {
             return accounts
         }
@@ -663,6 +661,11 @@ extension UsageStore {
         {
             limited.removeLast()
             limited.append(active)
+        }
+        let included = Set(limited.map(\.id))
+        limited += accounts.filter {
+            !included.contains($0.id) && CodexAccountSwitcherLabeling.configuredLabel(
+                for: $0, accountLabels: self.settings.agentBarAccountLabels) != nil
         }
         return limited
     }

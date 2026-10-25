@@ -87,7 +87,8 @@ extension StatusItemController {
         guard let projection = self.settings.codexVisibleAccountProjectionForMenuDisplay else { return nil }
         guard projection.visibleAccounts.count > 1 else { return nil }
         let showAll = self.settings.multiAccountMenuLayout == .stacked
-        let accounts = showAll
+        let hasMappings = self.settings.agentBarAccountLabels.entries.contains { $0.ref.provider == .codex }
+        let accounts = showAll && !hasMappings
             ? self.store.limitedCodexVisibleAccounts(
                 projection.visibleAccounts,
                 snapshots: self.store.codexAccountSnapshots,

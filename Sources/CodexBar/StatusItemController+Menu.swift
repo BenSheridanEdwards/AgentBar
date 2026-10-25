@@ -690,6 +690,10 @@ extension StatusItemController {
             return false
         }
 
+        if self.addFleetFallback(fleetProjection, to: menu, context: context) {
+            return false
+        }
+
         // Eligible claude-swap rows take precedence over Claude token-account cards; otherwise
         // the stacked token-account branch below would return before rendering the adapter rows.
         if ClaudeSwapMenuPrecedence.prefersClaudeSwap(
@@ -699,10 +703,6 @@ extension StatusItemController {
         {
             self.addClaudeSwapMenuCards(to: menu, captureMenu: captureMenu ?? menu, context: context)
             self.addFleetAccountMenuCards(fleetProjection.additionalAccounts, to: menu, context: context)
-            return false
-        }
-
-        if self.addFleetFallback(fleetProjection, to: menu, context: context) {
             return false
         }
 
@@ -1056,7 +1056,7 @@ extension StatusItemController {
         width: CGFloat) -> NSMenuItem
     {
         let view = TokenAccountSwitcherView(
-            accounts: display.accounts,
+            accounts: display.accounts.map { self.settings.accountLabel(for: display.provider, tokenAccount: $0) },
             selectedIndex: display.activeIndex,
             width: width,
             onSelect: { [weak self, weak menu] index -> Task<Void, Never>? in

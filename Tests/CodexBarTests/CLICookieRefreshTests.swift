@@ -390,7 +390,7 @@ struct CLICookieRefreshTests {
                     "Permission was denied while refreshing the browser session. Check access and retry.",
                 .rateLimited: "The provider rate limited the refresh. Wait and retry.",
                 .providerUnavailable: "The provider is temporarily unavailable. Retry later.",
-                .parseFailure: "The provider response could not be read. Check for a Agent Bar update.",
+                .parseFailure: "The provider response could not be read. Check for an Agent Bar update.",
                 .networkFailure: "The provider could not be reached. Check your connection and retry.",
                 .apiFailure: "The provider could not validate the browser session. Retry later.",
             ]

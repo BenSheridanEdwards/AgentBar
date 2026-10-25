@@ -55,10 +55,11 @@ struct ClaudeSwapAccountMenuDisplay {
     {
         .account(.init(
             snapshot: account.snapshot,
-            error: ClaudeSwapAccountProjection.displayError(
-                accountError: account.error,
-                adapterError: adapterError,
-                switchError: switchError),
+            error: account.usesLastKnownUsage && account.snapshot != nil ? nil
+                : ClaudeSwapAccountProjection.displayError(
+                    accountError: account.error,
+                    adapterError: adapterError,
+                    switchError: switchError),
             info: AccountInfo(email: account.displayLabel, plan: nil),
             privacyOrdinal: self.privacyOrdinal(for: account),
             historySelection: historySelection,

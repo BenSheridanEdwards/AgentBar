@@ -27,10 +27,12 @@ public enum AgentBarGrokAccountUsage {
             let outcome = await perform(environment)
             if case let .success(result) = outcome.result {
                 let current = try loadCredentials(environment)
-                guard account.matchesOwner(userID: current.userId, email: current.email),
-                      let email = result.usage.accountEmail(for: .grok),
-                      ManagedGrokAccount.normalizeEmail(email) == account.email
+                guard account.matchesOwner(userID: current.userId, email: current.email)
                 else { throw Failure.foreignCredential }
+                // OAuth billing may omit email; scoped credentials still prove the owner on both sides.
+                if let email = result.usage.accountEmail(for: .grok),
+                   ManagedGrokAccount.normalizeEmail(email) != account.email
+                { throw Failure.foreignCredential }
             }
             return outcome
         } catch {

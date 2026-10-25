@@ -176,6 +176,7 @@ final class UsageStore {
             await GrokManagedAccountUsageFetcher.fetch(account: $0, environment: $1)
         }
 
+    @ObservationIgnored var grokManagedAccountRefreshTask: Task<Void, Never>?
     var grokManagedAccountSnapshots: [String: ProviderAccountUsageSnapshot] = [:]
     var claudeSwapAccountSnapshots: [ProviderAccountUsageSnapshot] = []
     var claudeSwapLastRefreshAt: Date?

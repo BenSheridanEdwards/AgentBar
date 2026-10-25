@@ -69,6 +69,16 @@ extension StatusItemController {
         {
             self.addStackedCodexMenuCards(display, to: menu, context: context)
         }
+        let missing = self.store.missingMappedCodexMenuRows()
+        for (index, row) in missing.enumerated() {
+            guard let model = row.model else { continue }
+            menu.addItem(self.makeMenuCardItem(
+                UsageMenuCardView(model: model, width: context.menuWidth),
+                id: "missingMappedCodex-\(index)", width: context.menuWidth,
+                heightCacheScope: row.id,
+                heightCacheFingerprint: model.heightFingerprint(section: "card"),
+                containsInteractiveControls: false))
+        }
         self.addAccountAgnosticCostMenuSection(to: menu, context: context)
     }
 

@@ -40,6 +40,16 @@ struct OllamaUIErrorMapperTests {
     }
 
     @Test
+    func `legacy persisted branding still maps disabled cookie errors`() {
+        #expect(OllamaUIErrorMapper.userFacingMessage(
+            "Brave cookie decryption is disabled in CodexBar; enable Keychain access and refresh.",
+            localize: { $0 == "ollama_browser_cookie_decryption_disabled" ? "%@ localized disabled" : $0 })
+            == "Brave localized disabled")
+        #expect(ClaudeOAuthUnreadableCredentialsError.matches(
+            description: "Claude OAuth credentials expired and CodexBar cannot read them back: saved error"))
+    }
+
+    @Test
     func `preserves generic Ollama errors`() {
         let raw = OllamaUsageError.noSessionCookie.localizedDescription
         #expect(OllamaUIErrorMapper.userFacingMessage(raw, localize: { $0 }) == raw)

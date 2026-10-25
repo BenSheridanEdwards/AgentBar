@@ -4,18 +4,41 @@ import CodexBarCore
 import Foundation
 
 extension UsageStore {
-    /// Config order and identity own these cards. Missing source rows never inherit the ambient account.
+    /// Config order leads; mappings add presentation metadata without hiding the rest of the inventory.
     func mappedAccountMenuRows(for provider: UsageProvider) -> [MergedOverviewRow] {
         guard provider != .claude else { return [] }
         let entries = self.settings.agentBarAccountLabels.entries
             .filter { $0.ref.provider.rawValue == provider.rawValue }
-        return entries.map { entry in
-            let context = self.mappedAccountCardContext(entry, provider: provider)
-            return MergedOverviewRow(
-                provider: provider.instanceID,
-                accountID: entry.ref.accountId,
-                model: self.menuCardModel(for: provider, context: .account(context)))
+        guard !entries.isEmpty else { return [] }
+        let mapped = entries.map { self.mappedAccountMenuRow($0, provider: provider) }
+        return mapped + self.unmappedAccountMenuRows(for: provider, entries: entries)
+    }
+
+    func missingMappedCodexMenuRows() -> [MergedOverviewRow] {
+        self.settings.agentBarAccountLabels.entries.filter {
+            $0.ref.provider == .codex && self.mappedCodexAccount($0) == nil
+        }.map { self.mappedAccountMenuRow($0, provider: .codex) }
+    }
+
+    private func mappedCodexAccount(_ entry: AgentBarAccountLabels.Entry) -> CodexVisibleAccount? {
+        self.settings.codexVisibleAccountProjectionForMenuDisplay?.visibleAccounts.first { account in
+            switch entry.ref.source {
+            case .codexManaged: account.storedAccountID?.uuidString.lowercased() == entry.ref.opaqueID
+            case .codexSystem: account.isLive && account.storedAccountID == nil
+            default: false
+            }
         }
+    }
+
+    private func mappedAccountMenuRow(
+        _ entry: AgentBarAccountLabels.Entry,
+        provider: UsageProvider) -> MergedOverviewRow
+    {
+        MergedOverviewRow(
+            provider: provider.instanceID,
+            accountID: entry.ref.accountId,
+            model: self.menuCardModel(for: provider, context: .account(
+                self.mappedAccountCardContext(entry, provider: provider))))
     }
 
     private func mappedAccountCardContext(
@@ -23,11 +46,13 @@ extension UsageStore {
         provider: UsageProvider) -> UsageMenuCardContext.Account
     {
         var context = UsageMenuCardContext.Account(
-            snapshot: nil, error: nil, info: AccountInfo(email: entry.label, plan: nil))
+            snapshot: nil, error: nil, info: AccountInfo(email: entry.label, plan: nil), displayLabel: entry.label)
+        var found = false
         switch entry.ref.source {
         case .tokenAccount:
             let accounts = self.settings.tokenAccounts(for: provider)
             if let account = accounts.first(where: { $0.id.uuidString.lowercased() == entry.ref.opaqueID }) {
+                found = true
                 let record = self.validTokenAccountSnapshots(provider: provider, accounts: accounts)
                     .first { $0.id == account.id }
                 context.snapshot = record?.snapshot
@@ -37,14 +62,8 @@ extension UsageStore {
                 context.historySelection = self.planUtilizationHistorySelection(for: provider, account: account)
             }
         case .codexManaged, .codexSystem:
-            if let projection = self.settings.codexVisibleAccountProjectionForMenuDisplay,
-               let account = projection.visibleAccounts.first(where: { account in
-                   if entry.ref.source == .codexManaged {
-                       return account.storedAccountID?.uuidString.lowercased() == entry.ref.opaqueID
-                   }
-                   return account.isLive && account.storedAccountID == nil
-               })
-            {
+            if let account = self.mappedCodexAccount(entry) {
+                found = true
                 let record = self.codexAccountSnapshots.first {
                     $0.id == account.id && Self.codexPriorSnapshotAccountMatches($0.account, account: account)
                 }
@@ -56,13 +75,74 @@ extension UsageStore {
             }
         case .grokManaged:
             if let record = self.grokManagedAccountSnapshots[entry.ref.opaqueID] {
+                found = true
                 context.snapshot = record.snapshot
                 context.error = record.error
                 context.sourceLabel = record.sourceLabel
             }
-        case .claudeSwap, .grokSystem, .opencodegoAmbient:
+        case .grokSystem, .opencodegoAmbient:
+            // A selected or recently removed token still owns its cached snapshot until ambient refresh starts.
+            found = true
+            if self.settings.effectiveSelectedTokenAccount(for: provider) == nil,
+               !self.tokenAccountLiveStateProviders.contains(provider.instanceID)
+            {
+                found = true
+                context.snapshot = self.presentationSnapshot(for: provider)
+                context.error = self.userFacingError(for: provider)
+                context.sourceLabel = self.lastSourceLabels[provider.instanceID]
+            }
+        case .claudeSwap:
             break
         }
+        if context.snapshot == nil, context.error == nil {
+            context.error = found ? L("Usage unavailable.") : L("Mapped account was not found.")
+        }
         return context
+    }
+
+    private func unmappedAccountMenuRows(
+        for provider: UsageProvider,
+        entries: [AgentBarAccountLabels.Entry]) -> [MergedOverviewRow]
+    {
+        var rows: [MergedOverviewRow] = []
+        if provider == .codex, let projection = self.settings.codexVisibleAccountProjectionForMenuDisplay {
+            let mappedIDs = Set(entries.compactMap { self.mappedCodexAccount($0)?.id })
+            rows += projection.visibleAccounts.filter { !mappedIDs.contains($0.id) }.map { account in
+                let record = self.codexAccountSnapshots.first {
+                    $0.id == account.id && Self.codexPriorSnapshotAccountMatches($0.account, account: account)
+                }
+                return MergedOverviewRow(
+                    provider: provider.instanceID,
+                    accountID: account.id,
+                    model: self.codexAccountMenuCardModel(for: account, accountSnapshot: record))
+            }
+        }
+        let accounts = self.settings.tokenAccounts(for: provider)
+        let cached = self.validTokenAccountSnapshots(provider: provider, accounts: accounts)
+        let mappedTokens = Set(entries.filter { $0.ref.source == .tokenAccount }.map(\.ref.opaqueID))
+        rows += accounts.filter { !mappedTokens.contains($0.id.uuidString.lowercased()) }.map { account in
+            let record = cached.first { $0.id == account.id } ?? TokenAccountUsageSnapshot(
+                account: account, snapshot: nil, error: nil, sourceLabel: nil, cacheKey: "")
+            return MergedOverviewRow(
+                provider: provider.instanceID,
+                accountID: account.id.uuidString,
+                model: self.tokenAccountMenuCardModel(for: provider, accountSnapshot: record))
+        }
+        let ambientSource: AccountSourceKind? = switch provider {
+        case .grok: .grokSystem
+        case .opencodego: .opencodegoAmbient
+        default: nil
+        }
+        if let ambientSource, !entries.contains(where: { $0.ref.source == ambientSource }),
+           self.settings.effectiveSelectedTokenAccount(for: provider) == nil,
+           !self.tokenAccountLiveStateProviders.contains(provider.instanceID),
+           self.presentationSnapshot(for: provider) != nil || self.userFacingError(for: provider) != nil
+        {
+            rows.append(.init(
+                provider: provider.instanceID,
+                accountID: ambientSource.rawValue,
+                model: self.menuCardModel(for: provider)))
+        }
+        return rows
     }
 }

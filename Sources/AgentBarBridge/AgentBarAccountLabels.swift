@@ -26,8 +26,35 @@ public struct AgentBarAccountLabels: Sendable, Equatable {
         environment: [String: String] = ProcessInfo.processInfo.environment) -> Self
     {
         let url = url ?? CodexBarConfigStore.defaultURL(environment: environment)
-        guard let loaded = try? AgentBarConfigFile.load(url: url) else { return Self() }
+        do {
+            return try Self.fromLoaded(AgentBarConfigFile.load(url: url))
+        } catch {
+            self.logDecodeFailure(error)
+            return Self()
+        }
+    }
+
+    public static func load(config: CodexBarConfig) -> Self {
+        do {
+            return try self.fromLoaded(AgentBarConfigLoader.decode(config.encodedData()))
+        } catch {
+            self.logDecodeFailure(error)
+            return Self()
+        }
+    }
+
+    private static func fromLoaded(_ loaded: AgentBarConfigLoader.Loaded) -> Self {
+        for issue in loaded.issues where issue.path.hasPrefix("accounts") {
+            // Report paths and codes only; config entries can contain credential references or personal data.
+            CodexBarLog.logger(LogCategories.configStore).warning(
+                "Invalid account mapping", metadata: ["path": issue.path, "code": issue.code.rawValue])
+        }
         return Self(accounts: loaded.config.accounts)
+    }
+
+    private static func logDecodeFailure(_ error: Error) {
+        CodexBarLog.logger(LogCategories.configStore).error(
+            "Account mapping decode failed", metadata: ["errorType": String(describing: type(of: error))])
     }
 
     public func label(provider: AccountProvider, source: AccountSourceKind, id: String) -> String? {
@@ -41,7 +68,8 @@ public struct AgentBarAccountLabels: Sendable, Equatable {
 
     public func claudeSwapAccounts(
         _ accounts: [ProviderAccountUsageSnapshot],
-        includeMissing: Bool = false) -> [ProviderAccountUsageSnapshot]
+        includeMissing: Bool = false,
+        missingError: String? = "Usage unavailable.") -> [ProviderAccountUsageSnapshot]
     {
         var result = accounts.map { account in
             guard account.provider == .claude, account.id.source == "claude-swap",
@@ -71,7 +99,7 @@ public struct AgentBarAccountLabels: Sendable, Equatable {
                     displayLabel: entry.label,
                     isActive: false,
                     snapshot: nil,
-                    error: "Usage unavailable.",
+                    error: missingError,
                     sourceLabel: "claude-swap"))
             }
         }

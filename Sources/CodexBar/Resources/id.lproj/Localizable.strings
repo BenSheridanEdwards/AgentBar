@@ -2716,3 +2716,13 @@
 "Primary" = "Utama";
 "Secondary" = "Sekunder";
 "Tertiary" = "Tersier";
+
+"Usage unavailable." = "Penggunaan tidak tersedia.";
+
+"Managed Grok account metadata is unavailable." = "Metadata akun Grok terkelola tidak tersedia.";
+
+"Mapped account was not found." = "Akun yang dipetakan tidak ditemukan.";
+
+"Grok account ownership changed. Re-authenticate this account." = "Pemilik akun Grok berubah. Autentikasi ulang akun ini.";
+
+"Stale · reset elapsed" = "Data lama · waktu reset telah lewat";
