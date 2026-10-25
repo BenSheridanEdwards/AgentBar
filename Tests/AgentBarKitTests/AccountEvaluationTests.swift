@@ -72,11 +72,12 @@ struct AccountEvaluationTests {
             atFloor: true,
             exhausted: true),
         Scenario(
-            name: "E20 Grok unrestricted",
+            name: "E20 Grok unrestricted remains excluded",
             account: "grok-1",
             remaining: 0.5,
             floor: FloorSetting.none,
-            unrestricted: true),
+            unrestricted: true,
+            reason: .excludedProvider),
         Scenario(name: "E21 warning configurable", remaining: 28, warnPercent: 30, warnings: ["codex-low"]),
         Scenario(
             name: "configured Codex warning includes exhaustion",
@@ -274,7 +275,8 @@ struct AccountEvaluationTests {
         #expect(result.chain.map(\.accountKey) == [key("codex-2")])
         #expect(result.chain.map(\.rank) == [1])
         #expect(result.accounts[1].preferenceRank == nil)
-        #expect(result.accounts[1].allowedNow)
+        #expect(!result.accounts[1].allowedNow)
+        #expect(result.accounts[1].reason == .excludedProvider)
     }
 
     @Test(arguments: [false, true])

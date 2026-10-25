@@ -209,6 +209,7 @@ struct AccountAnnotationPolicyTests {
         let grokBlocked = try self.mapping("grok-1", status: .disabled)
         let grokOpen = self.grokTwo()
         var policy = AccountPolicy.default
+        policy.excludedProviders = [] // Isolate annotation behavior with Grok explicitly enabled.
         policy.roles[.executor] = RolePolicy(
             chain: .links([
                 .account(key("codex-1")),

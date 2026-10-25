@@ -52,6 +52,11 @@ enum MCPToolCatalog {
         }
     }
 
+    private static let workPolicyDescription =
+        "Work selection excludes policy.excludedProviders (default [grok]; [] re-enables Grok). "
+            + "Builders use Codex 1, Codex 2, OpenCode Go; planners/reviewers use Claude, Codex, OpenCode Go. "
+            + "Excluded accounts retain usage but cannot be recommended or switched to, even with a floor override."
+
     private static var definitions: [Definition] {
         [
             Definition(
@@ -85,7 +90,8 @@ enum MCPToolCatalog {
             Definition(
                 name: "recommend_account",
                 title: "Recommend account",
-                description: "Choose the next account for a role; may refresh the agent's heartbeat.",
+                description: "Choose the next account for a role; may refresh the agent's heartbeat. "
+                    + self.workPolicyDescription,
                 access: .read,
                 input: self.object(["role": self.role, "agentId": self.agentID, "current": self.accountKey]),
                 output: self.output(required: ["schemaVersion", "machine", "role", "recommendedNext"], properties: [
@@ -98,7 +104,8 @@ enum MCPToolCatalog {
             Definition(
                 name: "guard",
                 title: "Pre-run guard",
-                description: "Check whether an agent can begin its next unit of work; may refresh its heartbeat.",
+                description: "Check whether an agent can begin its next unit of work; may refresh its heartbeat. "
+                    + self.workPolicyDescription,
                 access: .read,
                 input: self.object(
                     ["agentId": self.agentID, "role": self.role, "current": self.accountKey],
@@ -108,7 +115,8 @@ enum MCPToolCatalog {
             Definition(
                 name: "switch_account",
                 title: "Switch account",
-                description: "Plan or apply an account switch. Omitting apply always means a dry run.",
+                description: "Plan or apply an account switch. Omitting apply always means a dry run. "
+                    + self.workPolicyDescription,
                 access: .switchAccount,
                 input: self.switchInput,
                 output: self.switchOutput,

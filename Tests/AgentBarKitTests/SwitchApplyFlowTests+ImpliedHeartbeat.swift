@@ -65,7 +65,7 @@ extension SwitchApplyFlowTests {
         let fixture = ImpliedHeartbeatFixture()
         let original = try await fixture.register()
         fixture.clock.advance(by: 120)
-        let target = scenario == "refusal" ? "missing-account" : (scenario == "handoff" ? "grok-1" : "codex-2")
+        let target = scenario == "refusal" ? "missing-account" : (scenario == "handoff" ? "opencodego" : "codex-2")
         let result = try await fixture.service.switchAccount(
             SwitchRequest(
                 agentId: ServiceFixture.id.rawValue, target: target, scope: .agent, apply: true),

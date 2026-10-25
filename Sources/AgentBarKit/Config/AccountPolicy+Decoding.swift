@@ -157,6 +157,9 @@ struct ConfigParser {
         if let policy = self.object(object["accountPolicy"], path: "accountPolicy") {
             result.accountPolicy = self.policy(policy)
         }
+        if let policy = self.object(object["policy"], path: "policy"), let excluded = policy["excludedProviders"] {
+            result.accountPolicy.excludedProviders = self.excludedProviders(excluded, path: "policy.excludedProviders")
+        }
         if let serve = self.object(object["serve"], path: "serve") {
             result.serve = self.serve(serve)
         }
@@ -243,6 +246,9 @@ struct ConfigParser {
     mutating func policy(_ object: [String: ConfigJSON]) -> AccountPolicy {
         var result = AccountPolicy.default
         let path = "accountPolicy"
+        if let excluded = object["excludedProviders"] {
+            result.excludedProviders = self.excludedProviders(excluded, path: "\(path).excludedProviders")
+        }
         result.switchFloorPercent = self.value(object, "switchFloorPercent", path: path, default: 25)
         result.hysteresisPercent = self.value(object, "hysteresisPercent", path: path, default: 5)
         result.maxUsageAgeSeconds = self.value(object, "maxUsageAgeSeconds", path: path, default: 600)
@@ -437,7 +443,9 @@ extension AgentBarConfig {
         var container = encoder.container(keyedBy: ConfigKey.self)
         try container.encode(self.machine, forKey: .init("machine"))
         try container.encode(self.accounts, forKey: .init("accounts"))
-        try container.encode(self.accountPolicy, forKey: .init("accountPolicy"))
+        try self.accountPolicy.encodeSettings(
+            to: container.superEncoder(forKey: .init("accountPolicy")), includeExclusions: false)
+        try container.encode(["excludedProviders": self.accountPolicy.excludedProviders], forKey: .init("policy"))
         try container.encode(self.serve, forKey: .init("serve"))
         if self.mcp.allowSwitch != nil || !self.mcp.reservedFields.isEmpty {
             try container.encode(self.mcp, forKey: .init("mcp"))
@@ -489,7 +497,14 @@ extension AccountPolicy {
     }
 
     public func encode(to encoder: any Encoder) throws {
+        try self.encodeSettings(to: encoder, includeExclusions: true)
+    }
+
+    fileprivate func encodeSettings(to encoder: any Encoder, includeExclusions: Bool) throws {
         var container = encoder.container(keyedBy: ConfigKey.self)
+        if includeExclusions {
+            try container.encode(self.excludedProviders, forKey: .init("excludedProviders"))
+        }
         try container.encode(self.switchFloorPercent, forKey: .init("switchFloorPercent"))
         try container.encode(self.hysteresisPercent, forKey: .init("hysteresisPercent"))
         try container.encode(self.maxUsageAgeSeconds, forKey: .init("maxUsageAgeSeconds"))

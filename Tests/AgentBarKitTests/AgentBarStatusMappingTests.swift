@@ -23,6 +23,7 @@ struct AgentBarStatusMappingTests {
     @Test(arguments: SwitchRefusalCode.allCases)
     func `every switch refusal preserves its exit code and maps to an HTTP status`(_ code: SwitchRefusalCode) {
         let expected: (status: Int, exitCode: Int32, retryable: Bool) = switch code {
+        case .excludedProvider: (422, 1, false)
         case .atFloor: (422, 1, false)
         case .usageUnknown: (422, 1, false)
         case .leaseConflict: (409, 75, false)

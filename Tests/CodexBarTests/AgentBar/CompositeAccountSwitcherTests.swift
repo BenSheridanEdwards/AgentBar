@@ -67,7 +67,10 @@ struct CompositeAccountSwitcherTests {
             openCodeGo: RecordingSwitcher(provider: .opencodego))
         let mapping = Self.mapping("target", provider, .tokenAccount, UUID().uuidString)
         let result = try await Self.service(
-            mappings: [mapping], remaining: ["target": 80], switcher: switcher).switchAccount(
+            mappings: [mapping],
+            remaining: ["target": 80],
+            switcher: switcher,
+            policy: AccountPolicy(excludedProviders: [])).switchAccount(
             SwitchRequest(agentId: "executor-agent", target: "target", apply: true))
 
         #expect(result.applied)
@@ -85,12 +88,15 @@ struct CompositeAccountSwitcherTests {
     }
 
     private static func service(
-        mappings: [AccountMapping], remaining: [String: Double], switcher: any AccountSwitcher) -> AgentBarService
+        mappings: [AccountMapping],
+        remaining: [String: Double],
+        switcher: any AccountSwitcher,
+        policy: AccountPolicy = .default) -> AgentBarService
     {
         let machine = MachineID(rawValue: "fixture-mac")!
         let clock = CompositeClock()
         return AgentBarService(
-            config: AgentBarConfig(machine: MachineConfig(id: machine), accounts: mappings),
+            config: AgentBarConfig(machine: MachineConfig(id: machine), accounts: mappings, accountPolicy: policy),
             dependencies: AgentBarServiceDependencies(
                 usage: CompositeUsage(mappings: mappings, remaining: remaining),
                 registry: InMemoryAgentRegistryStore(machine: machine, policy: .init(), clock: clock),

@@ -69,6 +69,7 @@ struct NeverReachZeroPropertyTests {
         let remaining = Double(generator.index(upperBound: Int(floor) + 1))
         let window = mapping.provider == .grok ? QuotaWindowKind.credits : .session
         var config = Fixtures.standardConfig
+        config.accountPolicy.excludedProviders = [] // Preserve the full provider floor-override matrix.
         config.accountPolicy.switchFloorPercent = floor
         config.accountPolicy.providers[mapping.provider]?.floor = .percent(floor)
         let before = [Fixtures.observation(account, windows: [Fixtures.sample(window, floor + 10)])]
