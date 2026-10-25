@@ -21,6 +21,20 @@ struct ProviderPluginTransportTests {
         }
     }
 
+    @Test
+    func `QuickJS host requests retain the fetch task priority`() async throws {
+        let runtime = try Self.runtime(
+            .quickJS,
+            body: "await ctx.http.get('https://example.com'); return { identity: { loginMethod: 'ok' } };",
+            transport: ProviderHTTPTransportHandler { request in
+                #expect(Task.currentPriority == .high)
+                return (Data("{}".utf8), HTTPURLResponse(
+                    url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+            })
+        let fetch = Task(priority: .high) { try await runtime.fetchUsage() }
+        #expect(try await fetch.value.identity?.loginMethod == "ok")
+    }
+
     @Test(arguments: Self.engines)
     func `HTTP rejections preserve transport codes and retry classification`(
         engine: ProviderPluginEngineKind) async throws

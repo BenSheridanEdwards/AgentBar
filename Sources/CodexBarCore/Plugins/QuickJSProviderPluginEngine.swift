@@ -210,6 +210,7 @@ final class QuickJSProviderPluginEngine: ProviderPluginEngine, @unchecked Sendab
         let redactionValues: ProviderPluginRedactionValues
         let now: Date
         let deadline: Date
+        let priority: TaskPriority
     }
 
     private struct CacheEntry {
@@ -350,6 +351,7 @@ final class QuickJSProviderPluginEngine: ProviderPluginEngine, @unchecked Sendab
         instanceCookieResolver: ProviderPluginRuntime.InstanceCookieResolver?,
         completion: @escaping @Sendable (Result<ProviderPluginResult, Error>) -> Void)
     {
+        let priority = Task.currentPriority
         self.worker.async {
             completion(Result {
                 try self.fetchOnWorker(
@@ -359,7 +361,8 @@ final class QuickJSProviderPluginEngine: ProviderPluginEngine, @unchecked Sendab
                     timeZone: timeZone,
                     contextOptions: contextOptions,
                     cookieResolver: cookieResolver,
-                    instanceCookieResolver: instanceCookieResolver)
+                    instanceCookieResolver: instanceCookieResolver,
+                    priority: priority)
             })
         }
     }
@@ -430,7 +433,8 @@ final class QuickJSProviderPluginEngine: ProviderPluginEngine, @unchecked Sendab
         timeZone: TimeZone,
         contextOptions: ProviderPluginContextOptions,
         cookieResolver: ProviderPluginRuntime.CookieResolver?,
-        instanceCookieResolver: ProviderPluginRuntime.InstanceCookieResolver?) throws -> ProviderPluginResult
+        instanceCookieResolver: ProviderPluginRuntime.InstanceCookieResolver?,
+        priority: TaskPriority) throws -> ProviderPluginResult
     {
         JS_UpdateStackTop(self.runtime)
         guard let applyPrelude = self.applyPrelude, let fetchUsage = self.fetchUsage,
@@ -447,7 +451,8 @@ final class QuickJSProviderPluginEngine: ProviderPluginEngine, @unchecked Sendab
             instanceCookieResolver: instanceCookieResolver,
             redactionValues: redactionValues,
             now: now,
-            deadline: Date().addingTimeInterval(self.timeout))
+            deadline: Date().addingTimeInterval(self.timeout),
+            priority: priority)
         defer { self.fetchState = nil }
         try self.interruptionLock.withLock {
             guard !self.interrupted else { throw CancellationError() }
@@ -834,7 +839,9 @@ final class QuickJSProviderPluginEngine: ProviderPluginEngine, @unchecked Sendab
     {
         let fetchDeadline = self.fetchState?.deadline ?? Date().addingTimeInterval(timeout)
         let box = QuickJSBlockingResult<Value>()
-        let task = Task.detached {
+        // This native worker has no current Swift task. Carry the fetch caller's priority across the
+        // bridge so its required host work cannot be starved by higher-priority callers awaiting it.
+        let task = Task.detached(priority: self.fetchState?.priority) {
             box.markStarted()
             do {
                 let value = try await operation()
