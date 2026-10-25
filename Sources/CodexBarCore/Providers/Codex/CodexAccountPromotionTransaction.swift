@@ -49,7 +49,16 @@ package struct DefaultCodexLiveAuthSwapper: CodexLiveAuthSwapping {
         }
         try CodexCredentialFileAccess.createDirectory(forCredentialAt: liveAuthURL)
 
-        try CredentialFileWriter.writePrivate(data, to: liveAuthURL)
+        let previous = try DefaultCodexAuthMaterialReader().readAuthData(homeURL: liveHomeURL)
+        if let previous {
+            let backup = liveHomeURL.appendingPathComponent("auth.json.agentbar-backup-\(UUID().uuidString)")
+            try CredentialFileWriter.writePrivate(previous, to: backup)
+        }
+        try CredentialFileWriter.writePrivate(data, to: liveAuthURL) { _ in
+            guard try DefaultCodexAuthMaterialReader().readAuthData(homeURL: liveHomeURL) == previous else {
+                throw CodexAccountPromotionError.liveAuthChangedDuringPromotion
+            }
+        }
     }
 }
 

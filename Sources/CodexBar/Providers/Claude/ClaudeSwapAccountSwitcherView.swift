@@ -36,7 +36,10 @@ final class ClaudeSwapAccountSwitcherView: NSView {
             for index in start..<min(start + columns, self.accounts.count) {
                 let account = self.accounts[index]
                 let label = ClaudeSwapAccountMenuDisplay.label(for: account, hidePersonalInfo: hidePersonalInfo)
-                let button = PaddedToggleButton(title: label, target: self, action: #selector(self.handleSelect))
+                let button = PaddedToggleButton(
+                    title: label + (account.isActive ? " · Live" : ""),
+                    target: self,
+                    action: #selector(self.handleSelect))
                 button.tag = index
                 let help = ClaudeSwapAccountMenuDisplay.chipHelp(for: account, hidePersonalInfo: hidePersonalInfo)
                 button.toolTip = help

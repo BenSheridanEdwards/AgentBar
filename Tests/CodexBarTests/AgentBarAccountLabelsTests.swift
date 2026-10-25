@@ -107,7 +107,7 @@ struct AgentBarAccountLabelsTests {
                 (child as? NSButton).map { [$0] } ?? buttons(in: child)
             }
         }
-        #expect(buttons(in: view).map(\.title) == ["Codex (CodeWalnut)", "Codex (Gmail)"])
+        #expect(buttons(in: view).map(\.title) == ["Codex (CodeWalnut)", "Codex (Gmail) · Live"])
     }
 
     @Test

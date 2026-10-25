@@ -85,7 +85,7 @@ struct ClaudeSwapAccountMenuDisplay {
             case .reconciling: L("Refreshing account status…")
             }
         }
-        if account.isActive, !account.canActivate { return L("Active") }
+        if account.isActive { return L("Live") }
         guard !switchInFlight, account.canActivate else { return nil }
         return account.isActive ? L("Re-authenticate") : L("Switch Account...")
     }

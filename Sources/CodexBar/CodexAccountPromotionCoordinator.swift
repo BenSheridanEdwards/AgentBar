@@ -2,14 +2,18 @@ import CodexBarCore
 import Foundation
 import Observation
 
-struct CodexSystemAccountPromotionUserFacingError: Error, Equatable {
+struct CodexSystemAccountPromotionUserFacingError: LocalizedError, Equatable {
     let title: String
     let message: String
+    var errorDescription: String? {
+        self.message
+    }
 }
 
 @MainActor
 @Observable
 final class CodexAccountPromotionCoordinator {
+    private let audit: AppAccountSwitchAudit
     let service: CodexAccountPromotionService
     weak var managedAccountCoordinator: ManagedCodexAccountCoordinator?
     private(set) var isAuthenticatingLiveAccount = false
@@ -18,8 +22,10 @@ final class CodexAccountPromotionCoordinator {
 
     init(
         service: CodexAccountPromotionService,
-        managedAccountCoordinator: ManagedCodexAccountCoordinator? = nil)
+        managedAccountCoordinator: ManagedCodexAccountCoordinator? = nil,
+        audit: AppAccountSwitchAudit = .production())
     {
+        self.audit = audit
         self.service = service
         self.managedAccountCoordinator = managedAccountCoordinator
     }
@@ -38,6 +44,7 @@ final class CodexAccountPromotionCoordinator {
         async -> Result<CodexAccountPromotionResult, CodexSystemAccountPromotionUserFacingError>
     {
         guard !self.isInteractionBlocked() else {
+            await self.audit.record(provider: .codex, targetID: managedAccountID.uuidString, succeeded: false)
             return .failure(Self.interactionBlockedError())
         }
 
@@ -47,9 +54,13 @@ final class CodexAccountPromotionCoordinator {
 
         do {
             let result = try await self.service.promoteManagedAccount(id: managedAccountID)
-            self.daemonRestartNote = result.daemonRestartNote
+            let audited = await self.audit.record(
+                provider: .codex, targetID: managedAccountID.uuidString, succeeded: true)
+            self.daemonRestartNote = audited ? result.daemonRestartNote
+                : "Account switched, but the switch audit could not be written."
             return .success(result)
         } catch {
+            await self.audit.record(provider: .codex, targetID: managedAccountID.uuidString, succeeded: false)
             return .failure(Self.mapUserFacingError(error))
         }
     }

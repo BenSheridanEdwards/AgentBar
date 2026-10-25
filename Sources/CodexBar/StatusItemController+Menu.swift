@@ -518,7 +518,7 @@ extension StatusItemController {
         width: CGFloat,
         captureMenu: NSMenu? = nil)
     {
-        guard let display, display.showSwitcher else { return }
+        guard let display, display.showSwitcher, display.provider != .opencodego else { return }
         let switcherItem = self.makeTokenAccountSwitcherItem(
             display: display,
             menu: captureMenu ?? menu,
@@ -1080,28 +1080,6 @@ extension StatusItemController {
                     guard let menu else { return }
                     self.deferSwitcherMenuRebuildIfStillVisible(menu, provider: display.provider)
                 }
-            })
-        let item = NSMenuItem()
-        item.title = ""
-        item.view = view
-        item.isEnabled = false
-        return item
-    }
-
-    private func makeCodexAccountSwitcherItem(
-        display: CodexAccountMenuDisplay,
-        menu: NSMenu,
-        width: CGFloat) -> NSMenuItem
-    {
-        let view = CodexAccountSwitcherView(
-            accounts: display.accounts,
-            selectedAccountID: display.activeVisibleAccountID,
-            width: width,
-            hidePersonalInfo: self.settings.hidePersonalInfo,
-            accountLabels: self.settings.agentBarAccountLabels,
-            onSelect: { [weak self, weak menu] account in
-                guard let self else { return }
-                self.handleCodexVisibleAccountSelection(account, menu: menu)
             })
         let item = NSMenuItem()
         item.title = ""

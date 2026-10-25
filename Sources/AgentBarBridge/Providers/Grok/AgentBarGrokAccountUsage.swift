@@ -11,15 +11,33 @@ public enum AgentBarGrokAccountUsage {
         }
     }
 
+    /// The live owner's default home is the sole refreshing copy; its managed copy is preservation only.
+    public static func home(for account: ManagedGrokAccount, homes: AgentBarHomes) throws -> URL {
+        let matcher = GrokLiveAccountMatcher(homes: homes)
+        if try matcher.isLive(account) {
+            return GrokHomeScope.ambientHomeURL(env: homes.baseEnvironment, userHome: homes.userHome)
+        }
+        guard let path = GrokHomeScope.normalizedHomePath(account.managedHomePath, userHome: homes.userHome)
+        else { throw Failure.foreignCredential }
+        return URL(fileURLWithPath: path)
+    }
+
     public static func fetch(
         account: ManagedGrokAccount,
         environment: [String: String],
         loadCredentials: @Sendable ([String: String]) throws
             -> GrokCredentials = { try GrokCredentialsStore.load(env: $0) },
+        resolveHome: (@Sendable (ManagedGrokAccount, AgentBarHomes) throws -> URL)? = nil,
         perform: @Sendable ([String: String]) async -> ProviderFetchOutcome) async -> ProviderFetchOutcome
     {
-        let environment = GrokHomeScope.scopedEnvironment(base: environment, grokHome: account.managedHomePath)
         do {
+            let home = try (resolveHome ?? { account, _ in URL(fileURLWithPath: account.managedHomePath) })(
+                account,
+                AgentBarHomes(
+                    baseEnvironment: environment,
+                    userHome: environment["HOME"].map { URL(fileURLWithPath: $0) }
+                        ?? FileManager.default.homeDirectoryForCurrentUser))
+            let environment = GrokHomeScope.scopedEnvironment(base: environment, grokHome: home.path)
             let credentials = try loadCredentials(environment)
             guard account.matchesOwner(userID: credentials.userId, email: credentials.email) else {
                 throw Failure.foreignCredential

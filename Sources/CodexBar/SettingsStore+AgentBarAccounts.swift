@@ -3,6 +3,27 @@ import CodexBarCore
 import Foundation
 
 extension SettingsStore {
+    /// A system mapping names an account, not whichever principal happens to occupy the default home later.
+    func preserveCodexSystemAccountMapping(managedAccountID: UUID) {
+        do {
+            let document = try self.configSnapshot.encodedData()
+            let loaded = try AgentBarConfigLoader.decode(document)
+            guard let mapping = loaded.config.accounts.first(where: { $0.ref.source == .codexSystem }) else { return }
+            let accounts = try AccountConfigEditor.mapAccount(
+                in: AccountConfigEditor.accountsValue(in: document),
+                key: mapping.accountKey,
+                provider: .codex,
+                source: .init(kind: .codexManaged, id: managedAccountID.uuidString),
+                label: nil)
+            self.updateConfig(reason: "codex-system-owner", affectsBackgroundWork: false) {
+                $0.setOpaqueSection("accounts", data: accounts)
+            }
+            self.agentBarAccountLabels = .load(config: self.configSnapshot)
+        } catch {
+            CodexBarLog.logger("account-switch").warning("Could not preserve the system account label mapping")
+        }
+    }
+
     func selectedAgentBarAccountLabel(for provider: UsageProvider) -> String? {
         guard self.agentBarAccountLabels.entries.contains(where: { $0.ref.provider.rawValue == provider.rawValue })
         else { return nil }

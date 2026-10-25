@@ -102,9 +102,10 @@ public struct GrokLiveAccountMatcher: Sendable {
             guard let path = GrokHomeScope.normalizedHomePath(raw, userHome: self.homes.userHome) else {
                 throw SwitchRefusal(code: .adapterFailed, detail: "Agent Bar requires an absolute Grok home path")
             }
-            return URL(fileURLWithPath: path, isDirectory: true)
+            return URL(fileURLWithPath: path, isDirectory: true).resolvingSymlinksInPath()
         }
-        return self.homes.userHome.appendingPathComponent(".grok", isDirectory: true)
+        // The machine layout may place the CLI home behind a user-owned directory alias.
+        return self.homes.userHome.appendingPathComponent(".grok", isDirectory: true).resolvingSymlinksInPath()
     }
 
     private func targetIdentity(_ account: ManagedGrokAccount) throws(SwitchRefusal) -> Identity {

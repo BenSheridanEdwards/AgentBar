@@ -1,7 +1,7 @@
 import Foundation
 
 public enum SwitchSurface: String, Codable, CaseIterable, Sendable {
-    case cli, mcp, http, menu
+    case cli, mcp, http, menu, app
 }
 
 public struct SwitchAuditActor: Codable, Hashable, Sendable {
