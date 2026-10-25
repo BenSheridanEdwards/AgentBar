@@ -44,11 +44,19 @@ public enum CodexHomeScope {
         fileManager: FileManager = .default)
         -> URL
     {
-        if let raw = env["CODEX_HOME"]?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty {
-            return URL(fileURLWithPath: raw, isDirectory: true)
+        self.homeURL(env: env, userHome: fileManager.homeDirectoryForCurrentUser)
+            ?? fileManager.homeDirectoryForCurrentUser.appendingPathComponent(".codex", isDirectory: true)
+    }
+
+    /// Shared validated path resolution for live markers, CLI adapters and promotion.
+    public static func homeURL(env: [String: String], userHome: @autoclosure () -> URL) -> URL? {
+        guard let raw = env["CODEX_HOME"]?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
+            return userHome().appendingPathComponent(".codex", isDirectory: true)
         }
-        // Provider-specific by design: `.codex` is the CLI's default on-disk home contract.
-        return fileManager.homeDirectoryForCurrentUser.appendingPathComponent(".codex", isDirectory: true)
+        if (raw as NSString).isAbsolutePath { return URL(fileURLWithPath: raw, isDirectory: true).standardizedFileURL }
+        guard raw == "~" || raw.hasPrefix("~/"),
+              let path = GrokHomeScope.normalizedHomePath(raw, userHome: userHome()) else { return nil }
+        return URL(fileURLWithPath: path, isDirectory: true)
     }
 
     public static func scopedEnvironment(base: [String: String], codexHome: String?) -> [String: String] {

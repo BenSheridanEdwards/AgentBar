@@ -1,5 +1,6 @@
 import AgentBarBridge
 import AgentBarKit
+import AppKit
 import CodexBarCore
 import Foundation
 import Testing
@@ -28,7 +29,27 @@ struct AgentBarLiveAccountSwitchTests {
             let result = try await coordinator.promote(managedAccountID: #require(UUID(uuidString: id)))
             if case let .failure(error) = result { throw error }
         }
-        // Opening/rebuilding a menu is read-only.
+        // Exercise the real menu builder twice, using only the injected credential fixture.
+        enableTestProviders([.codex], settings: fixture.settings)
+        _ = fixture.settings.codexVisibleAccountProjection
+        let controller = StatusItemController(
+            store: fixture.usageStore,
+            settings: fixture.settings,
+            account: .init(email: nil, plan: nil),
+            updater: DisabledUpdaterController(),
+            preferencesSelection: PreferencesSelection(),
+            codexAccountPromotionCoordinator: coordinator,
+            statusBar: testStatusBar(),
+            menuCardRenderingEnabled: false,
+            menuRefreshEnabled: false)
+        defer { controller.releaseStatusItemsForTesting() }
+        let menu = controller.makeMenu(for: .codex)
+        controller.menuWillOpen(menu)
+        #expect(!menu.items.isEmpty)
+        controller.menuDidClose(menu)
+        controller.menuWillOpen(menu)
+        #expect(!menu.items.isEmpty)
+        controller.menuDidClose(menu)
         #expect(try fixture.liveAuthData() == original)
         #expect(!FileManager.default.fileExists(atPath: auditURL.path))
         #expect(model.options.first?.title == "Codex (CodeWalnut) · Live")

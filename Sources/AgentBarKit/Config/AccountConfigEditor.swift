@@ -60,6 +60,11 @@ public enum AccountConfigEditor {
         return self.replacing(rows, at: index, with: edited, original: original)
     }
 
+    public static func removingAccount(in accountsJSON: Data, key: AccountKey) throws -> Data {
+        let rows = try self.uniqueRows(in: accountsJSON)
+        return AccountConfigJSON.array(rows.filter { $0.accountKey != key }.map(\.raw))
+    }
+
     public static func accountsValue(in document: Data) throws -> Data? {
         try AccountConfigJSON.accountsValue(in: document)
     }

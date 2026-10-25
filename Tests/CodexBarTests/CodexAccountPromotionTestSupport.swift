@@ -210,11 +210,14 @@ final class CodexAccountPromotionTestContainer {
     }
 
     @discardableResult
-    func writeLiveOAuthAuthFileWithoutEmail(accountID: String, apiKey: String? = nil) throws -> Data {
+    func writeLiveOAuthAuthFileWithoutEmail(
+        accountID: String, apiKey: String? = nil, lastRefresh: String = "2026-04-05T00:00:00Z") throws -> Data
+    {
         try self.writeOAuthAuthFileWithoutEmail(
             homeURL: self.liveHomeURL,
             accountID: accountID,
-            apiKey: apiKey)
+            apiKey: apiKey,
+            lastRefresh: lastRefresh)
     }
 
     @discardableResult
@@ -233,7 +236,8 @@ final class CodexAccountPromotionTestContainer {
     private func writeOAuthAuthFileWithoutEmail(
         homeURL: URL,
         accountID: String,
-        apiKey: String? = nil) throws -> Data
+        apiKey: String? = nil,
+        lastRefresh: String = "2026-04-05T00:00:00Z") throws -> Data
     {
         try FileManager.default.createDirectory(at: homeURL, withIntermediateDirectories: true)
 
@@ -244,7 +248,7 @@ final class CodexAccountPromotionTestContainer {
         ]
         var json: [String: Any] = [
             "tokens": tokens,
-            "last_refresh": "2026-04-05T00:00:00Z",
+            "last_refresh": lastRefresh,
         ]
         if let apiKey {
             json["OPENAI_API_KEY"] = apiKey

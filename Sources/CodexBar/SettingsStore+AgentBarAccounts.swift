@@ -9,12 +9,17 @@ extension SettingsStore {
             let document = try self.configSnapshot.encodedData()
             let loaded = try AgentBarConfigLoader.decode(document)
             guard let mapping = loaded.config.accounts.first(where: { $0.ref.source == .codexSystem }) else { return }
-            let accounts = try AccountConfigEditor.mapAccount(
-                in: AccountConfigEditor.accountsValue(in: document),
-                key: mapping.accountKey,
-                provider: .codex,
-                source: .init(kind: .codexManaged, id: managedAccountID.uuidString),
-                label: nil)
+            let existing = loaded.config.accounts.contains {
+                $0.ref == AccountRef(provider: .codex, source: .codexManaged, opaqueID: managedAccountID.uuidString)
+            }
+            let rawAccounts = try AccountConfigEditor.accountsValue(in: document) ?? Data("[]".utf8)
+            let accounts = try existing ? AccountConfigEditor.removingAccount(in: rawAccounts, key: mapping.accountKey)
+                : AccountConfigEditor.mapAccount(
+                    in: rawAccounts,
+                    key: mapping.accountKey,
+                    provider: .codex,
+                    source: .init(kind: .codexManaged, id: managedAccountID.uuidString),
+                    label: nil)
             self.updateConfig(reason: "codex-system-owner", affectsBackgroundWork: false) {
                 $0.setOpaqueSection("accounts", data: accounts)
             }

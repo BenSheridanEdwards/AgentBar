@@ -4,6 +4,11 @@ import AppKit
 import CodexBarCore
 
 extension StatusItemController {
+    var liveAccountDetection: AppLiveAccountDetection {
+        get { self.store.appLiveAccountDetection }
+        set { self.store.appLiveAccountDetection = newValue }
+    }
+
     func makeCodexAccountSwitcherItem(
         display: CodexAccountMenuDisplay,
         menu: NSMenu,
@@ -21,7 +26,7 @@ extension StatusItemController {
             accountLabels: self.settings.agentBarAccountLabels,
             onSelect: { [weak self, weak menu] account in
                 guard let self else { return }
-                self.switchLiveCodexAccount(account, menu: menu)
+                self.handleCodexVisibleAccountSelection(account, menu: menu)
             })
         let item = NSMenuItem()
         item.title = ""
@@ -31,10 +36,11 @@ extension StatusItemController {
     }
 
     func addLiveAccountSwitcher(to menu: NSMenu, provider: UsageProvider, captureMenu: NSMenu) {
-        guard [.codex, .grok, .opencodego].contains(provider),
+        guard [.grok, .opencodego].contains(provider),
               self.settings.agentBarAccountLabels.entries
                   .contains(where: { $0.ref.provider.rawValue == provider.rawValue })
         else { return }
+        self.refreshLiveAccountDetectionIfNeeded(menu: captureMenu, provider: provider)
         do {
             let model = try self.liveAccountMenuModel(for: provider)
             for option in model.options {
@@ -85,63 +91,75 @@ extension StatusItemController {
                 if case let .failure(error) = result { throw error }
             }
         case .grok:
-            let paths = try AgentBarStatePaths.production()
-            let coordinator = GrokAccountPromotionCoordinator(
-                store: .init(fileURL: paths.managedGrokAccounts),
-                homes: .init(baseEnvironment: [:], userHome: FileManager.default.homeDirectoryForCurrentUser),
-                audit: .production())
-            let liveID = try coordinator.liveManagedAccountID()?.uuidString.lowercased()
+            guard let context = self.liveAccountDetection.context else {
+                throw AppAccountPromotionError(message: "Checking the live account…")
+            }
+            let coordinator = context.grok
+            let liveID = self.liveAccountDetection.liveGrokID
             return AppLiveAccountMenuModel(options: entries.map {
                 .init(
                     id: $0.ref.opaqueID,
                     label: $0.label,
                     isLive: $0.ref.opaqueID == liveID,
                     disabledReason: $0.ref
-                        .source == .grokManaged ? nil : "Import this Grok login as a managed account first.")
+                        .source == .grokManaged ? self.liveAccountDetection
+                        .grokError : "Import this Grok login as a managed account first.")
             }) { [weak self] id in
                 guard let uuid = UUID(uuidString: id) else { return }
                 let warning = try await coordinator.promote(managedAccountID: uuid)
                 // The CLI must follow default .grok after an app promotion, rather than its old managed selection.
                 self?.settings.updateProviderConfig(provider: .grok) { $0.grokActiveSource = .liveSystem }
-                if let warning { self?.presentLoginAlert(title: "Grok account switched", message: warning) }
+                self?.lastLiveAccountSwitchNote = warning
             }
         case .opencodego:
-            let coordinator = try self.openCodeGoPromotionCoordinator()
+            guard let context = self.liveAccountDetection.context else {
+                throw AppAccountPromotionError(message: "Checking the live account…")
+            }
+            let coordinator = context.go
             let accounts = self.settings.tokenAccounts(for: .opencodego)
-            let options = try entries.map { entry in
+            let options = entries.map { entry in
                 let account = accounts.first { $0.id.uuidString.lowercased() == entry.ref.opaqueID }
-                return try AppLiveAccountMenuModel.Option(
+                return AppLiveAccountMenuModel.Option(
                     id: entry.ref.opaqueID,
                     label: entry.label,
-                    isLive: account.map { try coordinator.isLive(account: $0) } ?? false,
-                    disabledReason: account.map { OpenCodeGoAccountPromotionCoordinator.disabledReason(account: $0) }
-                        ?? "No saved CLI API key is available for this account.")
+                    isLive: self.liveAccountDetection.liveGoIDs.contains(entry.ref.opaqueID),
+                    disabledReason: account == nil ? "No saved CLI API key is available for this account."
+                        : account.flatMap { OpenCodeGoAccountPromotionCoordinator.disabledReason(account: $0) }
+                        ?? self.liveAccountDetection.goError)
             }
             return AppLiveAccountMenuModel(options: options) { [weak self] id in
-                guard let self,
-                      let index = accounts.firstIndex(where: { $0.id.uuidString.lowercased() == id }) else { return }
-                let warning = try await coordinator.promote(account: accounts[index])
-                self.settings.setActiveTokenAccountIndex(index, for: .opencodego)
-                if let warning { self.presentLoginAlert(title: "OpenCode Go account switched", message: warning) }
+                guard let self else { return }
+                let current = self.settings.tokenAccounts(for: .opencodego)
+                guard let account = current.first(where: { $0.id.uuidString.lowercased() == id }) else {
+                    throw AppAccountPromotionError(
+                        message: "The selected account is no longer available.",
+                        refusal: .unknownTarget)
+                }
+                let fromID = self.liveAccountDetection.liveGoIDs.first
+                self.lastLiveAccountSwitchNote = try await coordinator.promote(account: account, fromID: fromID)
+                // Resolve again after the asynchronous write; the settings list may have changed meanwhile.
+                if let index = self.settings.tokenAccounts(for: .opencodego)
+                    .firstIndex(where: { $0.id == account.id })
+                {
+                    self.settings.setActiveTokenAccountIndex(index, for: .opencodego)
+                }
             }
         default: return AppLiveAccountMenuModel(options: []) { _ in }
         }
     }
 
-    private func openCodeGoPromotionCoordinator() throws -> OpenCodeGoAccountPromotionCoordinator {
-        // This also prevents menu rendering in tests from discovering a real CLI home.
-        _ = try AgentBarStatePaths.production()
-        let environment = ProcessInfo.processInfo.environment
-        let userHome = FileManager.default.homeDirectoryForCurrentUser
-        let dataHome = environment["XDG_DATA_HOME"].flatMap { path in
-            (path as NSString).isAbsolutePath ? URL(fileURLWithPath: path) : nil
-        } ?? userHome.appendingPathComponent(".local/share")
-        let root = dataHome.appendingPathComponent("opencode").resolvingSymlinksInPath()
-        return .init(
-            authURL: root.appendingPathComponent("auth.json"),
-            databaseURL: root.appendingPathComponent("opencode.db"),
-            audit: .production(),
-            environment: environment)
+    func refreshLiveAccountDetectionIfNeeded(menu: NSMenu, provider: UsageProvider) {
+        guard self.settings.agentBarAccountLabels.entries
+            .contains(where: { [.grok, .opencodego].contains($0.ref.provider) }),
+            !self.liveAccountDetection.isRefreshing,
+            self.liveAccountDetection.refreshedAt.map({ Date().timeIntervalSince($0) >= 5 }) ?? true else { return }
+        let accounts = self.settings.tokenAccounts(for: .opencodego)
+        Task { @MainActor [weak self, weak menu] in
+            guard let self else { return }
+            await self.liveAccountDetection.refresh(goAccounts: accounts)
+            self.store.mappedAccountSnapshotsRevision &+= 1
+            if let menu { self.deferSwitcherMenuRebuildIfStillVisible(menu, provider: provider) }
+        }
     }
 
     func switchLiveCodexAccount(_ account: CodexVisibleAccount, menu: NSMenu?) {
@@ -161,6 +179,22 @@ extension StatusItemController {
         menu: NSMenu?)
     {
         guard self.loginTask == nil else { return }
+        if provider == .codex {
+            let confirmed: Bool
+            if let confirmation = self.liveAccountSwitchConfirmation {
+                confirmed = confirmation(id)
+            } else {
+                let alert = NSAlert()
+                alert.messageText = "Switch the live Codex account?"
+                alert.informativeText = "This rewrites the live Codex login used by CLI sessions on this Mac. " +
+                    "Restart running codex sessions afterwards."
+                alert.addButton(withTitle: "Switch Account")
+                alert.addButton(withTitle: "Cancel")
+                confirmed = alert.runModal() == .alertFirstButtonReturn
+            }
+            guard confirmed else { return }
+        }
+        self.lastLiveAccountSwitchNote = nil
         self.advanceMenuInteraction(for: menu)
         self.loginTask = Task { @MainActor [weak self, weak menu] in
             guard let self else { return }
@@ -172,9 +206,10 @@ extension StatusItemController {
                         await self.store.refreshProvider(provider)
                     }
                 }
-                if let note = self.codexAccountPromotionCoordinator.daemonRestartNote, provider == .codex {
-                    self.presentLoginAlert(title: "Codex account switched", message: note)
-                }
+                await self.liveAccountDetection.refresh(goAccounts: self.settings.tokenAccounts(for: .opencodego))
+                let note = provider == .codex ? self.codexAccountPromotionCoordinator.daemonRestartNote : self
+                    .lastLiveAccountSwitchNote
+                if let note { self.presentLoginAlert(title: "Live account switched", message: note) }
             } catch {
                 self.presentLoginAlert(title: "Could not switch live account", message: error.localizedDescription)
             }
