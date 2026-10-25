@@ -6,15 +6,15 @@ import Testing
 @MainActor
 struct MergedOverviewAccountsTests {
     @Test
-    func `all accounts defaults off and persists without changing provider selection`() {
+    func `all accounts defaults on and persists without changing provider selection`() {
         let defaults = InMemoryUserDefaults()
         let config = testConfigStore(suiteName: "MergedOverviewAccountsTests")
         let settings = ProviderUsageItemVisibilityTests.settings(defaults: defaults, configStore: config)
-        #expect(!settings.mergedOverviewAllAccounts)
+        #expect(settings.mergedOverviewAllAccounts)
         let providers: [ProviderInstanceID] = [.claude, .codex, .gemini, .cursor, .zai, .copilot, .kiro]
         let before = settings.resolvedMergedOverviewProviders(activeProviders: providers)
-        settings.mergedOverviewAllAccounts = true
-        #expect(ProviderUsageItemVisibilityTests.settings(defaults: defaults, configStore: config)
+        settings.mergedOverviewAllAccounts = false
+        #expect(!ProviderUsageItemVisibilityTests.settings(defaults: defaults, configStore: config)
             .mergedOverviewAllAccounts)
         #expect(before.count == SettingsStore.mergedOverviewProviderLimit)
         #expect(settings.resolvedMergedOverviewProviders(activeProviders: providers) == before)
@@ -49,6 +49,8 @@ struct MergedOverviewAccountsTests {
                     cacheKey: store.tokenAccountSnapshotCacheKey(provider: .claude, account: account))
             }
             store.snapshots[.claude] = store.accountSnapshots[.claude]?.first?.snapshot
+            #expect(store.mergedOverviewRows(for: [.claude]).count == 3)
+            store.settings.mergedOverviewAllAccounts = false
             #expect(store.mergedOverviewRows(for: [.claude]).count == 1)
             store.settings.mergedOverviewAllAccounts = true
             let rows = store.mergedOverviewRows(for: [.claude])

@@ -134,7 +134,7 @@ public enum ClaudeSwapUsageStatus: Equatable, Sendable {
         case "keychain_unavailable": self = .keychainUnavailable
         case "no_credentials": self = .noCredentials
         case "foreign_credential": self = .foreignCredential
-        case "unavailable": self = .unavailable
+        case "unavailable", "http-429": self = .unavailable
         default: self = .unknown(rawValue)
         }
     }

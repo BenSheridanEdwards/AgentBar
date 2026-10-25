@@ -53,7 +53,9 @@ extension SettingsStore {
     }
 
     var claudeSwapEnabled: Bool {
-        get { self.configSnapshot.providerConfig(for: .claude)?.claudeSwapEnabled ?? false }
+        get { self.configSnapshot.providerConfig(for: .claude)?.claudeSwapEnabled
+            ?? self.agentBarAccountLabels.hasClaudeSwapAccounts
+        }
         set {
             self.updateProviderConfig(provider: .claude) { entry in
                 entry.claudeSwapEnabled = newValue
@@ -63,7 +65,9 @@ extension SettingsStore {
     }
 
     var claudeSwapShowSingleAccount: Bool {
-        get { self.configSnapshot.providerConfig(for: .claude)?.claudeSwapShowSingleAccount ?? false }
+        get { self.configSnapshot.providerConfig(for: .claude)?.claudeSwapShowSingleAccount
+            ?? self.agentBarAccountLabels.hasClaudeSwapAccounts
+        }
         set {
             self.updateProviderConfig(provider: .claude) { entry in
                 entry.claudeSwapShowSingleAccount = newValue
@@ -76,7 +80,9 @@ extension SettingsStore {
     }
 
     var claudeSwapExecutablePath: String {
-        get { self.configSnapshot.providerConfig(for: .claude)?.sanitizedClaudeSwapExecutablePath ?? "" }
+        get { self.configSnapshot.providerConfig(for: .claude)?.sanitizedClaudeSwapExecutablePath
+            ?? self.defaultMappedClaudeSwapExecutablePath
+        }
         set {
             self.updateProviderConfig(provider: .claude) { entry in
                 entry.claudeSwapExecutablePath = self.normalizedConfigValue(newValue)
@@ -86,6 +92,15 @@ extension SettingsStore {
                 field: "claudeSwapExecutablePath",
                 value: newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "cleared" : "set")
         }
+    }
+
+    private var defaultMappedClaudeSwapExecutablePath: String {
+        guard self.agentBarAccountLabels.hasClaudeSwapAccounts else { return "" }
+        if let path = self.agentBarClaudeSwapDefaultPath { return path }
+        let path = Self.isRunningTests ? "~/.local/bin/cswap" :
+            (TTYCommandRunner.which("cswap") ?? "~/.local/bin/cswap")
+        self.agentBarClaudeSwapDefaultPath = path
+        return path
     }
 
     var claudeSwapSource: ClaudeSwapAccountSource {

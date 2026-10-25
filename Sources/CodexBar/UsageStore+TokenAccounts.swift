@@ -626,6 +626,9 @@ extension UsageStore {
         selected: ProviderTokenAccount?) -> [ProviderTokenAccount]
     {
         let limit = Self.tokenAccountMenuSnapshotLimit
+        let mappedIDs = Set(self.settings.agentBarAccountLabels.entries
+            .filter { $0.ref.source == .tokenAccount }.map(\.ref.opaqueID))
+        if accounts.contains(where: { mappedIDs.contains($0.id.uuidString.lowercased()) }) { return accounts }
         if accounts.count <= limit {
             return accounts
         }
@@ -647,6 +650,9 @@ extension UsageStore {
             snapshots: snapshots,
             activeVisibleAccountID: activeVisibleAccountID)
         let limit = Self.tokenAccountMenuSnapshotLimit
+        if self.settings.agentBarAccountLabels.entries.contains(where: { $0.ref.provider == .codex }) {
+            return accounts
+        }
         if accounts.count <= limit {
             return accounts
         }

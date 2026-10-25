@@ -24,7 +24,9 @@ extension UsageStore {
         // every row and then reject its whoami identity against other accounts.
         guard !self.shouldUseAmbientCodexPATForUsage() else { return false }
         let projection = self.freshCodexVisibleAccountProjectionForAccountRefresh()
-        return (self.settings.multiAccountMenuLayout == .stacked || self.settings.accountWidgetsEnabled)
-            && projection.visibleAccounts.count > 1
+        let hasMappedAccounts = self.settings.agentBarAccountLabels.entries.contains { $0.ref.provider == .codex }
+        return (self.settings.multiAccountMenuLayout == .stacked || self.settings.accountWidgetsEnabled
+            || hasMappedAccounts) && (projection.visibleAccounts.count > 1
+            || hasMappedAccounts && !projection.visibleAccounts.isEmpty)
     }
 }

@@ -359,7 +359,7 @@ extension SettingsStore {
     }
 
     var multiAccountMenuLayout: MultiAccountMenuLayout {
-        get { MultiAccountMenuLayout(rawValue: self.defaultsState.multiAccountMenuLayoutRaw) ?? .segmented }
+        get { MultiAccountMenuLayout(rawValue: self.defaultsState.multiAccountMenuLayoutRaw) ?? .stacked }
         set {
             self.setDefault(\.multiAccountMenuLayoutRaw, newValue.rawValue, key: "multiAccountMenuLayout")
             self.noteBackgroundWorkSettingsChanged()

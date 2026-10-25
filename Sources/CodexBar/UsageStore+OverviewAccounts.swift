@@ -51,12 +51,14 @@ extension UsageStore {
     }
 
     private func mergedOverviewAccountRows(for provider: UsageProvider) -> [MergedOverviewRow] {
+        let mapped = self.mappedAccountMenuRows(for: provider)
+        if !mapped.isEmpty { return mapped }
         if ClaudeSwapMenuPrecedence.prefersClaudeSwap(
             provider: provider,
-            accountCount: self.claudeSwapAccountSnapshots.count,
+            accountCount: self.claudeSwapPresentationAccounts.count,
             showSingleAccount: self.settings.claudeSwapShowSingleAccount)
         {
-            return self.claudeSwapAccountSnapshots.map { account in
+            return self.claudeSwapPresentationAccounts.map { account in
                 // Provider-specific by design: claude-swap and tcr expose the same Claude account projection.
                 let model = self.menuCardModel(for: .claude, context: ClaudeSwapAccountMenuDisplay.cardContext(
                     for: account,
@@ -77,7 +79,9 @@ extension UsageStore {
            projection.visibleAccounts.count > 1
         {
             let labels = CodexAccountSwitcherLabeling.labels(
-                for: projection.visibleAccounts, hidePersonalInfo: self.settings.hidePersonalInfo)
+                for: projection.visibleAccounts,
+                hidePersonalInfo: self.settings.hidePersonalInfo,
+                accountLabels: self.settings.agentBarAccountLabels)
             return projection.visibleAccounts.map { account in
                 let record = self.codexAccountSnapshots.first {
                     $0.id == account.id && Self.codexPriorSnapshotAccountMatches($0.account, account: account)

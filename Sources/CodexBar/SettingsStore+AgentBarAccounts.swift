@@ -1,0 +1,51 @@
+import AgentBarKit
+import CodexBarCore
+
+extension SettingsStore {
+    func selectedAgentBarAccountLabel(for provider: UsageProvider) -> String? {
+        guard self.agentBarAccountLabels.entries.contains(where: { $0.ref.provider.rawValue == provider.rawValue })
+        else { return nil }
+        if let account = self.effectiveSelectedTokenAccount(for: provider),
+           let mappedProvider = AccountProvider(rawValue: provider.rawValue),
+           let label = self.agentBarAccountLabels.label(
+               provider: mappedProvider, source: .tokenAccount, id: account.id.uuidString)
+        { return label }
+        if provider == .codex,
+           let projection = self.codexVisibleAccountProjectionForMenuDisplay,
+           let account = projection.visibleAccounts.first(where: { $0.id == projection.activeVisibleAccountID })
+        {
+            return CodexAccountSwitcherLabeling.configuredLabel(for: account, accountLabels: self.agentBarAccountLabels)
+        }
+        return nil
+    }
+
+    func accountLabel(for provider: UsageProvider, tokenAccount: ProviderTokenAccount) -> ProviderTokenAccount {
+        guard let provider = AccountProvider(rawValue: provider.rawValue),
+              let label = self.agentBarAccountLabels.label(
+                  provider: provider, source: .tokenAccount, id: tokenAccount.id.uuidString)
+        else { return tokenAccount }
+        return ProviderTokenAccount(
+            id: tokenAccount.id,
+            label: label,
+            token: tokenAccount.token,
+            addedAt: tokenAccount.addedAt,
+            lastUsed: tokenAccount.lastUsed,
+            externalIdentifier: tokenAccount.externalIdentifier,
+            usageScope: tokenAccount.usageScope,
+            organizationID: tokenAccount.organizationID,
+            workspaceID: tokenAccount.workspaceID,
+            claudeConfigDirectory: tokenAccount.claudeConfigDirectory,
+            seatCreditEntitlement: tokenAccount.seatCreditEntitlement,
+            modelRateLimits: tokenAccount.modelRateLimits)
+    }
+}
+
+extension UsageStore {
+    /// Presentation can precede discovery. Missing mapped slots remain visible without ambient usage or errors.
+    var claudeSwapPresentationAccounts: [ProviderAccountUsageSnapshot] {
+        guard self.settings.configSnapshot.providerConfig(for: .claude)?.claudeSwapEnabled != false else { return [] }
+        return self.settings.agentBarAccountLabels.claudeSwapAccounts(
+            self.claudeSwapAccountSnapshots,
+            includeMissing: self.settings.claudeSwapEnabled && self.settings.claudeSwapSource == .claudeSwap)
+    }
+}

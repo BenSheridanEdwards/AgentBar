@@ -186,6 +186,9 @@ public enum ClaudeSwapAccountProjection {
                 // Retaining a fallback must not make it eligible for the age-less icon.
                 return previous?.usesLastKnownUsage == true ? .lastKnown(retained) : .live(retained)
             }
+            if let retained = self.retainedLastKnownSnapshot(previous, matching: row, now: now) {
+                return .lastKnown(retained)
+            }
             return .none
         case .tokenExpired, .reloginRequired, .apiKey, .keychainUnavailable, .noCredentials,
              .foreignCredential, .unknown:
@@ -221,6 +224,28 @@ public enum ClaudeSwapAccountProjection {
             return nil
         }
         return self.prunedAtLimitSnapshot(snapshot, identity: self.identitySnapshot(for: row, source: source), now: now)
+    }
+
+    private static func retainedLastKnownSnapshot(
+        _ previous: ProviderAccountUsageSnapshot?,
+        matching row: ClaudeSwapAccountRow,
+        now: Date) -> UsageSnapshot?
+    {
+        guard let previous, let snapshot = previous.snapshot,
+              let fingerprint = ClaudeSwapRetainedUsageStore.fingerprint(from: previous),
+              fingerprint == ClaudeSwapRetainedUsageStore.fingerprint(email: row.email, slot: String(row.number))
+        else { return nil }
+        /// A missing reset still describes a real measurement. An expired reset cannot describe current quota.
+        func retained(_ window: RateWindow?) -> RateWindow? {
+            guard let window, window.resetsAt.map({ $0 > now }) ?? true else { return nil }
+            return window
+        }
+        let primary = retained(snapshot.primary)
+        let secondary = retained(snapshot.secondary)
+        let extra = (snapshot.extraRateWindows ?? []).filter { retained($0.window) != nil }
+        guard primary != nil || secondary != nil || !extra.isEmpty else { return nil }
+        return snapshot.replacing(
+            primary: .value(primary), secondary: .value(secondary), extraRateWindows: .value(extra))
     }
 
     /// Drops windows whose reset is in the past so a mixed snapshot cannot keep showing

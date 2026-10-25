@@ -216,6 +216,8 @@ let package = Package(
             .executableTarget(
                 name: "CodexBar",
                 dependencies: [
+                    "AgentBarBridge",
+                    "AgentBarKit",
                     .product(name: "Sparkle", package: "Sparkle"),
                     .product(name: "KeyboardShortcuts", package: "KeyboardShortcuts"),
                     .product(name: "Vortex", package: "Vortex"),

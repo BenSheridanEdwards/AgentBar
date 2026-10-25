@@ -392,6 +392,12 @@ extension StatusItemController {
         var parts: [String] = []
         for target in providers {
             parts.append(target.rawValue)
+            for entry in self.settings.agentBarAccountLabels.entries
+                where entry.ref.provider.rawValue == target.rawValue
+            {
+                parts.append(entry.ref.accountId)
+                parts.append(Self.menuIdentityField(entry.label))
+            }
             parts.append(self.providerIdentitySignature(
                 self.store.snapshot(for: target.instanceID)?.identity(for: target.instanceID)))
 
@@ -426,6 +432,14 @@ extension StatusItemController {
                 }
             }
 
+            if target == .grok {
+                for id in self.store.grokManagedAccountSnapshots.keys.sorted() {
+                    parts.append(id)
+                    parts.append(self.providerIdentitySignature(
+                        self.store.grokManagedAccountSnapshots[id]?.snapshot?.identity(for: .grok)))
+                }
+            }
+
             if target == .kilo {
                 for scopeSnapshot in self.store.kiloScopeSnapshots {
                     parts.append(Self.menuIdentityField(scopeSnapshot.id))
@@ -437,7 +451,7 @@ extension StatusItemController {
 
             if target == .claude {
                 parts.append(Self.menuIdentityField(self.store.claudeSwapLastError ?? ""))
-                for accountSnapshot in self.store.claudeSwapAccountSnapshots {
+                for accountSnapshot in self.store.claudeSwapPresentationAccounts {
                     parts.append(Self.menuIdentityField(accountSnapshot.id.opaqueID))
                     parts.append(accountSnapshot.isActive ? "active" : "inactive")
                     parts.append(self.providerIdentitySignature(

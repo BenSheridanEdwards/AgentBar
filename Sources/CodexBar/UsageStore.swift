@@ -1,3 +1,4 @@
+import AgentBarBridge
 import AppKit
 import CodexBarCore
 import Foundation
@@ -16,6 +17,7 @@ extension UsageStore {
         _ = self.lastSourceLabels
         _ = self.lastFetchAttempts
         _ = (self.accountSnapshots, self.tokenAccountLiveStateProviders, self.codexAccountSnapshots)
+        _ = self.grokManagedAccountSnapshots
         _ = self.kiloScopeSnapshots
         _ = self.claudeSwapAccountSnapshots
         _ = self.claudeSwapLastError
@@ -164,6 +166,17 @@ final class UsageStore {
     var codexAccountSnapshots: [CodexAccountUsageSnapshot] = []
     var codexSettingsRefreshingAccountIDs: Set<String> = []
     var kiloScopeSnapshots: [KiloScopeSnapshot] = []
+    @ObservationIgnored var grokManagedAccountsLoader: @Sendable () throws -> [ManagedGrokAccount] = {
+        let paths = try AgentBarStatePaths.production()
+        return try FileManagedGrokAccountStore(fileURL: paths.managedGrokAccounts).loadAccounts().accounts
+    }
+
+    @ObservationIgnored var grokManagedAccountFetcher:
+        @Sendable (ManagedGrokAccount, [String: String]) async -> ProviderFetchOutcome = {
+            await GrokManagedAccountUsageFetcher.fetch(account: $0, environment: $1)
+        }
+
+    var grokManagedAccountSnapshots: [String: ProviderAccountUsageSnapshot] = [:]
     var claudeSwapAccountSnapshots: [ProviderAccountUsageSnapshot] = []
     var claudeSwapLastRefreshAt: Date?
     var claudeSwapLastError: String?

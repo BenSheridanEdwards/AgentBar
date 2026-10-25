@@ -206,7 +206,7 @@ struct ClaudeProviderImplementation: ProviderImplementation {
         if let error = store.claudeSwapLastError {
             parts.append(error)
         } else if let refreshedAt = store.claudeSwapLastRefreshAt {
-            let accounts = store.claudeSwapAccountSnapshots.count
+            let accounts = store.claudeSwapPresentationAccounts.count
             let accountsText = accounts == 1 ? "1 account" : "\(accounts) accounts"
             parts.append("\(accountsText), updated \(refreshedAt.relativeDescription())")
         }
@@ -371,7 +371,7 @@ struct ClaudeProviderImplementation: ProviderImplementation {
         }
         let swapOwnsAccountPresentation = ClaudeSwapMenuPrecedence.prefersClaudeSwap(
             provider: context.provider,
-            accountCount: context.store.claudeSwapAccountSnapshots.count,
+            accountCount: context.store.claudeSwapPresentationAccounts.count,
             showSingleAccount: context.settings.claudeSwapShowSingleAccount)
         guard !context.hasAccount || swapOwnsAccountPresentation else { return nil }
         return (L("Sign in with Claude Code..."), .switchAccount(.claude))
