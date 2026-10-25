@@ -851,8 +851,8 @@ struct StatusItemBalanceDisplayTests {
         #expect(StatusItemController.isDebugApp(bundleIdentifier: ProductIdentity.debugBundleIdentifier))
         #expect(!StatusItemController.isDebugApp(bundleIdentifier: ProductIdentity.releaseBundleIdentifier))
         #expect(!StatusItemController.isDebugApp(bundleIdentifier: nil))
-        #expect(StatusItemController.statusItemAccessibilityTitle(isDebugApp: true) == "CodexBar Debug")
-        #expect(StatusItemController.statusItemAccessibilityTitle(isDebugApp: false) == "CodexBar")
+        #expect(StatusItemController.statusItemAccessibilityTitle(isDebugApp: true) == "Agent Bar Debug")
+        #expect(StatusItemController.statusItemAccessibilityTitle(isDebugApp: false) == "Agent Bar")
     }
 
     func makeSettings(suiteName: String, provider: UsageProvider) -> SettingsStore {

@@ -4,7 +4,7 @@ import Foundation
 public enum GeminiConsumerTierMigration {
     public static let deprecationError = """
     Google no longer supports Gemini CLI OAuth for individual, AI Pro, or Ultra accounts. \
-    Enable CodexBar's Antigravity provider, sign in to Antigravity or run `agy`, then refresh.
+    Enable Agent Bar's Antigravity provider, sign in to Antigravity or run `agy`, then refresh.
     """
 
     /// Explains the one reason to continue into a Gemini CLI sign-in after the shutdown was detected:
@@ -17,12 +17,12 @@ public enum GeminiConsumerTierMigration {
     public static let oauthRecoveryError = """
     Could not refresh Gemini OAuth credentials. Reinstall or update Gemini CLI, or set \
     GEMINI_OAUTH_CLIENT_ID and GEMINI_OAUTH_CLIENT_SECRET. Consumer Google AI Pro/Ultra \
-    accounts blocked by the June 2026 Gemini CLI shutdown should use CodexBar's Antigravity \
+    accounts blocked by the June 2026 Gemini CLI shutdown should use Agent Bar's Antigravity \
     provider instead. Workspace and education accounts should keep using Gemini.
     """
 
     public static let localAntigravityHandoffError = """
-    Could not refresh Gemini OAuth credentials from Gemini CLI. Enable CodexBar's Antigravity \
+    Could not refresh Gemini OAuth credentials from Gemini CLI. Enable Agent Bar's Antigravity \
     provider, sign in to Antigravity or run `agy`, then refresh.
     """
 

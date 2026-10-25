@@ -1595,7 +1595,7 @@ extension ProviderSettingsDescriptorTests {
         let fields = OpenRouterProviderImplementation().settingsFields(
             context: fixture.settingsContext(provider: .openrouter))
         let previousSubtitles = [
-            "openrouter-api-key": "Stored in your CodexBar config. Shows spend for this key. "
+            "openrouter-api-key": "Stored in your Agent Bar config. Shows spend for this key. "
                 + "Management keys also enable account Activity on the official OpenRouter API.",
             "openrouter-management-api-key": "Optional account Activity key. "
                 + "Takes precedence over a management key in the API key field.",

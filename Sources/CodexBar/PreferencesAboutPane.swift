@@ -1,4 +1,5 @@
 import AppKit
+import CodexBarCore
 import SwiftUI
 
 @MainActor
@@ -149,7 +150,7 @@ struct AboutPane: View {
             }
 
             VStack(spacing: 2) {
-                Text("CodexBar")
+                Text(ProductIdentity.displayName)
                     .font(.title3).bold()
                 Text(String(format: L("version_format"), AppVersion.displayString))
                     .foregroundStyle(.secondary)
@@ -200,10 +201,10 @@ struct AboutHomebrewUpdateStatusView: View {
         case .checking:
             Self.progressRow(L("Checking for updates…"))
         case .upToDate:
-            Label(L("CodexBar is up to date"), systemImage: "checkmark.circle.fill")
+            Label(L("Agent Bar is up to date"), systemImage: "checkmark.circle.fill")
                 .foregroundStyle(.secondary)
         case let .available(version):
-            LabeledContent(String(format: L("CodexBar %@ is available"), version)) {
+            LabeledContent(String(format: L("Agent Bar %@ is available"), version)) {
                 Button(String(format: L("Update to %@"), version)) { self.updater.installUpdate() }
                     .buttonStyle(.borderedProminent)
                     .accessibilityIdentifier("about-homebrew-install-update")
