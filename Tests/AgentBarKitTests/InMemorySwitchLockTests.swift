@@ -4,6 +4,22 @@ import Testing
 
 struct InMemorySwitchLockTests {
     @Test
+    func `a cancelled caller still executes when the lock is free`() async throws {
+        let lock = InMemorySwitchLock()
+        let caller = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await lock.withSwitchLock(timeout: .zero) { () throws(SwitchRefusal) in
+                #expect(Task.isCancelled)
+                return 42
+            }
+        }
+
+        #expect(try await caller.value == 42)
+        let available = try await lock.withSwitchLock(timeout: .zero) { () throws(SwitchRefusal) in true }
+        #expect(available)
+    }
+
+    @Test
     func `fifty suspended transactions hand off within the existing lock budget`() async throws {
         let lock = InMemorySwitchLock()
         let completed = try await withThrowingTaskGroup(of: Int.self) { group in

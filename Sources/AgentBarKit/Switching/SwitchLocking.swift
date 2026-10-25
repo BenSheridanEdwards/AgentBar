@@ -29,13 +29,14 @@ public actor InMemorySwitchLock: SwitchLocking {
             guard await self.waitForTurn(until: deadline) else {
                 throw SwitchRefusal(code: .lockBusy, detail: "Another Agent Bar switch is in progress; retry shortly")
             }
+            guard !Task.isCancelled else {
+                self.release()
+                throw SwitchRefusal(code: .lockBusy, detail: "Account switch lock is unavailable")
+            }
         } else {
             self.held = true
         }
         defer { self.release() }
-        guard !Task.isCancelled else {
-            throw SwitchRefusal(code: .lockBusy, detail: "Account switch lock is unavailable")
-        }
         return try await body()
     }
 
