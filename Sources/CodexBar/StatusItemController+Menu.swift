@@ -438,6 +438,9 @@ extension StatusItemController {
             {
                 return
             }
+            if contentSelection == .provider(context.currentProvider.instanceID) {
+                self.addLiveAccountSwitcher(to: menu, provider: context.currentProvider, captureMenu: menu)
+            }
             self.addCodexAccountSwitcherIfNeeded(
                 to: menu,
                 display: context.codexAccountDisplay,

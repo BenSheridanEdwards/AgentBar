@@ -111,7 +111,9 @@ extension StatusItemController {
         captureMenu: NSMenu,
         context: MenuUpdateContext)
     {
-        self.addLiveAccountSwitcher(to: target, provider: context.currentProvider, captureMenu: captureMenu)
+        if context.switcherSelection == .provider(context.currentProvider.instanceID) {
+            self.addLiveAccountSwitcher(to: target, provider: context.currentProvider, captureMenu: captureMenu)
+        }
         self.addCodexAccountSwitcherIfNeeded(
             to: target,
             display: context.codexAccountDisplay,
