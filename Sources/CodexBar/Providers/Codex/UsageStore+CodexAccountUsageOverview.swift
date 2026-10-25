@@ -35,6 +35,8 @@ extension UsageStore {
                 error: error,
                 info: AccountInfo(email: account.email, plan: nil),
                 privacyOrdinal: ordinals[account.id].flatMap { PersonalInfoRedactor.AccountOrdinal($0) },
+                displayLabel: CodexAccountSwitcherLabeling.configuredLabel(
+                    for: account, accountLabels: self.settings.agentBarAccountLabels),
                 sourceLabel: sourceLabel,
                 credits: record?.credits))
             var model = UsageMenuCardView.Model.make(self.menuCardInput(for: .codex, context: context))

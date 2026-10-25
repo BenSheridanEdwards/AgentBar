@@ -2715,3 +2715,13 @@
 "Primary" = "Chính";
 "Secondary" = "Phụ";
 "Tertiary" = "Thứ ba";
+
+"Usage unavailable." = "Không có dữ liệu sử dụng.";
+
+"Managed Grok account metadata is unavailable." = "Không có siêu dữ liệu của tài khoản Grok được quản lý.";
+
+"Mapped account was not found." = "Không tìm thấy tài khoản được ánh xạ.";
+
+"Grok account ownership changed. Re-authenticate this account." = "Chủ tài khoản Grok đã thay đổi. Hãy xác thực lại tài khoản này.";
+
+"Stale · reset elapsed" = "Dữ liệu cũ · đã qua thời điểm đặt lại";

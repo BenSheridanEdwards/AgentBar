@@ -2711,3 +2711,13 @@
 "Primary" = "Primair";
 "Secondary" = "Secundair";
 "Tertiary" = "Tertiair";
+
+"Usage unavailable." = "Gebruik niet beschikbaar.";
+
+"Managed Grok account metadata is unavailable." = "Metagegevens van het beheerde Grok-account zijn niet beschikbaar.";
+
+"Mapped account was not found." = "Het gekoppelde account is niet gevonden.";
+
+"Grok account ownership changed. Re-authenticate this account." = "De eigenaar van het Grok-account is gewijzigd. Authenticeer dit account opnieuw.";
+
+"Stale · reset elapsed" = "Verouderd · resetmoment verstreken";

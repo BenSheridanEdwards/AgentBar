@@ -20,13 +20,16 @@ extension UsageStore {
         for provider: UsageProvider,
         accountSnapshot: TokenAccountUsageSnapshot) -> UsageMenuCardView.Model?
     {
-        let label = accountSnapshot.account.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let account = self.settings.accountLabel(for: provider, tokenAccount: accountSnapshot.account)
+        let label = account.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let mappedLabel = self.settings.configuredTokenAccountLabel(for: provider, id: account.id)
         return self.menuCardModel(
             for: provider,
             context: .account(.init(
                 snapshot: accountSnapshot.snapshot,
                 error: accountSnapshot.error,
                 info: AccountInfo(email: label.isEmpty ? nil : label, plan: nil),
+                displayLabel: mappedLabel,
                 historySelection: self.planUtilizationHistorySelection(
                     for: provider,
                     account: accountSnapshot.account),

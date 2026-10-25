@@ -20,7 +20,9 @@ public struct ClaudeOAuthUnreadableCredentialsError: LocalizedError, Equatable, 
     public static let descriptionPrefix = "Claude OAuth credentials expired and Agent Bar cannot read them back"
 
     public static func matches(description: String?) -> Bool {
-        description?.hasPrefix(self.descriptionPrefix) ?? false
+        guard let description else { return false }
+        return description.hasPrefix(self.descriptionPrefix)
+            || description.hasPrefix("Claude OAuth credentials expired and CodexBar cannot read them back")
     }
 }
 

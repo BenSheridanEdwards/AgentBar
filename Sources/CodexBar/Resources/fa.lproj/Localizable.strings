@@ -2718,3 +2718,13 @@
 "Primary" = "اصلی";
 "Secondary" = "ثانویه";
 "Tertiary" = "سوم";
+
+"Usage unavailable." = "اطلاعات مصرف در دسترس نیست.";
+
+"Managed Grok account metadata is unavailable." = "فراداده حساب مدیریت‌شده Grok در دسترس نیست.";
+
+"Mapped account was not found." = "حساب نگاشت‌شده پیدا نشد.";
+
+"Grok account ownership changed. Re-authenticate this account." = "مالک حساب Grok تغییر کرده است. این حساب را دوباره احراز هویت کنید.";
+
+"Stale · reset elapsed" = "داده قدیمی · زمان بازنشانی گذشته است";

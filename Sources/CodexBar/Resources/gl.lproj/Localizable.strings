@@ -2713,3 +2713,13 @@
 "Primary" = "Principal";
 "Secondary" = "Secundaria";
 "Tertiary" = "Terciaria";
+
+"Usage unavailable." = "Uso non dispoñible.";
+
+"Managed Grok account metadata is unavailable." = "Os metadatos da conta Grok xestionada non están dispoñibles.";
+
+"Mapped account was not found." = "Non se atopou a conta asignada.";
+
+"Grok account ownership changed. Re-authenticate this account." = "Cambiou o propietario da conta Grok. Autentica de novo esta conta.";
+
+"Stale · reset elapsed" = "Datos antigos · reinicio vencido";

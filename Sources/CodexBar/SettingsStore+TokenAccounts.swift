@@ -6,10 +6,7 @@ extension SettingsStore {
     func tokenAccountsData(for provider: UsageProvider) -> ProviderTokenAccountData? {
         guard TokenAccountSupportCatalog.support(for: provider) != nil else { return nil }
         guard let data = self.configSnapshot.providerConfig(for: provider.instanceID)?.tokenAccounts else { return nil }
-        return ProviderTokenAccountData(
-            version: data.version,
-            accounts: data.accounts.map { self.accountLabel(for: provider, tokenAccount: $0) },
-            activeIndex: data.activeIndex)
+        return data
     }
 
     func tokenAccounts(for provider: UsageProvider) -> [ProviderTokenAccount] {

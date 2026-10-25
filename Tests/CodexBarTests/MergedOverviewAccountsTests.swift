@@ -6,11 +6,11 @@ import Testing
 @MainActor
 struct MergedOverviewAccountsTests {
     @Test
-    func `all accounts defaults on and persists without changing provider selection`() {
+    func `all accounts defaults off and persists without changing provider selection`() {
         let defaults = InMemoryUserDefaults()
         let config = testConfigStore(suiteName: "MergedOverviewAccountsTests")
         let settings = ProviderUsageItemVisibilityTests.settings(defaults: defaults, configStore: config)
-        #expect(settings.mergedOverviewAllAccounts)
+        #expect(!settings.mergedOverviewAllAccounts)
         let providers: [ProviderInstanceID] = [.claude, .codex, .gemini, .cursor, .zai, .copilot, .kiro]
         let before = settings.resolvedMergedOverviewProviders(activeProviders: providers)
         settings.mergedOverviewAllAccounts = false
@@ -28,6 +28,7 @@ struct MergedOverviewAccountsTests {
             let store = fixture.store
             store.claudeSwapAccountSnapshots = []
             store.settings.multiAccountMenuLayout = .segmented
+            store.settings.mergedOverviewAllAccounts = true
             for label in ["First", "Second", "Not fetched"] {
                 store.settings.addTokenAccount(provider: .claude, label: label, token: "fixture-\(label)")
             }

@@ -40,10 +40,18 @@ struct AgentBarAccountMenuTests {
         store.errors[.claude] = "Claude OAuth token expired, but background repair is suppressed"
         store.claudeSwapAccountSnapshots = ClaudeSwapAccountProjection.accountSnapshots(from: .init(
             activeAccountNumber: 1, accounts: Array(self.list().accounts.prefix(count))))
+        #expect(store.menuBarSnapshot(for: .claude)?.primary?.usedPercent == 25)
+        #expect(store.menuBarSnapshot(for: .claude)?.secondary?.usedPercent == 60)
         let rows = store.mergedOverviewRows(for: [.claude])
         #expect(rows.count == count)
         #expect(rows.compactMap(\.model?.email) == expected)
         #expect(rows.allSatisfy { $0.model?.subtitleStyle != .error })
+        for account in store.claudeSwapPresentationAccounts {
+            let model = store.menuCardModel(for: .claude, context: ClaudeSwapAccountMenuDisplay.cardContext(
+                for: account, planLabel: nil, adapterError: nil, switchError: nil))
+            #expect(model.subtitleStyle != .error)
+            #expect(model.metrics.count == 2)
+        }
         settings.claudeSwapEnabled = false
         settings.claudeSwapShowSingleAccount = false
         settings.multiAccountMenuLayout = .segmented
@@ -100,8 +108,12 @@ struct AgentBarAccountMenuTests {
         """.utf8).write(to: root.appendingPathComponent("config.json"))
         let settings = self.makeSettings(root: root)
         defer { settings.configFileWatcher?.stop(); try? FileManager.default.removeItem(at: root) }
-        #expect(settings.tokenAccounts(for: .opencodego).first?.displayName == "OpenCode Go (Gmail)")
-        #expect(settings.selectedTokenAccount(for: .opencodego)?.displayName == "OpenCode Go (Gmail)")
+        #expect(settings.tokenAccounts(for: .opencodego).first.map {
+            settings.accountLabel(for: .opencodego, tokenAccount: $0).displayName
+        } == "OpenCode Go (Gmail)")
+        settings.setActiveTokenAccountIndex(0, for: .opencodego)
+        #expect(settings.configSnapshot.providerConfig(for: .opencodego)?.tokenAccounts?.accounts.first?.label
+            == "legacy@example.com")
     }
 
     @Test
@@ -171,10 +183,10 @@ struct AgentBarAccountMenuTests {
         #expect(store.mappedAccountMenuRows(for: .grok).allSatisfy { $0.model?.metrics.isEmpty == true })
     }
 
-    private func usage(percent: Double) -> UsageSnapshot {
+    func usage(percent: Double) -> UsageSnapshot {
         UsageSnapshot(
             primary: .init(usedPercent: percent, windowMinutes: 300, resetsAt: nil, resetDescription: nil),
-            secondary: nil,
+            secondary: .init(usedPercent: percent + 10, windowMinutes: 10080, resetsAt: nil, resetDescription: nil),
             updatedAt: Date())
     }
 
@@ -191,7 +203,7 @@ struct AgentBarAccountMenuTests {
         })
     }
 
-    private func makeSettings(root: URL) -> SettingsStore {
+    func makeSettings(root: URL) -> SettingsStore {
         SettingsStore(
             userDefaults: InMemoryUserDefaults(),
             configStore: CodexBarConfigStore(fileURL: root.appendingPathComponent("config.json")),

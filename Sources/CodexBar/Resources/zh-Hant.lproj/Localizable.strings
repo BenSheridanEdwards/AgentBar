@@ -2692,3 +2692,13 @@
 "Primary" = "主要";
 "Secondary" = "次要";
 "Tertiary" = "第三";
+
+"Usage unavailable." = "使用情況無法取得。";
+
+"Managed Grok account metadata is unavailable." = "受管理 Grok 帳戶的中繼資料無法取得。";
+
+"Mapped account was not found." = "找不到對應的帳戶。";
+
+"Grok account ownership changed. Re-authenticate this account." = "Grok 帳戶的擁有者已變更。請重新驗證此帳戶。";
+
+"Stale · reset elapsed" = "資料已過時 · 重設時間已過";

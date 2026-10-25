@@ -1,5 +1,6 @@
 import AgentBarKit
 import CodexBarCore
+import Foundation
 
 extension SettingsStore {
     func selectedAgentBarAccountLabel(for provider: UsageProvider) -> String? {
@@ -16,7 +17,24 @@ extension SettingsStore {
         {
             return CodexAccountSwitcherLabeling.configuredLabel(for: account, accountLabels: self.agentBarAccountLabels)
         }
+        if self.effectiveSelectedTokenAccount(for: provider) == nil {
+            let source: AccountSourceKind? = switch provider {
+            case .grok: .grokSystem
+            case .opencodego: .opencodegoAmbient
+            default: nil
+            }
+            if let source {
+                return self.agentBarAccountLabels.entries.first {
+                    $0.ref.provider.rawValue == provider.rawValue && $0.ref.source == source
+                }?.label
+            }
+        }
         return nil
+    }
+
+    func configuredTokenAccountLabel(for provider: UsageProvider, id: UUID) -> String? {
+        guard let provider = AccountProvider(rawValue: provider.rawValue) else { return nil }
+        return self.agentBarAccountLabels.label(provider: provider, source: .tokenAccount, id: id.uuidString)
     }
 
     func accountLabel(for provider: UsageProvider, tokenAccount: ProviderTokenAccount) -> ProviderTokenAccount {
@@ -41,11 +59,13 @@ extension SettingsStore {
 }
 
 extension UsageStore {
-    /// Presentation can precede discovery. Missing mapped slots remain visible without ambient usage or errors.
+    /// Presentation can precede discovery. Missing slots are neutral until the first discovery finishes.
     var claudeSwapPresentationAccounts: [ProviderAccountUsageSnapshot] {
         guard self.settings.configSnapshot.providerConfig(for: .claude)?.claudeSwapEnabled != false else { return [] }
         return self.settings.agentBarAccountLabels.claudeSwapAccounts(
             self.claudeSwapAccountSnapshots,
-            includeMissing: self.settings.claudeSwapEnabled && self.settings.claudeSwapSource == .claudeSwap)
+            includeMissing: self.settings.claudeSwapEnabled && self.settings.claudeSwapSource == .claudeSwap,
+            missingError: self.claudeSwapLastRefreshAt != nil || self.claudeSwapLastError != nil
+                ? L("Usage unavailable.") : nil)
     }
 }
