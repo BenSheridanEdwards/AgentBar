@@ -1186,6 +1186,95 @@ struct CostUsageScannerBreakdownTests {
         #expect(repeatedWide.summary?.totalTokens == 32)
     }
 
+    @Test(arguments: [nil, "", "unexpected output\n"] as [String?])
+    func `git discovery fallback resolves an ordinary repository root`(gitOutput: String?) throws {
+        let env = try CostUsageTestEnvironment()
+        defer { env.cleanup() }
+        let (project, nested) = try self.makeOrdinaryRepositoryFixture(root: env.root)
+        var lookups: [String] = []
+        let resolver = CostUsageScanner.CodexCanonicalProjectPathResolver(
+            homeDirectory: env.root,
+            environment: { [:] },
+            gitWorktreeList: { path in
+                lookups.append(path)
+                return gitOutput
+            })
+
+        #expect(resolver.canonicalProjectPath(for: nested.path) == project.path)
+        #expect(resolver.canonicalProjectPath(for: nested.path) == project.path)
+        #expect(lookups == [nested.path])
+    }
+
+    @Test(arguments: ["linked worktree", "commondir", "config.worktree"])
+    func `git discovery fallback rejects indirect repository metadata`(metadata: String) throws {
+        let env = try CostUsageTestEnvironment()
+        defer { env.cleanup() }
+        let (project, nested) = try self.makeOrdinaryRepositoryFixture(root: env.root)
+        let git = project.appendingPathComponent(".git")
+        if metadata == "linked worktree" {
+            try FileManager.default.removeItem(at: git)
+            try Data("gitdir: /synthetic/repository/.git/worktrees/linked\n".utf8).write(to: git)
+        } else {
+            try Data("/synthetic/common\n".utf8).write(to: git.appendingPathComponent(metadata))
+        }
+        let resolver = CostUsageScanner.CodexCanonicalProjectPathResolver(
+            homeDirectory: env.root,
+            environment: { [:] },
+            gitWorktreeList: { _ in nil })
+
+        #expect(resolver.canonicalProjectPath(for: nested.path) == nested.path)
+    }
+
+    @Test(arguments: [
+        "[include]\npath = /synthetic/config\n",
+        "[includeIf \"gitdir:/synthetic/\"]\npath = /synthetic/config\n",
+        "[core]\nbare = true\n",
+        "[core]\nworktree = /synthetic/worktree\n",
+        "[core] bare = true\n",
+        "[core] worktree = /synthetic/worktree\n",
+    ])
+    func `git discovery fallback rejects configuration that changes repository meaning`(config: String) throws {
+        let env = try CostUsageTestEnvironment()
+        defer { env.cleanup() }
+        let (project, nested) = try self.makeOrdinaryRepositoryFixture(root: env.root)
+        try Data(config.utf8).write(to: project.appendingPathComponent(".git/config"))
+        let resolver = CostUsageScanner.CodexCanonicalProjectPathResolver(
+            homeDirectory: env.root,
+            environment: { [:] },
+            gitWorktreeList: { _ in nil })
+
+        #expect(resolver.canonicalProjectPath(for: nested.path) == nested.path)
+    }
+
+    @Test(arguments: [
+        "GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_CEILING_DIRECTORIES",
+        "GIT_DISCOVERY_ACROSS_FILESYSTEM", "GIT_IMPLICIT_WORK_TREE", "GIT_CONFIG_COUNT",
+    ])
+    func `git discovery fallback respects repository environment overrides`(key: String) throws {
+        let env = try CostUsageTestEnvironment()
+        defer { env.cleanup() }
+        let (_, nested) = try self.makeOrdinaryRepositoryFixture(root: env.root)
+        let resolver = CostUsageScanner.CodexCanonicalProjectPathResolver(
+            homeDirectory: env.root,
+            environment: { [key: "/synthetic/override"] },
+            gitWorktreeList: { _ in nil })
+
+        #expect(resolver.canonicalProjectPath(for: nested.path) == nested.path)
+    }
+
+    private func makeOrdinaryRepositoryFixture(root: URL) throws -> (project: URL, nested: URL) {
+        let project = root.appendingPathComponent("project", isDirectory: true).resolvingSymlinksInPath()
+        let nested = project.appendingPathComponent("Sources/Nested", isDirectory: true)
+        let git = project.appendingPathComponent(".git", isDirectory: true)
+        for directory in [nested, git.appendingPathComponent("objects"), git.appendingPathComponent("refs")] {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        }
+        try Data("ref: refs/heads/main\n".utf8).write(to: git.appendingPathComponent("HEAD"))
+        try Data("[core]\nrepositoryformatversion = 0\nbare = false\n".utf8)
+            .write(to: git.appendingPathComponent("config"))
+        return (project, nested)
+    }
+
     @Test
     func `version one project metadata repairs cached nested roots without source changes`() async throws {
         let env = try CostUsageTestEnvironment()
