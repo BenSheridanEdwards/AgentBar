@@ -91,7 +91,9 @@ extension UsageStore {
 
 enum GrokManagedAccountUsageFetcher {
     static func fetch(account: ManagedGrokAccount, environment: [String: String]) async -> ProviderFetchOutcome {
-        await AgentBarGrokAccountUsage.fetch(account: account, environment: environment) { environment in
+        await AgentBarGrokAccountUsage.fetch(
+            account: account, environment: environment, resolveHome: AgentBarGrokAccountUsage.home)
+        { environment in
             let browser = BrowserDetection()
             let context = ProviderFetchContext(
                 runtime: .app,

@@ -24,6 +24,8 @@ extension UsageStore {
                 displayLabel: label,
                 historySelection: self.codexPlanUtilizationHistorySelection(forVisibleAccount: account),
                 subtitle: accountSnapshot == nil && error == nil ? L("No usage fetched yet") : nil,
+                plan: account.isLive ? .label("Live") : .automatic,
+                planEmphasis: account.isLive ? .active : .none,
                 credits: accountSnapshot?.credits)))
     }
 }

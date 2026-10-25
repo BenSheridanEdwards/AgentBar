@@ -206,9 +206,13 @@ extension UsageStore {
         self.claudeSwapTransientState.task = Task { @MainActor [weak self] in
             var switchError: String?
             do {
-                _ = try await ClaudeSwapAccountReader.switchAccount(
-                    executablePath: executablePath,
-                    accountNumber: accountNumber)
+                try await ClaudeAccountPromotionCoordinator(audit: .production()).promote(
+                    accountID: accountID.opaqueID)
+                {
+                    _ = try await ClaudeSwapAccountReader.switchAccount(
+                        executablePath: executablePath,
+                        accountNumber: accountNumber)
+                }
             } catch {
                 switchError = (error as? LocalizedError)?.errorDescription
                     ?? error.localizedDescription

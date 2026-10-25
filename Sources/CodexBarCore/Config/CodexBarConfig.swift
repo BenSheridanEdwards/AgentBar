@@ -186,6 +186,11 @@ public struct CodexBarConfig: Codable, Sendable {
         return result
     }
 
+    /// Replace an app-owned opaque section while preserving every other raw top-level value.
+    package mutating func setOpaqueSection(_ key: String, data: Data) {
+        self.unknownTopLevel[key] = OpaqueJSONValue(data: data)
+    }
+
     public static func makeDefault(
         metadata: [UsageProvider: ProviderMetadata] = ProviderDescriptorRegistry.metadata) -> CodexBarConfig
     {

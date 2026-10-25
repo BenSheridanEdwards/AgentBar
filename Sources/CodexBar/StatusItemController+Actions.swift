@@ -549,13 +549,10 @@ extension StatusItemController: StatusItemMenuPersistentActionDelegate {
             return
         }
 
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            let result = await self.codexAccountPromotionCoordinator.promote(managedAccountID: managedAccountID)
-            if case let .failure(error) = result {
-                self.presentLoginAlert(title: error.title, message: error.message)
-            }
-        }
+        guard let account = self.settings.codexVisibleAccountProjectionForMenuDisplay?.visibleAccounts.first(where: {
+            $0.storedAccountID == managedAccountID
+        }) else { return }
+        self.switchLiveCodexAccount(account, menu: sender.menu)
     }
 
     @objc func runSwitchAccount(_ sender: NSMenuItem) {
