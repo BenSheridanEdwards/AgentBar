@@ -137,13 +137,8 @@ extension StatusItemController {
         let deviceName = self.cloudSyncState.fleetDevices.values
             .first(where: { $0.deviceID == snapshot.deviceID })?
             .hostName ?? L("another Mac")
-        let badge = FleetAccountMenuPlanner.badge(deviceName: deviceName, fetchedAt: snapshot.fetchedAt)
-        let label = snapshot.displayLabel.trimmingCharacters(in: .whitespacesAndNewlines)
         return self.menuCardModel(
             for: provider,
-            context: .account(.init(
-                snapshot: snapshot.usage,
-                info: AccountInfo(email: label.isEmpty ? nil : label, plan: nil),
-                subtitle: badge)))
+            context: FleetAccountMenuPlanner.cardContext(snapshot: snapshot, deviceName: deviceName))
     }
 }

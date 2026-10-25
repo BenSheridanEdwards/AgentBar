@@ -68,6 +68,8 @@ struct CLIAgentBarUsageSource: UsageSource {
                                 isDisplaySelected: self.isDisplaySelected($0),
                                 measuredBy: self.kitConfig.machine.id)
                         }
+                    } catch let ClaudeOAuthFetchError.rateLimited(retryAfter) {
+                        observations = self.backoffObservations(for: provider, retryAt: retryAfter)
                     } catch {
                         observations = self.unavailableObservations(for: provider)
                     }
@@ -128,20 +130,37 @@ struct CLIAgentBarUsageSource: UsageSource {
             displayLabel: "",
             isActive: false,
             usesLastKnownUsage: usesLastKnownUsage ?? account.usesLastKnownUsage,
+            usageRetryAt: account.usageRetryAt,
+            usageIsTemporarilyUnavailable: account.usageIsTemporarilyUnavailable,
             snapshot: account.snapshot,
             error: account.error,
             sourceLabel: nil)
     }
 
-    private func unavailableObservations(for provider: UsageProvider) -> [AccountUsageObservation] {
+    private func unavailableObservations(
+        for provider: UsageProvider,
+        retryAt: Date? = nil) -> [AccountUsageObservation]
+    {
         let cached = self.cachedAccounts(for: provider)
         let existing = (cached.isEmpty ? self.tokenOrAmbientAccounts(for: provider) : cached)
             .compactMap { AccountObservationMapper.map($0) }
         let mapped = self.kitConfig.accounts.filter { $0.provider.rawValue == provider.rawValue }.map(\.ref)
         let refs = Set(existing.map(\.ref) + mapped)
         return refs.sorted { $0.accountId < $1.accountId }.map {
-            AccountUsageObservation(ref: $0, credentialState: .unknown, error: "usage-unavailable")
+            AccountUsageObservation(
+                ref: $0, credentialState: .unknown, error: "usage-unavailable", usageRetryAt: retryAt)
         }
+    }
+
+    private func backoffObservations(for provider: UsageProvider, retryAt: Date?) -> [AccountUsageObservation] {
+        let accounts = CLIClaudeUsageBackoff.retainedAccounts(self.cachedAccounts(for: provider), retryAt: retryAt)
+        guard !accounts.isEmpty else { return self.unavailableObservations(for: provider, retryAt: retryAt) }
+        let retained = accounts.compactMap {
+            AccountObservationMapper.map($0, measuredBy: self.kitConfig.machine.id)
+        }
+        let retainedRefs = Set(retained.map(\.ref))
+        return retained + self.unavailableObservations(for: provider, retryAt: retryAt)
+            .filter { !retainedRefs.contains($0.ref) }
     }
 
     func tokenOrAmbientAccounts(for provider: UsageProvider) -> [ProviderAccountUsageSnapshot] {

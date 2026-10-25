@@ -6,7 +6,7 @@ import Foundation
 /// Only the fields allow-listed in `docs/claude-multi-account-and-status-items.md`
 /// are decoded: slot number, email and organization UUID for history, display-only `organizationName`,
 /// optional display-only `alias`, active/disabled state, usage status, quota
-/// windows, spend, and measurement times. `lastGoodUsage` is display-only.
+/// windows, spend, measurement times, and the upstream retry deadline. `lastGoodUsage` is display-only.
 /// Extra fields are ignored; unknown schema versions and partial top-level shapes are rejected.
 public struct ClaudeSwapAccountList: Equatable, Sendable {
     public let activeAccountNumber: Int?
@@ -43,6 +43,8 @@ public struct ClaudeSwapAccountRow: Equatable, Sendable {
     public let scoped: [ClaudeSwapScopedUsageWindow]
     /// The adapter's measurement time, which can precede this list refresh.
     public let usageFetchedAt: Date?
+    public let usageRetryAt: Date?
+    public let usageRateLimited: Bool
     public let spend: ClaudeSwapSpendWindow?
     /// Excluded from source-owned rotation, but still eligible for explicit switching.
     public let isDisabled: Bool
@@ -60,6 +62,8 @@ public struct ClaudeSwapAccountRow: Equatable, Sendable {
         sevenDay: ClaudeSwapUsageWindow?,
         scoped: [ClaudeSwapScopedUsageWindow] = [],
         usageFetchedAt: Date? = nil,
+        usageRetryAt: Date? = nil,
+        usageRateLimited: Bool = false,
         spend: ClaudeSwapSpendWindow? = nil,
         isDisabled: Bool = false,
         lastGoodUsage: ClaudeSwapLastGoodUsage? = nil)
@@ -75,6 +79,8 @@ public struct ClaudeSwapAccountRow: Equatable, Sendable {
         self.sevenDay = sevenDay
         self.scoped = scoped
         self.usageFetchedAt = usageFetchedAt
+        self.usageRetryAt = usageRetryAt
+        self.usageRateLimited = usageRateLimited
         self.spend = spend
         self.isDisabled = isDisabled
         self.lastGoodUsage = lastGoodUsage
@@ -134,7 +140,7 @@ public enum ClaudeSwapUsageStatus: Equatable, Sendable {
         case "keychain_unavailable": self = .keychainUnavailable
         case "no_credentials": self = .noCredentials
         case "foreign_credential": self = .foreignCredential
-        case "unavailable", "http-429": self = .unavailable
+        case "unavailable", "http-429", "http-503": self = .unavailable
         default: self = .unknown(rawValue)
         }
     }
@@ -256,9 +262,22 @@ public enum ClaudeSwapListParser {
             sevenDay: self.parseWindow(usage?["sevenDay"], slot: number, name: "sevenDay"),
             scoped: self.parseScopedWindows(usage?["scoped"]),
             usageFetchedAt: ISO8601DateParser.parse(row["usageFetchedAt"] as? String),
+            usageRetryAt: self.parseRetryAt(row["usageRetryAt"]),
+            usageRateLimited: rawStatus == "http-429" || rawStatus == "http-503",
             spend: self.parseSpendWindow(usage?["spend"]),
             isDisabled: row["disabled"] as? Bool ?? false,
             lastGoodUsage: self.parseLastGoodUsage(row, slot: number))
+    }
+
+    /// Additive cache metadata must not discard otherwise valid quota measurements.
+    private static func parseRetryAt(_ raw: Any?) -> Date? {
+        if let text = raw as? String {
+            if let date = ISO8601DateParser.parse(text) { return date }
+            guard let seconds = Double(text), seconds.isFinite, seconds > 0 else { return nil }
+            return Date(timeIntervalSince1970: seconds > 100_000_000_000 ? seconds / 1000 : seconds)
+        }
+        guard let seconds = self.finiteDouble(raw), seconds > 0 else { return nil }
+        return Date(timeIntervalSince1970: seconds > 100_000_000_000 ? seconds / 1000 : seconds)
     }
 
     private static func parseLastGoodUsage(_ row: [String: Any], slot: Int) -> ClaudeSwapLastGoodUsage? {

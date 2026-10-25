@@ -83,6 +83,10 @@ envelope. CodexBar does not need
   windows. Unknown extra JSON fields remain ignored. Empty `organizationName` is not an error; `alias` is not required.
 - Use optional `usageFetchedAt` for the measurement's last-updated time, so polling the adapter's cache does not make
   old usage appear freshly measured. Missing or malformed timestamps retain the refresh-time fallback and valid windows.
+- Import optional `usageRetryAt` into Agent Bar's shared usage backoff store before ambient OAuth refresh.
+  Accept ISO timestamps and numeric Unix seconds/milliseconds; malformed additive values do not discard usage.
+  The list invocation is deferred while any known Claude usage backoff is active, because the opaque collector
+  cannot be restricted to one account. Last-known rows remain available with a neutral retry time.
 - Parse optional display-only `usage.spend`, `disabled`, and `lastGoodUsage` with `lastGoodFetchedAt`. Malformed additive
   fields fail independently of valid live windows; ignore the row's free-form `message`. Source-declared last-known
   measurements keep their own timestamp and a visible age beside diagnostics, and never drive the age-less menu icon

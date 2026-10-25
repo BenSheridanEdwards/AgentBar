@@ -330,6 +330,8 @@ extension UsageStore {
 
         if provider == .claude {
             self.scheduleClaudeSwapAccountRefresh(generation: generation)
+            // Import the adapter's retry deadlines before any ambient OAuth request can begin.
+            guard await self.waitForClaudeSwapAccountRefresh(generation: generation) else { return nil }
         }
 
         if provider == .grok {
@@ -693,6 +695,10 @@ extension UsageStore {
                 provider: provider, result: result, snapshot: backfilled, context: context)
             self.lastKnownResetSnapshots[provider.instanceID] = backfilled
             self.snapshots[provider.instanceID] = backfilled
+            if provider == .claude {
+                self.claudeUsageRetryAt = nil
+                self.claudeUsageRetryTokenAccountID = nil
+            }
             self.widgetUsagePreservationBlockedProviders.remove(provider.instanceID)
             if provider == .deepseek {
                 self.clearDeepSeekProfileTransition()
@@ -1292,6 +1298,8 @@ extension UsageStore {
         self.snapshots.removeValue(forKey: .claude)
         self.lastKnownResetSnapshots.removeValue(forKey: .claude)
         self.errors[.claude] = nil
+        self.claudeUsageRetryAt = nil
+        self.claudeUsageRetryTokenAccountID = nil
         self.knownLimitsAvailabilityByProvider.removeValue(forKey: .claude)
         self.lastSourceLabels.removeValue(forKey: .claude)
         self.claudeHistoryFallbackEligible = false
@@ -1329,6 +1337,7 @@ extension UsageStore {
                 self.publishTokenSnapshot(local, for: provider)
             }
             self.diagnostics[provider.instanceID] = nil
+            self.recordClaudeUsageBackoff(provider: provider, error: error, accountID: context.tokenAccount?.id)
             let restoredClaudeHistory = self.prepareClaudeHistoryFallback(
                 provider: provider,
                 usesConsumerAutoPipeline: context.claudeUsesConsumerAutoPipeline,
@@ -1358,7 +1367,8 @@ extension UsageStore {
                         provider: provider,
                         account: account,
                         snapshot: snapshot,
-                        sourceLabel: "oauth")
+                        sourceLabel: "oauth",
+                        fetchError: error)
                     self.errors[provider.instanceID] = nil
                     self.failureGates[provider.instanceID]?.reset()
                     return

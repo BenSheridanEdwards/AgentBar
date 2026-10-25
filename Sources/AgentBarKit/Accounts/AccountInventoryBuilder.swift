@@ -59,6 +59,7 @@ public enum AccountInventoryBuilder: Sendable {
             measuredAt: observation?.measuredAt,
             measuredBy: observation?.measuredBy,
             error: observation.map(\.error) ?? "usage-unavailable",
+            usageRetryAt: observation?.usageRetryAt,
             status: status,
             expiresAt: expiresAt,
             note: note)

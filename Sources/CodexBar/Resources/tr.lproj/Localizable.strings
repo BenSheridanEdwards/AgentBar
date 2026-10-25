@@ -2727,3 +2727,7 @@
 "Grok account ownership changed. Re-authenticate this account." = "Grok hesabının sahibi değişti. Bu hesabın kimliğini yeniden doğrulayın.";
 
 "Stale · reset elapsed" = "Eski veri · sıfırlama zamanı geçti";
+
+"Stale · retrying at %@" = "Eski veriler · %@ saatinde yeniden denenecek";
+
+"Rate limited · retrying at %@" = "İstek sınırına ulaşıldı · %@ saatinde yeniden denenecek";

@@ -20,7 +20,8 @@ public enum AccountObservationMapper {
             canSwitchTo: account.canActivate,
             credentialState: credentialState,
             error: account.error ?? (account.usesLastKnownUsage ? "usage-unavailable" : nil),
-            measuredBy: measuredBy)
+            measuredBy: measuredBy,
+            usageRetryAt: account.usageRetryAt)
     }
 
     public static func map(
@@ -32,7 +33,8 @@ public enum AccountObservationMapper {
         canSwitchTo: Bool = false,
         credentialState: CredentialState? = nil,
         error: String? = nil,
-        measuredBy: MachineID? = nil) -> AccountUsageObservation?
+        measuredBy: MachineID? = nil,
+        usageRetryAt: Date? = nil) -> AccountUsageObservation?
     {
         guard let provider = AccountProvider(rawValue: provider.rawValue),
               let ref = self.reference(provider: provider, identity: identity)
@@ -57,7 +59,8 @@ public enum AccountObservationMapper {
             dataConfidence: snapshot.flatMap { UsageConfidence(rawValue: $0.dataConfidence.rawValue) },
             measuredAt: snapshot?.updatedAt,
             measuredBy: measuredBy,
-            error: self.safeError(error, credentialState: credential))
+            error: self.safeError(error, credentialState: credential),
+            usageRetryAt: usageRetryAt)
     }
 
     public static func reference(

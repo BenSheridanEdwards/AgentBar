@@ -11,6 +11,10 @@ struct TokenAccountUsageSnapshot: Identifiable {
     let cacheKey: String
     let fetchError: (any Error)?
 
+    var usageRetryAt: Date? {
+        ClaudeUsageBackoffPresentation.retryAt(from: self.fetchError)
+    }
+
     init(
         account: ProviderTokenAccount,
         snapshot: UsageSnapshot?,

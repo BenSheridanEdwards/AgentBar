@@ -165,6 +165,12 @@ struct DashboardSnapshotProducer: Sendable {
                         accounts: accounts,
                         adapterError: nil,
                         weeklyWorkDays: nil)
+                } catch let ClaudeOAuthFetchError.rateLimited(retryAt) {
+                    return DashboardAccountsInput(
+                        accounts: CLIClaudeUsageBackoff.retainedAccounts(
+                            ClaudeSwapRetainedUsageStore.load(), retryAt: retryAt),
+                        adapterError: nil,
+                        weeklyWorkDays: nil)
                 } catch {
                     let diagnostic = CLIClaudeSwapText.sanitizeDiagnostic(error.localizedDescription)
                     return DashboardAccountsInput(

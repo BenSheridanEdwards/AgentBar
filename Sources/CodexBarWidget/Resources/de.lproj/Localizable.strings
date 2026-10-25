@@ -192,3 +192,6 @@
 "spent" = "Kontingent erschöpft";
 "under pace" = "Nutzung unterhalb der geplanten Geschwindigkeit";
 "used" = "verbraucht";
+"No usage fetched yet" = "Noch keine Nutzung abgerufen";
+"Stale · retrying at %@" = "Veraltet · neuer Versuch um %@";
+"Rate limited · retrying at %@" = "Anfragelimit erreicht · neuer Versuch um %@";

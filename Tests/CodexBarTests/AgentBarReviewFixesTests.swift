@@ -219,6 +219,7 @@ struct AgentBarReviewFixesTests {
                 displayLabel: "Claude (Gmail)",
                 isActive: false,
                 usesLastKnownUsage: true,
+                usageIsTemporarilyUnavailable: true,
                 snapshot: snapshot,
                 error: "Usage unavailable.",
                 sourceLabel: "claude-swap")

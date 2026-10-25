@@ -95,8 +95,10 @@ final class ClaudeSwapReconciliationFixture {
         return task
     }
 
-    func waitForBothReads() async throws {
-        try await self.waitUntil { self.ambientGate.entered && self.listEntered(1) }
+    func waitForAdapterRead() async throws {
+        try await self.waitUntil { self.listEntered(1) }
+        #expect(!self.ambientGate.entered)
+        #expect(self.ambientGate.callCount == 0)
     }
 
     func currentAdapterTask() throws -> Task<Void, Never> {

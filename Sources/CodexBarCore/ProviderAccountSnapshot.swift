@@ -38,6 +38,10 @@ public struct ProviderAccountUsageSnapshot: Identifiable, Sendable {
     /// live usage was unavailable, rather than a current one. Such a snapshot is
     /// fine on a card that shows its age, but must not drive age-less surfaces.
     public let usesLastKnownUsage: Bool
+    /// Absolute upstream usage backoff. This applies to manual refreshes too.
+    public let usageRetryAt: Date?
+    /// Typed source status, independent of the diagnostic's wording or localization.
+    public let usageIsTemporarilyUnavailable: Bool
     public let snapshot: UsageSnapshot?
     public let error: String?
     public let sourceLabel: String?
@@ -51,6 +55,8 @@ public struct ProviderAccountUsageSnapshot: Identifiable, Sendable {
         isActive: Bool,
         canActivate: Bool = false,
         usesLastKnownUsage: Bool = false,
+        usageRetryAt: Date? = nil,
+        usageIsTemporarilyUnavailable: Bool = false,
         snapshot: UsageSnapshot?,
         error: String?,
         sourceLabel: String?)
@@ -63,6 +69,8 @@ public struct ProviderAccountUsageSnapshot: Identifiable, Sendable {
         self.isActive = isActive
         self.canActivate = canActivate
         self.usesLastKnownUsage = usesLastKnownUsage
+        self.usageRetryAt = usageRetryAt
+        self.usageIsTemporarilyUnavailable = usageIsTemporarilyUnavailable
         self.snapshot = snapshot
         self.error = error
         self.sourceLabel = sourceLabel

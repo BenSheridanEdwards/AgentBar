@@ -71,11 +71,11 @@ enum ClaudeOAuthUsageFetcher {
         detectClaudeVersion: Bool = true,
         environment: [String: String] = ProcessInfo.processInfo.environment,
         transport: any ProviderHTTPTransport = ClaudeOAuthUsageFetcher
-            .usageTransport) async throws -> OAuthUsageResponse
+            .usageTransport,
+        backoffStore: ClaudeUsageBackoffStore? = .current,
+        now: @Sendable () -> Date = { Date() }) async throws -> OAuthUsageResponse
     {
-        if let blockedUntil = ClaudeOAuthUsageRateLimitGate.blockedUntil(accessToken: accessToken) {
-            throw ClaudeOAuthFetchError.rateLimited(retryAfter: blockedUntil)
-        }
+        try self.checkBackoff(accessToken: accessToken, store: backoffStore, now: now())
 
         guard let url = URL(string: baseURL + usagePath + "?cedar_ember=1") else {
             throw ClaudeOAuthFetchError.invalidResponse
@@ -98,12 +98,15 @@ enum ClaudeOAuthUsageFetcher {
             forHTTPHeaderField: "User-Agent")
 
         do {
+            // Version detection can take time; observe deadlines published while preparing this request.
+            try Self.checkBackoff(accessToken: accessToken, store: backoffStore, now: now())
             var response = try await transport.response(for: request)
             if response.statusCode == 400 || (response.statusCode == 403
                 && !(String(data: response.data, encoding: .utf8)?.contains("user:profile") ?? false))
             {
                 // Retry only the optional inventory rejection, keeping the same credential and version.
                 try Task.checkCancellation()
+                try Self.checkBackoff(accessToken: accessToken, store: backoffStore, now: now())
                 request.url = URL(string: self.baseURL + self.usagePath)
                 request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
                 response = try await transport.response(for: request)
@@ -112,18 +115,28 @@ enum ClaudeOAuthUsageFetcher {
             switch response.statusCode {
             case 200:
                 let usage = try Self.decodeUsageResponse(data)
-                ClaudeOAuthUsageRateLimitGate.recordSuccess(accessToken: accessToken)
+                if let backoffStore {
+                    try backoffStore.recordSuccess(accessToken: accessToken, now: now())
+                } else {
+                    ClaudeOAuthUsageRateLimitGate.recordSuccess(accessToken: accessToken, now: now())
+                }
                 return usage
             case 401:
                 throw ClaudeOAuthFetchError.unauthorized
-            case 429:
-                let retryAfter = Self.retryAfterDate(from: response.response)
-                ClaudeOAuthUsageRateLimitGate.recordRateLimit(
-                    accessToken: accessToken,
-                    retryAfter: retryAfter)
-                throw ClaudeOAuthFetchError.rateLimited(
-                    retryAfter: ClaudeOAuthUsageRateLimitGate
-                        .currentBlockedUntil(accessToken: accessToken) ?? retryAfter)
+            case 429, 503:
+                let responseTime = now()
+                let retryAfter = Self.retryAfterDate(from: response.response, now: responseTime)
+                let deadline: Date?
+                if let backoffStore {
+                    deadline = try backoffStore.record(
+                        accessToken: accessToken, retryAt: retryAfter, now: responseTime)
+                } else {
+                    ClaudeOAuthUsageRateLimitGate.recordRateLimit(
+                        accessToken: accessToken, retryAfter: retryAfter, now: responseTime)
+                    deadline = ClaudeOAuthUsageRateLimitGate.currentBlockedUntil(
+                        accessToken: accessToken, now: responseTime)
+                }
+                throw ClaudeOAuthFetchError.rateLimited(retryAfter: deadline)
             default:
                 let body = String(data: data, encoding: .utf8)
                 throw ClaudeOAuthFetchError.serverError(response.statusCode, body)
@@ -135,6 +148,21 @@ enum ClaudeOAuthUsageFetcher {
         } catch {
             throw ClaudeOAuthFetchError.networkError(error)
         }
+    }
+
+    private static func checkBackoff(
+        accessToken: String, store: ClaudeUsageBackoffStore?, now: Date) throws
+    {
+        let legacy = if store != nil, CodexCredentialFileAccess.isTestContext {
+            nil as Date?
+        } else {
+            ClaudeOAuthUsageRateLimitGate.currentBlockedUntil(accessToken: accessToken, now: now)
+        }
+        if let store, let legacy {
+            try store.record(accessToken: accessToken, retryAt: legacy, now: now)
+        }
+        let deadline = try store?.requestRetryAt(accessToken: accessToken, now: now) ?? legacy
+        if let deadline { throw ClaudeOAuthFetchError.rateLimited(retryAfter: deadline) }
     }
 
     static func usageSessionConfiguration() -> URLSessionConfiguration {
@@ -167,7 +195,11 @@ enum ClaudeOAuthUsageFetcher {
                 let body = String(data: response.data, encoding: .utf8)
                 throw ClaudeOAuthFetchError.serverError(response.statusCode, body)
             }
-            return try JSONDecoder().decode(OAuthProfileResponse.self, from: response.data)
+            let profile = try JSONDecoder().decode(OAuthProfileResponse.self, from: response.data)
+            if let store = ClaudeUsageBackoffStore.current {
+                try ClaudeUsageBackoffIdentity.register(profile: profile, accessToken: accessToken, store: store)
+            }
+            return profile
         } catch let error as ClaudeOAuthFetchError {
             throw error
         } catch is DecodingError {
@@ -191,15 +223,24 @@ enum ClaudeOAuthUsageFetcher {
             !raw.isEmpty
         else { return nil }
 
-        if let seconds = TimeInterval(raw), seconds >= 0 {
-            return now.addingTimeInterval(seconds)
+        if let seconds = TimeInterval(raw), seconds.isFinite, seconds >= 0 {
+            let deadline = now.addingTimeInterval(seconds)
+            return deadline.timeIntervalSince1970.isFinite ? deadline : nil
         }
 
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = TimeZone(secondsFromGMT: 0)
-        formatter.dateFormat = "EEE',' dd MMM yyyy HH':'mm':'ss zzz"
-        return formatter.date(from: raw)
+        formatter.isLenient = false
+        for format in [
+            "EEE',' dd MMM yyyy HH':'mm':'ss zzz",
+            "EEEE',' dd-MMM-yy HH':'mm':'ss zzz",
+            "EEE MMM d HH':'mm':'ss yyyy",
+        ] {
+            formatter.dateFormat = format
+            if let date = formatter.date(from: raw) { return date }
+        }
+        return nil
     }
 
     private static func claudeCodeUserAgent(
