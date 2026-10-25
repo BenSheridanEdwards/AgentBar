@@ -7,6 +7,8 @@ enum TaskExecutorPreference {
     @TaskLocal static var current: (any TaskExecutor)?
 }
 
+/// QuickJS host-path code must use these helpers when spawning unstructured child work.
+/// Structured `async let` and task-group children inherit the preference; plain `Task {}` does not.
 enum TaskExecutorContext {
     static func task<Value: Sendable>(
         _ operation: @escaping @Sendable () async -> Value) -> Task<Value, Never>
