@@ -123,6 +123,7 @@ actor CostUsageStore {
         parserHash: CodexParserHash.value)
     static let cacheGeneration = "sqlite:\(CostUsageStore.schemaVersion)"
     static let compatiblePredecessorParserHashes: Set<String> = [
+        "6f7da625668eb9e8", // Musl imports leave native rows, checkpoints, and reports unchanged.
         "d9542d1ef3ce1875", // Claude-only Mythos prices leave native Codex rows, checkpoints, and reports unchanged.
         "a47b70abaf8ad86c", // Immutable trace-database reads leave native rows, checkpoints, and reports unchanged.
         "3f88178bf03ad704", // Exact byte-marker searches preserve native rows, checkpoints, and reports.
