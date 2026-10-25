@@ -5,8 +5,7 @@ import Foundation
 extension SettingsStore {
     func tokenAccountsData(for provider: UsageProvider) -> ProviderTokenAccountData? {
         guard TokenAccountSupportCatalog.support(for: provider) != nil else { return nil }
-        guard let data = self.configSnapshot.providerConfig(for: provider.instanceID)?.tokenAccounts else { return nil }
-        return data
+        return self.configSnapshot.providerConfig(for: provider.instanceID)?.tokenAccounts
     }
 
     func tokenAccounts(for provider: UsageProvider) -> [ProviderTokenAccount] {

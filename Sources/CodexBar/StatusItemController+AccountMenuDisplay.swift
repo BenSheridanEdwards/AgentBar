@@ -45,7 +45,7 @@ extension StatusItemController {
         guard self.settings.effectiveSelectedTokenAccount(for: provider) != nil else { return nil }
         // Eligible claude-swap rows are the selected Claude account source, so do not mix them
         // with token-account cards or the segmented token-account switcher.
-        if ClaudeSwapMenuPrecedence.prefersClaudeSwap(
+        if provider == .claude, ClaudeSwapMenuPrecedence.prefersClaudeSwap(
             provider: provider,
             accountCount: self.store.claudeSwapPresentationAccounts.count,
             showSingleAccount: self.settings.claudeSwapShowSingleAccount)

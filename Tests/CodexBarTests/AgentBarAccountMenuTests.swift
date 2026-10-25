@@ -1,5 +1,6 @@
 import AgentBarBridge
 import AgentBarKit
+import AppKit
 import Foundation
 import Testing
 @testable import CodexBar
@@ -52,6 +53,7 @@ struct AgentBarAccountMenuTests {
             #expect(model.subtitleStyle != .error)
             #expect(model.metrics.count == 2)
         }
+        self.assertClaudeMenuOmitsAmbientErrors(store: store, expectedCardCount: count)
         settings.claudeSwapEnabled = false
         settings.claudeSwapShowSingleAccount = false
         settings.multiAccountMenuLayout = .segmented
@@ -66,6 +68,37 @@ struct AgentBarAccountMenuTests {
         defer { reloaded.configFileWatcher?.stop() }
         #expect(!reloaded.claudeSwapEnabled)
         #expect(!reloaded.claudeSwapShowSingleAccount)
+    }
+
+    private func assertClaudeMenuOmitsAmbientErrors(store: UsageStore, expectedCardCount: Int) {
+        let settings = store.settings
+        settings.providerDetectionCompleted = true
+        settings.statusChecksEnabled = false
+        settings.refreshFrequency = .manual
+        settings.mergeIcons = false
+        enableTestProviders([.claude], settings: settings)
+        let controller = StatusItemController(
+            store: store,
+            settings: settings,
+            account: AccountInfo(email: nil, plan: nil),
+            updater: DisabledUpdaterController(),
+            preferencesSelection: PreferencesSelection(),
+            statusBar: testStatusBar(),
+            menuCardRenderingEnabled: false,
+            menuRefreshEnabled: false)
+        defer { controller.releaseStatusItemsForTesting() }
+        let menu = controller.makeMenu(for: .claude)
+        controller.menuWillOpen(menu)
+        let cardIDs = menu.items.compactMap { $0.representedObject as? String }.filter { $0.hasPrefix("menuCard-") }
+        #expect(cardIDs.count == expectedCardCount)
+        func titles(in menu: NSMenu) -> [String] {
+            menu.items.flatMap { [$0.title] + ($0.submenu.map { titles(in: $0) } ?? []) }
+        }
+        let visibleTitles = titles(in: menu).joined(separator: "\n")
+        #expect(!visibleTitles.contains("OAuth token expired"))
+        #expect(!visibleTitles.contains("background repair is suppressed"))
+        #expect(!visibleTitles.contains("Usage unavailable."))
+        controller.menuDidClose(menu)
     }
 
     @Test(arguments: [ClaudeSwapUsageStatus.unavailable, .init(rawValue: "http-429")])

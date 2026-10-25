@@ -696,12 +696,14 @@ extension StatusItemController {
 
         // Eligible claude-swap rows take precedence over Claude token-account cards; otherwise
         // the stacked token-account branch below would return before rendering the adapter rows.
+        let claudeAccounts = context.currentProvider == .claude ? self.store.claudeSwapPresentationAccounts : []
         if ClaudeSwapMenuPrecedence.prefersClaudeSwap(
             provider: context.currentProvider,
-            accountCount: self.store.claudeSwapPresentationAccounts.count,
+            accountCount: claudeAccounts.count,
             showSingleAccount: self.settings.claudeSwapShowSingleAccount)
         {
-            self.addClaudeSwapMenuCards(to: menu, captureMenu: captureMenu ?? menu, context: context)
+            self.addClaudeSwapMenuCards(
+                accounts: claudeAccounts, to: menu, captureMenu: captureMenu ?? menu, context: context)
             self.addFleetAccountMenuCards(fleetProjection.additionalAccounts, to: menu, context: context)
             return false
         }

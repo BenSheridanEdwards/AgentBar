@@ -1,7 +1,7 @@
 import AppKit
-import CodexBarCore
 import Testing
 @testable import CodexBar
+@testable import CodexBarCore
 
 @MainActor
 struct ClaudeSwapAccountMenuDisplayTests {
@@ -27,6 +27,73 @@ struct ClaudeSwapAccountMenuDisplayTests {
     {
         ClaudeSwapAccountMenuDisplay(
             accounts: accounts, layout: layout, switchingAccountID: switching, errorAccountID: error)
+    }
+
+    @Test(arguments: [ClaudeSwapUsageStatus.unavailable, .init(rawValue: "http-429")])
+    func `only temporary account statuses yield to last known usage`(status: ClaudeSwapUsageStatus) throws {
+        let capturedAt = Date(timeIntervalSince1970: 1_782_000_000)
+        let lastGood = ClaudeSwapLastGoodUsage(
+            measurement: .init(fiveHour: .init(usedPercent: 25, resetsAt: nil), sevenDay: nil),
+            fetchedAt: capturedAt)
+        for previousUsage in [lastGood, nil] {
+            let account = try #require(ClaudeSwapAccountProjection.accountSnapshots(from: .init(
+                activeAccountNumber: nil,
+                accounts: [.init(
+                    number: 1,
+                    email: "fixture@example.invalid",
+                    isActive: false,
+                    usageStatus: status,
+                    fiveHour: nil,
+                    sevenDay: nil,
+                    lastGoodUsage: previousUsage)])).first)
+            let context = try #require(ClaudeSwapAccountMenuDisplay.cardContext(
+                for: account, planLabel: nil, adapterError: nil, switchError: nil).account)
+            #expect(context.error == (previousUsage == nil ? "Usage unavailable." : nil))
+            #expect(context.snapshot?.primary?.usedPercent == (previousUsage == nil ? nil : 25))
+            #expect(context.lastKnownUsageCapturedAt == (previousUsage == nil ? nil : capturedAt))
+        }
+    }
+
+    @Test(arguments: ["cswap executable was not found", "Unsupported claude-swap schema version: 2"])
+    func `adapter failures remain visible beside last known usage`(adapterError: String) throws {
+        let account = ProviderAccountUsageSnapshot(
+            id: .init(source: "claude-swap", opaqueID: "1"),
+            provider: .claude,
+            displayLabel: "Fixture",
+            isActive: false,
+            usesLastKnownUsage: true,
+            snapshot: UsageSnapshot(
+                primary: .init(usedPercent: 25, windowMinutes: 300, resetsAt: nil, resetDescription: nil),
+                secondary: nil,
+                updatedAt: Date()),
+            error: "Usage unavailable.",
+            sourceLabel: "claude-swap")
+        let context = try #require(ClaudeSwapAccountMenuDisplay.cardContext(
+            for: account, planLabel: nil, adapterError: adapterError, switchError: nil).account)
+        #expect(context.error?.contains(adapterError) == true)
+        #expect(context.error?.contains("Usage unavailable.") == false)
+        #expect(context.lastKnownUsageCapturedAt == account.snapshot?.updatedAt)
+        #expect(context.snapshot?.primary?.usedPercent == 25)
+    }
+
+    @Test
+    func `plain OAuth rate limit diagnostics retain their existing presentation`() {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let settings = AgentBarAccountMenuTests().makeSettings(root: root)
+        defer { settings.configFileWatcher?.stop(); try? FileManager.default.removeItem(at: root) }
+        settings.claudeUsageDataSource = .oauth
+        let store = UsageStore(
+            fetcher: UsageFetcher(environment: [:]),
+            browserDetection: BrowserDetection(cacheTTL: 0),
+            settings: settings,
+            startupBehavior: .testing,
+            environmentBase: [:])
+        store.snapshots[.claude] = AgentBarAccountMenuTests().usage(percent: 25)
+        store.errors[.claude] = "Claude OAuth usage fetch failed (HTTP 429)."
+        let model = store.menuCardModel(for: .claude)
+        #expect(model.subtitleStyle == .error)
+        #expect(model.subtitleText.contains("HTTP 429"))
+        #expect(model.lastKnownUsageText != nil)
     }
 
     @Test

@@ -8,7 +8,7 @@ import Testing
 @MainActor
 struct AgentBarReviewFixesTests {
     @Test
-    func `mapped live cards expose their own session and week while missing sources show errors`() {
+    func `mapped live cards expose their own usage while undiscovered sources remain neutral`() {
         self.withStore { store in
             store.settings.usageBarsShowUsed = true
             store.settings.agentBarAccountLabels = .init(accounts: [
@@ -28,7 +28,12 @@ struct AgentBarReviewFixesTests {
                 #expect(menu.first?.model?.email == label)
                 #expect(menu.first?.model?.metrics.map(\.percent) == [percent, percent + 10])
                 #expect(overview.first?.model?.metrics.map(\.percent) == [percent, percent + 10])
-                #expect(menu.last?.model?.subtitleStyle == .error)
+                if provider == .grok {
+                    #expect(menu.last?.model?.subtitleStyle == .info)
+                    #expect(menu.last?.model?.subtitleText == L("No usage fetched yet"))
+                } else {
+                    #expect(menu.last?.model?.subtitleStyle == .error)
+                }
             }
         }
     }
@@ -192,7 +197,7 @@ struct AgentBarReviewFixesTests {
     }
 
     @Test
-    func `Claude retained card hides fetch error and marks elapsed session as stale`() {
+    func `Claude retained card keeps adapter error and marks elapsed session as stale`() {
         self.withStore { store in
             store.settings.usageBarsShowUsed = true
             let now = Date()
@@ -219,8 +224,9 @@ struct AgentBarReviewFixesTests {
                 sourceLabel: "claude-swap")
             let model = store.menuCardModel(for: .claude, context: ClaudeSwapAccountMenuDisplay.cardContext(
                 for: account, planLabel: nil, adapterError: "Adapter failed", switchError: nil))
-            #expect(model.subtitleStyle != .error)
-            #expect(model.subtitleText.isEmpty)
+            #expect(model.subtitleStyle == .error)
+            #expect(model.subtitleText.contains("Adapter failed"))
+            #expect(!model.subtitleText.contains("Usage unavailable."))
             #expect(model.lastKnownUsageText != nil)
             #expect(model.metrics.map(\.percent) == [31, 57])
             #expect(model.metrics.first?.resetText == L("Stale · reset elapsed"))
@@ -293,7 +299,8 @@ struct AgentBarReviewFixesTests {
             store.snapshots[.opencodego] = AgentBarAccountMenuTests().usage(percent: 99)
             let card = store.mappedAccountMenuRows(for: .opencodego).first?.model
             #expect(card?.metrics.isEmpty == true)
-            #expect(card?.subtitleStyle == .error)
+            #expect(card?.subtitleStyle == .info)
+            #expect(card?.subtitleText == L("No usage fetched yet"))
         }
     }
 
@@ -314,7 +321,8 @@ struct AgentBarReviewFixesTests {
             ])
             let card = store.mappedAccountMenuRows(for: .opencodego).first?.model
             #expect(card?.metrics.isEmpty == true)
-            #expect(card?.subtitleStyle == .error)
+            #expect(card?.subtitleStyle == .info)
+            #expect(card?.subtitleText == L("No usage fetched yet"))
         }
     }
 

@@ -56,12 +56,13 @@ extension UsageStore {
     private func mergedOverviewAccountRows(for provider: UsageProvider) -> [MergedOverviewRow] {
         let mapped = self.mappedAccountMenuRows(for: provider)
         if !mapped.isEmpty { return mapped }
+        let claudeAccounts = provider == .claude ? self.claudeSwapPresentationAccounts : []
         if ClaudeSwapMenuPrecedence.prefersClaudeSwap(
             provider: provider,
-            accountCount: self.claudeSwapPresentationAccounts.count,
+            accountCount: claudeAccounts.count,
             showSingleAccount: self.settings.claudeSwapShowSingleAccount)
         {
-            return self.claudeSwapPresentationAccounts.map { account in
+            return claudeAccounts.map { account in
                 // Provider-specific by design: claude-swap and tcr expose the same Claude account projection.
                 let model = self.menuCardModel(for: .claude, context: ClaudeSwapAccountMenuDisplay.cardContext(
                     for: account,

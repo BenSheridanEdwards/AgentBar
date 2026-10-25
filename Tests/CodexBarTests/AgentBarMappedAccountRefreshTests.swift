@@ -6,6 +6,101 @@ import Testing
 @MainActor
 struct AgentBarMappedAccountRefreshTests {
     @Test
+    func `managed Grok distinguishes pending discovery from a confirmed missing account`() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let settings = AgentBarAccountMenuTests().makeSettings(root: root)
+        defer { settings.configFileWatcher?.stop(); try? FileManager.default.removeItem(at: root) }
+        let store = UsageStore(
+            fetcher: UsageFetcher(environment: [:]),
+            browserDetection: BrowserDetection(cacheTTL: 0),
+            settings: settings,
+            startupBehavior: .testing)
+        settings.agentBarAccountLabels = .init(accounts: [
+            AgentBarReviewFixesTests().mapping(.grok, .grokManaged, UUID().uuidString, "Managed"),
+        ])
+        self.expectPending(store.mappedAccountMenuRows(for: .grok).first?.model)
+        store.grokManagedAccountsLoader = { [] }
+        await store.refreshMappedGrokAccounts(generation: nil)
+        let missing = try #require(store.mappedAccountMenuRows(for: .grok).first?.model)
+        #expect(missing.subtitleText == L("Mapped account was not found."))
+        #expect(missing.subtitleStyle == .error)
+
+        settings.agentBarAccountLabels = .init(accounts: [
+            AgentBarReviewFixesTests().mapping(.grok, .grokManaged, UUID().uuidString, "Replacement"),
+        ])
+        self.expectPending(store.mappedAccountMenuRows(for: .grok).first?.model)
+        store.clearProviderRuntimeState(.grok)
+        self.expectPending(store.mappedAccountMenuRows(for: .grok).first?.model)
+    }
+
+    @Test(CodexCredentialFixtures())
+    func `mapped Codex cards wait for discovery and preserve failures after refresh`() async throws {
+        try await CodexAccountScopedRefreshTests().withSelectedAccountRetentionFixture(sameEmail: false)
+            { store, _, accounts in
+                let account = accounts[0]
+                store.settings.agentBarAccountLabels = try .init(accounts: [
+                    AgentBarReviewFixesTests().mapping(
+                        .codex, .codexManaged, #require(account.storedAccountID).uuidString, "Mapped"),
+                    AgentBarReviewFixesTests().mapping(.codex, .codexManaged, UUID().uuidString, "Missing"),
+                ])
+                store.codexAccountSnapshots = []
+                let projection = store.settings.cachedCodexAccountMenuProjection
+                store.settings.cachedCodexAccountMenuProjection = nil
+                for row in store.mappedAccountMenuRows(for: .codex) {
+                    self.expectPending(row.model)
+                }
+                store.settings.cachedCodexAccountMenuProjection = projection
+                let discovered = store.mappedAccountMenuRows(for: .codex)
+                self.expectPending(discovered[0].model)
+                self.expectPending(store.codexAccountMenuCardModel(for: account, accountSnapshot: nil))
+                #expect(discovered[1].model?.subtitleText == L("Mapped account was not found."))
+                #expect(discovered[1].model?.subtitleStyle == .error)
+
+                let failure = CodexAccountUsageSnapshot(
+                    account: account, snapshot: nil, error: "Fixture fetch failed", sourceLabel: "fixture")
+                store.codexAccountSnapshots = [failure]
+                #expect(store.mappedAccountMenuRows(for: .codex)[0].model?.subtitleStyle == .error)
+                #expect(store.codexAccountMenuCardModel(for: account, accountSnapshot: failure)?
+                    .subtitleStyle == .error)
+                store.clearProviderRuntimeState(.codex)
+                self.expectPending(store.mappedAccountMenuRows(for: .codex)[0].model)
+            }
+    }
+
+    @Test(CodexCredentialFixtures())
+    func `unmapped Codex cards beyond the fetch limit explain their missing usage`() async throws {
+        let count = UsageStore.tokenAccountMenuSnapshotLimit + 3
+        try await CodexAccountScopedRefreshTests().withSelectedAccountRetentionFixture(
+            sameEmail: false, count: count)
+        { store, _, accounts in
+            let mapped = try #require(accounts.last?.storedAccountID)
+            store.settings.agentBarAccountLabels = .init(accounts: [
+                AgentBarReviewFixesTests().mapping(.codex, .codexManaged, mapped.uuidString, "Mapped"),
+            ])
+            store.settings.multiAccountMenuLayout = .stacked
+            let included = Set(store.limitedCodexVisibleAccounts(
+                accounts, activeVisibleAccountID: accounts[0].id).map(\.id))
+            store.codexAccountSnapshots = store.codexAccountSnapshots.filter { included.contains($0.id) }
+            let excluded = accounts.filter { !included.contains($0.id) }
+            #expect(!excluded.isEmpty)
+            let rows = store.mappedAccountMenuRows(for: .codex)
+            #expect(rows.count == count)
+            for account in excluded {
+                self.expectPending(rows.first { $0.accountID == account.id }?.model)
+                self.expectPending(store.codexAccountMenuCardModel(for: account, accountSnapshot: nil))
+            }
+            withStatusItemControllerForTesting(
+                store: store,
+                settings: store.settings,
+                fetcher: UsageFetcher(environment: [:]),
+                account: AccountInfo(email: nil, plan: nil))
+            { controller in
+                #expect(controller.codexAccountMenuDisplay(for: .codex)?.accounts.count == count)
+            }
+        }
+    }
+
+    @Test
     func `late mapped results and errors update open menu readiness without a primary refresh`() {
         AgentBarReviewFixesTests().withStore { store in
             enableTestProviders([.grok, .opencodego], settings: store.settings)
@@ -49,5 +144,11 @@ struct AgentBarMappedAccountRefreshTests {
                 #expect(controller.menuAdjunctReadinessSignature() != removedAmbient)
             }
         }
+    }
+
+    private func expectPending(_ model: UsageMenuCardView.Model?) {
+        #expect(model?.metrics.isEmpty == true)
+        #expect(model?.subtitleStyle == .info)
+        #expect(model?.subtitleText == L("No usage fetched yet"))
     }
 }

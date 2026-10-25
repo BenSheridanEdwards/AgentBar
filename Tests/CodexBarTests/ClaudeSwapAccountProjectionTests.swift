@@ -10,7 +10,7 @@ struct ClaudeSwapAccountProjectionTests {
             adapterError: "timed out") == "Showing the last successful update: timed out")
         #expect(ClaudeSwapAccountProjection.displayError(
             accountError: "Token expired.",
-            adapterError: "timed out") == "Token expired.")
+            adapterError: "timed out") == "Token expired.\nShowing the last successful update: timed out")
         #expect(ClaudeSwapAccountProjection.displayError(
             accountError: nil,
             adapterError: "timed out",

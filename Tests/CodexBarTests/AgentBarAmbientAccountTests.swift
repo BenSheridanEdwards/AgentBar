@@ -6,6 +6,26 @@ import Testing
 
 @MainActor
 struct AgentBarAmbientAccountTests {
+    @Test(arguments: [UsageProvider.grok, .opencodego])
+    func `ambient live mapping waits neutrally before its first result`(provider: UsageProvider) {
+        AgentBarReviewFixesTests().withStore { store in
+            store.settings.agentBarAccountLabels = .init(accounts: [
+                AgentBarReviewFixesTests().mapping(
+                    provider == .grok ? .grok : .opencodego,
+                    provider == .grok ? .grokSystem : .opencodegoAmbient,
+                    provider == .grok ? "live" : "default",
+                    "Ambient"),
+            ])
+            let pending = store.mappedAccountMenuRows(for: provider).first?.model
+            #expect(pending?.subtitleStyle == .info)
+            #expect(pending?.subtitleText == L("No usage fetched yet"))
+            store.errors[provider.instanceID] = "Fixture fetch failed"
+            let failed = store.mappedAccountMenuRows(for: provider).first?.model
+            #expect(failed?.subtitleStyle == .error)
+            #expect(failed?.subtitleText == "Fixture fetch failed")
+        }
+    }
+
     @Test(arguments: [UsageProvider.grok, .opencodego], [false, true])
     func `mapped ambient and saved accounts refresh independently with their own usage`(
         provider: UsageProvider,
@@ -49,6 +69,10 @@ struct AgentBarAmbientAccountTests {
                     pipeline: ProviderFetchPipeline { _ in [strategy] }),
                 cli: base.descriptor.cli),
             makeFetchContext: base.makeFetchContext)
+        let pending = store.mappedAccountMenuRows(for: provider).first?.model
+        #expect(pending?.metrics.isEmpty == true)
+        #expect(pending?.subtitleStyle == .info)
+        #expect(pending?.subtitleText == L("No usage fetched yet"))
         await store.refreshProvider(provider, allowDisabled: true)
         await store.mappedAmbientAccountRefreshTasks[provider]?.value
         let rows = store.mappedAccountMenuRows(for: provider)
@@ -64,7 +88,10 @@ struct AgentBarAmbientAccountTests {
         #expect(store.snapshots[provider.instanceID]?.primary?.usedPercent == 81)
         #expect(settings.selectedTokenAccount(for: provider)?.id == token.id)
         settings.updateProviderConfig(provider: provider) { $0.apiKey = "fixture-changed" }
-        #expect(store.mappedAccountMenuRows(for: provider).first?.model?.metrics.isEmpty == true)
+        let invalidated = store.mappedAccountMenuRows(for: provider).first?.model
+        #expect(invalidated?.metrics.isEmpty == true)
+        #expect(invalidated?.subtitleStyle == .info)
+        #expect(invalidated?.subtitleText == L("No usage fetched yet"))
         store.clearProviderRuntimeState(provider)
         #expect(store.mappedAmbientAccountSnapshots[provider] == nil)
     }

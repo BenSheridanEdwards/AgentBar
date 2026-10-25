@@ -13,8 +13,8 @@ struct MergedOverviewAccountsTests {
         #expect(!settings.mergedOverviewAllAccounts)
         let providers: [ProviderInstanceID] = [.claude, .codex, .gemini, .cursor, .zai, .copilot, .kiro]
         let before = settings.resolvedMergedOverviewProviders(activeProviders: providers)
-        settings.mergedOverviewAllAccounts = false
-        #expect(!ProviderUsageItemVisibilityTests.settings(defaults: defaults, configStore: config)
+        settings.mergedOverviewAllAccounts = true
+        #expect(ProviderUsageItemVisibilityTests.settings(defaults: defaults, configStore: config)
             .mergedOverviewAllAccounts)
         #expect(before.count == SettingsStore.mergedOverviewProviderLimit)
         #expect(settings.resolvedMergedOverviewProviders(activeProviders: providers) == before)
