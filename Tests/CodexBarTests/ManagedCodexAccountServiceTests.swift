@@ -242,9 +242,8 @@ struct ManagedCodexAccountServiceTests {
             try await service.authenticateManagedAccount()
         }
 
-        let newHome = root.appendingPathComponent("accounts/account-1", isDirectory: true)
         #expect(FileManager.default.fileExists(atPath: existingHome.path))
-        #expect(FileManager.default.fileExists(atPath: newHome.path) == false)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: root.path) == ["accounts"])
         #expect(store.snapshot.accounts.count == 1)
         #expect(store.snapshot.accounts.first?.managedHomePath == existingHome.path)
     }
@@ -253,7 +252,7 @@ struct ManagedCodexAccountServiceTests {
     func `reauth reconciles by provider account id before existing account id`() async throws {
         let root = CodexCredentialFixtures.root.appendingPathComponent(UUID().uuidString, isDirectory: true)
         let alphaHome = root.appendingPathComponent("accounts/alpha", isDirectory: true)
-        let betaHome = root.appendingPathComponent("accounts/beta", isDirectory: true)
+        let betaHome = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: alphaHome, withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: betaHome, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -409,7 +408,7 @@ struct ManagedCodexAccountServiceTests {
     @Test
     func `reauth canonicalizes mixed case workspace identity onto the existing account`() async throws {
         let root = CodexCredentialFixtures.root.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        let existingHome = root.appendingPathComponent("accounts/personal", isDirectory: true)
+        let existingHome = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: existingHome, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
 
@@ -456,8 +455,8 @@ struct ManagedCodexAccountServiceTests {
     @Test
     func `legacy row collapses onto provider backed row when provider id resolves elsewhere`() async throws {
         let root = CodexCredentialFixtures.root.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        let legacyHome = root.appendingPathComponent("accounts/legacy", isDirectory: true)
-        let providerHome = root.appendingPathComponent("accounts/provider", isDirectory: true)
+        let legacyHome = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let providerHome = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: legacyHome, withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: providerHome, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -505,8 +504,8 @@ struct ManagedCodexAccountServiceTests {
     @Test
     func `fresh provider login removes stale legacy row without explicit existing account id`() async throws {
         let root = CodexCredentialFixtures.root.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        let legacyHome = root.appendingPathComponent("accounts/legacy", isDirectory: true)
-        let providerHome = root.appendingPathComponent("accounts/provider", isDirectory: true)
+        let legacyHome = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let providerHome = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: legacyHome, withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: providerHome, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -588,7 +587,7 @@ struct ManagedCodexAccountServiceTests {
     @Test
     func `reauth preserves stored provider metadata when refresh cannot resolve account id`() async throws {
         let root = CodexCredentialFixtures.root.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        let existingHome = root.appendingPathComponent("accounts/existing", isDirectory: true)
+        let existingHome = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: existingHome, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
 
@@ -638,6 +637,8 @@ struct ManagedCodexAccountServiceTests {
         let outsideHome = FileManager.default.temporaryDirectory.appendingPathComponent(
             UUID().uuidString,
             isDirectory: true)
+        try FileManager.default.createDirectory(at: outsideHome, withIntermediateDirectories: true)
+        try Data("preserved".utf8).write(to: outsideHome.appendingPathComponent("keep"))
         defer {
             try? FileManager.default.removeItem(at: root)
             try? FileManager.default.removeItem(at: outsideHome)
@@ -657,7 +658,7 @@ struct ManagedCodexAccountServiceTests {
             try await service.authenticateManagedAccount()
         }
 
-        #expect(FileManager.default.fileExists(atPath: outsideHome.path))
+        #expect(try String(contentsOf: outsideHome.appendingPathComponent("keep"), encoding: .utf8) == "preserved")
         #expect(store.snapshot.accounts.isEmpty)
     }
 
@@ -694,7 +695,7 @@ struct ManagedCodexAccountServiceTests {
     @Test
     func `remove deletes managed home under managed root`() async throws {
         let root = CodexCredentialFixtures.root.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        let home = root.appendingPathComponent("accounts/account-a", isDirectory: true)
+        let home = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
 
@@ -725,7 +726,7 @@ struct ManagedCodexAccountServiceTests {
     func `remove keeps remaining managed account records`() async throws {
         let root = CodexCredentialFixtures.root.appendingPathComponent(UUID().uuidString, isDirectory: true)
         let firstHome = root.appendingPathComponent("accounts/account-a", isDirectory: true)
-        let secondHome = root.appendingPathComponent("accounts/account-b", isDirectory: true)
+        let secondHome = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: firstHome, withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: secondHome, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -767,7 +768,7 @@ struct ManagedCodexAccountServiceTests {
     @Test
     func `remove keeps persisted account when store write fails`() async throws {
         let root = CodexCredentialFixtures.root.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        let home = root.appendingPathComponent("accounts/account-a", isDirectory: true)
+        let home = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
 
@@ -798,7 +799,7 @@ struct ManagedCodexAccountServiceTests {
     }
 
     @Test
-    func `remove drops account but leaves unsafe home untouched`() async throws {
+    func `remove refuses an unsafe home before changing the registry`() async throws {
         let root = CodexCredentialFixtures.root.appendingPathComponent(UUID().uuidString, isDirectory: true)
         let outsideRoot = FileManager.default.temporaryDirectory.appendingPathComponent(
             UUID().uuidString,
@@ -826,9 +827,12 @@ struct ManagedCodexAccountServiceTests {
             identityReader: StubManagedCodexIdentityReader.emails([]),
             workspaceResolver: StubManagedCodexWorkspaceResolver())
 
-        try await service.removeManagedAccount(id: account.id)
+        await #expect(throws: ManagedCodexAccountServiceError.self) {
+            try await service.removeManagedAccount(id: account.id)
+        }
 
-        #expect(store.snapshot.accounts.isEmpty)
+        #expect(store.snapshot.accounts.map(\.id) == [account.id])
+        #expect(store.snapshot.accounts.first?.managedHomePath == outsideRoot.path)
         #expect(FileManager.default.fileExists(atPath: outsideRoot.path))
     }
 
@@ -930,26 +934,17 @@ private final class FailingManagedCodexAccountStore: ManagedCodexAccountStoring,
 
 private final class TestManagedCodexHomeFactory: ManagedCodexHomeProducing, @unchecked Sendable {
     let root: URL
-    private let lock = NSLock()
-    private var index: Int = 0
 
     init(root: URL) {
         self.root = root
     }
 
-    private func nextPathComponent() -> String {
-        self.lock.lock()
-        defer { self.lock.unlock() }
-        self.index += 1
-        return "accounts/account-\(self.index)"
-    }
-
     func makeHomeURL() -> URL {
-        self.root.appendingPathComponent(self.nextPathComponent(), isDirectory: true)
+        self.root.appendingPathComponent(UUID().uuidString, isDirectory: true)
     }
 
     func validateManagedHomeForDeletion(_ url: URL) throws {
-        try ManagedCodexHomeFactory(root: self.root).validateManagedHomeForDeletion(url)
+        try ManagedCodexHomeFactory(root: self.root, newID: { UUID() }).validateManagedHomeForDeletion(url)
     }
 }
 
@@ -962,7 +957,7 @@ private struct UnsafeManagedCodexHomeFactory: ManagedCodexHomeProducing {
     }
 
     func validateManagedHomeForDeletion(_ url: URL) throws {
-        try ManagedCodexHomeFactory(root: self.root).validateManagedHomeForDeletion(url)
+        try ManagedCodexHomeFactory(root: self.root, newID: { UUID() }).validateManagedHomeForDeletion(url)
     }
 }
 

@@ -46,6 +46,16 @@ struct RecommendationDetail: Sendable {
 
     func move(from current: AccountEvaluation?, to target: AccountEvaluation) -> String {
         guard let current else { return "Use \(target.view.label)" }
+        switch current.reason {
+        case .accountDisabled:
+            return "\(current.view.label) is disabled; switch to \(target.view.label)"
+        case .accountExpired:
+            return "\(current.view.label) is expired; switch to \(target.view.label)"
+        case .accountExhausted:
+            return "\(current.view.label) is marked exhausted; switch to \(target.view.label)"
+        case .atFloor, .usageUnknown, .claimed, .credential, .exhausted, .hysteresis, nil:
+            break
+        }
         if current.exhausted {
             return "\(current.view.label) is exhausted; switch to \(target.view.label)"
         }

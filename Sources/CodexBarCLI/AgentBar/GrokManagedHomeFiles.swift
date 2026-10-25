@@ -15,7 +15,15 @@ enum GrokManagedHomeFiles {
     #endif
 
     static func withRoot<T>(_ root: URL, operation: (Int32) throws -> T) throws -> T {
-        guard let descriptor = try GrokStoreFile.openDirectory(root, create: false) else {
+        let descriptor: Int32
+        do {
+            guard let opened = try ManagedPrivateDirectory.open(root, create: false) else {
+                throw GrokAccountsCommandError.unsafeHome
+            }
+            descriptor = opened
+        } catch let error as GrokAccountsCommandError {
+            throw error
+        } catch {
             throw GrokAccountsCommandError.unsafeHome
         }
         defer { _ = close(descriptor) }
@@ -23,67 +31,42 @@ enum GrokManagedHomeFiles {
     }
 
     static func quarantine(_ name: String, to destination: String, directory: Int32) throws -> Bool {
-        #if DEBUG
-        try self.beforeQuarantineForTesting?()
-        #endif
-        var status = stat()
-        guard fstatat(directory, name, &status, AT_SYMLINK_NOFOLLOW) == 0 else {
-            if errno == ENOENT { return false }
-            throw GrokAccountsCommandError.unsafeHome
+        try self.withQuarantineHook {
+            try self.translating {
+                try ManagedPrivateDirectory.quarantine(name, to: destination, directory: directory)
+            }
         }
-        guard status.st_mode & mode_t(S_IFMT) == mode_t(S_IFDIR), status.st_uid == getuid() else {
-            throw GrokAccountsCommandError.unsafeHome
-        }
-        try self.move(name, to: destination, directory: directory)
-        return true
     }
 
     static func move(_ name: String, to destination: String, directory: Int32) throws {
-        guard renameat(directory, name, directory, destination) == 0 else {
-            throw GrokAccountsCommandError.unsafeHome
+        try self.translating {
+            try ManagedPrivateDirectory.move(name, to: destination, directory: directory)
         }
     }
 
     static func remove(_ name: String, directory: Int32) throws {
-        let child = openat(directory, name, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW)
-        guard child >= 0 else {
-            if errno == ENOENT { return }
+        try self.translating {
+            try ManagedPrivateDirectory.remove(name, directory: directory)
+        }
+    }
+
+    private static func withQuarantineHook<T>(_ body: () throws -> T) throws -> T {
+        #if DEBUG
+        try ManagedPrivateDirectory.$beforeQuarantineForTesting.withValue(
+            self.beforeQuarantineForTesting,
+            operation: body)
+        #else
+        try body()
+        #endif
+    }
+
+    private static func translating<T>(_ body: () throws -> T) throws -> T {
+        do {
+            return try body()
+        } catch let error as GrokAccountsCommandError {
+            throw error
+        } catch {
             throw GrokAccountsCommandError.unsafeHome
         }
-        defer { _ = close(child) }
-        var status = stat()
-        guard fstat(child, &status) == 0, status.st_uid == getuid() else {
-            throw GrokAccountsCommandError.unsafeHome
-        }
-        let listing = dup(child)
-        guard listing >= 0 else { throw GrokAccountsCommandError.unsafeHome }
-        guard let stream = fdopendir(listing) else {
-            _ = close(listing)
-            throw GrokAccountsCommandError.unsafeHome
-        }
-        defer { _ = closedir(stream) }
-        while true {
-            errno = 0
-            guard let entry = readdir(stream) else {
-                guard errno == 0 else { throw GrokAccountsCommandError.unsafeHome }
-                break
-            }
-            let entryName = withUnsafePointer(to: &entry.pointee.d_name) {
-                $0.withMemoryRebound(to: CChar.self, capacity: MemoryLayout.size(ofValue: entry.pointee.d_name)) {
-                    String(cString: $0)
-                }
-            }
-            guard entryName != ".", entryName != ".." else { continue }
-            var entryStatus = stat()
-            guard fstatat(child, entryName, &entryStatus, AT_SYMLINK_NOFOLLOW) == 0 else {
-                throw GrokAccountsCommandError.unsafeHome
-            }
-            if entryStatus.st_mode & mode_t(S_IFMT) == mode_t(S_IFDIR) {
-                try self.remove(entryName, directory: child)
-            } else if unlinkat(child, entryName, 0) != 0 {
-                throw GrokAccountsCommandError.unsafeHome
-            }
-        }
-        guard unlinkat(directory, name, AT_REMOVEDIR) == 0 else { throw GrokAccountsCommandError.unsafeHome }
     }
 }

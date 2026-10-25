@@ -8,6 +8,11 @@ public struct AccountSummaryDTO: Codable, Hashable, Sendable {
     public let isActive: Bool
     public let credentialState: CredentialState
     public let canSwitchTo: Bool
+    /// Manual restriction. Nil means none; it is not the live `isActive` selection.
+    public let status: AccountStatus?
+    public let expiresAt: AccountExpiry?
+    /// Local note. Shared JSON scrubs it with the same identity redaction as every other string.
+    public let note: String?
 
     public init(view: AccountUsageView) {
         self.accountKey = view.accountKey
@@ -17,10 +22,14 @@ public struct AccountSummaryDTO: Codable, Hashable, Sendable {
         self.isActive = view.isActive
         self.credentialState = view.credentialState
         self.canSwitchTo = view.canSwitchTo
+        self.status = view.status
+        self.expiresAt = view.expiresAt
+        self.note = view.note
     }
 
     private enum CodingKeys: String, CodingKey {
         case accountKey, accountId, provider, label, isActive, credentialState, canSwitchTo
+        case status, expiresAt, note
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -32,6 +41,9 @@ public struct AccountSummaryDTO: Codable, Hashable, Sendable {
         try container.encode(self.isActive, forKey: .isActive)
         try container.encode(self.credentialState, forKey: .credentialState)
         try container.encode(self.canSwitchTo, forKey: .canSwitchTo)
+        try container.encodeNullable(self.status, forKey: .status)
+        try container.encodeNullable(self.expiresAt, forKey: .expiresAt)
+        try container.encodeNullable(self.note, forKey: .note)
     }
 }
 
@@ -105,6 +117,9 @@ public struct AccountUsageDTO: Codable, Hashable, Sendable {
     public let measuredBy: MachineID?
     public let usageFresh: Bool
     public let error: String?
+    public let status: AccountStatus?
+    public let expiresAt: AccountExpiry?
+    public let note: String?
 
     public init(evaluation: AccountEvaluation, inUseBy: [String] = []) {
         let view = evaluation.view
@@ -140,6 +155,9 @@ public struct AccountUsageDTO: Codable, Hashable, Sendable {
         self.measuredBy = view.measuredBy
         self.usageFresh = evaluation.usageFresh
         self.error = view.error
+        self.status = view.status
+        self.expiresAt = view.expiresAt
+        self.note = view.note
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -147,6 +165,7 @@ public struct AccountUsageDTO: Codable, Hashable, Sendable {
         case tier, windows, bindingWindow, remainingPercentBinding, floorPercent, atOrBelowFloor, exhausted
         case eligibleAt, preferenceRank, allowedNow, reason, unrestricted, requiresApproval, claims, inUseBy
         case dataConfidence, measuredAt, measuredBy, usageFresh, error
+        case status, expiresAt, note
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -178,6 +197,9 @@ public struct AccountUsageDTO: Codable, Hashable, Sendable {
         try container.encodeNullable(self.measuredBy, forKey: .measuredBy)
         try container.encode(self.usageFresh, forKey: .usageFresh)
         try container.encodeNullable(self.error, forKey: .error)
+        try container.encodeNullable(self.status, forKey: .status)
+        try container.encodeNullable(self.expiresAt, forKey: .expiresAt)
+        try container.encodeNullable(self.note, forKey: .note)
     }
 }
 

@@ -179,7 +179,8 @@ package struct CodexDisplacedLivePreservationExecutor {
             managedHomePath: importedAccount.homeURL.path,
             createdAt: existingManagedAccount.createdAt,
             updatedAt: importedAccount.account.updatedAt,
-            lastAuthenticatedAt: importedAccount.account.lastAuthenticatedAt)
+            lastAuthenticatedAt: importedAccount.account.lastAuthenticatedAt,
+            label: existingManagedAccount.label)
         try FileManagedCodexAccountStore.$mutation.withValue(.promotionRepair) {
             try self.store.storeAccounts(ManagedCodexAccountSet(
                 version: persistedManagedAccounts.version,
@@ -236,7 +237,8 @@ package struct CodexDisplacedLivePreservationExecutor {
                 managedHomePath: persistedManagedAccount.managedHomePath,
                 createdAt: persistedManagedAccount.createdAt,
                 updatedAt: now,
-                lastAuthenticatedAt: now)
+                lastAuthenticatedAt: now,
+                label: persistedManagedAccount.label)
 
             let refreshedHomeURL = URL(fileURLWithPath: persistedManagedAccount.managedHomePath, isDirectory: true)
             guard CodexCredentialFileAccess.permits(CodexAuthFingerprint.authFileURL(homePath: refreshedHomeURL.path))

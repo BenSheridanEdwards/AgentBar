@@ -85,16 +85,17 @@ struct AccountsCommandRequest: Sendable {
 
     func apply(_ mapping: AccountMapping, to file: AgentBarConfigFile) throws {
         try file.update { values in
-            var accounts = try values["accounts"]
-                .map { try JSONDecoder().decode([AccountMapping].self, from: $0) } ?? []
-            // Re-read under the shared writer lock, retaining concurrent account edits.
-            let latest = try self.mapping(ref: mapping.ref, accounts: accounts)
-            if let index = accounts.firstIndex(where: { $0.accountKey == latest.accountKey }) {
-                accounts[index] = latest
-            } else {
-                accounts.append(latest)
+            do {
+                // Re-read under the shared writer lock. A nil label keeps the latest alias.
+                values["accounts"] = try AccountConfigEditor.mapAccount(
+                    in: values["accounts"],
+                    key: mapping.accountKey,
+                    provider: mapping.provider,
+                    source: mapping.source,
+                    label: self.label)
+            } catch let error as AccountConfigEditError {
+                throw Self.editError(error)
             }
-            values["accounts"] = try AgentBarJSON.encoder().encode(accounts)
         }
     }
 
@@ -104,12 +105,23 @@ struct AccountsCommandRequest: Sendable {
             throw AccountsCommandError.duplicateMapping
         }
         let previous = accounts.first { $0.accountKey == key }
+        let sameSource = previous?.ref == ref
         return AccountMapping(
             accountKey: key,
             provider: ref.provider,
             label: self.label ?? previous?.label ?? key.rawValue,
             source: AccountSourceRef(kind: ref.source, id: ref.opaqueID),
-            credentialRef: previous?.ref == ref ? previous?.credentialRef : nil)
+            credentialRef: sameSource ? previous?.credentialRef : nil,
+            status: previous?.status,
+            expiresAt: previous?.expiresAt,
+            note: previous?.note)
+    }
+
+    private static func editError(_ error: AccountConfigEditError) -> AccountsCommandError {
+        switch error {
+        case .duplicateSource: .duplicateMapping
+        case .missingAccount, .duplicateAccount, .malformedAccounts, .invalidAnnotation: .invalidAccount
+        }
     }
 
     private func accountRef(configURL: URL) throws -> AccountRef {

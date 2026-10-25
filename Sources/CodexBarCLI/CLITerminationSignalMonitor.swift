@@ -11,14 +11,44 @@ import Musl
 
 private func handleCLITerminationSignal(_: Int32) {}
 
+private final class TerminationSignalHandlers: @unchecked Sendable {
+    static let shared = TerminationSignalHandlers()
+
+    private let lock = NSLock()
+    private var handlers: [UUID: @Sendable (Int32) -> Void] = [:]
+
+    func add(_ id: UUID, _ handler: @escaping @Sendable (Int32) -> Void) {
+        self.lock.lock()
+        self.handlers[id] = handler
+        self.lock.unlock()
+    }
+
+    func remove(_ id: UUID) {
+        self.lock.lock()
+        self.handlers.removeValue(forKey: id)
+        self.lock.unlock()
+    }
+
+    func signal(_ number: Int32) {
+        self.lock.lock()
+        let handlers = Array(self.handlers.values)
+        self.lock.unlock()
+        for handler in handlers {
+            handler(number)
+        }
+    }
+}
+
 final class CLITerminationSignalMonitor: @unchecked Sendable {
     static let signalNumbers = [SIGINT, SIGTERM, SIGHUP]
 
     private let lock = NSLock()
+    private let handlerID = UUID()
     private let sources: [DispatchSourceSignal]
     private var isCancelled = false
 
     init(onSignal: @escaping @Sendable (Int32) -> Void) {
+        TerminationSignalHandlers.shared.add(self.handlerID, onSignal)
         self.sources = Self.signalNumbers.map { signalNumber in
             Self.installCaptureHandler(for: signalNumber)
             let source = DispatchSource.makeSignalSource(signal: signalNumber, queue: .global(qos: .utility))
@@ -30,6 +60,11 @@ final class CLITerminationSignalMonitor: @unchecked Sendable {
         }
     }
 
+    /// Fires the same callbacks a termination signal would, without signalling this process.
+    static func simulateTerminationForTesting() {
+        TerminationSignalHandlers.shared.signal(SIGINT)
+    }
+
     func cancel() {
         self.lock.lock()
         guard !self.isCancelled else {
@@ -39,6 +74,7 @@ final class CLITerminationSignalMonitor: @unchecked Sendable {
         self.isCancelled = true
         self.lock.unlock()
 
+        TerminationSignalHandlers.shared.remove(self.handlerID)
         for source in self.sources {
             source.cancel()
         }

@@ -45,6 +45,11 @@ extension CodexBarCLI {
                     discussion: nil,
                     signature: CommandSignature.describe(AccountsMapOptions()).flattened()),
                 CommandDescriptor(
+                    name: "annotate",
+                    abstract: "Preview or apply account status, expiry and a private note.",
+                    discussion: nil,
+                    signature: CommandSignature.describe(AccountsAnnotateOptions()).flattened()),
+                CommandDescriptor(
                     name: "switch",
                     abstract: "Plan or apply an Agent Bar account switch",
                     discussion: nil,
@@ -56,6 +61,10 @@ extension CodexBarCLI {
     static func runAccounts(path: [String], values: ParsedValues) async {
         if path == ["accounts", "switch"] {
             await self.runAccountsSwitch(path: path, values: values)
+            return
+        }
+        if path == ["accounts", "annotate"] {
+            await self.runAccountsAnnotate(path: path, values: values)
             return
         }
         let signalMonitor = CLITerminationSignalMonitor { signalNumber in
@@ -113,6 +122,16 @@ extension CodexBarCLI {
         self.platformExit(result.exitCode)
     }
 
+    private static func chainLine(_ entries: [ChainEntry]) -> String {
+        entries.map { entry in
+            let key = entry.accountKey.rawValue
+            guard entry.allowedNow else {
+                return "\(key) (skipped: \(entry.reason?.rawValue ?? "unavailable"))"
+            }
+            return key
+        }.joined(separator: " → ")
+    }
+
     /// Returns the same wire documents as the shared service; no CLI-specific JSON envelope.
     static func accountsOutput(
         request: AccountsCommandRequest,
@@ -123,30 +142,33 @@ extension CodexBarCLI {
         case "list":
             let document = try await runtime.service.accounts(provider: request.provider)
             return try self.accountOutput(document, output: output) {
-                document.accounts.map {
-                    "\($0.isActive ? "*" : " ") \($0.accountKey?.rawValue ?? "unmapped") "
-                        + "\($0.accountId) \($0.label) [\($0.credentialState.rawValue)]"
+                document.accounts.map { account in
+                    let base = "\(account.isActive ? "*" : " ") \(account.accountKey?.rawValue ?? "unmapped") "
+                        + "\(account.accountId) \(account.label) [\(account.credentialState.rawValue)]"
+                    return base + self.annotationSuffix(
+                        status: account.status, expiresAt: account.expiresAt, note: account.note, separator: " — ")
                 }.joined(separator: "\n")
             }
         case "status":
             let document = try await runtime.service.usage(
                 role: request.role, agentID: request.agentID, provider: request.provider)
             return try self.accountOutput(document, output: output) {
-                let rows = document.accounts.map {
-                    let remaining = $0.remainingPercentBinding.map { "\($0)%" } ?? "unknown"
-                    return "\($0.accountKey?.rawValue ?? $0.accountId): \(remaining) remaining; "
-                        + ($0.allowedNow ? "allowed" : $0.reason?.rawValue ?? "unavailable")
+                let rows = document.accounts.map { account in
+                    let remaining = account.remainingPercentBinding.map { "\($0)%" } ?? "unknown"
+                    let decision = account.allowedNow ? "allowed" : account.reason?.rawValue ?? "unavailable"
+                    let base = "\(account.accountKey?.rawValue ?? account.accountId): \(remaining) remaining; "
+                        + decision
+                    return base + self.annotationSuffix(
+                        status: account.status, expiresAt: account.expiresAt, note: account.note, separator: "; ")
                 }
                 return (rows + (document.warnings ?? []).map { "Warning: \($0.rawValue)" }).joined(separator: "\n")
             }
         case "chain":
             let document = try await runtime.service.chain(role: request.role)
             return try self.accountOutput(document, output: output) {
-                if let chain = document
-                    .fallbackChain { return chain.map(\.accountKey.rawValue).joined(separator: " → ") }
+                if let chain = document.fallbackChain { return self.chainLine(chain) }
                 return AgentRole.allCases.map { role in
-                    "\(role.rawValue): " + (document.fallbackChains?[role] ?? [])
-                        .map(\.accountKey.rawValue).joined(separator: " → ")
+                    "\(role.rawValue): " + self.chainLine(document.fallbackChains?[role] ?? [])
                 }.joined(separator: "\n")
             }
         case "recommend":
@@ -162,7 +184,7 @@ extension CodexBarCLI {
         case "map":
             let mapping = try request.mapping(in: runtime.configFile)
             if request.apply { try request.apply(mapping, to: runtime.configFile) }
-            return try self.accountOutput(mapping, output: output) {
+            return try self.accountOutput(self.sharedMapping(mapping), output: output) {
                 "\(request.apply ? "Mapped" : "Would map") \(mapping.accountKey.rawValue) to \(mapping.ref.accountId)"
             }
         default:
@@ -181,6 +203,26 @@ extension CodexBarCLI {
             throw CocoaError(.fileReadInapplicableStringEncoding)
         }
         return json
+    }
+
+    private static func annotationSuffix(
+        status: AccountStatus?,
+        expiresAt: AccountExpiry?,
+        note: String?,
+        separator: String) -> String
+    {
+        guard let clause = AccountAnnotationText.clause(status: status, expiresAt: expiresAt, note: note) else {
+            return ""
+        }
+        return separator + clause
+    }
+
+    /// Map JSON is shared output. A private note is reported only as its redacted placeholder.
+    private static func sharedMapping(_ mapping: AccountMapping) -> AccountMapping {
+        guard mapping.note != nil else { return mapping }
+        var copy = mapping
+        copy.note = AccountAnnotationSnapshot.redactedNote
+        return copy
     }
 }
 

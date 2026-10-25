@@ -102,6 +102,8 @@ enum CodexBarCLI {
     static func refreshProviderPlugins(
         path: [String], refresh: () -> Void = { _ = UserProviderPluginRegistry.refresh() })
     {
+        if path.first == "codex-accounts", ["add", "remove"].contains(path.dropFirst().first) { return }
+        if path == ["accounts", "annotate"] { return }
         if !["tokens", "mcp"].contains(path.first ?? "") { refresh() }
     }
 
@@ -139,7 +141,7 @@ enum CodexBarCLI {
     }
 
     static func commandParserErrorExitCode(argv: [String]) -> ExitCode {
-        ["guard", "accounts", "grok-accounts", "leases", "agents", "tokens", "mcp"]
+        ["guard", "accounts", "grok-accounts", "leases", "agents", "tokens", "mcp", "codex-accounts"]
             .contains(argv.first ?? "") ? .usage : .failure
     }
 

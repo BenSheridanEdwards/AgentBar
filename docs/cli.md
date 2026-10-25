@@ -352,6 +352,25 @@ agentbar accounts map --key claude-2 --account claude-swap:2 --label "Claude 2" 
 `--pretty` are supported. Machine-local account IDs come from `list`; shared keys such as `codex-1` name the
 same subscription across Macs. `map` previews one `accounts[]` entry and requires `--apply` to save it.
 
+`agentbar accounts annotate --key <key>` previews status, expiry and a private note.
+`--apply` saves them under the shared config lock and leaves every other config value untouched.
+Pass at least one of `--status active|exhausted|disabled`, `--expires`, `--clear-expires`, `--note`
+or `--clear-note`. `--expires` accepts a date through the end of that UTC day, or an ISO-8601
+timestamp with seconds and a `Z` or numeric offset. A date-only value such as `2026-10-24` stays in
+the config file as that date and expires at the following midnight UTC. `--note` is a private local
+note. Annotate JSON withholds the text and reports `[redacted]` when a note is present. `accounts list`,
+`accounts status`, the HTTP API and MCP return the note after the shared identity redaction, which
+removes emails, home paths and token-like strings. Annotate does not fetch usage, read credentials
+or refresh provider plugins. Exit 0 is a preview or a saved edit, including an identical edit.
+Exit 64 is an invalid option or a missing or ambiguous key. Exit 69 is unreadable or malformed config,
+or a failed write. Exit 75 is config-lock contention.
+
+Manual `disabled`, an expiry the snapshot time has reached, and manual `exhausted` block chain
+selection, recommendations and switches. `--override-floor`, `--allow-in-use` and an already-current
+target do not bypass them. Measured quota exhaustion stays a separate reason. Clearing the restriction
+restores ordinary eligibility. Text `accounts chain` keeps blocked accounts in configured order and
+marks each `key (skipped: reason)`. Menu badges for these states are deferred to `ws/menubar`.
+
 Account reads, including `recommend` and `switch`, fetch live usage by default using background interaction.
 `--cached` uses saved snapshots only; missing, stale (over 600 seconds by default), synthetic or last-known
 usage does not make a floored account eligible. The CLI currently has saved usage for managed Codex accounts
@@ -881,7 +900,7 @@ non-zero only when it cannot produce a valid snapshot document.
 
 When the login keychain is locked, keychain-backed providers can fail over SSH while the app has fresh
 numbers. Set `"shareUsageWithCLI": true` in `config.json` (off by default) and the app writes a private cache
-(`~/Library/Application Support/CodexBar/CLIUsageCache/usage.json`, `0600` in a `0700` directory) holding rate
+(`~/Library/Application Support/Agent Bar/CLIUsageCache/usage.json`, `0600` in a `0700` directory) holding rate
 windows (including extra quota rows) and fetch times, without credentials, costs, or account identity. Provider-supplied text such as reset descriptions and
 window titles is stored as received. In a non-GUI session, when a default-account
 fetch without `--source` hits a locked keychain and ends with a missing-credential or cookie-access error (for example
@@ -893,33 +912,54 @@ the file; providers that no longer have an eligible default-account snapshot are
 
 ## Managed Codex accounts (macOS)
 
-`codexbar codex-accounts list --json` lists managed account UUIDs, emails, and whether each readable
-saved identity matches the current system authentication. It never emits tokens or private home paths.
+`agentbar codex-accounts list [--json]` lists managed account UUIDs, emails, an optional local alias,
+and whether each readable saved identity matches the current system authentication. It never emits
+tokens or private home paths.
 
-`codexbar codex-accounts promote <uuid-or-email>` explicitly promotes one managed account to system
-authentication. Use the exact UUID when several accounts share an email. Promotion preserves the
-current live credentials in their managed account (or imports that account) before publishing the
+`agentbar codex-accounts add [--label <text>] [--json]` signs in to a new Agent Bar-managed Codex home.
+The optional label is a local alias of 1–128 Unicode scalars. It is not the provider workspace label
+and it does not create an `accounts[]` mapping. Login instructions go to stderr. JSON prints one row
+with `id`, `email`, a nullable `label`, and `isSystemAccount: false`. When several workspaces are
+discovered, add keeps the exact authenticated workspace and refuses an unresolved choice.
+Ctrl-C cancels the login, stops the Codex process, and removes the uncommitted home. No registry row is saved.
+
+`agentbar codex-accounts remove <exact-uuid-or-email> --confirm [--json]` removes that managed account
+and its private home. `--confirm` is required before any registry or filesystem access. The selector is
+an exact UUID or an unambiguous email. A missing home still removes the registry row. If cleanup of the
+quarantined home fails after the registry update, the command exits 0 and reports a cleanup warning.
+
+`agentbar codex-accounts promote <exact-uuid-or-email> [--json]` explicitly promotes one managed account
+to system authentication. Use the exact UUID when several accounts share an email. Promotion preserves
+the current live credentials in their managed account (or imports that account) before publishing the
 target's authentication through the private atomic writer. Missing, unreadable, conflicting, or
 workspace-mismatched state fails without replacing live authentication. Participating app/CLI
 account-store writers share a nonblocking process lock and report contention rather than waiting for
 each other. The operating system releases the lock if a process exits or crashes; do not delete the
 lock file. A changed live or selected managed auth file detected before replacement requires retrying
-the operation. External writers do not share this lock, so avoid running `codex login` concurrently.
+the operation. External writers do not share this lock.
 
-This command does not add accounts, sign in, rotate accounts automatically, change the app's display
-selection, or restart existing Codex processes. Already-running processes may retain their old identity.
-External Codex clients do not participate in CodexBar's process lock.
+Homes are direct UUID children of `~/Library/Application Support/Agent Bar/managed-codex-homes/`.
+The registry is `~/Library/Application Support/Agent Bar/managed-codex-accounts.json` (schema v3).
+Owned directories are mode 0700. The registry, lock and new regular files in a managed home are mode
+0600. These commands do not change the mode of shared ancestors. They protect the default Codex home
+and the ambient `CODEX_HOME`, including aliases. A separate managed copy of the same identity may be
+removed. The promotion destination must be separate from every managed home, including aliases.
 
-Both commands use local account metadata and auth files only: they do not access Keychain, import
-browser cookies, or make provider requests. `CODEX_HOME` selects the system destination; the managed
-account list still comes from CodexBar's account store for the current macOS user.
-The destination must be separate from every managed home, including symlink aliases, so preservation
-cannot be overwritten by the promotion itself. If it is a managed home, unset `CODEX_HOME` or choose
-a separate live home before promoting.
+These commands do not change the app's display selection, rotate accounts automatically, or restart
+existing Codex processes. Already-running processes may retain their old identity. There is no
+`codex-accounts reauth` command. Add and remove do not read provider plugins or Agent Bar usage.
+List, add, remove and promote use local account metadata only: they do not access Keychain, import
+browser cookies, or make provider requests other than the scoped login that `add` runs.
 
-Promotion does not renew expired credentials. Use **Reauthenticate** on the affected managed row in
-Settings → Providers → Codex, or run `CODEX_HOME='/absolute/path/to/that/managed/home' codex login`
-with that account's existing home and select the intended workspace. Ordinary browser login remains
-available when device-code login is disabled. There is no `codex-accounts reauth` command or automatic
-managed-workspace renewal: a safe CLI flow also needs staged login, post-login identity/workspace
-validation, and a locked commit that rejects a removed or changed account.
+| Exit | Meaning |
+| --- | --- |
+| 0 | Saved, including a reported post-commit cleanup warning |
+| 1 | Login failure, cancellation, missing identity, unsafe deletion, or an unresolved workspace |
+| 2 | The Codex executable is missing |
+| 4 | Login timed out |
+| 64 | Invalid syntax or label, missing `--confirm`, or an unknown or ambiguous selector |
+| 69 | The registry is unreadable or the write failed |
+| 75 | The managed registry lock is busy |
+
+Promotion does not renew expired credentials. Reauthenticate that managed row from Settings. Ordinary
+browser login remains available when device-code login is disabled.

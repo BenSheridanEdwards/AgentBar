@@ -14,6 +14,7 @@ package protocol CodexLiveAuthSwapping: Sendable {
 }
 
 package protocol ManagedCodexHomeProducing: Sendable {
+    var root: URL { get }
     func makeHomeURL() -> URL
     func validateManagedHomeForDeletion(_ url: URL) throws
 }

@@ -1,3 +1,4 @@
+import AgentBarKit
 import CodexBarCore
 import Commander
 import Foundation
@@ -31,6 +32,8 @@ struct UsageCommandContext {
     /// Serves the menu bar app's cached usage after a locked-keychain fetch failure (SSH sessions, opt-in).
     var usageCacheFallback: (@Sendable (UsageProvider, _ lockedKeychainObserved: Bool, _ terminalError: Error)
         -> CLIUsageCache.Hit?)?
+    /// Mappings already loaded for this command. Empty leaves legacy usage unannotated.
+    var accountMappings: [AccountMapping] = []
 
     func withUsageCacheFallback(config: CodexBarConfig) -> UsageCommandContext {
         var context = self
@@ -64,6 +67,8 @@ private struct UsageSuccessRenderInput {
     let notes: [String]
     /// Set when the usage came from the menu bar app's cache: seconds since its fetch.
     var ageSeconds: Int?
+    /// Typed source identity. Nil for cache fallback, resolution errors and profile homes.
+    var accountIdentity: ProviderAccountIdentity?
 }
 
 extension UsageCommandOutput {
@@ -85,7 +90,9 @@ extension CodexBarCLI {
         let provider = Self.decodeProvider(from: values, config: config)
         let providerList = provider.asList
         let setup = Self.usageFetchSetup(values: values, providers: providerList, output: output)
-        let command = setup.command.withUsageCacheFallback(config: config)
+        var prepared = setup.command.withUsageCacheFallback(config: config)
+        prepared.accountMappings = Self.accountMappings(in: config)
+        let command = prepared
         let tokenContext = setup.tokenContext(config: config, output: output)
         let appAutoVerifier = command.providerRuntime == .app
         let includeStatus = setup.includeStatus
@@ -207,7 +214,8 @@ extension CodexBarCLI {
                         effectiveSourceMode: .auto,
                         command: command,
                         diagnostic: diagnostic,
-                        notes: diagnostic.map { [$0] } ?? []),
+                        notes: diagnostic.map { [$0] } ?? [],
+                        accountIdentity: active.id),
                     output: &result)
                 return result
             }
@@ -418,7 +426,11 @@ extension CodexBarCLI {
                 if let dashboard = input.dashboard, input.provider == .codex, input.effectiveSourceMode.usesWeb {
                     text += "\n" + Self.renderOpenAIWebDashboardText(dashboard)
                 }
-                output.sections.append(text)
+                let annotation = UsageAccountSelection.mapping(
+                    provider: input.provider,
+                    identity: input.accountIdentity,
+                    mappings: input.command.accountMappings)
+                output.sections.append(UsageAccountSelection.appending(text, mapping: annotation))
             }
         case .json:
             var usagePayload = ProviderPayload(
@@ -437,6 +449,10 @@ extension CodexBarCLI {
                 pace: CLIRenderer.providerPacePayload(
                     provider: input.provider, snapshot: input.usage, weeklyWorkDays: input.command.weeklyWorkDays))
             usagePayload.ageSeconds = input.ageSeconds
+            usagePayload.accountAnnotations = UsageAccountSelection.payload(
+                provider: input.provider,
+                identity: input.accountIdentity,
+                mappings: input.command.accountMappings)
             output.payload.append(usagePayload)
         }
     }
@@ -525,6 +541,10 @@ extension CodexBarCLI {
         if command.verbose, !command.jsonOnly {
             Self.printFetchAttempts(provider: provider, attempts: outcome.attempts)
         }
+        let accountIdentity = UsageAccountSelection.identity(
+            tokenAccount: account,
+            codexAccount: codexVisibleAccount,
+            grokAccount: grokHome)
 
         switch outcome.result {
         case let .success(result):
@@ -577,7 +597,8 @@ extension CodexBarCLI {
                     effectiveSourceMode: effectiveSourceMode,
                     command: command,
                     diagnostic: result.diagnostic,
-                    notes: notes),
+                    notes: notes,
+                    accountIdentity: accountIdentity),
                 output: &output)
         case let .failure(error):
             // Only a default-account fetch without `--source` whose terminal failure is a credential-access one
@@ -616,14 +637,19 @@ extension CodexBarCLI {
             }
             output.exitCode = Self.mapError(error)
             if command.format == .json {
-                output.payload.append(Self.makeProviderErrorPayload(
+                var payload = Self.makeProviderErrorPayload(
                     provider: provider,
                     account: account?.label ?? codexVisibleAccount?.menuDisplayName ?? grokHome?.label,
                     cacheAccountKey: cacheAccountKey,
                     source: effectiveSourceMode.rawValue + command.sourceLabelSuffix,
                     status: status,
                     error: error,
-                    kind: .provider))
+                    kind: .provider)
+                payload.accountAnnotations = UsageAccountSelection.payload(
+                    provider: provider,
+                    identity: accountIdentity,
+                    mappings: command.accountMappings)
+                output.payload.append(payload)
             } else if command.cardsLayout {
                 output.cardFailures.append(CLICardFailure(
                     provider: provider,
@@ -646,6 +672,15 @@ extension CodexBarCLI {
                         attempts: outcome.attempts)
                 if let summary = autoFallbackSummary {
                     Self.writeStderr("\(summary)\n")
+                }
+                let mapping = UsageAccountSelection.mapping(
+                    provider: provider,
+                    identity: accountIdentity,
+                    mappings: command.accountMappings)
+                if let line = AccountAnnotationText.line(
+                    status: mapping?.status, expiresAt: mapping?.expiresAt, note: mapping?.note)
+                {
+                    Self.writeStderr(line + "\n")
                 }
             }
         }

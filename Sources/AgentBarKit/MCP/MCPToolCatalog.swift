@@ -57,7 +57,8 @@ enum MCPToolCatalog {
             Definition(
                 name: "get_usage",
                 title: "Account usage",
-                description: "Read account usage, quota windows, floors, ranks and optional agent state.",
+                description: "Read account usage, quota windows, floors, ranks, manual status, expiry, "
+                    + "identity-redacted notes and optional agent state.",
                 access: .read,
                 input: self.object([
                     "role": self.role, "agentId": self.agentID, "provider": self.provider,
@@ -72,7 +73,8 @@ enum MCPToolCatalog {
             Definition(
                 name: "list_accounts",
                 title: "List accounts",
-                description: "List configured accounts and credential state, optionally filtered by provider.",
+                description: "List configured accounts, credential state, manual status, expiry and "
+                    + "identity-redacted notes, optionally filtered by provider.",
                 access: .read,
                 input: self.object(["provider": self.provider]),
                 output: self.output(required: ["schemaVersion", "machine", "accounts"], properties: [

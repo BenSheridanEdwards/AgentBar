@@ -37,4 +37,44 @@ public struct AgentBarConfigFile: Sendable {
     public func update(_ update: (inout [String: Data]) throws -> Void) throws {
         try self.store.updateRawJSON(update)
     }
+
+    /// Read the annotation change without creating directories, the lock, or the config file.
+    public func previewAnnotations(
+        key: AccountKey, patch: AccountAnnotationPatch) throws -> AccountAnnotationChange
+    {
+        try AccountConfigEditor.preflight(patch)
+        return try AccountConfigEditor.annotations(
+            in: self.accountsJSON(), key: key, patch: patch, applied: false).change
+    }
+
+    /// Reread the latest row under the config lock and patch only the requested fields.
+    public func applyAnnotations(
+        key: AccountKey, patch: AccountAnnotationPatch) throws -> AccountAnnotationChange
+    {
+        try AccountConfigEditor.preflight(patch)
+        var committed: AccountAnnotationChange?
+        try self.update { values in
+            let result = try AccountConfigEditor.annotations(
+                in: values["accounts"], key: key, patch: patch, applied: true)
+            if result.change.changed { values["accounts"] = result.accountsJSON }
+            committed = result.change
+        }
+        guard let committed else { throw AccountConfigEditError.malformedAccounts }
+        return committed
+    }
+
+    private func accountsJSON() throws -> Data? {
+        let data: Data
+        do {
+            data = try Data(contentsOf: self.url)
+        } catch CocoaError.fileReadNoSuchFile {
+            return nil
+        }
+        if data.allSatisfy(Self.isJSONWhitespace) { return nil }
+        return try AccountConfigEditor.accountsValue(in: data)
+    }
+
+    private static func isJSONWhitespace(_ byte: UInt8) -> Bool {
+        byte == 0x20 || byte == 0x09 || byte == 0x0A || byte == 0x0D
+    }
 }

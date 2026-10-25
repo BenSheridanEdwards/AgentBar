@@ -1,3 +1,4 @@
+import CodexBarCore
 import Darwin
 import Foundation
 import Testing
@@ -19,7 +20,7 @@ struct CLILoginRunnerTests {
                 return await KiroLoginRunner.run(
                     timeout: 120, environment: fixture.environment, loginPATH: nil)
             }
-            return await CodexLoginRunner.run(
+            return await runFixtureCodexLogin(
                 homePath: fixture.root.path, timeout: 120, environment: fixture.environment, loginPATH: nil)
         }
         defer { task.cancel() }
@@ -63,7 +64,7 @@ struct CLILoginRunnerTests {
         let fixture = try Fixture(
             script: "#!/bin/sh\nprintf '%s\\n%s' \"$CODEX_HOME\" \"$1\"\n", binaryName: "codex")
         defer { fixture.remove() }
-        let result = await CodexLoginRunner.run(
+        let result = await runFixtureCodexLogin(
             homePath: fixture.root.path,
             environment: fixture.environment,
             loginPATH: nil)
@@ -103,6 +104,17 @@ struct CLILoginRunnerTests {
         #expect(kill(childPID, 0) == -1 && errno == ESRCH)
     }
 
+    @Test
+    func `empty process diagnostics remain raw and app alerts supply localized fallback`() async throws {
+        let fixture = try Fixture(script: "#!/bin/sh\nexit 7\n")
+        defer { fixture.remove() }
+        let result = await fixture.run()
+        #expect(result.outcome == .failed(status: 7))
+        #expect(result.output.isEmpty)
+        #expect(CodexLoginAlertPresentation.alertInfo(for: result)?.message == L("No output captured."))
+        #expect(KiroLoginAlertPresentation.alertInfo(for: result)?.message == L("No output captured."))
+    }
+
     private struct Fixture: Sendable {
         let root: URL
         let executable: URL
@@ -124,10 +136,13 @@ struct CLILoginRunnerTests {
 
         func run(timeout: TimeInterval = 5, outputDrainTimeout: TimeInterval = 0.5) async -> CLILoginRunner.Result {
             await CLILoginRunner.run(
-                executable: self.executable.path,
-                environment: self.environment,
-                timeout: timeout,
-                outputDrainTimeout: outputDrainTimeout)
+                .init(
+                    executable: self.executable.path,
+                    environment: self.environment,
+                    workingDirectory: self.root,
+                    timeout: timeout,
+                    outputDrainTimeout: outputDrainTimeout),
+                processRunner: FoundationCLILoginProcessRunner(sleep: BoundedTaskJoinTiming.sleep))
         }
 
         func waitForPID() async throws -> pid_t {

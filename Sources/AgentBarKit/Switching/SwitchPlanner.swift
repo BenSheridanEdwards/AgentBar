@@ -17,6 +17,9 @@ public enum SwitchRefusalCode: String, Codable, CaseIterable, Sendable {
     case overrideReasonRequired = "override-reason-required"
     case credential
     case switcherUnavailable = "switcher-unavailable"
+    case accountDisabled = "account-disabled"
+    case accountExpired = "account-expired"
+    case accountExhausted = "account-exhausted"
 
     public var exitCode: Int32 {
         switch self {
@@ -24,7 +27,8 @@ public enum SwitchRefusalCode: String, Codable, CaseIterable, Sendable {
         case .switcherUnavailable, .adapterFailed: 69
         case .unknownTarget: 64
         case .atFloor, .usageUnknown, .guiSessionRequired, .scopeUnsupported, .noRecommendation,
-             .approvalRequired, .overrideReasonRequired, .credential: 1
+             .approvalRequired, .overrideReasonRequired, .credential, .accountDisabled, .accountExpired,
+             .accountExhausted: 1
         }
     }
 
@@ -33,7 +37,8 @@ public enum SwitchRefusalCode: String, Codable, CaseIterable, Sendable {
         case .leaseCap, .leaseConflict, .lockBusy, .liveAccountInUse, .handoffTargetNotLive: 409
         case .switcherUnavailable, .adapterFailed: 503
         case .atFloor, .usageUnknown, .guiSessionRequired, .scopeUnsupported, .unknownTarget, .noRecommendation,
-             .approvalRequired, .overrideReasonRequired, .credential: 422
+             .approvalRequired, .overrideReasonRequired, .credential, .accountDisabled, .accountExpired,
+             .accountExhausted: 422
         }
     }
 
@@ -182,6 +187,9 @@ public enum SwitchPlanner {
         intent: SwitchIntent,
         policy: AccountPolicy) throws(SwitchRefusal) -> [PolicyWarning]
     {
+        if let refusal = annotationRefusal(target.reason) {
+            throw refusal
+        }
         var warnings = target.warnings
         let credentials = target.view.credentialState
         if credentials == .expired || credentials == .needsReauth || (!target.unrestricted && credentials != .ok) {
@@ -212,6 +220,19 @@ public enum SwitchPlanner {
             throw SwitchRefusal(code: .approvalRequired, detail: "Applying this switch requires approval")
         }
         return warnings
+    }
+
+    private static func annotationRefusal(_ reason: IneligibilityReason?) -> SwitchRefusal? {
+        switch reason {
+        case .accountDisabled:
+            SwitchRefusal(code: .accountDisabled, detail: "Target account is disabled")
+        case .accountExpired:
+            SwitchRefusal(code: .accountExpired, detail: "Target account is expired")
+        case .accountExhausted:
+            SwitchRefusal(code: .accountExhausted, detail: "Target account is marked exhausted")
+        case .atFloor, .usageUnknown, .claimed, .credential, .exhausted, .hysteresis, nil:
+            nil
+        }
     }
 
     private static func makePlan(

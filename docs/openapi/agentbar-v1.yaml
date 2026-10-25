@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Agent Bar API
-  version: 1.0.0-draft.5
+  version: 1.0.0-draft.6
   summary: Per-account usage, floor state, fallback chains, recommendations, agents, leases, and peers for Agent Bar.
   description: |
     This is the /api/v1 contract served by `agentbar serve` on each Mac. HTTP is a thin adapter over the same
@@ -180,6 +180,9 @@ paths:
                     isActive: true
                     credentialState: ok
                     canSwitchTo: true
+                    status: null
+                    expiresAt: null
+                    note: null
         '304': { $ref: '#/components/responses/NotModified' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -233,6 +236,9 @@ paths:
                     isActive: true
                     canSwitchTo: true
                     credentialState: ok
+                    status: null
+                    expiresAt: null
+                    note: null
                     windows:
                       session: { remainingPercent: 22, resetsAt: '2026-10-23T16:40:00Z', windowMinutes: 300 }
                       weekly: { remainingPercent: 61, resetsAt: '2026-10-27T09:00:00Z', windowMinutes: 10080 }
@@ -316,10 +322,10 @@ paths:
                 machine: mini
                 role: executor
                 fallbackChain:
-                  - { rank: 1, accountKey: codex-1, provider: codex, tier: codex, allowedNow: false, remainingPercentBinding: 22 }
-                  - { rank: 2, accountKey: codex-2, provider: codex, tier: codex, allowedNow: true, remainingPercentBinding: 40 }
-                  - { rank: 3, accountKey: grok-1, provider: grok, tier: grok, allowedNow: true, remainingPercentBinding: 80 }
-                  - { rank: 4, accountKey: opencodego, provider: opencodego, tier: opencodego, allowedNow: true, remainingPercentBinding: 70 }
+                  - { rank: 1, accountKey: codex-1, provider: codex, tier: codex, allowedNow: false, remainingPercentBinding: 22, reason: at-floor }
+                  - { rank: 2, accountKey: codex-2, provider: codex, tier: codex, allowedNow: true, remainingPercentBinding: 40, reason: null }
+                  - { rank: 3, accountKey: grok-1, provider: grok, tier: grok, allowedNow: true, remainingPercentBinding: 80, reason: null }
+                  - { rank: 4, accountKey: opencodego, provider: opencodego, tier: opencodego, allowedNow: true, remainingPercentBinding: 70, reason: null }
         '304': { $ref: '#/components/responses/NotModified' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -1122,6 +1128,20 @@ components:
         isActive: { type: boolean }
         credentialState: { type: string, enum: [ok, expired, needsReauth, unknown] }
         canSwitchTo: { type: boolean }
+        status:
+          type: [string, 'null']
+          description: |
+            Manual restriction: `active`, `exhausted`, or `disabled`. Null means no manual restriction.
+            This is not live selection (`isActive`) and does not override expiry, credentials, quota floors or leases.
+        expiresAt:
+          type: [string, 'null']
+          format: date-time
+          description: Absolute UTC instant when the account stops being eligible. Null when unset.
+        note:
+          type: [string, 'null']
+          description: |
+            Private note after the shared identity redaction used for every other API string.
+            Null when no note is configured. Emails, home paths and token-like strings are scrubbed.
     AccountsDocument:
       type: object
       required: [schemaVersion, machine, accounts]
@@ -1154,7 +1174,7 @@ components:
             allowedNow: { type: boolean }
             reason:
               type: [string, 'null']
-              description: 'Why allowedNow is false: at-floor, usage-unknown, claimed, credential, exhausted, hysteresis'
+              description: 'Why allowedNow is false: at-floor, usage-unknown, claimed, credential, exhausted, hysteresis, account-disabled, account-expired, account-exhausted'
             unrestricted: { type: boolean }
             requiresApproval: { type: boolean }
             claims: { type: integer, minimum: 0 }
@@ -1214,6 +1234,11 @@ components:
         tier: { $ref: '#/components/schemas/Tier' }
         allowedNow: { type: boolean }
         remainingPercentBinding: { type: [number, 'null'] }
+        reason:
+          type: [string, 'null']
+          description: |
+            Why this hop is not usable now. Null when `allowedNow` is true. Manual restrictions use
+            `account-disabled`, `account-expired`, and `account-exhausted`.
     ChainDocument:
       type: object
       required: [schemaVersion, machine]
@@ -1242,7 +1267,7 @@ components:
         urgency: { type: string, enum: [none, now, atNextBoundary] }
         reason:
           type: string
-          description: 'Machine-readable code, e.g. current-at-floor, chain-preferred, all-exhausted, planner-wait, planner-fallback (and <role>-wait / <role>-fallback for other roles)'
+          description: 'Machine-readable code, e.g. current-at-floor, chain-preferred, all-exhausted, current-account-disabled, current-account-expired, current-account-exhausted, planner-wait, planner-fallback (and <role>-wait / <role>-fallback for other roles). Annotation triggers stay specific when the target is a provider fallback.'
         detail: { type: string }
         waitUntil:
           type: [string, 'null']
@@ -1463,7 +1488,7 @@ components:
             detail: { type: string }
     SwitchRefusalCode:
       type: string
-      enum: [at-floor, usage-unknown, lease-conflict, gui-session-required, adapter-failed, lease-cap, lock-busy, live-account-in-use, handoff-target-not-live, scope-unsupported, unknown-target, no-recommendation, approval-required, override-reason-required, credential, switcher-unavailable]
+      enum: [at-floor, usage-unknown, lease-conflict, gui-session-required, adapter-failed, lease-cap, lock-busy, live-account-in-use, handoff-target-not-live, scope-unsupported, unknown-target, no-recommendation, approval-required, override-reason-required, credential, switcher-unavailable, account-disabled, account-expired, account-exhausted]
       description: |
         `lease-conflict`, `lease-cap`, `lock-busy`, `live-account-in-use` and `handoff-target-not-live` are retryable
         (CLI exit 75). `handoff-target-not-live` means a Claude handoff target is not the live slot, or the live
@@ -1471,6 +1496,9 @@ components:
         `switcher-unavailable` and `adapter-failed` use CLI exit 69; adapter details never include raw credential output.
         `unknown-target` uses CLI exit 64. Other policy refusals, including `gui-session-required` for a Claude
         switch from SSH, use CLI exit 1.
+        `account-disabled`, `account-expired`, and `account-exhausted` are manual annotation refusals (CLI exit 1,
+        HTTP 422, not retryable). A floor override, an in-use allowance, machine scope, or an already-on-target
+        request cannot bypass them.
     GuardResult:
       type: object
       description: |

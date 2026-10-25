@@ -22,6 +22,8 @@ struct ProviderPayload: Encodable {
     let pace: ProviderPacePayload?
     /// Seconds since the menu bar app fetched this usage; set only when `source` is `codexbar-app`.
     var ageSeconds: Int?
+    /// Present only when a typed source identity matches a mapping that has an annotation.
+    var accountAnnotations: UsageAccountAnnotationPayload?
 
     private enum CodingKeys: String, CodingKey {
         case provider
@@ -39,6 +41,7 @@ struct ProviderPayload: Encodable {
         case error
         case pace
         case ageSeconds
+        case accountAnnotations
     }
 
     init(

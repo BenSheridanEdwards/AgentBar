@@ -3,12 +3,12 @@ import Foundation
 import FoundationNetworking
 #endif
 
-enum CodexAuthenticatedHTTPTransport {
+package enum CodexAuthenticatedHTTPTransport {
     static let shared = Self.makeClient()
 
     @TaskLocal static var overrideForTesting: (any ProviderHTTPTransport)?
 
-    static var current: any ProviderHTTPTransport {
+    package static var current: any ProviderHTTPTransport {
         if let override = self.overrideForTesting {
             return override
         }

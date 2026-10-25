@@ -1,3 +1,4 @@
+import CodexBarCore
 import Foundation
 
 struct CodexLoginAlertInfo: Equatable {
@@ -20,9 +21,8 @@ enum CodexLoginAlertPresentation {
             return CodexLoginAlertInfo(
                 title: L("Codex login timed out"),
                 message: self.trimmedOutput(result.output))
-        case let .failed(status):
-            let statusLine = String(format: L("codex login exited with status %d."), status)
-            let message = self.trimmedOutput(result.output.isEmpty ? statusLine : result.output)
+        case .failed:
+            let message = self.trimmedOutput(result.output)
             return CodexLoginAlertInfo(title: L("Codex login failed"), message: message)
         }
     }

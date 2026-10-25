@@ -244,6 +244,12 @@ Audit of this repository at `07765bf1e` (upstream CodexBar plus the draft 1 doc)
 | System switch | `codex-accounts promote` → `CodexAccountPromotionTransaction` (preserve displaced live auth, verify, atomic swap; app restarts the Codex app-server daemon) |
 | All-account usage | App: `refreshCodexVisibleAccountsForMenu` (capped at 6), persisted to `codex-account-snapshots.json`. CLI: `usage --all-accounts`. |
 
+The table above is the upstream audit at `07765bf1e`. The current Agent Bar layout is
+`~/Library/Application Support/Agent Bar/managed-codex-accounts.json` and
+`~/Library/Application Support/Agent Bar/managed-codex-homes/<UUID>/`.
+`agentbar codex-accounts add` and `agentbar codex-accounts remove --confirm` use that root.
+An optional managed-record `label` is a local alias and does not create an `accounts[]` mapping.
+
 ### Claude
 
 | Concern | Today |
@@ -613,6 +619,25 @@ default; `--cached` uses saved observations only, and stale or missing data stil
 | `unrestricted`, `requiresApproval` | From provider policy (OpenCode Go: `true`, `false`) |
 | `eligibleAt` | For an account at or below the floor: the latest `resetsAt` among its windows at or below the floor |
 | `claims` | Live, non-expired leases on this `accountKey` across both Macs |
+
+### Manual annotations
+
+`status`, `expiresAt` and `note` live on the account mapping. They are not measured quota and they are
+not the live `isActive` flag. A missing status means no manual restriction.
+
+| Code | When |
+| --- | --- |
+| `account-disabled` | The mapping says `disabled`, or its status or expiry failed to parse. The mapping is kept and disabled. |
+| `account-expired` | The injected snapshot time is at or after `expiresAt`. A date-only value expires at the following midnight UTC. |
+| `account-exhausted` | The mapping says `exhausted`. A quota reset does not clear it. |
+
+Precedence is disabled, then expired, then manually exhausted, then the existing credential, quota and
+lease checks. `active` does not override expiry. Floor override, allow-in-use, machine scope and an
+already-on-target request do not override these codes. Blocked rows stay in the diagnostic chain with
+`allowedNow: false`, a reason and no `eligibleAt`. A recommendation that leaves a blocked current account
+uses `current-account-disabled`, `current-account-expired` or `current-account-exhausted` and does not
+invent a reset. `agentbar accounts annotate` previews by default and writes only with `--apply`.
+Menu badges for these states are deferred to ws/menubar.
 
 ### Roles and chains
 
@@ -1693,6 +1718,9 @@ shared registry) but cannot switch the Studio's accounts.
 ---
 
 ## Menu bar
+
+Annotation badges and menu policy display are deferred to ws/menubar. The CLI, HTTP API and MCP already
+honor `account-disabled`, `account-expired` and `account-exhausted`.
 
 ### Accounts and switching
 

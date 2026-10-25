@@ -4,7 +4,7 @@ import Foundation
 
 /// Promotion may preserve the displaced account only inside this explicitly supplied directory.
 package struct CodexManagedHomeFactory: ManagedCodexHomeProducing {
-    private let root: URL
+    package let root: URL
 
     package init(root: URL) {
         self.root = root

@@ -73,7 +73,8 @@ struct CLIAccountsCommandTests {
         let map = try Self.request(["map", "--key", "claude-2", "--account", "claude-swap:2", "--apply"])
         #expect(map.apply)
         #expect(CodexBarCLI.accountsHelp(version: "fixture").contains("--cached"))
-        #expect(CodexBarCLI.rootHelp(version: "fixture").contains("accounts <list|status|chain|recommend|map|switch>"))
+        #expect(CodexBarCLI.rootHelp(version: "fixture")
+            .contains("accounts <list|status|chain|recommend|map|annotate|switch>"))
     }
 
     @Test(arguments: [
@@ -107,6 +108,7 @@ struct CLIAccountsCommandTests {
         let rows = try #require(root["accounts"] as? [[String: Any]])
         #expect(try Set(#require(rows.first).keys) == [
             "accountKey", "accountId", "provider", "label", "isActive", "credentialState", "canSwitchTo",
+            "status", "expiresAt", "note",
         ])
         let text = try #require(String(bytes: data, encoding: .utf8))
         #expect(!text.contains(fixture.root.path))
