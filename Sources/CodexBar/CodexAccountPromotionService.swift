@@ -76,21 +76,17 @@ final class CodexAccountPromotionService {
         baseEnvironment: [String: String] = ProcessInfo.processInfo.environment,
         fileManager: FileManager = .default)
     {
-        // UI promotion always addresses the machine default, even if the app inherited CODEX_HOME.
-        var liveEnvironment = baseEnvironment
-        liveEnvironment["CODEX_HOME"] = fileManager.homeDirectoryForCurrentUser
-            .appendingPathComponent(".codex", isDirectory: true).path
         self.init(
             store: FileManagedCodexAccountStore(fileManager: fileManager),
             homeFactory: ManagedCodexHomeFactory(
                 root: ManagedCodexHomeFactory.defaultRootURL(fileManager: fileManager), newID: { UUID() }),
-            workspaceResolver: ManagedCodexAccountService.productionWorkspaceResolver(environment: liveEnvironment),
+            workspaceResolver: ManagedCodexAccountService.productionWorkspaceResolver(environment: baseEnvironment),
             snapshotLoader: settingsStore,
             authMaterialReader: DefaultCodexAuthMaterialReader(),
             liveAuthSwapper: DefaultCodexLiveAuthSwapper(),
             activeSourceWriter: settingsStore,
             accountScopedRefresher: usageStore,
-            baseEnvironment: liveEnvironment,
+            baseEnvironment: baseEnvironment,
             fileManager: fileManager)
     }
 

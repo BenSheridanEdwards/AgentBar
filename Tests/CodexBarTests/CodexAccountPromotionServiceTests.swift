@@ -153,7 +153,9 @@ struct CodexAccountPromotionServiceTests {
             persistedEmail: "alpha@example.com",
             authAccountID: "acct-alpha")
         try container.persistAccounts([target, existingManagedLive])
-        let liveAuthData = try container.writeLiveOAuthAuthFileWithoutEmail(accountID: "acct-alpha")
+        // This fixture models a newer live rotation, rather than two unordered refresh tokens.
+        let liveAuthData = try container.writeLiveOAuthAuthFileWithoutEmail(
+            accountID: "acct-alpha", lastRefresh: "2026-04-06T00:00:00Z")
 
         let result = try await container.makeService().promoteManagedAccount(id: target.id)
         let accounts = try container.loadAccounts().accounts

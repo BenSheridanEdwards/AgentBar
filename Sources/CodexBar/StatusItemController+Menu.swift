@@ -145,6 +145,7 @@ extension StatusItemController {
             self.store.refreshStorageFootprintsForOverview()
         }
 
+        self.refreshLiveAccountDetectionIfNeeded(menu: menu, provider: provider ?? .codex)
         let menuWasFreshBeforeOpen = !self.menuNeedsRefresh(menu)
         self.refreshMenuForOpenIfNeeded(menu, provider: provider)
         self.scheduleCodexAccountMenuProjectionRevalidationIfNeeded(
@@ -518,7 +519,9 @@ extension StatusItemController {
         width: CGFloat,
         captureMenu: NSMenu? = nil)
     {
-        guard let display, display.showSwitcher, display.provider != .opencodego else { return }
+        guard let display, display.showSwitcher else { return }
+        if display.provider == .opencodego,
+           self.settings.agentBarAccountLabels.entries.contains(where: { $0.ref.provider == .opencodego }) { return }
         let switcherItem = self.makeTokenAccountSwitcherItem(
             display: display,
             menu: captureMenu ?? menu,
@@ -1089,7 +1092,7 @@ extension StatusItemController {
     }
 
     @discardableResult
-    private func handleCodexVisibleAccountSelection(_ account: CodexVisibleAccount, menu: NSMenu?) -> Bool {
+    func handleCodexVisibleAccountSelection(_ account: CodexVisibleAccount, menu: NSMenu?) -> Bool {
         // Provider-specific by design: managed Codex selection rebuilds after account-scoped reconciliation.
         let visibleAccountID = account.id
         self.advanceMenuInteraction(for: menu)

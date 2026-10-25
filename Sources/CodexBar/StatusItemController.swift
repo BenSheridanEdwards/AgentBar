@@ -137,6 +137,8 @@ final class StatusItemController: NSObject, NSMenuDelegate, StatusItemControllin
     let updater: UpdaterProviding
     let managedCodexAccountCoordinator: ManagedCodexAccountCoordinator
     let codexAccountPromotionCoordinator: CodexAccountPromotionCoordinator
+    var lastLiveAccountSwitchNote: String?
+    var liveAccountSwitchConfirmation: ((String) -> Bool)?
     let statusBar: NSStatusBar
     let menuCardRenderingEnabledForController: Bool
     let menuRefreshEnabledForController: Bool
@@ -346,24 +348,6 @@ final class StatusItemController: NSObject, NSMenuDelegate, StatusItemControllin
         case idle
         case requesting
         case waitingBrowser
-    }
-
-    func menuBarMetricWindow(for provider: UsageProvider, snapshot: UsageSnapshot?, now: Date = Date()) -> RateWindow? {
-        if provider == .codex, !self.menuBarUsageSource(for: provider).isFleet {
-            return self.codexMenuBarMetricWindow(snapshot: snapshot, now: now)
-        }
-        return MenuBarMetricWindowResolver.rateWindow(
-            preference: self.settings.menuBarMetricPreference(for: provider, snapshot: snapshot),
-            provider: provider,
-            snapshot: snapshot,
-            supportsAverage: self.settings.menuBarMetricSupportsAverage(for: provider),
-            antigravityPrioritizeExhaustedQuotas: self.settings.antigravityPrioritizeExhaustedQuotas,
-            now: now)
-    }
-
-    private func codexMenuBarMetricWindow(snapshot: UsageSnapshot?, now: Date) -> RateWindow? {
-        guard let snapshot else { return nil }
-        return self.store.codexMenuBarMetricWindow(snapshot: snapshot, now: now)
     }
 
     init(

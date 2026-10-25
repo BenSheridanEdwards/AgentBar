@@ -61,18 +61,9 @@ public struct CodexLiveAccountMatcher: Sendable {
     /// Supply an explicit CODEX_HOME even when the caller uses the default home. The upstream promotion
     /// transaction otherwise asks FileManager for the real user's home instead of the injected userHome.
     package static func liveHomeURL(homes: AgentBarHomes) throws(SwitchRefusal) -> URL {
-        guard let raw = homes.baseEnvironment["CODEX_HOME"]?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !raw.isEmpty
-        else {
-            return homes.userHome.appendingPathComponent(".codex", isDirectory: true)
-        }
-        if raw == "~" { return homes.userHome }
-        if raw.hasPrefix("~/") {
-            return homes.userHome.appendingPathComponent(String(raw.dropFirst(2)), isDirectory: true)
-        }
-        guard (raw as NSString).isAbsolutePath else {
+        guard let home = CodexHomeScope.homeURL(env: homes.baseEnvironment, userHome: homes.userHome) else {
             throw SwitchRefusal(code: .adapterFailed, detail: "Agent Bar requires an absolute Codex home path")
         }
-        return URL(fileURLWithPath: raw, isDirectory: true).standardizedFileURL
+        return home
     }
 }

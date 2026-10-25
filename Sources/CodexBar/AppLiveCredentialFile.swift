@@ -4,7 +4,14 @@ import Foundation
 
 /// Credential files are private, regular, owned files. Never traverse links or publish partial bytes.
 enum AppLiveCredentialFile {
+    #if DEBUG
+    @TaskLocal static var beforeReadForTesting: (@Sendable (URL) throws -> Void)?
+    @TaskLocal static var beforePublishForTesting: (@Sendable (URL) throws -> Void)?
+    #endif
     static func read(_ url: URL) throws -> Data? {
+        #if DEBUG
+        try self.beforeReadForTesting?(url)
+        #endif
         guard let directory = try ManagedPrivateDirectory.open(url.deletingLastPathComponent(), create: false)
         else { return nil }
         defer { _ = close(directory) }
@@ -26,11 +33,14 @@ enum AppLiveCredentialFile {
         try ManagedPrivateDirectory.validateOwnedRegularEntry(url.lastPathComponent, directory: directory)
         try CredentialFileWriter.writePrivate(data, toFileName: url.lastPathComponent, inDirectory: directory) {
             try ManagedPrivateDirectory.validateOwnedRegularEntry(url.lastPathComponent, directory: directory)
+            #if DEBUG
+            try self.beforePublishForTesting?(url)
+            #endif
             try beforePublish()
         }
     }
 
     static func backup(_ data: Data, beside url: URL) throws {
-        try self.write(data, to: url.appendingPathExtension("agentbar-backup-\(UUID().uuidString)"))
+        try CredentialBackups.save(data, beside: url)
     }
 }

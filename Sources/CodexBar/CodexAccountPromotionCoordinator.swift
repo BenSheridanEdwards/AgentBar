@@ -44,7 +44,11 @@ final class CodexAccountPromotionCoordinator {
         async -> Result<CodexAccountPromotionResult, CodexSystemAccountPromotionUserFacingError>
     {
         guard !self.isInteractionBlocked() else {
-            await self.audit.record(provider: .codex, targetID: managedAccountID.uuidString, succeeded: false)
+            await self.audit.record(
+                provider: .codex,
+                targetID: managedAccountID.uuidString,
+                succeeded: false,
+                refusal: .lockBusy)
             return .failure(Self.interactionBlockedError())
         }
 
@@ -54,13 +58,21 @@ final class CodexAccountPromotionCoordinator {
 
         do {
             let result = try await self.service.promoteManagedAccount(id: managedAccountID)
+            let fromID: String? = switch result.displacedLiveDisposition {
+            case let .alreadyManaged(id), let .imported(id): id.uuidString
+            case .none: nil
+            }
             let audited = await self.audit.record(
-                provider: .codex, targetID: managedAccountID.uuidString, succeeded: true)
-            self.daemonRestartNote = audited ? result.daemonRestartNote
-                : "Account switched, but the switch audit could not be written."
+                provider: .codex, targetID: managedAccountID.uuidString, fromID: fromID, succeeded: true)
+            self.daemonRestartNote = AppAccountSwitchAudit.restartWarning(
+                provider: "codex", audited: audited, daemonNote: result.daemonRestartNote)
             return .success(result)
         } catch {
-            await self.audit.record(provider: .codex, targetID: managedAccountID.uuidString, succeeded: false)
+            await self.audit.record(
+                provider: .codex,
+                targetID: managedAccountID.uuidString,
+                succeeded: false,
+                refusal: AppAccountSwitchAudit.refusal(for: error))
             return .failure(Self.mapUserFacingError(error))
         }
     }

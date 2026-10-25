@@ -40,7 +40,7 @@ final class CodexAccountSwitcherView: NSView {
             CodexAccountSwitcherLabeling.configuredLabel(for: $0, accountLabels: accountLabels) != nil
         }.map(\.id))
         self.onSelect = onSelect
-        self.selectedAccountID = accounts.first(where: \.isLive)?.id ?? selectedAccountID ?? accounts.first?.id ?? ""
+        self.selectedAccountID = selectedAccountID ?? accounts.first?.id ?? ""
         var columns = max(1, accounts.count > 3 ? Int(ceil(Double(accounts.count) / 2)) : accounts.count)
         let font = self.buttonFont
         let discriminatorWidth = accounts.compactMap(\.displayDiscriminator).map {
@@ -101,8 +101,8 @@ final class CodexAccountSwitcherView: NSView {
                     target: self,
                     action: #selector(self.handleSelect))
                 button.identifier = NSUserInterfaceItemIdentifier(account.id)
-                if account.isLive { button.title += " · Live" }
-                button.toolTip = self.resolvedLabel(for: account) + (account.isLive ? " · Live" : "")
+                if account.isLive, self.configuredAccountIDs.contains(account.id) { button.title += " · Live" }
+                button.toolTip = self.resolvedLabel(for: account)
                 button.isBordered = false
                 button.setButtonType(.toggle)
                 button.controlSize = .small
@@ -334,6 +334,8 @@ final class CodexAccountSwitcherView: NSView {
     }
 
     private func applySelection(_ account: CodexVisibleAccount) {
+        self.selectedAccountID = account.id
+        self.updateButtonStyles()
         self.onSelect(account)
     }
 

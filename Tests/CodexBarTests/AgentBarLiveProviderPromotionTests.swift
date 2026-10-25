@@ -6,7 +6,7 @@ import SQLite3
 import Testing
 @testable import CodexBar
 
-@Suite(.serialized)
+@Suite(.serialized, CodexCredentialFixtures())
 @MainActor
 struct AgentBarLiveProviderPromotionTests {
     @Test
@@ -229,14 +229,14 @@ struct AgentBarLiveProviderPromotionTests {
     }
 }
 
-private struct LiveProviderFixture {
+struct LiveProviderFixture {
     let root: URL
     var liveGrokAuth: URL {
         self.root.appendingPathComponent(".grok/auth.json")
     }
 
     init() throws {
-        self.root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        self.root = CodexCredentialFixtures.root.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: self.root, withIntermediateDirectories: true)
     }
 
@@ -248,9 +248,11 @@ private struct LiveProviderFixture {
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
     }
 
-    func grokAuth(_ owner: String, token: String = "fixture-token") throws -> Data {
+    func grokAuth(_ owner: String, token: String = "fixture-token", expires: Int = 0) throws -> Data {
         try JSONSerialization.data(withJSONObject: ["https://auth.x.ai::fixture": [
-            "key": token, "refresh_token": "refresh-\(owner)", "user_id": owner, "email": "\(owner)@example.com",
+            "key": token, "refresh_token": "refresh-\(owner)-\(expires)", "user_id": owner,
+            "email": "\(owner)@example.com",
+            "expires_at": String(expires),
         ]], options: [.sortedKeys])
     }
 
@@ -274,7 +276,7 @@ private struct LiveProviderFixture {
     }
 }
 
-private struct FailedAppSwitchAudit: SwitchAuditing {
+struct FailedAppSwitchAudit: SwitchAuditing {
     func append(_: SwitchAuditRecord) async {}
     func appendReportingFailure(_: SwitchAuditRecord) async -> Bool { false }
 }

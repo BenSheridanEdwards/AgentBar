@@ -104,6 +104,11 @@ package struct PreparedPromotionContextBuilder {
     package let fileManager: FileManager
 
     package func build(targetID: UUID) async throws -> PreparedPromotionContext {
+        guard CodexHomeScope
+            .homeURL(env: self.baseEnvironment, userHome: self.fileManager.homeDirectoryForCurrentUser) != nil
+        else {
+            throw CodexAccountPromotionError.liveAccountUnreadable
+        }
         let snapshot = self.snapshotLoader?.loadSnapshot()
         let managedAccounts = try self.store.loadAccounts()
         var preparedAccounts: [PreparedStoredManagedAccount] = []

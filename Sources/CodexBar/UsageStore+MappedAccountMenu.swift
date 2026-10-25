@@ -128,29 +128,11 @@ extension UsageStore {
 
     private func isMappedAccountLive(_ entry: AgentBarAccountLabels.Entry) -> Bool {
         if entry.ref.provider == .codex { return self.mappedCodexAccount(entry)?.isLive == true }
-        guard !CodexCredentialFileAccess.isTestContext else { return false }
         switch entry.ref.source {
         case .grokManaged:
-            guard let paths = try? AgentBarStatePaths.production() else { return false }
-            let coordinator = GrokAccountPromotionCoordinator(
-                store: .init(fileURL: paths.managedGrokAccounts),
-                homes: .init(baseEnvironment: [:], userHome: FileManager.default.homeDirectoryForCurrentUser),
-                audit: .production())
-            return (try? coordinator.liveManagedAccountID()?.uuidString.lowercased()) == entry.ref.opaqueID
+            return self.appLiveAccountDetection.liveGrokID == entry.ref.opaqueID
         case .tokenAccount where entry.ref.provider == .opencodego:
-            guard let account = self.settings.tokenAccounts(for: .opencodego)
-                .first(where: { $0.id.uuidString.lowercased() == entry.ref.opaqueID }) else { return false }
-            let environment = ProcessInfo.processInfo.environment
-            let root = environment["XDG_DATA_HOME"].map { URL(fileURLWithPath: $0) }
-                ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".local/share")
-            let canonicalRoot = root.appendingPathComponent("opencode").resolvingSymlinksInPath()
-            let coordinator = OpenCodeGoAccountPromotionCoordinator(
-                authURL: canonicalRoot.appendingPathComponent("auth.json"),
-                databaseURL: canonicalRoot.appendingPathComponent("opencode.db"),
-                audit: .production())
-            return (try? coordinator.isLive(account: account)) == true
-        case .codexManaged, .codexSystem:
-            return self.mappedCodexAccount(entry)?.isLive == true
+            return self.appLiveAccountDetection.liveGoIDs.contains(entry.ref.opaqueID)
         default: return false
         }
     }

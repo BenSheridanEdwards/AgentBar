@@ -4,12 +4,16 @@ import CodexBarCore
 import Foundation
 
 /// Only explicit menu actions call this boundary; refresh and bot switching never use it.
-struct AppAccountSwitchAudit {
+struct AppAccountSwitchAudit: Sendable {
     let log: (any SwitchAuditing)?
     var machine: MachineID = .init(rawValue: "local")!
     var accountKeys: [AccountRef: AccountKey] = [:]
 
-    static func production() -> Self {
+    private static let cachedProduction = Self.loadProduction()
+
+    static func production() -> Self { self.cachedProduction }
+
+    private static func loadProduction() -> Self {
         if CodexCredentialFileAccess.isTestContext { return Self(log: InMemorySwitchAuditLog()) }
         var audit = Self(log: (try? AgentBarStatePaths.production()).map { JSONLSwitchAuditLog(fileURL: $0.audit) })
         if let loaded = try? AgentBarConfigFile.load(url: CodexBarConfigStore.defaultURL()) {
@@ -22,7 +26,13 @@ struct AppAccountSwitchAudit {
     }
 
     @discardableResult
-    func record(provider: AccountProvider, targetID: String, succeeded: Bool) async -> Bool {
+    func record(
+        provider: AccountProvider,
+        targetID: String,
+        fromID: String? = nil,
+        succeeded: Bool,
+        refusal: SwitchRefusalCode = .adapterFailed) async -> Bool
+    {
         guard let log else { return false }
         let source: AccountSourceKind = switch provider {
         case .codex: .codexManaged
@@ -41,9 +51,42 @@ struct AppAccountSwitchAudit {
             scopeSource: .request,
             applied: succeeded,
             provider: provider,
+            from: fromID.flatMap { id in
+                let ref = AccountRef(provider: provider, source: source, opaqueID: id)
+                return self.accountKeys[ref] ?? AccountKey(rawValue: id.lowercased().replacingOccurrences(
+                    of: "-",
+                    with: ""))
+            },
             to: self.accountKeys[target]
                 ?? AccountKey(rawValue: targetID.lowercased().replacingOccurrences(of: "-", with: "")),
-            result: succeeded ? .ok : .refused(.adapterFailed)))
+            result: succeeded ? .ok : .refused(refusal)))
+    }
+
+    static func refusal(for error: Error) -> SwitchRefusalCode {
+        if let refusal = error as? SwitchRefusal { return refusal.code }
+        if error is GrokCredentialsError { return .credential }
+        if let error = error as? ManagedPrivateDirectoryError, error == .unsafe { return .credential }
+        if let error = error as? FileManagedGrokAccountStoreError, error == .busy { return .lockBusy }
+        if let error = error as? ManagedCodexAccountLockError, error == .busy { return .lockBusy }
+        if let error = error as? CodexAccountPromotionError {
+            return switch error {
+            case .targetManagedAccountNotFound: .unknownTarget
+            case .liveAuthChangedDuringPromotion, .targetAuthChangedDuringPromotion: .liveAccountInUse
+            case .liveHomeIsManaged, .displacedLiveManagedAccountConflict: .leaseConflict
+            case .targetManagedAccountAuthMissing, .targetManagedAccountAuthUnreadable,
+                 .liveAccountUnreadable, .liveAccountMissingIdentityForPreservation,
+                 .liveAccountAPIKeyOnlyUnsupported: .credential
+            default: .adapterFailed
+            }
+        }
+        return (error as? AppAccountPromotionError)?.refusal ?? .adapterFailed
+    }
+
+    static func restartWarning(provider: String, audited: Bool, daemonNote: String? = nil) -> String {
+        var notes = ["Restart any running \(provider) CLI sessions to use the new live account."]
+        if let daemonNote { notes.append(daemonNote) }
+        if !audited { notes.append("The account switched, but the switch audit could not be written.") }
+        return notes.joined(separator: "\n\n")
     }
 }
 
@@ -75,6 +118,7 @@ struct AppLiveAccountMenuModel {
 
 struct AppAccountPromotionError: LocalizedError {
     let message: String
+    var refusal: SwitchRefusalCode = .credential
     var errorDescription: String? {
         self.message
     }

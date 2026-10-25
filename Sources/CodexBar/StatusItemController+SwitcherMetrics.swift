@@ -1,4 +1,5 @@
 import CodexBarCore
+import Foundation
 
 extension StatusItemController {
     nonisolated static func pluginMeterPercents(snapshot: UsageSnapshot?, showUsed: Bool)
@@ -59,5 +60,25 @@ extension StatusItemController {
               let usedPercent = presentation.fallbackSwitcherUsedPercent(snapshot: snapshot),
               usedPercent.isFinite else { return nil }
         return showUsed ? usedPercent : max(0, 100 - usedPercent)
+    }
+}
+
+extension StatusItemController {
+    func menuBarMetricWindow(for provider: UsageProvider, snapshot: UsageSnapshot?, now: Date = Date()) -> RateWindow? {
+        if provider == .codex, !self.menuBarUsageSource(for: provider).isFleet {
+            return self.codexMenuBarMetricWindow(snapshot: snapshot, now: now)
+        }
+        return MenuBarMetricWindowResolver.rateWindow(
+            preference: self.settings.menuBarMetricPreference(for: provider, snapshot: snapshot),
+            provider: provider,
+            snapshot: snapshot,
+            supportsAverage: self.settings.menuBarMetricSupportsAverage(for: provider),
+            antigravityPrioritizeExhaustedQuotas: self.settings.antigravityPrioritizeExhaustedQuotas,
+            now: now)
+    }
+
+    private func codexMenuBarMetricWindow(snapshot: UsageSnapshot?, now: Date) -> RateWindow? {
+        guard let snapshot else { return nil }
+        return self.store.codexMenuBarMetricWindow(snapshot: snapshot, now: now)
     }
 }

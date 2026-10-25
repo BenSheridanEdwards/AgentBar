@@ -267,8 +267,9 @@ struct CodexProviderImplementation: ProviderImplementation {
             entries.append(.text(note, .secondary))
         }
 
+        guard let projection = context.settings.codexVisibleAccountProjectionForMenuDisplay else { return }
         let submenuItems = Self.systemAccountMenuItems(
-            projection: context.settings.codexVisibleAccountProjection,
+            projection: projection,
             hidePersonalInfo: context.settings.hidePersonalInfo,
             isInteractionBlocked: context.codexAccountPromotionCoordinator?.isInteractionBlocked() ?? false,
             accountLabels: context.settings.agentBarAccountLabels)
