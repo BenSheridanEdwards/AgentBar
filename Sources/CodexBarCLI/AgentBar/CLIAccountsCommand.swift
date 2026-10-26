@@ -74,7 +74,9 @@ extension CodexBarCLI {
         let output = CLIOutputPreferences.from(values: values)
         do {
             let request = try AccountsCommandRequest(path: path, values: values)
-            let runtime = try AgentBarCLIRuntime.production(cached: request.cached || request.command == "map")
+            let runtime = try AgentBarCLIRuntime.production(
+                cached: request.cached || request.command == "map",
+                probeClaudeTokens: request.permitsClaudeTokenProbe)
             try await print(self.accountsOutput(request: request, runtime: runtime, output: output))
         } catch let error as AccountsCommandError {
             Self.exitAccountManagement(code: .usage, message: error.localizedDescription, output: output, kind: .args)

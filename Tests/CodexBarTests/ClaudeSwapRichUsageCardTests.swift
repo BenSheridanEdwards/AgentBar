@@ -5,13 +5,13 @@ import Testing
 @MainActor
 struct ClaudeSwapRichUsageCardTests {
     @Test
-    func `last known usage retains its age and actionable authentication diagnostic`() async throws {
+    func `last known usage retains its age and neutral terminal login guidance`() async throws {
         try await ClaudeSwapRichUsageFixture.withFixture { fixture in
             #expect(fixture.arguments == "--list\n--json\n")
             let model = try fixture.model(for: "2")
             #expect(model.metrics.map(\.percent) == [62, 41])
-            #expect(model.subtitleStyle == .error)
-            #expect(model.subtitleText.contains("Token expired."))
+            #expect(model.subtitleStyle == .info)
+            #expect(model.subtitleText.contains("Claude Code refreshes its login"))
             #expect(model.lastKnownUsageText?.contains("last-known usage") == true)
             #expect(model.planEmphasis == .none)
             #expect(model.planText == nil)
@@ -53,18 +53,18 @@ struct ClaudeSwapRichUsageCardTests {
     }
 
     @Test
-    func `switch and adapter diagnostics retain last known age and account privacy`() async throws {
+    func `retired switch and adapter diagnostics retain age and privacy without errors`() async throws {
         try await ClaudeSwapRichUsageFixture.withFixture { fixture in
             let failedSwitch = try fixture.model(for: "2", hidePersonalInfo: true, switchError: "Fixture switch failed")
             #expect(failedSwitch.email == "Account 2")
-            #expect(failedSwitch.subtitleText.contains("Account switch failed: Fixture switch failed"))
+            #expect(failedSwitch.subtitleText.contains("Claude Code refreshes its login"))
             #expect(failedSwitch.lastKnownUsageText?.contains("last-known usage") == true)
             #expect(!failedSwitch.subtitleText.contains("example.invalid"))
             #expect(failedSwitch.metrics.map(\.percent) == [62, 41])
             let failedAdapter = try fixture.model(for: "2", adapterError: "Fixture list failed")
-            #expect(failedAdapter.subtitleStyle == .error)
-            #expect(failedAdapter.subtitleText.contains("Fixture list failed"))
-            #expect(failedAdapter.subtitleText.contains("Token expired."))
+            #expect(failedAdapter.subtitleStyle == .info)
+            #expect(!failedAdapter.subtitleText.contains("Fixture list failed"))
+            #expect(failedAdapter.subtitleText.contains("Claude Code refreshes its login"))
             #expect(failedAdapter.lastKnownUsageText?.contains("last-known usage") == true)
         }
     }
@@ -103,15 +103,15 @@ struct ClaudeSwapRichUsageCardTests {
     }
 
     @Test
-    func `known switch errors remain visible while account status refresh is pending`() async throws {
+    func `retired switch errors stay hidden while retained usage remains visible`() async throws {
         try await ClaudeSwapRichUsageFixture.withFixture { fixture in
             let account = try #require(fixture.accounts.first { $0.id.opaqueID == "2" })
             fixture.store.claudeSwapTransientState.switchingAccountID = account.id
             fixture.store.claudeSwapTransientState.switchPhase = .reconciling
             let model = try fixture.model(for: "2", switchError: "Fixture switch failed")
             #expect(model.planText == L("Refreshing account status…"))
-            #expect(model.subtitleStyle == .error)
-            #expect(model.subtitleText.contains("Account switch failed: Fixture switch failed"))
+            #expect(model.subtitleStyle == .info)
+            #expect(model.subtitleText.contains("Claude Code refreshes its login"))
             #expect(model.metrics.map(\.percent) == [62, 41])
             #expect(model.planEmphasis == .none)
         }

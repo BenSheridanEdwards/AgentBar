@@ -4,7 +4,8 @@ import Foundation
 
 extension CLIAgentBarUsageSource {
     func liveAccounts(for provider: UsageProvider) async throws -> [ProviderAccountUsageSnapshot] {
-        if provider == .claude { return await self.nativeClaudeCollector.refresh() }
+        if provider ==
+            .claude { return await self.nativeClaudeCollector.refresh(probeSavedTokens: self.probeClaudeTokens) }
         let context = try self.tokenContext()
         // Provider-specific by design: Codex's reconciled live row must fetch through the live home.
         if provider == .codex { return await self.codexAccounts(context: context) }
@@ -207,6 +208,7 @@ extension CLIAgentBarUsageSource {
             reader: self.claudeReader,
             refresh: self.nativeClaudeRefresh ?? CodexBarCLI.nativeClaudeRefresh(
                 environment: self.scopedEnvironment(), root: self.paths.root, reader: self.claudeReader, now: self.now),
+            tokenTransport: self.claudeTokenTransport,
             now: self.now)
     }
 }

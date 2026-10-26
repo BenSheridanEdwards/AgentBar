@@ -161,7 +161,7 @@ public enum AccountMenuLayoutPlanner {
             severity: headroom.map(self.severity(forHeadroom:)),
             windowDetails: Array(details),
             lastKnownUsageCapturedAt: account.usesLastKnownUsage ? account.snapshot?.updatedAt : nil,
-            hasError: account.error != nil,
+            hasError: account.provider != .claude && account.error != nil,
             canActivate: account.canActivate,
             isBestCandidate: isBestCandidate)
     }

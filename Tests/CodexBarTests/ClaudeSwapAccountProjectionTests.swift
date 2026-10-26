@@ -104,12 +104,12 @@ struct ClaudeSwapAccountProjectionTests {
     @Test
     func `maps sentinel statuses to per account errors without usage`() throws {
         let rows: [(ClaudeSwapUsageStatus, String)] = [
-            (.tokenExpired, "Token expired"),
-            (.reloginRequired, "Re-login required"),
+            (.tokenExpired, "Claude Code refreshes its login"),
+            (.reloginRequired, "Not signed in on this Mac"),
             (.apiKey, "API-key account"),
             (.keychainUnavailable, "Keychain"),
-            (.noCredentials, "No stored credentials"),
-            (.unknown("mystery"), "mystery"),
+            (.noCredentials, "Not signed in on this Mac"),
+            (.unknown("mystery"), "Claude Code usage is unavailable"),
         ]
 
         for (index, entry) in rows.enumerated() {
@@ -475,7 +475,7 @@ struct ClaudeSwapAccountProjectionTests {
                 previousAccounts: previous,
                 now: self.now).first)
         #expect(account.snapshot == nil)
-        #expect(account.error?.contains("Token expired") == true)
+        #expect(account.error == ClaudeNativePresentation.message(state: .signedInAwaitingRefresh))
     }
 
     @Test
@@ -494,7 +494,7 @@ struct ClaudeSwapAccountProjectionTests {
 
         let account = try #require(ClaudeSwapAccountProjection.accountSnapshots(from: list, now: self.now).first)
         #expect(account.snapshot == nil)
-        #expect(account.error?.contains("Token expired") == true)
+        #expect(account.error == ClaudeNativePresentation.message(state: .signedInAwaitingRefresh))
     }
 
     @Test

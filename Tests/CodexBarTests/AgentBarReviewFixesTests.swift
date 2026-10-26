@@ -197,7 +197,7 @@ struct AgentBarReviewFixesTests {
     }
 
     @Test
-    func `Claude retained card keeps adapter error and marks elapsed session as stale`() {
+    func `Claude retained card ignores retired adapter errors and marks elapsed session as stale`() {
         self.withStore { store in
             store.settings.usageBarsShowUsed = true
             let now = Date()
@@ -225,8 +225,8 @@ struct AgentBarReviewFixesTests {
                 sourceLabel: "claude-swap")
             let model = store.menuCardModel(for: .claude, context: ClaudeSwapAccountMenuDisplay.cardContext(
                 for: account, planLabel: nil, adapterError: "Adapter failed", switchError: nil))
-            #expect(model.subtitleStyle == .error)
-            #expect(model.subtitleText.contains("Adapter failed"))
+            #expect(model.subtitleStyle == .info)
+            #expect(!model.subtitleText.contains("Adapter failed"))
             #expect(!model.subtitleText.contains("Usage unavailable."))
             #expect(model.lastKnownUsageText != nil)
             #expect(model.metrics.map(\.percent) == [31, 57])

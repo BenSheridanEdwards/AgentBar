@@ -166,6 +166,7 @@ struct ClaudeSwapAccountPrivacyTests {
             tokenError: nil,
             account: #require(context.info),
             accountIsAuthoritative: true,
+            accountLabelOverride: context.displayLabel,
             accountPrivacyOrdinal: context.privacyOrdinal,
             isRefreshing: false,
             lastError: context.error,
