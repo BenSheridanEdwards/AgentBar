@@ -101,6 +101,12 @@ public struct CodexAccountSwitcher: AccountSwitcher {
                 code: .lockBusy,
                 detail: "Another Agent Bar account change is in progress; retry shortly")
         }
+        if let repair = error as? ManagedLiveCredentialHomeError {
+            return SwitchRefusal(code: .credential, detail: repair.localizedDescription)
+        }
+        if error is ManagedCodexLinkedHomeOwner.Refusal {
+            return SwitchRefusal(code: .credential, detail: "The saved account no longer owns its linked Codex home")
+        }
         if let promotionError = error as? CodexAccountPromotionError {
             switch promotionError {
             case .targetManagedAccountNotFound:

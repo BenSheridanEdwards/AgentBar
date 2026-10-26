@@ -379,8 +379,15 @@ public struct DefaultCodexAccountReconciler: Sendable {
     }
 
     private func loadRuntimeAccount(for account: ManagedCodexAccount) -> RuntimeManagedCodexAccount {
+        do {
+            try ManagedCodexLinkedHomeOwner.validate(account)
+        } catch {
+            return RuntimeManagedCodexAccount(email: Self.normalizeEmail(account.email), identity: .unresolved)
+        }
         let scopedEnvironment = self.managedEnvironmentBuilder(self.baseEnvironment, account)
-        let authBackedAccount = UsageFetcher(environment: scopedEnvironment).loadAuthBackedCodexAccount()
+        let boundEnvironment = scopedEnvironment["CODEX_HOME"] == account.managedHomePath
+            ? ManagedCodexLinkedHomeOwner.environment(base: scopedEnvironment, account: account) : scopedEnvironment
+        let authBackedAccount = UsageFetcher(environment: boundEnvironment).loadAuthBackedCodexAccount()
         let email = Self.normalizeEmail(authBackedAccount.email ?? account.email)
         let identity = CodexIdentityMatcher.normalized(authBackedAccount.identity, fallbackEmail: email)
 
