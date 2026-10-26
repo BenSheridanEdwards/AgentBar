@@ -126,15 +126,30 @@ public struct ClaudeNativeSecurityRequest: Sendable {
 public struct ClaudeNativeKeychainReader: Sendable {
     public typealias Runner = @Sendable (ClaudeNativeSecurityRequest) throws -> Data
     private let runner: Runner
+    private let cooldownStore: ClaudeNativeUsageStore?
 
-    public init(runner: @escaping Runner) { self.runner = runner }
+    public init(runner: @escaping Runner, cooldownStore: ClaudeNativeUsageStore? = nil) {
+        self.runner = runner
+        self.cooldownStore = cooldownStore
+    }
 
-    public func read(username: String, disabled: Bool) throws -> Data {
+    public func read(
+        username: String, disabled: Bool, manual: Bool = false, now: Date = Date()) throws -> Data
+    {
         guard !disabled else { throw ClaudeNativeReadError.disabled }
         guard !username.isEmpty else { throw ClaudeNativeReadError.malformed }
-        return try self.runner(ClaudeNativeSecurityRequest(
-            executable: "/usr/bin/security",
-            arguments: ["find-generic-password", "-s", "Claude Code-credentials", "-a", username, "-w"],
-            timeout: 1.5))
+        try self.cooldownStore?.beginKeychainRead(manual: manual, now: now)
+        do {
+            let data = try self.runner(ClaudeNativeSecurityRequest(
+                executable: "/usr/bin/security",
+                arguments: ["find-generic-password", "-s", "Claude Code-credentials", "-a", username, "-w"],
+                timeout: 1.5))
+            try self.cooldownStore?.finishKeychainRead(failure: nil, startedAt: now)
+            return data
+        } catch {
+            try? self.cooldownStore?.finishKeychainRead(
+                failure: error as? ClaudeNativeReadError ?? .denied, startedAt: now)
+            throw error
+        }
     }
 }

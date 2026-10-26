@@ -78,10 +78,12 @@ Start account mappings and policy from [the Agent Bar example](agentbar-config.e
     `--format text|json`, and treats `toon` like any other unrecognized value.
   - Claude observes the current Claude Code login. Run `claude`, then `/login` in your own terminal;
     the running app discovers identity every 30 seconds. Neither app nor CLI launches Claude or refreshes its tokens.
-  - The CLI reads identity from the live account config, including over SSH. It uses an unexpired access token for
-    read-only usage/profile GET requests when available; otherwise it can show the app's email/account-matched
-    non-secret usage measurement with its original age. Expiry/401 waits for Claude Code; unreadable credentials
-    produce neutral usage unavailability. Shared Retry-After deadlines also gate profile attestation.
+  - The CLI reads identity from the live account config, including over SSH. It reuses a fresh, email/account-matched
+    measurement from `claude-native-usage.json` before accessing credentials or HTTP, keeping its original age.
+    Otherwise, an unexpired access token permits read-only usage/profile GET requests under a shared persisted
+    ten-minute cadence and 60-second minimum. Expiry/401 waits for Claude Code; unreadable credentials produce
+    neutral usage unavailability. Shared Retry-After deadlines also gate profile attestation, and Keychain denial
+    or timeout suppresses background reads for six hours unless the user explicitly refreshes.
   - Claude automatic, OAuth and CLI source selections all use native observation. An explicitly requested Admin API
     source remains a separate administrative capability and never supplies native account-row identity.
 - `codexbar cost` prints token cost usage for Claude, Codex, Cursor, Antigravity, Muse Code, and Pi.

@@ -26,12 +26,21 @@ public struct ClaudeNativeUsageMeasurement: Codable, Sendable {
     public let usage: UsageSnapshot
 }
 
+struct ClaudeNativeKeychainCooldown: Codable, Sendable {
+    let startedAt: Date
+    let until: Date
+    var timedOut = false
+}
+
 public struct ClaudeNativeStoredState: Codable, Sendable {
     public var version = 1
     public var bindings: [String: ClaudeNativeAccountBinding] = [:]
     public var measurements: [String: ClaudeNativeUsageMeasurement] = [:]
     /// Optional for compatibility with the round-1 store. Never contains credentials or HTTP bodies.
     public var tokenFiles: [String: ClaudeTokenFileStoredProbe]?
+    /// Email-scoped reservations cover profile and usage together across app/CLI processes.
+    public var nativeAttempts: [String: Date]?
+    var keychainCooldown: ClaudeNativeKeychainCooldown?
 }
 
 /// Only identity metadata and measured usage. Login truth and credentials are never serialized.
@@ -62,6 +71,45 @@ public struct ClaudeNativeUsageStore: Sendable {
         try self.update { state in
             if let old = state.bindings[accountKey], old.source == binding.source, old.email != binding.email { return }
             state.bindings[accountKey] = binding
+        }
+    }
+
+    public func reserveNativeUsage(
+        email: String, manual: Bool, refreshInterval: TimeInterval?, now: Date) throws -> Bool
+    {
+        guard manual || refreshInterval != nil else { return false }
+        let interval = manual ? 60 : max(60, refreshInterval ?? 600)
+        guard interval.isFinite else { return false }
+        let email = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return try self.update { state in
+            let last = [state.nativeAttempts?[email], state.measurements[email]?.usage.updatedAt]
+                .compactMap(\.self).max()
+            if let last, now.timeIntervalSince(last) < interval { return false }
+            var attempts = state.nativeAttempts ?? [:]
+            attempts[email] = now
+            state.nativeAttempts = attempts
+            return true
+        }
+    }
+
+    func beginKeychainRead(manual: Bool, now: Date) throws {
+        try self.update { state in
+            if !manual, let cooldown = state.keychainCooldown, cooldown.until > now {
+                throw cooldown.timedOut ? ClaudeNativeReadError.timedOut : .denied
+            }
+            // Reserve before spawning security: a timeout, process exit or failed final write must fail closed.
+            state.keychainCooldown = .init(startedAt: now, until: now.addingTimeInterval(6 * 3600))
+        }
+    }
+
+    func finishKeychainRead(failure: ClaudeNativeReadError?, startedAt: Date) throws {
+        try self.update { state in
+            guard state.keychainCooldown?.startedAt == startedAt else { return }
+            if failure == .denied || failure == .timedOut {
+                state.keychainCooldown?.timedOut = failure == .timedOut
+            } else {
+                state.keychainCooldown = nil
+            }
         }
     }
 

@@ -46,11 +46,12 @@ extension UsageStore {
     }
 
     func scheduleClaudeSwapAccountRefresh(generation: UInt64? = nil) {
-        self.claudeSwapRefreshTask?.cancel()
         guard self.shouldFetchClaudeSwapAccounts() else { self.clearClaudeSwapAccountState(); return }
-        self.claudeSwapRefreshTask = Task { @MainActor [weak self] in
-            await self?.refreshClaudeSwapAccounts(generation: generation)
+        if self.claudeSwapRefreshTask != nil, let collector = self.makeClaudeNativeCollector() {
+            // Identity discovery remains independent of a slow HTTP/probe pass, without cancelling that pass.
+            self.publishClaudeNative(collector.cachedAccounts())
         }
+        _ = self.beginClaudeNativeRefresh(generation: generation)
     }
 
     func waitForClaudeSwapAccountRefresh(generation: UInt64) async -> Bool {
@@ -60,31 +61,52 @@ extension UsageStore {
 
     func refreshClaudeSwapAccounts(generation: UInt64? = nil) async {
         guard self.shouldFetchClaudeSwapAccounts() else { return }
-        let collector: ClaudeNativeAccountCollector
-        if let injected = self.claudeNativeCollectorOverride {
-            collector = injected
-        } else {
-            guard let paths = try? AgentBarStatePaths.production() else { return }
-            let mappings = (try? AgentBarConfigLoader.decode(self.settings.configSnapshot.encodedData()).config
-                .accounts) ?? []
-            var environment = self.environmentBase
-            if environment["HOME"] == nil { environment["HOME"] = FileManager.default.homeDirectoryForCurrentUser.path }
-            collector = ClaudeNativeAccountCollector(
-                mappings: mappings, environment: environment, store: .init(root: paths.root))
-        }
+        await self.beginClaudeNativeRefresh(generation: generation).value
+    }
+
+    private func beginClaudeNativeRefresh(generation: UInt64?) -> Task<Void, Never> {
+        // Manual refresh and discovery join the same pass. Never cancel a reserved token probe on a timer tick.
+        if let task = self.claudeSwapRefreshTask { return task }
         self.claudeNativeRefreshGeneration &+= 1
         let request = self.claudeNativeRefreshGeneration
-        // Discovery publishes before credential access or HTTP, even during a shared cooldown.
-        self.publishClaudeNative(collector.cachedAccounts(), measured: false)
-        let rows = await collector.refresh(manual: ProviderInteractionContext.current == .userInitiated)
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer {
+                if request == self.claudeNativeRefreshGeneration { self.claudeSwapRefreshTask = nil }
+            }
+            await self.performClaudeNativeRefresh(generation: generation, request: request)
+        }
+        self.claudeSwapRefreshTask = task
+        return task
+    }
+
+    private func makeClaudeNativeCollector() -> ClaudeNativeAccountCollector? {
+        if let injected = self.claudeNativeCollectorOverride { return injected }
+        guard let paths = try? AgentBarStatePaths.production() else { return nil }
+        let mappings = (try? AgentBarConfigLoader.decode(self.settings.configSnapshot.encodedData()).config
+            .accounts) ?? []
+        var environment = self.environmentBase
+        if environment["HOME"] == nil { environment["HOME"] = FileManager.default.homeDirectoryForCurrentUser.path }
+        return ClaudeNativeAccountCollector(
+            mappings: mappings, environment: environment, store: .init(root: paths.root))
+    }
+
+    private func performClaudeNativeRefresh(generation: UInt64?, request: UInt64) async {
+        guard let collector = self.makeClaudeNativeCollector() else { return }
+        // The 30-second pass always discovers identity without credentials or network. The collector's
+        // persisted gate permits HTTP only when the configured cadence (including adaptive) is due.
+        self.publishClaudeNative(collector.cachedAccounts())
+        let rows = await collector.refresh(
+            manual: ProviderInteractionContext.current == .userInitiated,
+            refreshInterval: self.normalRefreshIntervalForHeuristics())
         guard !Task.isCancelled, request == self.claudeNativeRefreshGeneration,
               self.isCurrentProviderRefreshGeneration(.claude, generation: generation), self.isEnabled(.claude)
         else { return }
-        self.publishClaudeNative(rows, measured: true)
+        self.publishClaudeNative(rows)
         await self.recordClaudeSwapPlanUtilizationHistory(rows)
     }
 
-    private func publishClaudeNative(_ rows: [ProviderAccountUsageSnapshot], measured: Bool) {
+    private func publishClaudeNative(_ rows: [ProviderAccountUsageSnapshot]) {
         self.claudeSwapAccountSnapshots = rows
         self.accountSnapshots[.claude] = nil
         self.claudeSwapLastRefreshAt = Date()
@@ -93,7 +115,7 @@ extension UsageStore {
         let live = rows.first(where: \.isActive)
         self.claudeUsageRetryAt = live?.usageRetryAt
         self.claudeUsageRetryTokenAccountID = nil
-        if measured, let live, !live.usesLastKnownUsage, live.localLoginState == .signedIn,
+        if let live, !live.usesLastKnownUsage, live.localLoginState == .signedIn,
            let snapshot = live.snapshot
         {
             self.snapshots[.claude] = snapshot
@@ -113,7 +135,9 @@ extension UsageStore {
         self.claudeNativeDiscoveryTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
-                self.scheduleClaudeSwapAccountRefresh()
+                ProviderInteractionContext.$current.withValue(.background) {
+                    self.scheduleClaudeSwapAccountRefresh()
+                }
                 do { try await Task.sleep(for: .seconds(30)) } catch { return }
             }
         }

@@ -36,12 +36,19 @@ public struct ClaudeTokenFileUsageService: Sendable {
         delegate: ClaudeTokenFileRedirectDelegate(),
         delegateQueue: nil))
 
+    package static func defaultTransport(underlying: any ProviderHTTPTransport) -> any ProviderHTTPTransport {
+        ProviderHTTPTransportHandler { request in
+            guard !CodexCredentialFileAccess.isTestContext else { throw ClaudeNativeReadError.disabled }
+            return try await underlying.data(for: request)
+        }
+    }
+
     public init(
         store: ClaudeNativeUsageStore,
         transport: (any ProviderHTTPTransport)? = nil)
     {
         self.store = store
-        self.transport = transport ?? Self.transport
+        self.transport = transport ?? Self.defaultTransport(underlying: Self.transport)
     }
 
     public func cached(
@@ -193,7 +200,9 @@ public struct ClaudeTokenFileUsageService: Sendable {
             request.setValue(
                 "application/json",
                 forHTTPHeaderField: "Content-Type")
-            // Fixed version avoids launching the owner CLI for version detection.
+            // Compatibility identifier, not an assertion about the installed Claude Code version. Keep this
+            // pinned value under review as Anthropic's OAuth client contract evolves; never launch the owner
+            // CLI for version detection just to make a probe.
             request.setValue(
                 "claude-cli/2.1.0 (external, cli)",
                 forHTTPHeaderField: "User-Agent")

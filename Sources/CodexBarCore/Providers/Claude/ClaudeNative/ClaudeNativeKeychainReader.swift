@@ -12,7 +12,13 @@ extension ClaudeNativeKeychainReader {
     public static func productionRead(environment: [String: String]) throws -> Data {
         let disabled = environment["CODEXBAR_DISABLE_KEYCHAIN_ACCESS"] == "1" || KeychainAccessGate.isDisabled
         guard !disabled, !CodexCredentialFileAccess.isTestContext else { throw ClaudeNativeReadError.disabled }
-        return try Self(runner: Self.runSecurity).read(username: NSUserName(), disabled: false)
+        guard let root = ClaudeUsageBackoffStore.current?.fileURL.deletingLastPathComponent() else {
+            throw ClaudeNativeReadError.disabled
+        }
+        return try Self(runner: Self.runSecurity, cooldownStore: .init(root: root)).read(
+            username: NSUserName(),
+            disabled: false,
+            manual: ProviderInteractionContext.current == .userInitiated)
     }
 
     private static func runSecurity(_ request: ClaudeNativeSecurityRequest) throws -> Data {

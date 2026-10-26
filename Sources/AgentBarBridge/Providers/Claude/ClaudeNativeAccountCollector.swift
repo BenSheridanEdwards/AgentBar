@@ -49,8 +49,14 @@ public struct ClaudeNativeAccountCollector: Sendable {
         }
     }
 
-    public func refresh(manual: Bool = false, probeSavedTokens: Bool = true) async -> [ProviderAccountUsageSnapshot] {
-        let login = await self.refreshLogin()
+    public func refresh(
+        manual: Bool = false,
+        probeSavedTokens: Bool = true,
+        refreshInterval: TimeInterval? = 600) async -> [ProviderAccountUsageSnapshot]
+    {
+        // A manual-only timer pass discovers identity from disk and cannot access credentials or HTTP.
+        guard manual || refreshInterval != nil else { return self.cachedAccounts() }
+        let login = await self.nativeLogin(manual: manual, refreshInterval: refreshInterval)
         // An older response cannot learn a binding or publish usage after a terminal login changed.
         guard !Task.isCancelled,
               (try? self.reader.readIdentity(environment: self.environment)) == login.identity
@@ -76,6 +82,35 @@ public struct ClaudeNativeAccountCollector: Sendable {
             result.append(self.applying(token, to: row, accountKey: mapping.accountKey.rawValue))
         }
         return result
+    }
+
+    private func nativeLogin(manual: Bool, refreshInterval: TimeInterval?) async -> ClaudeNativeLoginSnapshot {
+        var identity: ClaudeNativeIdentity?
+        do {
+            identity = try self.reader.readIdentity(environment: self.environment)
+            let owner = identity!
+            let cached = self.project(.init(identity: owner, state: .signedIn), persist: false)
+                .first(where: \.isActive)?.snapshot
+            let backoff = ClaudeUsageBackoffStore(root: self.store.fileURL.deletingLastPathComponent())
+            if let retryAt = try backoff.retryAt(accountID: "email:" + owner.email, now: self.now()) {
+                return .init(identity: owner, state: .signedIn, retryAt: retryAt)
+            }
+            if !manual, let cached, Self.isFresh(cached, now: self.now()),
+               self.now().timeIntervalSince(cached.updatedAt) < max(60, refreshInterval ?? 600)
+            {
+                return .init(identity: owner, state: .signedIn, usage: cached)
+            }
+            // Reserve before credentials/profile GET too. Failed/overlapping/new CLI processes share this gate.
+            guard try self.store.reserveNativeUsage(
+                email: owner.email, manual: manual, refreshInterval: refreshInterval, now: self.now())
+            else { return .init(identity: owner, state: .signedIn) }
+            return await self.refreshLogin()
+        } catch {
+            return .init(
+                identity: identity,
+                state: identity == nil ? .unavailable : .signedIn,
+                issue: error as? ClaudeNativeReadError ?? .usageUnavailable)
+        }
     }
 
     private func project(_ login: ClaudeNativeLoginSnapshot, persist: Bool) -> [ProviderAccountUsageSnapshot] {
@@ -109,6 +144,8 @@ public struct ClaudeNativeAccountCollector: Sendable {
                 .retryAt(accountID: "email:" + $0.email, now: self.now())
         }
         let retryAt = [login.retryAt, retry].compactMap(\.self).filter { $0 > self.now() }.max()
+        let fresh = login.state == .signedIn && login.issue == nil &&
+            measurement.map { Self.isFresh($0, now: self.now()) } == true
         var result = self.mappings.map { configured in
             let matches = mapping?.ref == configured.ref
             let state: ClaudeNativeLoginState = matches ? login.state
@@ -119,7 +156,7 @@ public struct ClaudeNativeAccountCollector: Sendable {
                 identity: matches ? login.identity : nil,
                 state: state,
                 usage: matches && state != .unavailable ? measurement : nil,
-                fresh: matches && login.usage != nil && state == .signedIn,
+                fresh: matches && fresh,
                 retryAt: matches ? retryAt : nil,
                 issue: matches || login.identity == nil ? login.issue : nil))
         }
@@ -132,7 +169,7 @@ public struct ClaudeNativeAccountCollector: Sendable {
                 identity: identity,
                 state: login.state,
                 usage: login.state != .unavailable ? measurement : nil,
-                fresh: login.usage != nil && login.state == .signedIn,
+                fresh: fresh,
                 retryAt: retryAt,
                 issue: login.issue,
                 unmapped: true)))
