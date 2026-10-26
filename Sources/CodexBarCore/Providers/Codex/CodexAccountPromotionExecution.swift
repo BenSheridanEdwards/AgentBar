@@ -5,12 +5,11 @@ private struct CodexPreparedImportedAccount {
     package let homeURL: URL
 }
 
-@MainActor
 package struct CodexDisplacedLivePreservationExecutor {
     private let store: any ManagedCodexAccountStoring
     private let homeFactory: any ManagedCodexHomeProducing
     private let authMaterialReader: any CodexAuthMaterialReading
-    private let fileManager: FileManager
+    private let fileAccess: CodexPromotionFileAccess
 
     package init(
         store: any ManagedCodexAccountStoring,
@@ -18,10 +17,23 @@ package struct CodexDisplacedLivePreservationExecutor {
         authMaterialReader: any CodexAuthMaterialReading = DefaultCodexAuthMaterialReader(),
         fileManager: FileManager = .default)
     {
+        self.init(
+            store: store,
+            homeFactory: homeFactory,
+            authMaterialReader: authMaterialReader,
+            fileAccess: CodexPromotionFileAccess(fileManager))
+    }
+
+    package init(
+        store: any ManagedCodexAccountStoring,
+        homeFactory: any ManagedCodexHomeProducing,
+        authMaterialReader: any CodexAuthMaterialReading,
+        fileAccess: CodexPromotionFileAccess)
+    {
         self.store = store
         self.homeFactory = homeFactory
         self.authMaterialReader = authMaterialReader
-        self.fileManager = fileManager
+        self.fileAccess = fileAccess
     }
 
     package func execute(
@@ -92,7 +104,7 @@ package struct CodexDisplacedLivePreservationExecutor {
         let importedAccountID = UUID(uuidString: importedHomeURL.lastPathComponent) ?? UUID()
 
         do {
-            try self.fileManager.createDirectory(at: importedHomeURL, withIntermediateDirectories: true)
+            try self.fileAccess.createDirectory(at: importedHomeURL, withIntermediateDirectories: true)
             try self.writeManagedAuthData(liveAuthMaterial.rawData, to: importedHomeURL)
 
             guard let liveAuthIdentity = context.live.authIdentity,
@@ -214,6 +226,7 @@ package struct CodexDisplacedLivePreservationExecutor {
             throw CodexAccountPromotionError.liveAccountMissingIdentityForPreservation
         }
 
+        var detachedLink: ManagedLiveCredentialHome?
         do {
             let latestManagedAccounts = try self.store.loadAccounts()
             guard let persistedManagedAccount = latestManagedAccounts.account(id: destination.persisted.id) else {
@@ -244,7 +257,8 @@ package struct CodexDisplacedLivePreservationExecutor {
                 try CredentialFreshness.newest(
                     live: liveAuthMaterial.rawData,
                     managed: previous,
-                    format: .codex)
+                    format: .codex,
+                    accountName: persistedManagedAccount.email)
             } else {
                 liveAuthMaterial.rawData
             }
@@ -282,9 +296,10 @@ package struct CodexDisplacedLivePreservationExecutor {
                 throw CodexAccountPromotionError.liveAuthChangedDuringPromotion
             }
             if linked {
-                try link.detach(auth: preserved)
+                try link.detach(auth: preserved, retainingTransitionMarker: true)
+                detachedLink = link
             } else {
-                try self.fileManager.createDirectory(at: refreshedHomeURL, withIntermediateDirectories: true)
+                try self.fileAccess.createDirectory(at: refreshedHomeURL, withIntermediateDirectories: true)
                 try self.writeManagedAuthData(preserved, to: refreshedHomeURL)
             }
             // Verify the preserved bytes before publishing their fingerprint in the account store.
@@ -300,10 +315,17 @@ package struct CodexDisplacedLivePreservationExecutor {
                         return refreshedManagedAccount
                     }))
             }
+            try detachedLink?.completeDetach(expectedAuth: preserved)
             return refreshedManagedAccount
-        } catch let error as CodexAccountPromotionError {
-            throw error
         } catch {
+            // Keep failed preservation refused by the existing marker even when a full disk
+            // prevents allocating a separate repair marker.
+            if detachedLink != nil { throw ManagedLiveCredentialHomeError.repairNeeded }
+            if error is CodexAccountPromotionError || error is CredentialFreshnessError
+                || error is ManagedLiveCredentialHomeError
+            {
+                throw error
+            }
             throw CodexAccountPromotionError.managedStoreCommitFailed
         }
     }
@@ -348,8 +370,8 @@ package struct CodexDisplacedLivePreservationExecutor {
         guard CodexCredentialFileAccess.permits(CodexAuthFingerprint.authFileURL(homePath: homeURL.path))
         else { return }
         try self.homeFactory.validateManagedHomeForDeletion(homeURL)
-        if self.fileManager.fileExists(atPath: homeURL.path) {
-            try self.fileManager.removeItem(at: homeURL)
+        if self.fileAccess.fileExists(atPath: homeURL.path) {
+            try self.fileAccess.removeItem(at: homeURL)
             FileManagedCodexAccountStore.logHomeDeletion(mutation: mutation)
         }
     }
