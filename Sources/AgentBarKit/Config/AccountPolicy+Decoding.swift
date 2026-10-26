@@ -253,6 +253,16 @@ struct ConfigParser {
                     email
                 } else { nil }
             },
+            tokenFile: object["tokenFile"].flatMap {
+                if case let .string(path) = $0 {
+                    path
+                } else { nil }
+            },
+            tokenProbeModel: object["tokenProbeModel"].flatMap {
+                if case let .string(model) = $0 {
+                    model
+                } else { nil }
+            },
             status: annotations.status,
             expiresAt: annotations.expiresAt,
             note: annotations.note)
