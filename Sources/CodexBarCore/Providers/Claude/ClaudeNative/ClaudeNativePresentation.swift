@@ -4,6 +4,18 @@ public enum ClaudeNativePresentation {
     public static let manualLoginRequired =
         "Agent Bar does not switch Claude logins. Log in with claude /login in Terminal, then refresh."
 
+    /// Old adapter diagnostics are never evidence that the current Claude Code login needs repair.
+    public static func neutralDiagnostic(_ message: String?) -> String? {
+        guard let message, !message.isEmpty else { return nil }
+        let normalized = message.lowercased()
+        if ["re-login", "relogin", "re-authenticate", "cswap", "claude-swap", "codexbar"]
+            .contains(where: normalized.contains)
+        {
+            return self.message(state: .notSignedInHere)
+        }
+        return message
+    }
+
     public static func message(
         state: ClaudeNativeLoginState,
         credentialsUnavailable: Bool = false,

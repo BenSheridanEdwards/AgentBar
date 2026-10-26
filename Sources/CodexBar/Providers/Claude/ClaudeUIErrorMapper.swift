@@ -10,7 +10,8 @@ enum ClaudeUIErrorMapper {
         localize: (String) -> String = L) -> String?
     {
         guard let raw else { return nil }
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = (ClaudeNativePresentation.neutralDiagnostic(raw) ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
 
         let missingCredentials = [

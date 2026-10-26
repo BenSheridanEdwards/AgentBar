@@ -9,7 +9,10 @@ extension CodexBarCLI {
         -> [ProviderAccountUsageSnapshot])?
     #endif
 
-    static func nativeClaudeAccounts(config: CodexBarConfig? = nil, cached: Bool = false) async
+    static func nativeClaudeAccounts(
+        config: CodexBarConfig? = nil,
+        cached: Bool = false,
+        probeSavedTokens: Bool = false) async
         -> [ProviderAccountUsageSnapshot]
     {
         #if DEBUG
@@ -28,7 +31,7 @@ extension CodexBarCLI {
             environment: environment,
             store: .init(root: paths.root),
             refresh: self.nativeClaudeRefresh(environment: environment, root: paths.root))
-        return cached ? collector.cachedAccounts() : await collector.refresh()
+        return cached ? collector.cachedAccounts() : await collector.refresh(probeSavedTokens: probeSavedTokens)
     }
 
     static func nativeClaudeRefresh(
@@ -65,7 +68,7 @@ extension CodexBarCLI {
         command: UsageCommandContext,
         allAccounts: Bool = false) async -> UsageCommandOutput
     {
-        let accounts = await self.nativeClaudeAccounts(config: config)
+        let accounts = await self.nativeClaudeAccounts(config: config, probeSavedTokens: !command.cardsLayout)
         var output = UsageCommandOutput()
         let now = Date()
         if command.cardsLayout {
@@ -146,7 +149,8 @@ extension CodexBarCLI {
         state: AccountLocalLoginState, measuredAt: Date?, retryAt: Date?, now: Date) -> String
     {
         let native = ClaudeNativeLoginState(rawValue: state.rawValue) ?? .unavailable
-        var parts = [state == .signedIn && measuredAt == nil ? "Signed in · usage unavailable" :
+        var parts = [state == .notSignedInHere && measuredAt != nil ? "Usage from saved token" :
+            state == .signedIn && measuredAt == nil ? "Signed in · usage unavailable" :
             ClaudeNativePresentation.message(state: native)]
         if let measuredAt { parts.append("as of " + UsageFormatter.updatedString(from: measuredAt, now: now)) }
         if let retryAt { parts.append(CLIClaudeUsageBackoff.retryDescription(

@@ -2743,3 +2743,15 @@
 "Log in with claude /login in Terminal. Agent Bar observes that login automatically." = "Log in with claude /login in Terminal. Agent Bar observes that login automatically.";
 "Signed in · usage unavailable" = "Signed in · usage unavailable";
 "Usage unavailable · retrying at %@" = "Usage unavailable · retrying at %@";
+
+/* Claude saved setup tokens */
+"Saved token" = "Saved token";
+"Saved token unavailable" = "Saved token unavailable";
+"Saved token ignored: file permissions must be 0600" = "Saved token ignored: file permissions must be 0600";
+"Saved token could not be read" = "Saved token could not be read";
+"Saved token ignored: invalid token file" = "Saved token ignored: invalid token file";
+"Saved token was rejected — run claude setup-token again" = "Saved token was rejected — run claude setup-token again";
+"Saved token · usage unavailable" = "Saved token · usage unavailable";
+"Usage from saved token" = "Usage from saved token";
+"Usage from saved token · as of %dm ago" = "Usage from saved token · as of %dm ago";
+"Claude Code usage is unavailable." = "Claude Code usage is unavailable.";

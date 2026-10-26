@@ -25,10 +25,10 @@ struct ClaudeSwapRichUsagePresentationTests {
             #expect(model.accessibilityText.contains("Account 2"))
             #expect(!model.accessibilityText.contains("Research"))
             #expect(model.headroomPercent == 38)
-            #expect(model.hasError)
+            #expect(!model.hasError)
             #expect(model.detailLines.contains { $0.contains("last-known usage") })
             #expect(model.accessibilityText.contains("last-known usage"))
-            #expect(model.accessibilityText.contains("Account unavailable"))
+            #expect(!model.accessibilityText.contains("Account unavailable"))
             let later = MenuCardCompactAccountRowView.Model(
                 row: row,
                 resetTimeDisplayStyle: .countdown,
@@ -85,7 +85,8 @@ struct ClaudeSwapRichUsagePresentationTests {
                     weeklyWorkDays: nil,
                     now: ClaudeSwapRichUsageFixture.now))
             #expect(card.metrics.count == 2)
-            #expect(card.accountProblem?.contains("Token expired") == true)
+            #expect(card.accountProblem == nil)
+            #expect(card.infoLines.contains { $0.contains("Claude Code refreshes its login") })
             #expect(card.infoLines
                 .contains { $0.contains("Last known usage") && $0.contains(captured.ISO8601Format()) })
         }

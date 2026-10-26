@@ -60,21 +60,21 @@ struct ClaudeSwapReloginClassificationTests {
     }
 
     @Test(arguments: [false, true])
-    func `source re login without rate limit evidence remains an authentication error`(expiredRetry: Bool) throws {
+    func `legacy re login without rate limit evidence is neutral login guidance`(expiredRetry: Bool) throws {
         let list = try self.list(
             status: "relogin_required", retryAt: expiredRetry ? self.now.addingTimeInterval(-1) : nil)
         let account = try #require(ClaudeSwapAccountProjection.accountSnapshots(
             from: list, now: self.now, backoffStore: nil).first)
-        #expect(account.error == "Re-login required. Re-authenticate this account in claude-swap.")
+        #expect(account.error == ClaudeNativePresentation.message(state: .notSignedInHere))
         #expect(!account.usageIsTemporarilyUnavailable)
         #expect(account.usesLastKnownUsage)
         let model = self.card(account)
-        #expect(model.subtitleStyle == .error)
-        #expect(model.subtitleText.contains("Re-login required"))
+        #expect(model.subtitleStyle == .info)
+        #expect(model.subtitleText == L(ClaudeNativePresentation.message(state: .notSignedInHere)))
     }
 
     @Test
-    func `another account backoff does not hide a genuine re login status`() throws {
+    func `another account cooldown does not replace neutral login guidance`() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let store = ClaudeUsageBackoffStore(root: root)
@@ -82,7 +82,7 @@ struct ClaudeSwapReloginClassificationTests {
             accountID: "email:other@example.test", retryAt: self.now.addingTimeInterval(2975), now: self.now)
         let account = try #require(ClaudeSwapAccountProjection.accountSnapshots(
             from: self.list(status: "relogin_required", retryAt: nil), now: self.now, backoffStore: store).first)
-        #expect(account.error?.contains("Re-login required") == true)
+        #expect(account.error == ClaudeNativePresentation.message(state: .notSignedInHere))
         #expect(!account.usageIsTemporarilyUnavailable)
     }
 

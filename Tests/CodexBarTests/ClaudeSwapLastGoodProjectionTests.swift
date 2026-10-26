@@ -48,7 +48,7 @@ struct ClaudeSwapLastGoodProjectionTests {
         #expect(snapshot.updatedAt == self.fetchedAt)
         // The row stays non-actionable and keeps explaining why.
         #expect(account.canActivate == false)
-        #expect(account.error?.contains("Token expired") == true)
+        #expect(account.error == ClaudeNativePresentation.message(state: .signedInAwaitingRefresh))
     }
 
     @Test
@@ -260,7 +260,7 @@ struct ClaudeSwapLastGoodProjectionTests {
     }
 
     @Test
-    func `a foreign credential row explains that a switch repairs it`() throws {
+    func `a foreign credential row gives neutral changing login guidance`() throws {
         let account = try #require(self.snapshots(for: ClaudeSwapAccountRow(
             number: 1,
             email: "a@b.c",
@@ -270,7 +270,7 @@ struct ClaudeSwapLastGoodProjectionTests {
             sevenDay: nil,
             lastGoodUsage: self.lastGood(fiveHour: 12))).first)
 
-        #expect(account.error?.contains("different account") == true)
+        #expect(account.error == ClaudeNativePresentation.message(state: .unavailable, changing: true))
         #expect(account.snapshot?.primary?.usedPercent == 12)
         #expect(account.canActivate)
     }
