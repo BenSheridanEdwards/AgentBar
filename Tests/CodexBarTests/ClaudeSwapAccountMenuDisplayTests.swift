@@ -5,6 +5,21 @@ import Testing
 
 @MainActor
 struct ClaudeSwapAccountMenuDisplayTests {
+    @Test
+    func `backoff never hides that the live account is unknown`() {
+        let account = ProviderAccountUsageSnapshot(
+            id: .init(source: "claude-swap", opaqueID: "1"),
+            provider: .claude,
+            displayLabel: "Fixture",
+            isActive: false,
+            usageRetryAt: Date(timeIntervalSince1970: 2_900_000_000),
+            snapshot: nil,
+            error: nil,
+            sourceLabel: "claude-swap")
+        #expect(self.display([account, self.account("2")]).showsNoActiveAccount)
+        #expect(!self.display([account, self.account("2", active: true)]).showsNoActiveAccount)
+    }
+
     @Test(arguments: [true, false])
     func `cswap backoff has the same neutral message on account cards and Overview`(hasUsage: Bool) throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

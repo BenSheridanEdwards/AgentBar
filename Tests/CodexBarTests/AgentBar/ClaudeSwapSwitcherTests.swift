@@ -6,6 +6,41 @@ import Testing
 
 struct ClaudeSwapSwitcherTests {
     @Test
+    func `successful switch stays verified when usage collection is backed off`() async throws {
+        let fixture = try ClaudeSwitchFixture()
+        defer { fixture.tearDown() }
+        let backoff = ClaudeUsageBackoffStore(root: fixture.root.appendingPathComponent("backoff"))
+        let now = Date()
+        try backoff.record(
+            accountID: "email:limited@example.test", retryAt: now.addingTimeInterval(2975), now: now)
+        let result = try await ClaudeUsageBackoffStore.$overrideForTesting.withValue(backoff) {
+            try await fixture.apply()
+        }
+
+        #expect(result.applied)
+        #expect(result.warnings.isEmpty)
+        #expect(fixture.exists("switch-argv"))
+        #expect(!fixture.exists("list-argv"))
+        #expect(await fixture.postChecks.load().count == 1)
+    }
+
+    @Test
+    func `backoff never substitutes a retained slot for live handoff evidence`() async throws {
+        let fixture = try ClaudeSwitchFixture()
+        defer { fixture.tearDown() }
+        let backoff = ClaudeUsageBackoffStore(root: fixture.root.appendingPathComponent("backoff"))
+        let now = Date()
+        try backoff.record(
+            accountID: "email:limited@example.test", retryAt: now.addingTimeInterval(2975), now: now)
+        let result = try await ClaudeUsageBackoffStore.$overrideForTesting.withValue(backoff) {
+            try await fixture.apply(current: "codex-1")
+        }
+
+        try await fixture.expectRefusal(result, code: .handoffTargetNotLive)
+        #expect(!fixture.exists("launched"))
+    }
+
+    @Test
     func `machine switch uses exact argv and injected HOME then observes the target`() async throws {
         let fixture = try ClaudeSwitchFixture()
         defer { fixture.tearDown() }
