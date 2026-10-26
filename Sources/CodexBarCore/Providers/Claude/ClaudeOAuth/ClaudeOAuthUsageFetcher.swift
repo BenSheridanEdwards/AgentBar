@@ -223,7 +223,9 @@ enum ClaudeOAuthUsageFetcher {
             !raw.isEmpty
         else { return nil }
 
-        if let seconds = TimeInterval(raw), seconds.isFinite, seconds >= 0 {
+        if raw.utf8.allSatisfy({ $0 >= 48 && $0 <= 57 }),
+           let seconds = TimeInterval(raw), seconds.isFinite
+        {
             let deadline = now.addingTimeInterval(seconds)
             return deadline.timeIntervalSince1970.isFinite ? deadline : nil
         }
@@ -232,13 +234,14 @@ enum ClaudeOAuthUsageFetcher {
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = TimeZone(secondsFromGMT: 0)
         formatter.isLenient = false
+        let normalized = raw.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         for format in [
             "EEE',' dd MMM yyyy HH':'mm':'ss zzz",
             "EEEE',' dd-MMM-yy HH':'mm':'ss zzz",
             "EEE MMM d HH':'mm':'ss yyyy",
         ] {
             formatter.dateFormat = format
-            if let date = formatter.date(from: raw) { return date }
+            if let date = formatter.date(from: normalized) { return date }
         }
         return nil
     }

@@ -9,8 +9,7 @@ enum ClaudeUsageBackoffFallback {
     static func retryAt(fileURL: URL, now: Date) -> Date? {
         self.lock.withLock {
             let key = fileURL.standardizedFileURL
-            guard let deadline = self.deadlines[key] else { return nil }
-            guard deadline > now else {
+            guard let deadline = ClaudeUsageBackoffStore.validatedDeadline(self.deadlines[key], now: now) else {
                 self.deadlines.removeValue(forKey: key)
                 return nil
             }
