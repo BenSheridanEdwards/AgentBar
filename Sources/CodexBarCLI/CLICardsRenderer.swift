@@ -191,9 +191,11 @@ enum CLICardsRenderer {
         let label = sanitizedLabel.isEmpty
             ? CLIClaudeSwapText.sanitizeLabel("Account \(account.id.opaqueID)")
             : sanitizedLabel
-        let problem = account.error.map(CLIClaudeSwapText.sanitizeDiagnostic)
+        let problem = account.localLoginState == nil ? account.error.map(CLIClaudeSwapText.sanitizeDiagnostic) : nil
         if let snapshot = account.snapshot {
-            var notes: [String] = []
+            var notes: [String] = account.localLoginState.map {
+                [account.error ?? ClaudeNativePresentation.message(state: $0)]
+            } ?? []
             if let retryAt = account.usageRetryAt, retryAt > renderOptions.now {
                 notes.append(CLIClaudeUsageBackoff.retryDescription(retryAt, hasUsage: true))
             }
@@ -244,7 +246,13 @@ enum CLICardsRenderer {
             accountLine: label,
             isActive: account.isActive,
             accountProblem: problem,
-            infoLines: [],
+            infoLines: account.localLoginState.map {
+                var lines = [account.error ?? ClaudeNativePresentation.message(state: $0)]
+                if let retryAt = account.usageRetryAt, retryAt > renderOptions.now {
+                    lines.append(CLIClaudeUsageBackoff.retryDescription(retryAt, hasUsage: false, native: true))
+                }
+                return lines
+            } ?? [],
             metrics: [],
             extraLines: [],
             statusLine: statusLine)

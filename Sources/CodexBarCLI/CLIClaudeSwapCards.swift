@@ -94,11 +94,7 @@ enum CLIClaudeSwapCards {
         hasExplicitAccountSelection: Bool,
         sourceModeOverride: ProviderSourceMode?) -> Bool
     {
-        // Provider-specific by design: claude-swap owns multi-account state only in Claude automatic mode.
-        provider == .claude
-            && integrationEnabled
-            && !hasExplicitAccountSelection
-            && (sourceModeOverride == nil || sourceModeOverride == .auto)
+        provider == .claude && sourceModeOverride != .api
     }
 
     static func fetch(
@@ -109,65 +105,13 @@ enum CLIClaudeSwapCards {
         renderOptions: CLIClaudeSwapCardsRenderOptions,
         ambientFetch: @escaping AmbientFetch,
         accountListReader: AccountListReader? = nil,
-        previousAccounts: [ProviderAccountUsageSnapshot] = []) async -> UsageCommandOutput
+        previousAccounts: [ProviderAccountUsageSnapshot] = [],
+        config: CodexBarConfig? = nil) async -> UsageCommandOutput
     {
         guard eligible else { return await ambientFetch() }
-
-        do {
-            let reader: AccountListReader = accountListReader ?? { path in
-                try await ClaudeSwapAccountReader.readAccountList(executablePath: path, source: source)
-            }
-            let list = try await reader(executablePath)
-            let retained = ClaudeSwapRetainedUsageStore.previousAccounts(inMemory: previousAccounts)
-            let accounts = ClaudeSwapAccountProjection.accountSnapshots(
-                from: list,
-                source: source,
-                previousAccounts: retained,
-                now: renderOptions.now)
-            ClaudeSwapRetainedUsageStore.save(accounts)
-            guard ClaudeSwapAccountProjection.shouldPresentAccounts(
-                accountCount: accounts.count,
-                showSingleAccount: showSingleAccount)
-            else { return await ambientFetch() }
-
-            var output = UsageCommandOutput()
-            output.cards = accounts.map { account in
-                CLICardsRenderer.makeClaudeSwapCard(
-                    account: account,
-                    renderOptions: renderOptions)
-            }
-            return output
-        } catch let ClaudeOAuthFetchError.rateLimited(retryAt) {
-            let accounts = CLIClaudeUsageBackoff.retainedAccounts(
-                ClaudeSwapRetainedUsageStore.previousAccounts(inMemory: previousAccounts), retryAt: retryAt)
-            var output = UsageCommandOutput()
-            output.cards = accounts.map {
-                CLICardsRenderer.makeClaudeSwapCard(account: $0, renderOptions: renderOptions)
-            }
-            if output.cards.isEmpty {
-                output.cards = [CLICardModel(
-                    provider: .claude,
-                    title: ProviderDescriptorRegistry.descriptor(for: .claude).metadata.displayName,
-                    sourceLabel: source.label,
-                    planBadge: nil,
-                    accountLine: nil,
-                    infoLines: [CLIClaudeUsageBackoff.retryDescription(retryAt, hasUsage: false)],
-                    metrics: [],
-                    extraLines: [],
-                    statusLine: nil)]
-            }
-            return output
-        } catch {
-            var output = await ambientFetch()
-            let diagnostic = CLIClaudeSwapText.sanitizeDiagnostic(error.localizedDescription)
-            let message = diagnostic.isEmpty ? "\(source.label) list failed." : diagnostic
-            output.cardFailures.append(CLICardFailure(
-                // Provider-specific by design: a claude-swap subprocess failure is attached to the Claude card lane.
-                provider: .claude,
-                accountLabel: source.label,
-                message: message))
-            output.exitCode = .failure
-            return output
-        }
+        let accounts = await CodexBarCLI.nativeClaudeAccounts(config: config)
+        var output = UsageCommandOutput()
+        output.cards = accounts.map { CLICardsRenderer.makeClaudeSwapCard(account: $0, renderOptions: renderOptions) }
+        return output
     }
 }

@@ -123,7 +123,8 @@ struct DashboardMultiAccountTests {
         #expect(try all.resolvedAccounts(for: .claude, sourceMode: .web).map(\.id) == accounts.map(\.id))
         #expect(CodexBarCLI.serveIncludesConfiguredAccounts(provider: .claude, config: config, allAccounts: true))
         #expect(!CodexBarCLI.serveIncludesConfiguredAccounts(provider: .claude, config: config, allAccounts: false))
-        #expect(!CodexBarCLI.serveIncludesConfiguredAccounts(provider: .claude, config: self.config, allAccounts: true))
+        // Native Claude inventory includes configured rows without token-account configuration.
+        #expect(CodexBarCLI.serveIncludesConfiguredAccounts(provider: .claude, config: self.config, allAccounts: true))
         #expect(!CodexBarCLI.serveIncludesConfiguredAccounts(provider: .codex, config: self.config, allAccounts: true))
     }
 

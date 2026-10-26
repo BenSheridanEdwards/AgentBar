@@ -50,7 +50,7 @@ struct UsageCommandOutput {
     var exitCode: ExitCode = .success
 }
 
-private struct UsageSuccessRenderInput {
+struct UsageSuccessRenderInput {
     let provider: UsageProvider
     let accountLabel: String?
     let cacheAccountKey: String?
@@ -162,65 +162,6 @@ extension CodexBarCLI {
         command: UsageCommandContext) async -> UsageCommandOutput
     {
         let status = includeStatus ? await Self.fetchStatus(for: provider) : nil
-        if appAutoVerifier {
-            // Background app Auto intentionally launches the opaque Claude owner CLI only after a successful
-            // user-initiated fetch has established this process's account-scoped availability marker. Recreate
-            // that real app lifecycle before exercising the background route; discard the foreground payload.
-            var establishmentCommand = command
-            establishmentCommand.sourceModeOverride = .cli
-            let establishment = await ProviderInteractionContext.$current.withValue(.userInitiated) {
-                await Self.fetchUsageOutputs(
-                    provider: provider,
-                    status: status,
-                    tokenContext: tokenContext,
-                    command: establishmentCommand)
-            }
-            if establishment.exitCode != .success {
-                return establishment
-            }
-        }
-        var command = command
-        // Provider-specific by design: one-shot Claude Auto usage follows the adapter's active slot.
-        let config = tokenContext.config.providerConfig(for: .claude)
-        if !appAutoVerifier, CLIClaudeSwapCards.isEligible(
-            provider: provider,
-            integrationEnabled: config?.claudeSwapEnabled == true,
-            hasExplicitAccountSelection: tokenContext.selection.usesOverride,
-            sourceModeOverride: command.sourceModeOverride ?? tokenContext.preferredSourceMode(for: provider))
-        {
-            let source = config?.resolvedClaudeSwapSource ?? .claudeSwap
-            if let list = try? await ClaudeSwapAccountReader.readAccountList(
-                executablePath: CLIClaudeSwapCards.executablePath(from: config), source: source),
-                let active = ClaudeSwapAccountProjection.accountSnapshots(
-                    from: list,
-                    source: source,
-                    previousAccounts: ClaudeSwapRetainedUsageStore.load()).first(where: \.isActive),
-                let usage = active.snapshot
-            {
-                let diagnostic = active.error.map(CLIClaudeSwapText.sanitizeDiagnostic)
-                var result = UsageCommandOutput()
-                Self.appendSuccessRenderOutput(
-                    UsageSuccessRenderInput(
-                        provider: provider,
-                        accountLabel: CLIClaudeSwapText.sanitizeLabel(active.displayLabel),
-                        cacheAccountKey: nil,
-                        version: nil,
-                        source: source.label,
-                        status: status,
-                        usage: usage,
-                        credits: nil,
-                        antigravityPlanInfo: nil,
-                        dashboard: nil,
-                        effectiveSourceMode: .auto,
-                        command: command,
-                        diagnostic: diagnostic,
-                        notes: diagnostic.map { [$0] } ?? [],
-                        accountIdentity: active.id),
-                    output: &result)
-                return result
-            }
-            command.sourceLabelSuffix = " (\(source.label) fallback)"
-        }
         return await Self.fetchUsageOutputs(
             provider: provider,
             status: status,
@@ -285,6 +226,13 @@ extension CodexBarCLI {
         publishPartial: CLIServeOperationCoordinator<UsageCommandOutput>
             .PublishPartial? = nil) async -> UsageCommandOutput
     {
+        if provider == .claude, command.sourceModeOverride != .api {
+            return await self.fetchNativeClaudeUsage(
+                config: tokenContext.config,
+                status: status,
+                command: command,
+                allAccounts: tokenContext.selection.allAccounts)
+        }
         // Provider-specific by design: Codex can enumerate reconciled live, managed, and profile-home accounts.
         if provider == .codex, command.includeAllCodexAccounts {
             let projection = tokenContext.visibleCodexAccounts()
@@ -389,7 +337,7 @@ extension CodexBarCLI {
         return output
     }
 
-    private static func appendSuccessRenderOutput(
+    static func appendSuccessRenderOutput(
         _ input: UsageSuccessRenderInput,
         output: inout UsageCommandOutput)
     {

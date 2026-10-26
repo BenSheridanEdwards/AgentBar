@@ -14,7 +14,7 @@ public struct RegistryRecovery: Sendable, Equatable {
     }
 }
 
-/// A process-shared registry. All reads and writes hold the adjacent, bounded file lock.
+/// A process-shared registry. Transactions lock; read-only planning observes atomic publications without recovery.
 public struct FileAgentRegistryStore: AgentRegistryStoring {
     private let fileURL: URL
     private let machine: MachineID
@@ -66,6 +66,28 @@ public struct FileAgentRegistryStore: AgentRegistryStoring {
             let result = AgentRegistryLedger.unregister(id, in: records, machine: context.machine)
             return (result.records, result.removed != nil)
         }
+    }
+
+    public func readOnlyAgent(_ id: AgentID) async throws(RegistryError) -> AgentRecord? {
+        do {
+            guard let data = try PrivateFile.read(
+                at: self.fileURL, maxBytes: AgentRegistryLimits.maxDocumentBytes, strictPermissions: true)
+            else { return nil }
+            guard let metadata = try? AgentBarJSON.decoder().decode(Metadata.self, from: data),
+                  metadata.schemaVersion == 1, metadata.kind == Document.kind, metadata.revision >= 0,
+                  let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let entries = object["agents"] as? [Any] else { throw RegistryError.unavailable }
+            var identities: Set<RecordIdentity> = []
+            let records = entries.compactMap { entry -> AgentRecord? in
+                guard let record = Self.decodeRecord(entry),
+                      identities.insert(RecordIdentity(machine: record.machine, id: record.id)).inserted
+                else { return nil }
+                return record
+            }
+            let context = AgentRegistryLedger.Context(
+                machine: self.machine, policy: self.policy, now: self.clock.now(), liveness: self.liveness)
+            return AgentRegistryLedger.visible(records, context: context, includeStale: true).first { $0.id == id }
+        } catch { throw .unavailable }
     }
 
     public func agent(_ id: AgentID) async throws(RegistryError) -> AgentRecord? {

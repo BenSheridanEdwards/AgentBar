@@ -6,6 +6,13 @@ public protocol UsageSource: Sendable {
 
 public protocol ClaimSource: Sendable {
     func claims(now: Date, caller: AgentID?) async -> ClaimSnapshot
+    func readOnlyClaims(now: Date, caller: AgentID?) async -> ClaimSnapshot
+}
+
+extension ClaimSource {
+    public func readOnlyClaims(now: Date, caller: AgentID?) async -> ClaimSnapshot {
+        await self.claims(now: now, caller: caller)
+    }
 }
 
 public struct NoClaims: ClaimSource {

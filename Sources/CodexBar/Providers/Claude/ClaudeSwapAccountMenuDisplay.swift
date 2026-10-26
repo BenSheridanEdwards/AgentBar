@@ -27,6 +27,7 @@ struct ClaudeSwapAccountMenuDisplay {
         }
         return self.accounts.first(where: \.isActive)
             ?? self.accounts.first { $0.usageRetryAt.map { $0 > self.now } == true }
+            ?? self.accounts.first { $0.localLoginState != nil }
     }
 
     static func label(for account: ProviderAccountUsageSnapshot, hidePersonalInfo: Bool) -> String {
@@ -42,6 +43,7 @@ struct ClaudeSwapAccountMenuDisplay {
 
     static func chipHelp(for account: ProviderAccountUsageSnapshot, hidePersonalInfo: Bool) -> String {
         let label = self.label(for: account, hidePersonalInfo: hidePersonalInfo)
+        if account.localLoginState != nil, !account.isActive { return L("Log in with claude /login in Terminal") }
         return self.activatesAccount(account) ? L("Switch Claude Code to %@", label) : L("Details for %@", label)
     }
 
@@ -65,19 +67,21 @@ struct ClaudeSwapAccountMenuDisplay {
             account.usageIsTemporarilyUnavailable
         return .account(.init(
             snapshot: account.snapshot,
-            error: ClaudeSwapAccountProjection.displayError(
+            error: account.localLoginState != nil ? nil : ClaudeSwapAccountProjection.displayError(
                 accountError: suppressUsageError ? nil : account.error,
                 adapterError: adapterError,
                 switchError: switchError),
             info: AccountInfo(email: account.displayLabel, plan: nil),
             privacyOrdinal: self.privacyOrdinal(for: account),
             historySelection: historySelection,
-            plan: .label(planLabel),
+            plan: account.localLoginState == nil ? .label(planLabel) : .automatic,
             planEmphasis: account.isActive ? .active : .none,
             lastKnownUsageCapturedAt: account.usesLastKnownUsage ? account.snapshot?.updatedAt : nil,
             usageRetryAt: account.usageRetryAt,
-            sourceLabel: ClaudeSwapAccountSource(identitySource: account.id.source)?.label
-                ?? ClaudeSwapAccountProjection.sourceLabel))
+            subtitle: account.localLoginState.map { L(account.error ?? ClaudeNativePresentation.message(state: $0)) },
+            sourceLabel: account.localLoginState != nil ? "Claude Code" :
+                ClaudeSwapAccountSource(identitySource: account.id.source)?.label ?? ClaudeSwapAccountProjection
+                .sourceLabel))
     }
 
     static func actionLabel(
@@ -86,6 +90,7 @@ struct ClaudeSwapAccountMenuDisplay {
         switchInFlight: Bool,
         switchPhase: ClaudeSwapSwitchPhase?) -> String?
     {
+        if account.localLoginState != nil { return nil }
         if switchingAccountID == account.id, let switchPhase {
             return switch switchPhase {
             case .activating: L("Switching account…")

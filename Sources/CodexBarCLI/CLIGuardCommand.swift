@@ -248,6 +248,10 @@ extension CodexBarCLI {
         verbose: Bool,
         webTimeout: TimeInterval) async -> GuardFetchOutcome
     {
+        if provider == .claude {
+            let accounts = await self.nativeClaudeAccounts(config: config)
+            return self.nativeClaudeGuardOutcome(accounts.first(where: \.isActive), window: window, now: Date())
+        }
         let tokenContext: TokenAccountCLIContext
         do {
             tokenContext = try TokenAccountCLIContext(

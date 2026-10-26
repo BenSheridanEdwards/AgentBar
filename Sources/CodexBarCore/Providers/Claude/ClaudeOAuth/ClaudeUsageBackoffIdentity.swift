@@ -15,12 +15,17 @@ enum ClaudeUsageBackoffIdentity {
         }
     }
 
-    static func register(profile: OAuthProfileResponse, accessToken: String, store: ClaudeUsageBackoffStore) throws {
+    static func register(
+        profile: OAuthProfileResponse,
+        accessToken: String,
+        store: ClaudeUsageBackoffStore,
+        now: Date = Date()) throws
+    {
         if let uuid = self.normalized(profile.accountUuid) {
-            try store.register(accountID: "uuid:\(uuid)", accessToken: accessToken)
+            try store.register(accountID: "uuid:\(uuid)", accessToken: accessToken, now: now)
         }
         if let email = self.normalized(profile.emailAddress) {
-            try store.register(accountID: "email:\(email)", accessToken: accessToken)
+            try store.register(accountID: "email:\(email)", accessToken: accessToken, now: now)
         }
     }
 

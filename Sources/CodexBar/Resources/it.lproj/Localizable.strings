@@ -2732,3 +2732,19 @@
 "Stale · retrying at %@" = "Dati non aggiornati · nuovo tentativo alle %@";
 
 "Rate limited · retrying at %@" = "Limite di richieste · nuovo tentativo alle %@";
+
+/* Claude Code native login */
+"Signed in on this Mac" = "Accesso effettuato su questo Mac";
+"Not signed in on this Mac — log in with claude /login" = "Accesso non effettuato su questo Mac — accedi con claude /login";
+"Signed in · usage updates after Claude Code refreshes its login" = "Accesso effettuato · l’utilizzo si aggiorna dopo il rinnovo dell’accesso di Claude Code";
+"Signed in · usage unavailable because Claude Code’s credentials could not be read without a Keychain prompt" = "Accesso effettuato · utilizzo non disponibile: le credenziali di Claude Code richiedono una conferma del Portachiavi";
+"Claude Code login could not be determined" = "Impossibile determinare l’accesso di Claude Code";
+"Claude Code login is changing — refresh again shortly" = "L’accesso di Claude Code sta cambiando — aggiorna tra poco";
+"Signed in, not in Agent Bar config" = "Accesso effettuato, account non presente nella configurazione di Agent Bar";
+"Log in with claude /login in Terminal" = "Accedi con claude /login nel Terminale";
+"Agent Bar does not switch Claude logins. Log in with claude /login in Terminal, then refresh." = "Agent Bar non cambia l’accesso di Claude. Accedi con claude /login nel Terminale, poi aggiorna.";
+"Claude Code accounts" = "Account di Claude Code";
+"Claude Code login" = "Accesso di Claude Code";
+"Log in with claude /login in Terminal. Agent Bar observes that login automatically." = "Accedi con claude /login nel Terminale. Agent Bar rileva automaticamente l’accesso.";
+"Signed in · usage unavailable" = "Accesso effettuato · utilizzo non disponibile";
+"Usage unavailable · retrying at %@" = "Utilizzo non disponibile · nuovo tentativo alle %@";

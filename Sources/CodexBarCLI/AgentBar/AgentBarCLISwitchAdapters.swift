@@ -109,7 +109,8 @@ struct AgentBarCLISwitchAdapters: AccountSwitcher, LiveAccountSource {
             codexStore: self.codexStore,
             grokStore: self.grokStore,
             claudeConfig: self.config.providerConfig(for: .claude),
-            homes: self.homes)
+            homes: self.homes,
+            claudeNativeStore: ClaudeNativeUsageStore(root: self.paths.root))
         return await resolver.liveAccounts(mappings: mappings)
     }
 }

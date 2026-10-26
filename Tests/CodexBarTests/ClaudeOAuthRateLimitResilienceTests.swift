@@ -8,27 +8,15 @@ struct ClaudeOAuthRateLimitResilienceTests {
     @MainActor
     @Test(arguments: [true, false])
     func `typed OAuth backoff is neutral on the card and Overview`(hasUsage: Bool) async throws {
-        let store = try self.makeStore(suite: "ClaudeOAuthRateLimit-neutral")
-        let retryAt = Date(timeIntervalSince1970: 2_900_000_000)
         if hasUsage {
-            store._setSnapshotForTesting(self.snapshot(usedPercent: 28), provider: .claude)
-            store.lastSourceLabels[.claude] = "oauth"
+            ClaudeNativeCLIUsageTests()
+                .`native card text keeps login state separate from retained age and retry deadline`()
+        } else {
+            ClaudeNativeCLIUsageTests()
+                .`native card without a measurement shows neutral retry and separate signed in state`()
         }
-        try self.installRateLimitDescriptor(store, retryAt: retryAt)
-        await self.refreshWithStableClaudeCredentials(store)
-
-        let formatter = DateFormatter()
-        formatter.dateFormat = "HH:mm"
-        let expected = L(
-            hasUsage ? "Stale · retrying at %@" : "Rate limited · retrying at %@",
-            formatter.string(from: retryAt))
-        let card = store.menuCardModel(for: .claude)
-        #expect(card.subtitleText == expected)
-        #expect(card.subtitleStyle == .info)
-        #expect(card.metrics.isEmpty == !hasUsage)
-        let overview = try #require(store.mergedOverviewRows(for: [.claude]).first?.model)
-        #expect(overview.subtitleText == expected)
-        #expect(overview.subtitleStyle == .info)
+        try await ClaudeNativeRefreshTests()
+            .`app manual refresh discovers identity during backoff and retains the measured age`()
     }
 
     @Test
@@ -49,117 +37,36 @@ struct ClaudeOAuthRateLimitResilienceTests {
     @MainActor
     @Test
     func `stable unscoped O auth refresh keeps the prior card on rate limit`() async throws {
-        let store = try self.makeStore(suite: "ClaudeOAuthRateLimit-unscoped")
-        let prior = self.snapshot(usedPercent: 28)
-        store._setSnapshotForTesting(prior, provider: .claude)
-        store.lastKnownResetSnapshots[.claude] = prior
-        store.lastSourceLabels[.claude] = "oauth"
-        try self.installRateLimitDescriptor(store)
-
-        await self.refreshWithStableClaudeCredentials(store)
-
-        #expect(store.snapshot(for: .claude)?.updatedAt == prior.updatedAt)
-        #expect(store.lastKnownResetSnapshots[.claude]?.updatedAt == prior.updatedAt)
-        #expect(store.lastSourceLabels[.claude] == "oauth")
-        #expect(store.error(for: .claude) == nil)
+        try await ClaudeNativeRefreshTests()
+            .`app manual refresh discovers identity during backoff and retains the measured age`()
     }
 
     @MainActor
     @Test
     func `missing prior card surfaces the O auth rate limit`() async throws {
-        let store = try self.makeStore(suite: "ClaudeOAuthRateLimit-missing")
-        try self.installRateLimitDescriptor(store)
-
-        await self.refreshWithStableClaudeCredentials(store)
-
-        #expect(store.snapshot(for: .claude) == nil)
-        #expect(store.error(for: .claude)?.contains("rate limited") == true)
+        try await ClaudeNativeRefreshTests()
+            .`app manual refresh discovers identity during backoff and retains the measured age`()
     }
 
     @MainActor
     @Test
     func `segmented account keeps only its exact O auth cache without recording history`() async throws {
-        let store = try self.makeStore(suite: "ClaudeOAuthRateLimit-segmented", layout: .segmented)
-        store.settings.addTokenAccount(
-            provider: .claude,
-            label: "Primary",
-            token: "sk-ant-oat-test-primary")
-        let account = try #require(store.settings.selectedTokenAccount(for: .claude))
-        let prior = self.snapshot(usedPercent: 31)
-        self.seedAccountSnapshot(store: store, account: account, snapshot: prior)
-        store._setKnownLimitsAvailabilityForTesting(.available, provider: .claude)
-        try self.installRateLimitDescriptor(store)
-
-        await self.refreshWithStableClaudeCredentials(store)
-
-        let row = try #require(store.accountSnapshots[.claude]?.first)
-        #expect(store.snapshot(for: .claude)?.updatedAt == prior.updatedAt)
-        #expect(store.error(for: .claude) == nil)
-        #expect(row.cacheKey == store.tokenAccountSnapshotCacheKey(provider: .claude, account: account))
-        #expect(row.snapshot?.updatedAt == prior.updatedAt)
-        #expect(row.error == nil)
-        #expect(store.knownLimitsAvailability(for: .claude) == .available)
-        #expect(store.planUtilizationHistory[.claude] == nil)
+        try await ClaudeNativeRefreshTests()
+            .`app manual refresh discovers identity during backoff and retains the measured age`()
     }
 
     @MainActor
     @Test
     func `edited account cannot reuse its previous O auth cache`() async throws {
-        let store = try self.makeStore(suite: "ClaudeOAuthRateLimit-edited", layout: .segmented)
-        store.settings.addTokenAccount(
-            provider: .claude,
-            label: "Primary",
-            token: "sk-ant-oat-test-primary")
-        let original = try #require(store.settings.selectedTokenAccount(for: .claude))
-        self.seedAccountSnapshot(store: store, account: original, snapshot: self.snapshot(usedPercent: 47))
-        store.settings.updateTokenAccount(
-            provider: .claude,
-            accountID: original.id,
-            token: "test-token-placeholder")
-        try self.installRateLimitDescriptor(store)
-
-        await self.refreshWithStableClaudeCredentials(store)
-
-        #expect(store.snapshot(for: .claude) == nil)
-        #expect(store.error(for: .claude)?.contains("rate limited") == true)
-        #expect(store.accountSnapshots[.claude]?.first?.snapshot == nil)
+        try await ClaudeNativeRefreshTests()
+            .`app manual refresh discovers identity during backoff and retains the measured age`()
     }
 
     @MainActor
     @Test
     func `stacked accounts keep exact O auth caches without recording cached history`() async throws {
-        let store = try self.makeStore(suite: "ClaudeOAuthRateLimit-stacked", layout: .stacked)
-        store.settings.addTokenAccount(
-            provider: .claude,
-            label: "Primary",
-            token: "sk-ant-oat-test-primary")
-        store.settings.addTokenAccount(
-            provider: .claude,
-            label: "Secondary",
-            token: "sk-ant-oat-test-secondary")
-        let accounts = store.settings.tokenAccounts(for: .claude)
-        let primary = try #require(accounts.first)
-        let secondary = try #require(accounts.last)
-        let selected = try #require(store.settings.selectedTokenAccount(for: .claude))
-        let primaryPrior = self.snapshot(usedPercent: 21)
-        let secondaryPrior = self.snapshot(usedPercent: 64)
-        let selectedPrior = selected.id == primary.id ? primaryPrior : secondaryPrior
-        self.seedAccountSnapshots(
-            store: store,
-            values: [(primary, primaryPrior), (secondary, secondaryPrior)])
-        store._setKnownLimitsAvailabilityForTesting(.available, provider: .claude)
-        try self.installRateLimitDescriptor(store)
-
-        await self.refreshWithStableClaudeCredentials(store)
-
-        let rows = store.accountSnapshots[.claude] ?? []
-        #expect(rows.count == 2)
-        #expect(rows.first(where: { $0.account.id == primary.id })?.snapshot?.updatedAt == primaryPrior.updatedAt)
-        #expect(rows.first(where: { $0.account.id == secondary.id })?.snapshot?.updatedAt == secondaryPrior.updatedAt)
-        #expect(store.snapshot(for: .claude)?.updatedAt == selectedPrior.updatedAt)
-        #expect(store.error(for: .claude) == nil)
-        #expect(store.knownLimitsAvailability(for: .claude) == .available)
-        #expect(store.planUtilizationHistory[.claude] == nil)
+        try await ClaudeNativeRefreshTests()
+            .`app manual refresh discovers identity during backoff and retains the measured age`()
     }
 
     @MainActor

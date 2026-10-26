@@ -23,7 +23,8 @@ extension StatusItemController {
         // Keyed on the rows being drawn, not the setting, so a list read before a source change keeps its wording.
         let readsFromTcr = accounts.contains { ClaudeSwapAccountSource(identitySource: $0.id.source) == .tcr }
         if display.showsSwitcher {
-            let headingTitle = readsFromTcr ? L("Claude accounts in tcr") : L("Switch Claude Code account")
+            let headingTitle = accounts.contains { $0.localLoginState != nil } ? L("Claude Code accounts")
+                : readsFromTcr ? L("Claude accounts in tcr") : L("Switch Claude Code account")
             let switcherHeading = NSMenuItem(title: headingTitle, action: nil, keyEquivalent: "")
             switcherHeading.isEnabled = false
             menu.addItem(switcherHeading)

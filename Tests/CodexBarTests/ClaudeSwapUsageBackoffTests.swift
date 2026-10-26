@@ -43,25 +43,8 @@ struct ClaudeSwapUsageBackoffTests {
             ISO8601DateParser.parse("2026-10-26T12:00:00Z"))
     }
 
-    @Test
-    func `manual adapter refresh never launches external reader during backoff`() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: root) }
-        let store = ClaudeUsageBackoffStore(root: root)
-        let deadline = self.now.addingTimeInterval(2975)
-        try store.record(accountID: "email:person@example.test", retryAt: deadline, now: self.now)
-        do {
-            _ = try await ProviderInteractionContext.$current.withValue(.userInitiated) {
-                try await ClaudeSwapAccountReader.readAccountList(
-                    executablePath: "/does-not-exist/must-not-launch",
-                    environment: [:],
-                    backoffStore: store,
-                    now: self.now)
-            }
-            Issue.record("Expected the stored deadline to prevent subprocess launch")
-        } catch let ClaudeOAuthFetchError.rateLimited(retryAfter) {
-            #expect(retryAfter == deadline)
-        }
+    @Test func `manual native refresh preserves shared deadline without external execution`() async throws {
+        try await ClaudeNativeBackoffTests().`backoff gates attestation while still detecting login`()
     }
 
     @Test(arguments: ["1793016000", "1793016000000", "\"1793016000\""])

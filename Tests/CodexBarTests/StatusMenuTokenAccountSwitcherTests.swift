@@ -19,8 +19,8 @@ final class StatusMenuTokenAccountSwitcherTests: XCTestCase {
         return settings
     }
 
-    private func enableOnlyClaude(_ settings: SettingsStore) {
-        self.enableOnly(.claude, settings)
+    private func enableOnlyCopilot(_ settings: SettingsStore) {
+        self.enableOnly(.copilot, settings)
     }
 
     private func enableOnly(_ enabledProvider: UsageProvider, _ settings: SettingsStore) {
@@ -35,9 +35,22 @@ final class StatusMenuTokenAccountSwitcherTests: XCTestCase {
         menu.items.compactMap { $0.representedObject as? String }
     }
 
-    private func installBlockingClaudeProvider(on store: UsageStore, blocker: BlockingTokenAccountFetchStrategy) {
-        let baseSpec = store.providerSpecs[.claude]!
-        store.providerSpecs[.claude] = Self.makeClaudeProviderSpec(baseSpec: baseSpec) {
+    private func installFixtureProvider(on store: UsageStore) {
+        let base = store.providerSpecs[.copilot]!
+        store.providerSpecs[.copilot] = Self.makeCopilotProviderSpec(baseSpec: base) { [weak store] in
+            let override = await MainActor.run { store?._test_providerFetchOutcomeOverride }
+            guard let override else { throw CancellationError() }
+            let outcome = await override(.copilot)
+            switch outcome.result {
+            case let .success(result): return result.usage
+            case let .failure(error): throw error
+            }
+        }
+    }
+
+    private func installBlockingCopilotProvider(on store: UsageStore, blocker: BlockingTokenAccountFetchStrategy) {
+        let baseSpec = store.providerSpecs[.copilot]!
+        store.providerSpecs[.copilot] = Self.makeCopilotProviderSpec(baseSpec: baseSpec) {
             try await blocker.awaitResult()
         }
     }
@@ -73,14 +86,14 @@ final class StatusMenuTokenAccountSwitcherTests: XCTestCase {
             makeFetchContext: baseSpec.makeFetchContext)
     }
 
-    private static func makeClaudeProviderSpec(
+    private static func makeCopilotProviderSpec(
         baseSpec: ProviderSpec,
         loader: @escaping @Sendable () async throws -> UsageSnapshot) -> ProviderSpec
     {
         let baseDescriptor = baseSpec.descriptor
         let strategy = StatusMenuTokenAccountFetchStrategy(loader: loader)
         let descriptor = ProviderDescriptor(
-            id: .claude,
+            id: .copilot,
             metadata: baseDescriptor.metadata,
             branding: baseDescriptor.branding,
             tokenCost: baseDescriptor.tokenCost,
@@ -105,8 +118,8 @@ final class StatusMenuTokenAccountSwitcherTests: XCTestCase {
             secondary: nil,
             updatedAt: Date(),
             identity: ProviderIdentitySnapshot(
-                providerID: .claude,
-                accountEmail: "claude@example.com",
+                providerID: .copilot,
+                accountEmail: "copilot@example.test",
                 accountOrganization: nil,
                 loginMethod: "OAuth"))
     }
@@ -117,15 +130,16 @@ final class StatusMenuTokenAccountSwitcherTests: XCTestCase {
         settings.statusChecksEnabled = false
         settings.refreshFrequency = .manual
         settings.mergeIcons = false
-        self.enableOnlyClaude(settings)
-        settings.addTokenAccount(provider: .claude, label: "Primary", token: "Bearer sk-ant-oat-primary")
-        settings.addTokenAccount(provider: .claude, label: "Secondary", token: "Bearer sk-ant-oat-secondary")
-        settings.setActiveTokenAccountIndex(0, for: .claude)
+        self.enableOnlyCopilot(settings)
+        settings.addTokenAccount(provider: .copilot, label: "Primary", token: "Bearer sk-ant-oat-primary")
+        settings.addTokenAccount(provider: .copilot, label: "Secondary", token: "Bearer sk-ant-oat-secondary")
+        settings.setActiveTokenAccountIndex(0, for: .copilot)
 
         let fetcher = UsageFetcher()
         let store = UsageStore(fetcher: fetcher, browserDetection: BrowserDetection(cacheTTL: 0), settings: settings)
+        self.installFixtureProvider(on: store)
         let blocker = BlockingTokenAccountFetchStrategy()
-        self.installBlockingClaudeProvider(on: store, blocker: blocker)
+        self.installBlockingCopilotProvider(on: store, blocker: blocker)
         let controller = StatusItemController(
             store: store,
             settings: settings,
@@ -147,7 +161,7 @@ final class StatusMenuTokenAccountSwitcherTests: XCTestCase {
         let switcher = try XCTUnwrap(menu.items.compactMap { $0.view as? TokenAccountSwitcherView }.first)
 
         let selectionTask = try XCTUnwrap(switcher._test_select(index: 1))
-        XCTAssertEqual(settings.tokenAccountsData(for: .claude)?.clampedActiveIndex(), 1)
+        XCTAssertEqual(settings.tokenAccountsData(for: .copilot)?.clampedActiveIndex(), 1)
         for _ in 0..<40 {
             await Task.yield()
         }
@@ -175,6 +189,7 @@ final class StatusMenuTokenAccountSwitcherTests: XCTestCase {
 
         let fetcher = UsageFetcher()
         let store = UsageStore(fetcher: fetcher, browserDetection: BrowserDetection(cacheTTL: 0), settings: settings)
+        self.installFixtureProvider(on: store)
         let controller = StatusItemController(
             store: store,
             settings: settings,
@@ -205,6 +220,7 @@ final class StatusMenuTokenAccountSwitcherTests: XCTestCase {
 
         let fetcher = UsageFetcher()
         let store = UsageStore(fetcher: fetcher, browserDetection: BrowserDetection(cacheTTL: 0), settings: settings)
+        self.installFixtureProvider(on: store)
         store.accountSnapshots[.copilot] = accounts.enumerated().map { index, account in
             TokenAccountUsageSnapshot(
                 account: account,
@@ -236,17 +252,18 @@ final class StatusMenuTokenAccountSwitcherTests: XCTestCase {
         settings.refreshFrequency = .manual
         settings.mergeIcons = false
         settings.multiAccountMenuLayout = .stacked
-        self.enableOnlyClaude(settings)
-        settings.addTokenAccount(provider: .claude, label: "Primary", token: "Bearer sk-ant-oat-primary")
-        settings.addTokenAccount(provider: .claude, label: "Secondary", token: "Bearer sk-ant-oat-secondary")
+        self.enableOnlyCopilot(settings)
+        settings.addTokenAccount(provider: .copilot, label: "Primary", token: "Bearer sk-ant-oat-primary")
+        settings.addTokenAccount(provider: .copilot, label: "Secondary", token: "Bearer sk-ant-oat-secondary")
 
         let fetcher = UsageFetcher()
         let store = UsageStore(fetcher: fetcher, browserDetection: BrowserDetection(cacheTTL: 0), settings: settings)
+        self.installFixtureProvider(on: store)
         let blocker = BlockingTokenAccountFetchStrategy()
-        self.installBlockingClaudeProvider(on: store, blocker: blocker)
+        self.installBlockingCopilotProvider(on: store, blocker: blocker)
 
         let refreshTask = Task { @MainActor in
-            await store.refreshProvider(.claude)
+            await store.refreshProvider(.copilot)
         }
 
         await blocker.waitUntilStarted(count: 2)
@@ -255,7 +272,7 @@ final class StatusMenuTokenAccountSwitcherTests: XCTestCase {
 
         await blocker.resumeAll(with: .success(self.snapshot(percent: 17)))
         await refreshTask.value
-        XCTAssertEqual(store.accountSnapshots[.claude]?.count, 2)
+        XCTAssertEqual(store.accountSnapshots[.copilot]?.count, 2)
     }
 
     func test_multiAccountStackedLayoutIgnoresStaleSnapshotsAndKeepsMenuCapped() {
@@ -282,6 +299,7 @@ final class StatusMenuTokenAccountSwitcherTests: XCTestCase {
 
         let fetcher = UsageFetcher()
         let store = UsageStore(fetcher: fetcher, browserDetection: BrowserDetection(cacheTTL: 0), settings: settings)
+        self.installFixtureProvider(on: store)
         let staleSnapshots = staleAccounts.enumerated().map { index, account in
             TokenAccountUsageSnapshot(
                 account: account,
@@ -341,6 +359,7 @@ final class StatusMenuTokenAccountSwitcherTests: XCTestCase {
 
         let fetcher = UsageFetcher()
         let store = UsageStore(fetcher: fetcher, browserDetection: BrowserDetection(cacheTTL: 0), settings: settings)
+        self.installFixtureProvider(on: store)
         store.accountSnapshots[.sub2api] = originalAccounts.map { account in
             TokenAccountUsageSnapshot(
                 account: account,
@@ -380,43 +399,44 @@ final class StatusMenuTokenAccountSwitcherTests: XCTestCase {
         settings.statusChecksEnabled = false
         settings.refreshFrequency = .manual
         settings.multiAccountMenuLayout = .stacked
-        self.enableOnlyClaude(settings)
-        settings.addTokenAccount(provider: .claude, label: "Primary", token: "p1")
-        settings.addTokenAccount(provider: .claude, label: "Secondary", token: "p2")
-        let originalAccounts = settings.tokenAccounts(for: .claude)
+        self.enableOnlyCopilot(settings)
+        settings.addTokenAccount(provider: .copilot, label: "Primary", token: "p1")
+        settings.addTokenAccount(provider: .copilot, label: "Secondary", token: "p2")
+        let originalAccounts = settings.tokenAccounts(for: .copilot)
 
         let store = UsageStore(
             fetcher: UsageFetcher(),
             browserDetection: BrowserDetection(cacheTTL: 0),
             settings: settings)
-        store.accountSnapshots[.claude] = originalAccounts.map { account in
+        self.installFixtureProvider(on: store)
+        store.accountSnapshots[.copilot] = originalAccounts.map { account in
             TokenAccountUsageSnapshot(
                 account: account,
                 snapshot: self.snapshot(),
                 error: nil,
                 sourceLabel: "fixture",
-                cacheKey: store.tokenAccountSnapshotCacheKey(provider: .claude, account: account))
+                cacheKey: store.tokenAccountSnapshotCacheKey(provider: .copilot, account: account))
         }
         settings.updateTokenAccount(
-            provider: .claude,
+            provider: .copilot,
             accountID: originalAccounts[0].id,
             token: "rotated-p1")
         let blocker = BlockingTokenAccountFetchStrategy()
-        self.installBlockingClaudeProvider(on: store, blocker: blocker)
+        self.installBlockingCopilotProvider(on: store, blocker: blocker)
 
         let refreshTask = Task { @MainActor in
-            await store.refreshProvider(.claude)
+            await store.refreshProvider(.copilot)
         }
         await blocker.waitUntilStarted(count: 2)
         await blocker.resumeAll(with: .failure(CancellationError()))
         await refreshTask.value
 
-        XCTAssertEqual(store.accountSnapshots[.claude]?.map(\.account.id), [originalAccounts[1].id])
+        XCTAssertEqual(store.accountSnapshots[.copilot]?.map(\.account.id), [originalAccounts[1].id])
     }
 
     func test_validTokenAccountSnapshotsHandlesDuplicateAccountIDsWithoutTrapping() {
         let settings = self.makeSettings()
-        self.enableOnlyClaude(settings)
+        self.enableOnlyCopilot(settings)
         let id = UUID()
         let first = ProviderTokenAccount(
             id: id,
@@ -434,33 +454,34 @@ final class StatusMenuTokenAccountSwitcherTests: XCTestCase {
             fetcher: UsageFetcher(),
             browserDetection: BrowserDetection(cacheTTL: 0),
             settings: settings)
-        store.accountSnapshots[.claude] = [
+        self.installFixtureProvider(on: store)
+        store.accountSnapshots[.copilot] = [
             TokenAccountUsageSnapshot(
                 account: first,
                 snapshot: self.snapshot(),
                 error: nil,
                 sourceLabel: "fixture",
-                cacheKey: store.tokenAccountSnapshotCacheKey(provider: .claude, account: first)),
+                cacheKey: store.tokenAccountSnapshotCacheKey(provider: .copilot, account: first)),
         ]
 
-        XCTAssertTrue(store.validTokenAccountSnapshots(provider: .claude, accounts: [first, duplicate]).isEmpty)
+        XCTAssertTrue(store.validTokenAccountSnapshots(provider: .copilot, accounts: [first, duplicate]).isEmpty)
     }
 
     func test_duplicateAccountIDsRejectCrossCredentialPublication() async {
         let settings = self.makeSettings()
         settings.statusChecksEnabled = false
         settings.refreshFrequency = .manual
-        self.enableOnlyClaude(settings)
-        settings.addTokenAccount(provider: .claude, label: "First", token: "f1")
-        settings.addTokenAccount(provider: .claude, label: "Second", token: "s1")
-        let accounts = settings.tokenAccounts(for: .claude)
+        self.enableOnlyCopilot(settings)
+        settings.addTokenAccount(provider: .copilot, label: "First", token: "f1")
+        settings.addTokenAccount(provider: .copilot, label: "Second", token: "s1")
+        let accounts = settings.tokenAccounts(for: .copilot)
         let duplicate = ProviderTokenAccount(
             id: accounts[0].id,
             label: accounts[1].label,
             token: accounts[1].token,
             addedAt: accounts[1].addedAt,
             lastUsed: accounts[1].lastUsed)
-        settings.updateProviderConfig(provider: .claude) { config in
+        settings.updateProviderConfig(provider: .copilot) { config in
             config.tokenAccounts = ProviderTokenAccountData(
                 version: 1,
                 accounts: [accounts[0], duplicate],
@@ -470,6 +491,7 @@ final class StatusMenuTokenAccountSwitcherTests: XCTestCase {
             fetcher: UsageFetcher(),
             browserDetection: BrowserDetection(cacheTTL: 0),
             settings: settings)
+        self.installFixtureProvider(on: store)
         store._test_providerFetchOutcomeOverride = { _ in
             ProviderFetchOutcome(
                 result: .success(ProviderFetchResult(
@@ -482,10 +504,10 @@ final class StatusMenuTokenAccountSwitcherTests: XCTestCase {
                 attempts: [])
         }
 
-        await store.refreshProvider(.claude)
+        await store.refreshProvider(.copilot)
 
-        XCTAssertNil(store.snapshot(for: .claude))
-        XCTAssertNil(store.accountSnapshots[.claude])
+        XCTAssertNil(store.snapshot(for: .copilot))
+        XCTAssertNil(store.accountSnapshots[.copilot])
     }
 
     func test_authorizedTokenRotationPublishesAndCachesUnderTheRotatedCredential() async {
@@ -503,6 +525,7 @@ final class StatusMenuTokenAccountSwitcherTests: XCTestCase {
             fetcher: UsageFetcher(),
             browserDetection: BrowserDetection(cacheTTL: 0),
             settings: settings)
+        self.installFixtureProvider(on: store)
         self.installRotatingProvider(on: store, provider: .antigravity, rotatedToken: "n1")
 
         await store.refreshProvider(.antigravity)
@@ -539,6 +562,7 @@ final class StatusMenuTokenAccountSwitcherTests: XCTestCase {
             fetcher: UsageFetcher(),
             browserDetection: BrowserDetection(cacheTTL: 0),
             settings: settings)
+        self.installFixtureProvider(on: store)
         self.installRotatingProvider(on: store, provider: .antigravity, rotatedToken: "n1") {
             // Simulate the user re-authorizing the account while a fetch is in flight.
             await MainActor.run {
@@ -561,7 +585,7 @@ final class StatusMenuTokenAccountSwitcherTests: XCTestCase {
         settings.statusChecksEnabled = false
         settings.refreshFrequency = .manual
         settings.mergeIcons = true
-        settings.selectedMenuProvider = .claude
+        settings.selectedMenuProvider = .copilot
         settings.multiAccountMenuLayout = .segmented
         let registry = ProviderRegistry.shared
         for provider in UsageProvider.allCases {
@@ -569,16 +593,17 @@ final class StatusMenuTokenAccountSwitcherTests: XCTestCase {
             settings.setProviderEnabled(
                 provider: provider,
                 metadata: metadata,
-                enabled: provider == .claude || provider == .codex)
+                enabled: provider == .copilot || provider == .codex)
         }
-        settings.addTokenAccount(provider: .claude, label: "Primary", token: "Bearer sk-ant-oat-primary")
-        settings.addTokenAccount(provider: .claude, label: "Secondary", token: "Bearer sk-ant-oat-secondary")
-        settings.setActiveTokenAccountIndex(0, for: .claude)
+        settings.addTokenAccount(provider: .copilot, label: "Primary", token: "Bearer sk-ant-oat-primary")
+        settings.addTokenAccount(provider: .copilot, label: "Secondary", token: "Bearer sk-ant-oat-secondary")
+        settings.setActiveTokenAccountIndex(0, for: .copilot)
 
         let fetcher = UsageFetcher()
         let store = UsageStore(fetcher: fetcher, browserDetection: BrowserDetection(cacheTTL: 0), settings: settings)
+        self.installFixtureProvider(on: store)
         let blocker = BlockingTokenAccountFetchStrategy()
-        self.installBlockingClaudeProvider(on: store, blocker: blocker)
+        self.installBlockingCopilotProvider(on: store, blocker: blocker)
         let controller = StatusItemController(
             store: store,
             settings: settings,
@@ -625,34 +650,35 @@ final class StatusMenuTokenAccountSwitcherTests: XCTestCase {
         settings.refreshFrequency = .manual
         settings.mergeIcons = false
         settings.multiAccountMenuLayout = .segmented
-        self.enableOnlyClaude(settings)
-        settings.addTokenAccount(provider: .claude, label: "Primary", token: "Bearer sk-ant-oat-primary")
-        settings.addTokenAccount(provider: .claude, label: "Secondary", token: "Bearer sk-ant-oat-secondary")
-        settings.setActiveTokenAccountIndex(0, for: .claude)
-        let accounts = settings.tokenAccounts(for: .claude)
+        self.enableOnlyCopilot(settings)
+        settings.addTokenAccount(provider: .copilot, label: "Primary", token: "Bearer sk-ant-oat-primary")
+        settings.addTokenAccount(provider: .copilot, label: "Secondary", token: "Bearer sk-ant-oat-secondary")
+        settings.setActiveTokenAccountIndex(0, for: .copilot)
+        let accounts = settings.tokenAccounts(for: .copilot)
 
         let fetcher = UsageFetcher()
         let store = UsageStore(fetcher: fetcher, browserDetection: BrowserDetection(cacheTTL: 0), settings: settings)
-        store.snapshots[.claude] = self.snapshot(percent: 11)
-        store.lastKnownResetSnapshots[.claude] = self.snapshot(percent: 11)
-        store.errors[.claude] = "primary-error"
-        store.lastSourceLabels[.claude] = "primary-cache"
-        store.accountSnapshots[.claude] = [
+        self.installFixtureProvider(on: store)
+        store.snapshots[.copilot] = self.snapshot(percent: 11)
+        store.lastKnownResetSnapshots[.copilot] = self.snapshot(percent: 11)
+        store.errors[.copilot] = "primary-error"
+        store.lastSourceLabels[.copilot] = "primary-cache"
+        store.accountSnapshots[.copilot] = [
             TokenAccountUsageSnapshot(
                 account: accounts[0],
                 snapshot: self.snapshot(percent: 11),
                 error: nil,
                 sourceLabel: "primary-cache",
-                cacheKey: store.tokenAccountSnapshotCacheKey(provider: .claude, account: accounts[0])),
+                cacheKey: store.tokenAccountSnapshotCacheKey(provider: .copilot, account: accounts[0])),
             TokenAccountUsageSnapshot(
                 account: accounts[1],
                 snapshot: self.snapshot(percent: 72),
                 error: nil,
                 sourceLabel: "secondary-cache",
-                cacheKey: store.tokenAccountSnapshotCacheKey(provider: .claude, account: accounts[1])),
+                cacheKey: store.tokenAccountSnapshotCacheKey(provider: .copilot, account: accounts[1])),
         ]
         let blocker = BlockingTokenAccountFetchStrategy()
-        self.installBlockingClaudeProvider(on: store, blocker: blocker)
+        self.installBlockingCopilotProvider(on: store, blocker: blocker)
         let controller = StatusItemController(
             store: store,
             settings: settings,
@@ -662,16 +688,16 @@ final class StatusMenuTokenAccountSwitcherTests: XCTestCase {
             statusBar: testStatusBar())
         defer { controller.releaseStatusItemsForTesting() }
 
-        let menu = controller.makeMenu(for: .claude)
+        let menu = controller.makeMenu(for: .copilot)
         controller.menuWillOpen(menu)
         let switcher = try XCTUnwrap(menu.items.compactMap { $0.view as? TokenAccountSwitcherView }.first)
 
         let selectionTask = try XCTUnwrap(switcher._test_select(index: 1))
 
-        XCTAssertEqual(store.snapshot(for: .claude)?.primary?.usedPercent, 72)
-        XCTAssertEqual(store.lastKnownResetSnapshots[.claude]?.primary?.usedPercent, 72)
-        XCTAssertNil(store.errors[.claude])
-        XCTAssertEqual(store.sourceLabel(for: .claude), "secondary-cache")
+        XCTAssertEqual(store.snapshot(for: .copilot)?.primary?.usedPercent, 72)
+        XCTAssertEqual(store.lastKnownResetSnapshots[.copilot]?.primary?.usedPercent, 72)
+        XCTAssertNil(store.errors[.copilot])
+        XCTAssertEqual(store.sourceLabel(for: .copilot), "secondary-cache")
 
         await blocker.waitUntilStarted(count: 1)
         await blocker.resumeAll(with: .success(self.snapshot(percent: 45)))
@@ -686,28 +712,29 @@ final class StatusMenuTokenAccountSwitcherTests: XCTestCase {
         settings.refreshFrequency = .manual
         settings.mergeIcons = false
         settings.multiAccountMenuLayout = .segmented
-        self.enableOnlyClaude(settings)
-        settings.addTokenAccount(provider: .claude, label: "Primary", token: "Bearer sk-ant-oat-primary")
-        settings.addTokenAccount(provider: .claude, label: "Secondary", token: "Bearer sk-ant-oat-secondary")
-        settings.setActiveTokenAccountIndex(0, for: .claude)
-        let accounts = settings.tokenAccounts(for: .claude)
+        self.enableOnlyCopilot(settings)
+        settings.addTokenAccount(provider: .copilot, label: "Primary", token: "Bearer sk-ant-oat-primary")
+        settings.addTokenAccount(provider: .copilot, label: "Secondary", token: "Bearer sk-ant-oat-secondary")
+        settings.setActiveTokenAccountIndex(0, for: .copilot)
+        let accounts = settings.tokenAccounts(for: .copilot)
 
         let fetcher = UsageFetcher()
         let store = UsageStore(fetcher: fetcher, browserDetection: BrowserDetection(cacheTTL: 0), settings: settings)
-        store.snapshots[.claude] = self.snapshot(percent: 11)
-        store.lastKnownResetSnapshots[.claude] = self.snapshot(percent: 11)
-        store.errors[.claude] = "primary-error"
-        store.lastSourceLabels[.claude] = "primary-cache"
-        store.accountSnapshots[.claude] = [
+        self.installFixtureProvider(on: store)
+        store.snapshots[.copilot] = self.snapshot(percent: 11)
+        store.lastKnownResetSnapshots[.copilot] = self.snapshot(percent: 11)
+        store.errors[.copilot] = "primary-error"
+        store.lastSourceLabels[.copilot] = "primary-cache"
+        store.accountSnapshots[.copilot] = [
             TokenAccountUsageSnapshot(
                 account: accounts[0],
                 snapshot: self.snapshot(percent: 11),
                 error: nil,
                 sourceLabel: "primary-cache",
-                cacheKey: store.tokenAccountSnapshotCacheKey(provider: .claude, account: accounts[0])),
+                cacheKey: store.tokenAccountSnapshotCacheKey(provider: .copilot, account: accounts[0])),
         ]
         let blocker = BlockingTokenAccountFetchStrategy()
-        self.installBlockingClaudeProvider(on: store, blocker: blocker)
+        self.installBlockingCopilotProvider(on: store, blocker: blocker)
         let controller = StatusItemController(
             store: store,
             settings: settings,
@@ -717,28 +744,28 @@ final class StatusMenuTokenAccountSwitcherTests: XCTestCase {
             statusBar: testStatusBar())
         defer { controller.releaseStatusItemsForTesting() }
 
-        let menu = controller.makeMenu(for: .claude)
+        let menu = controller.makeMenu(for: .copilot)
         controller.menuWillOpen(menu)
         let switcher = try XCTUnwrap(menu.items.compactMap { $0.view as? TokenAccountSwitcherView }.first)
 
         let selectionTask = try XCTUnwrap(switcher._test_select(index: 1))
 
-        XCTAssertNil(store.snapshot(for: .claude))
-        XCTAssertNil(store.snapshot(for: .claude)?.identity(for: .claude))
-        let pausedModel = try XCTUnwrap(controller.menuCardModel(for: .claude))
+        XCTAssertNil(store.snapshot(for: .copilot))
+        XCTAssertNil(store.snapshot(for: .copilot)?.identity(for: .copilot))
+        let pausedModel = try XCTUnwrap(controller.menuCardModel(for: .copilot))
         XCTAssertTrue(pausedModel.email.isEmpty)
         XCTAssertTrue(pausedModel.metrics.isEmpty)
-        XCTAssertNil(store.lastKnownResetSnapshots[.claude])
-        XCTAssertNil(store.errors[.claude])
-        XCTAssertNil(store.lastSourceLabels[.claude])
+        XCTAssertNil(store.lastKnownResetSnapshots[.copilot])
+        XCTAssertNil(store.errors[.copilot])
+        XCTAssertNil(store.lastSourceLabels[.copilot])
 
         await blocker.waitUntilStarted(count: 1)
         await blocker.resumeAll(with: .success(self.snapshot(percent: 45)))
         await selectionTask.value
 
-        XCTAssertEqual(store.snapshot(for: .claude)?.primary?.usedPercent, 45)
+        XCTAssertEqual(store.snapshot(for: .copilot)?.primary?.usedPercent, 45)
         XCTAssertEqual(
-            store.accountSnapshots[.claude]?.first(where: { $0.account.id == accounts[1].id })?
+            store.accountSnapshots[.copilot]?.first(where: { $0.account.id == accounts[1].id })?
                 .snapshot?.primary?.usedPercent,
             45)
     }
@@ -749,17 +776,18 @@ final class StatusMenuTokenAccountSwitcherTests: XCTestCase {
         settings.statusChecksEnabled = false
         settings.refreshFrequency = .manual
         settings.multiAccountMenuLayout = .segmented
-        self.enableOnlyClaude(settings)
-        settings.addTokenAccount(provider: .claude, label: "Primary", token: "p1")
-        settings.addTokenAccount(provider: .claude, label: "Secondary", token: "p2")
-        settings.setActiveTokenAccountIndex(0, for: .claude)
+        self.enableOnlyCopilot(settings)
+        settings.addTokenAccount(provider: .copilot, label: "Primary", token: "p1")
+        settings.addTokenAccount(provider: .copilot, label: "Secondary", token: "p2")
+        settings.setActiveTokenAccountIndex(0, for: .copilot)
 
         let store = UsageStore(
             fetcher: UsageFetcher(),
             browserDetection: BrowserDetection(cacheTTL: 0),
             settings: settings)
+        self.installFixtureProvider(on: store)
         store._test_providerFetchOutcomeOverride = { _ in
-            let percent = settings.selectedTokenAccount(for: .claude)?.label == "Primary" ? 11.0 : 72.0
+            let percent = settings.selectedTokenAccount(for: .copilot)?.label == "Primary" ? 11.0 : 72.0
             return ProviderFetchOutcome(
                 result: .success(ProviderFetchResult(
                     usage: self.snapshot(percent: percent),
@@ -771,33 +799,33 @@ final class StatusMenuTokenAccountSwitcherTests: XCTestCase {
                 attempts: [])
         }
 
-        await store.refreshProvider(.claude)
-        let originalAccounts = settings.tokenAccounts(for: .claude)
-        XCTAssertEqual(store.snapshot(for: .claude)?.primary?.usedPercent, 11)
-        XCTAssertEqual(store.accountSnapshots[.claude]?.count, 1)
+        await store.refreshProvider(.copilot)
+        let originalAccounts = settings.tokenAccounts(for: .copilot)
+        XCTAssertEqual(store.snapshot(for: .copilot)?.primary?.usedPercent, 11)
+        XCTAssertEqual(store.accountSnapshots[.copilot]?.count, 1)
 
-        settings.setActiveTokenAccountIndex(1, for: .claude)
-        store.activateCachedTokenAccountSnapshot(provider: .claude, accountID: originalAccounts[1].id)
-        XCTAssertNil(store.snapshot(for: .claude))
-        await store.refreshProvider(.claude)
-        XCTAssertEqual(store.snapshot(for: .claude)?.primary?.usedPercent, 72)
-        XCTAssertEqual(store.accountSnapshots[.claude]?.count, 2)
+        settings.setActiveTokenAccountIndex(1, for: .copilot)
+        store.activateCachedTokenAccountSnapshot(provider: .copilot, accountID: originalAccounts[1].id)
+        XCTAssertNil(store.snapshot(for: .copilot))
+        await store.refreshProvider(.copilot)
+        XCTAssertEqual(store.snapshot(for: .copilot)?.primary?.usedPercent, 72)
+        XCTAssertEqual(store.accountSnapshots[.copilot]?.count, 2)
 
-        settings.setActiveTokenAccountIndex(0, for: .claude)
-        store.activateCachedTokenAccountSnapshot(provider: .claude, accountID: originalAccounts[0].id)
-        XCTAssertEqual(store.snapshot(for: .claude)?.primary?.usedPercent, 11)
+        settings.setActiveTokenAccountIndex(0, for: .copilot)
+        store.activateCachedTokenAccountSnapshot(provider: .copilot, accountID: originalAccounts[0].id)
+        XCTAssertEqual(store.snapshot(for: .copilot)?.primary?.usedPercent, 11)
 
         settings.updateTokenAccount(
-            provider: .claude,
+            provider: .copilot,
             accountID: originalAccounts[0].id,
             token: "rotated-p1")
-        store.activateCachedTokenAccountSnapshot(provider: .claude, accountID: originalAccounts[0].id)
-        XCTAssertNil(store.snapshot(for: .claude))
-        XCTAssertEqual(store.accountSnapshots[.claude]?.map(\.account.id), [originalAccounts[1].id])
+        store.activateCachedTokenAccountSnapshot(provider: .copilot, accountID: originalAccounts[0].id)
+        XCTAssertNil(store.snapshot(for: .copilot))
+        XCTAssertEqual(store.accountSnapshots[.copilot]?.map(\.account.id), [originalAccounts[1].id])
 
-        settings.removeTokenAccount(provider: .claude, accountID: originalAccounts[1].id)
-        store.pruneTokenAccountSnapshots(provider: .claude, accounts: settings.tokenAccounts(for: .claude))
-        XCTAssertNil(store.accountSnapshots[.claude])
+        settings.removeTokenAccount(provider: .copilot, accountID: originalAccounts[1].id)
+        store.pruneTokenAccountSnapshots(provider: .copilot, accounts: settings.tokenAccounts(for: .copilot))
+        XCTAssertNil(store.accountSnapshots[.copilot])
     }
 }
 
@@ -808,14 +836,15 @@ extension StatusMenuTokenAccountSwitcherTests {
         settings.statusChecksEnabled = false
         settings.refreshFrequency = .manual
         settings.multiAccountMenuLayout = .segmented
-        self.enableOnlyClaude(settings)
-        settings.addTokenAccount(provider: .claude, label: "Primary", token: "p1")
-        let account = try? XCTUnwrap(settings.selectedTokenAccount(for: .claude))
+        self.enableOnlyCopilot(settings)
+        settings.addTokenAccount(provider: .copilot, label: "Primary", token: "p1")
+        let account = try? XCTUnwrap(settings.selectedTokenAccount(for: .copilot))
 
         let store = UsageStore(
             fetcher: UsageFetcher(),
             browserDetection: BrowserDetection(cacheTTL: 0),
             settings: settings)
+        self.installFixtureProvider(on: store)
         store._test_providerFetchOutcomeOverride = { _ in
             ProviderFetchOutcome(
                 result: .success(ProviderFetchResult(
@@ -827,22 +856,22 @@ extension StatusMenuTokenAccountSwitcherTests {
                     strategyKind: .apiToken)),
                 attempts: [])
         }
-        await store.refreshProvider(.claude)
-        XCTAssertEqual(store.snapshot(for: .claude)?.primary?.usedPercent, 45)
-        XCTAssertEqual(store.sourceLabel(for: .claude), "fixture")
+        await store.refreshProvider(.copilot)
+        XCTAssertEqual(store.snapshot(for: .copilot)?.primary?.usedPercent, 45)
+        XCTAssertEqual(store.sourceLabel(for: .copilot), "fixture")
 
         if let account {
-            settings.updateTokenAccount(provider: .claude, accountID: account.id, token: "rotated-p1")
+            settings.updateTokenAccount(provider: .copilot, accountID: account.id, token: "rotated-p1")
         }
         store._test_providerFetchOutcomeOverride = { _ in
             ProviderFetchOutcome(result: .failure(StatusMenuTokenAccountTestError.rejected), attempts: [])
         }
-        await store.refreshProvider(.claude)
+        await store.refreshProvider(.copilot)
 
-        XCTAssertNil(store.snapshot(for: .claude))
-        XCTAssertNil(store.lastSourceLabels[.claude])
-        XCTAssertNil(store.lastKnownResetSnapshots[.claude])
-        XCTAssertNil(store.accountSnapshots[.claude])
+        XCTAssertNil(store.snapshot(for: .copilot))
+        XCTAssertNil(store.lastSourceLabels[.copilot])
+        XCTAssertNil(store.lastKnownResetSnapshots[.copilot])
+        XCTAssertNil(store.accountSnapshots[.copilot])
     }
 
     func test_segmentedRefreshClearsLiveSnapshotWhenBaseURLChangesAndReplacementFails() async {
@@ -861,6 +890,7 @@ extension StatusMenuTokenAccountSwitcherTests {
             fetcher: UsageFetcher(),
             browserDetection: BrowserDetection(cacheTTL: 0),
             settings: settings)
+        self.installFixtureProvider(on: store)
         store._test_providerFetchOutcomeOverride = { _ in
             ProviderFetchOutcome(
                 result: .success(ProviderFetchResult(
@@ -895,14 +925,15 @@ extension StatusMenuTokenAccountSwitcherTests {
         settings.statusChecksEnabled = false
         settings.refreshFrequency = .manual
         settings.multiAccountMenuLayout = .segmented
-        self.enableOnlyClaude(settings)
-        settings.addTokenAccount(provider: .claude, label: "Primary", token: "p1")
-        let accountID = settings.selectedTokenAccount(for: .claude)?.id
+        self.enableOnlyCopilot(settings)
+        settings.addTokenAccount(provider: .copilot, label: "Primary", token: "p1")
+        let accountID = settings.selectedTokenAccount(for: .copilot)?.id
 
         let store = UsageStore(
             fetcher: UsageFetcher(),
             browserDetection: BrowserDetection(cacheTTL: 0),
             settings: settings)
+        self.installFixtureProvider(on: store)
         store._test_providerFetchOutcomeOverride = { _ in
             ProviderFetchOutcome(
                 result: .success(ProviderFetchResult(
@@ -914,21 +945,21 @@ extension StatusMenuTokenAccountSwitcherTests {
                     strategyKind: .apiToken)),
                 attempts: [])
         }
-        await store.refreshProvider(.claude)
-        XCTAssertEqual(store.snapshot(for: .claude)?.primary?.usedPercent, 45)
+        await store.refreshProvider(.copilot)
+        XCTAssertEqual(store.snapshot(for: .copilot)?.primary?.usedPercent, 45)
 
         if let accountID {
-            settings.removeTokenAccount(provider: .claude, accountID: accountID)
+            settings.removeTokenAccount(provider: .copilot, accountID: accountID)
         }
         store._test_providerFetchOutcomeOverride = { _ in
             ProviderFetchOutcome(result: .failure(StatusMenuTokenAccountTestError.rejected), attempts: [])
         }
-        await store.refreshProvider(.claude)
+        await store.refreshProvider(.copilot)
 
-        XCTAssertNil(store.snapshot(for: .claude))
-        XCTAssertNil(store.lastSourceLabels[.claude])
-        XCTAssertNil(store.lastKnownResetSnapshots[.claude])
-        XCTAssertNil(store.accountSnapshots[.claude])
+        XCTAssertNil(store.snapshot(for: .copilot))
+        XCTAssertNil(store.lastSourceLabels[.copilot])
+        XCTAssertNil(store.lastKnownResetSnapshots[.copilot])
+        XCTAssertNil(store.accountSnapshots[.copilot])
     }
 
     func test_segmentedRefreshClearsTokenAccountErrorWhenFailedAccountIsRemovedAndFallbackCancels() async {
@@ -937,33 +968,34 @@ extension StatusMenuTokenAccountSwitcherTests {
         settings.statusChecksEnabled = false
         settings.refreshFrequency = .manual
         settings.multiAccountMenuLayout = .segmented
-        self.enableOnlyClaude(settings)
-        settings.addTokenAccount(provider: .claude, label: "Primary", token: "p1")
-        let accountID = settings.selectedTokenAccount(for: .claude)?.id
+        self.enableOnlyCopilot(settings)
+        settings.addTokenAccount(provider: .copilot, label: "Primary", token: "p1")
+        let accountID = settings.selectedTokenAccount(for: .copilot)?.id
 
         let store = UsageStore(
             fetcher: UsageFetcher(),
             browserDetection: BrowserDetection(cacheTTL: 0),
             settings: settings)
+        self.installFixtureProvider(on: store)
         store._test_providerFetchOutcomeOverride = { _ in
             ProviderFetchOutcome(result: .failure(StatusMenuTokenAccountTestError.rejected), attempts: [])
         }
-        await store.refreshProvider(.claude)
-        XCTAssertNotNil(store.userFacingError(for: .claude))
-        XCTAssertTrue(store.tokenAccountLiveStateProviders.contains(.claude))
+        await store.refreshProvider(.copilot)
+        XCTAssertNotNil(store.userFacingError(for: .copilot))
+        XCTAssertTrue(store.tokenAccountLiveStateProviders.contains(.copilot))
 
         if let accountID {
-            settings.removeTokenAccount(provider: .claude, accountID: accountID)
+            settings.removeTokenAccount(provider: .copilot, accountID: accountID)
         }
         store._test_providerFetchOutcomeOverride = { _ in
             ProviderFetchOutcome(result: .failure(CancellationError()), attempts: [])
         }
-        await store.refreshProvider(.claude)
+        await store.refreshProvider(.copilot)
 
-        XCTAssertNil(store.snapshot(for: .claude))
-        XCTAssertNil(store.userFacingError(for: .claude))
-        XCTAssertNil(store.knownLimitsAvailabilityByProvider[.claude])
-        XCTAssertFalse(store.tokenAccountLiveStateProviders.contains(.claude))
+        XCTAssertNil(store.snapshot(for: .copilot))
+        XCTAssertNil(store.userFacingError(for: .copilot))
+        XCTAssertNil(store.knownLimitsAvailabilityByProvider[.copilot])
+        XCTAssertFalse(store.tokenAccountLiveStateProviders.contains(.copilot))
     }
 
     func test_segmentedRefreshPreservesAmbientSnapshotWithoutTokenAccountOwnership() async {
@@ -972,21 +1004,22 @@ extension StatusMenuTokenAccountSwitcherTests {
         settings.statusChecksEnabled = false
         settings.refreshFrequency = .manual
         settings.multiAccountMenuLayout = .segmented
-        self.enableOnlyClaude(settings)
+        self.enableOnlyCopilot(settings)
 
         let store = UsageStore(
             fetcher: UsageFetcher(),
             browserDetection: BrowserDetection(cacheTTL: 0),
             settings: settings)
-        store._setSnapshotForTesting(self.snapshot(percent: 45), provider: .claude)
+        self.installFixtureProvider(on: store)
+        store._setSnapshotForTesting(self.snapshot(percent: 45), provider: .copilot)
         store._test_providerFetchOutcomeOverride = { _ in
             ProviderFetchOutcome(result: .failure(CancellationError()), attempts: [])
         }
 
-        await store.refreshProvider(.claude)
+        await store.refreshProvider(.copilot)
 
-        XCTAssertEqual(store.snapshot(for: .claude)?.primary?.usedPercent, 45)
-        XCTAssertFalse(store.tokenAccountLiveStateProviders.contains(.claude))
+        XCTAssertEqual(store.snapshot(for: .copilot)?.primary?.usedPercent, 45)
+        XCTAssertFalse(store.tokenAccountLiveStateProviders.contains(.copilot))
     }
 }
 

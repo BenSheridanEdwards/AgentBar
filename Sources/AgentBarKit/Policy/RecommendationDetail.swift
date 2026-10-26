@@ -55,7 +55,10 @@ struct RecommendationDetail: Sendable {
             return "\(current.view.label) is expired; switch to \(target.view.label)"
         case .accountExhausted:
             return "\(current.view.label) is marked exhausted; switch to \(target.view.label)"
-        case .atFloor, .usageUnknown, .claimed, .credential, .exhausted, .hysteresis, nil:
+        case .notSignedInHere, .loginStateUnavailable:
+            return "\(current.view.label) is unavailable on this Mac; use \(target.view.label)"
+        case .atFloor, .usageUnknown, .claimed, .credential, .exhausted,
+             .hysteresis, nil:
             break
         }
         if current.exhausted {

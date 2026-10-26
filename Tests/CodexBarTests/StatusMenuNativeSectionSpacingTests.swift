@@ -413,7 +413,8 @@ struct StatusMenuNativeSectionSpacingTests {
 
     private func makeSettings() -> SettingsStore {
         let suite = "StatusMenuNativeSectionSpacingTests-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
+        NSApplication.shared.setActivationPolicy(.accessory)
+        let defaults = InMemoryUserDefaults()
         defaults.removePersistentDomain(forName: suite)
         let settings = SettingsStore(
             userDefaults: defaults,

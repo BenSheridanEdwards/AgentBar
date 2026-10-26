@@ -747,7 +747,8 @@ struct StatusMenuSwitcherRefreshTests {
 
     private static func makeSettings() -> SettingsStore {
         let suite = "StatusMenuSwitcherRefreshTests-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
+        NSApplication.shared.setActivationPolicy(.accessory)
+        let defaults = InMemoryUserDefaults()
         defaults.removePersistentDomain(forName: suite)
         defaults.set(true, forKey: "providerDetectionCompleted")
         return SettingsStore(

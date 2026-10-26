@@ -176,8 +176,12 @@ enum ClaudeOAuthUsageFetcher {
 
     static func fetchProfile(
         accessToken: String,
-        transport: any ProviderHTTPTransport = ProviderHTTPClient.shared) async throws -> OAuthProfileResponse
+        transport: any ProviderHTTPTransport = ProviderHTTPClient.shared,
+        registerIdentity: Bool = true,
+        backoffStore: ClaudeUsageBackoffStore? = .current,
+        now: @Sendable () -> Date = { Date() }) async throws -> OAuthProfileResponse
     {
+        try self.checkBackoff(accessToken: accessToken, store: backoffStore, now: now())
         guard let url = URL(string: self.baseURL + self.profilePath) else {
             throw ClaudeOAuthFetchError.invalidResponse
         }
@@ -190,14 +194,32 @@ enum ClaudeOAuthUsageFetcher {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
 
         do {
+            try self.checkBackoff(accessToken: accessToken, store: backoffStore, now: now())
             let response = try await transport.response(for: request)
+            if response.statusCode == 401 { throw ClaudeOAuthFetchError.unauthorized }
+            if response.statusCode == 429 || response.statusCode == 503 {
+                let responseTime = now()
+                let retryAfter = Self.retryAfterDate(from: response.response, now: responseTime)
+                let deadline: Date?
+                if let backoffStore {
+                    deadline = try backoffStore.record(accessToken: accessToken, retryAt: retryAfter, now: responseTime)
+                } else {
+                    ClaudeOAuthUsageRateLimitGate.recordRateLimit(
+                        accessToken: accessToken, retryAfter: retryAfter, now: responseTime)
+                    deadline = ClaudeOAuthUsageRateLimitGate.currentBlockedUntil(
+                        accessToken: accessToken,
+                        now: responseTime)
+                }
+                throw ClaudeOAuthFetchError.rateLimited(retryAfter: deadline)
+            }
             guard response.statusCode == 200 else {
                 let body = String(data: response.data, encoding: .utf8)
                 throw ClaudeOAuthFetchError.serverError(response.statusCode, body)
             }
             let profile = try JSONDecoder().decode(OAuthProfileResponse.self, from: response.data)
-            if let store = ClaudeUsageBackoffStore.current {
-                try ClaudeUsageBackoffIdentity.register(profile: profile, accessToken: accessToken, store: store)
+            if registerIdentity, let backoffStore {
+                try ClaudeUsageBackoffIdentity.register(
+                    profile: profile, accessToken: accessToken, store: backoffStore, now: now())
             }
             return profile
         } catch let error as ClaudeOAuthFetchError {

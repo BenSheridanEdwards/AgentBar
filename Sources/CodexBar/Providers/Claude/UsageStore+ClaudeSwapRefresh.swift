@@ -1,3 +1,5 @@
+import AgentBarBridge
+import AgentBarKit
 import CodexBarCore
 import Foundation
 
@@ -21,177 +23,111 @@ struct ClaudeSwapTransientState {
 }
 
 extension UsageStore {
-    /// True when the opt-in claude-swap adapter should run alongside the
-    /// ambient Claude refresh. Listing is read-only; explicit account activation
-    /// stays external-process-owned and never exposes credentials to CodexBar.
-    func shouldFetchClaudeSwapAccounts() -> Bool {
-        self.isEnabled(.claude) && self.settings.claudeSwapEnabled &&
-            !self.settings.claudeSwapExecutablePath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
+    func shouldFetchClaudeSwapAccounts() -> Bool { self.isEnabled(.claude) }
 
-    /// The active claude-swap account's usage snapshot when the adapter owns Claude
-    /// account presentation (issue #2731: with two accounts the menu shows adapter
-    /// cards while the bar rendered the ambient snapshot, which can have no usable
-    /// windows). Returns nil — keep the ambient snapshot — when the adapter is below
-    /// its presentation threshold or the active account reports no usable usage.
-    ///
-    /// A last-known measurement is deliberately not eligible here. Account cards
-    /// state a snapshot's age, but the bar icon has no such affordance and
-    /// `isStale` tracks provider errors rather than measurement age, so serving
-    /// last-known numbers on the bar would present them as current.
     func claudeSwapMenuBarSnapshotOverride(for instanceID: ProviderInstanceID) -> UsageSnapshot? {
-        guard instanceID == UsageProvider.claude.instanceID else { return nil }
-        guard self.settings.claudeSwapEnabled, self.claudeSwapLastError == nil else { return nil }
-        guard ClaudeSwapMenuPrecedence.prefersClaudeSwap(
-            provider: .claude,
-            accountCount: self.claudeSwapAccountSnapshots.count,
-            showSingleAccount: self.settings.claudeSwapShowSingleAccount)
-        else { return nil }
-        guard let active = self.claudeSwapAccountSnapshots.first(where: \.isActive),
-              !active.usesLastKnownUsage
-        else { return nil }
+        guard instanceID == UsageProvider.claude.instanceID,
+              let active = self.claudeSwapAccountSnapshots.first(where: \.isActive),
+              !active.usesLastKnownUsage, active.localLoginState != .signedInAwaitingRefresh,
+              active.usageRetryAt == nil else { return nil }
         return active.snapshot
     }
 
     func clearClaudeSwapAccountState() {
-        let hadState = !self.claudeSwapAccountSnapshots.isEmpty ||
-            self.claudeSwapLastRefreshAt != nil || self.claudeSwapLastError != nil ||
-            self.claudeSwapTransientState.lastError != nil ||
-            self.claudeSwapTransientState.lastErrorAccountID != nil ||
-            self.claudeSwapTransientState.switchingAccountID != nil ||
-            self.claudeSwapTransientState.switchPhase != nil ||
-            self.claudeSwapTransientState.versionProbedPath != nil ||
-            self.claudeSwapDetectedVersion != nil
         self.claudeSwapRefreshTask?.cancel()
         self.claudeSwapRefreshTask = nil
+        self.claudeNativeRefreshGeneration &+= 1
         self.claudeSwapAccountSnapshots = []
         self.claudeSwapLastRefreshAt = nil
         self.claudeSwapLastError = nil
-        self.claudeSwapTransientState = ClaudeSwapTransientState(
-            task: self.claudeSwapTransientState.task,
-            configurationGeneration: self.claudeSwapTransientState.configurationGeneration &+ 1,
-            versionProbeGeneration: self.claudeSwapTransientState.versionProbeGeneration &+ 1)
         self.claudeSwapDetectedVersion = nil
-        if hadState {
-            self.claudeSwapRevision &+= 1
-            self.persistWidgetSnapshot(reason: "claude-swap-accounts")
-        }
+        self.claudeSwapTransientState = ClaudeSwapTransientState()
+        self.claudeSwapRevision &+= 1
     }
 
-    /// Starts the adapter read; the provider refresh drains it before polling OAuth so its deadlines take effect.
     func scheduleClaudeSwapAccountRefresh(generation: UInt64? = nil) {
         self.claudeSwapRefreshTask?.cancel()
-        guard self.shouldFetchClaudeSwapAccounts() else {
-            self.clearClaudeSwapAccountState()
-            return
-        }
-
+        guard self.shouldFetchClaudeSwapAccounts() else { self.clearClaudeSwapAccountState(); return }
         self.claudeSwapRefreshTask = Task { @MainActor [weak self] in
-            guard let self else { return }
-            await self.refreshClaudeSwapAccounts(generation: generation)
+            await self?.refreshClaudeSwapAccounts(generation: generation)
         }
     }
 
     func waitForClaudeSwapAccountRefresh(generation: UInt64) async -> Bool {
-        let configurationGeneration = self.claudeSwapTransientState.configurationGeneration
-        while let task = self.claudeSwapRefreshTask {
-            await task.value
-            guard self.isCurrentProviderRefreshGeneration(.claude, generation: generation),
-                  self.claudeSwapTransientState.configurationGeneration == configurationGeneration
-            else { return false }
-            // A cancelled read may have been replaced while awaiting it; import that replacement too.
-            if self.claudeSwapRefreshTask == task { break }
-        }
-        return self.isCurrentProviderRefreshGeneration(.claude, generation: generation) &&
-            self.claudeSwapTransientState.configurationGeneration == configurationGeneration
+        await self.claudeSwapRefreshTask?.value
+        return self.isCurrentProviderRefreshGeneration(.claude, generation: generation)
     }
 
     func refreshClaudeSwapAccounts(generation: UInt64? = nil) async {
-        let executablePath = self.settings.claudeSwapExecutablePath
-        let source = self.settings.claudeSwapSource
-        await self.probeClaudeSwapVersionIfNeeded(executablePath: executablePath, source: source)
-        guard self.isCurrentClaudeSwapRefresh(executablePath: executablePath, source: source, generation: generation)
+        guard self.shouldFetchClaudeSwapAccounts() else { return }
+        let collector: ClaudeNativeAccountCollector
+        if let injected = self.claudeNativeCollectorOverride {
+            collector = injected
+        } else {
+            guard let paths = try? AgentBarStatePaths.production() else { return }
+            let mappings = (try? AgentBarConfigLoader.decode(self.settings.configSnapshot.encodedData()).config
+                .accounts) ?? []
+            var environment = self.environmentBase
+            if environment["HOME"] == nil { environment["HOME"] = FileManager.default.homeDirectoryForCurrentUser.path }
+            collector = ClaudeNativeAccountCollector(
+                mappings: mappings, environment: environment, store: .init(root: paths.root))
+        }
+        self.claudeNativeRefreshGeneration &+= 1
+        let request = self.claudeNativeRefreshGeneration
+        // Discovery publishes before credential access or HTTP, even during a shared cooldown.
+        self.publishClaudeNative(collector.cachedAccounts(), measured: false)
+        let rows = await collector.refresh()
+        guard !Task.isCancelled, request == self.claudeNativeRefreshGeneration,
+              self.isCurrentProviderRefreshGeneration(.claude, generation: generation), self.isEnabled(.claude)
         else { return }
+        self.publishClaudeNative(rows, measured: true)
+        await self.recordClaudeSwapPlanUtilizationHistory(rows)
+    }
 
-        do {
-            let list = try await ClaudeSwapAccountReader.readAccountList(
-                executablePath: executablePath,
-                source: source)
-            // Finish the pending history load before validating and publishing this source's response.
-            if !self.planUtilizationHistoryLoaded {
-                _ = await self.planUtilizationHistoryLoadTask?.result
-            }
-            guard self.isCurrentClaudeSwapRefresh(
-                executablePath: executablePath, source: source, generation: generation)
-            else { return }
-            let snapshots = ClaudeSwapAccountProjection.accountSnapshots(
-                from: list,
-                source: source,
-                previousAccounts: ClaudeSwapRetainedUsageStore.previousAccounts(
-                    inMemory: self.claudeSwapAccountSnapshots))
-            ClaudeSwapRetainedUsageStore.save(snapshots)
-            self.claudeSwapAccountSnapshots = snapshots
-            self.claudeSwapLastRefreshAt = Date()
-            self.claudeSwapLastError = nil
-            self.claudeSwapRevision &+= 1
-            self.persistWidgetSnapshot(reason: "claude-swap-accounts")
-            await self.recordClaudeSwapPlanUtilizationHistory(snapshots)
-        } catch is CancellationError {
-            return
-        } catch {
-            guard self.isCurrentClaudeSwapRefresh(
-                executablePath: executablePath,
-                source: source,
-                generation: generation)
-            else {
-                return
-            }
-            if let retryAt = ClaudeUsageBackoffPresentation.retryAt(from: error) {
-                self.retainClaudeSwapUsageDuringBackoff(retryAt: retryAt)
-                return
-            }
-            // Retain the last successful snapshots as stale data; the settings
-            // pane surfaces the adapter error and last refresh time.
-            let message = (error as? LocalizedError)?.errorDescription
-                ?? error.localizedDescription
-            if self.claudeSwapLastError != message {
-                self.claudeSwapLastError = message
-                self.claudeSwapRevision &+= 1
+    private func publishClaudeNative(_ rows: [ProviderAccountUsageSnapshot], measured: Bool) {
+        self.claudeSwapAccountSnapshots = rows
+        self.accountSnapshots[.claude] = nil
+        self.claudeSwapLastRefreshAt = Date()
+        self.claudeSwapLastError = nil
+        self.lastSourceLabels[.claude] = "Claude Code"
+        let live = rows.first(where: \.isActive)
+        self.claudeUsageRetryAt = live?.usageRetryAt
+        self.claudeUsageRetryTokenAccountID = nil
+        if measured, let live, !live.usesLastKnownUsage, live.localLoginState == .signedIn,
+           let snapshot = live.snapshot
+        {
+            self.snapshots[.claude] = snapshot
+            self.errors[.claude] = nil
+        } else {
+            self.snapshots[.claude] = nil
+            self.errors[.claude] = live?.error ?? ClaudeNativePresentation
+                .message(state: live?.localLoginState ?? .unavailable)
+        }
+        self.claudeSwapRevision &+= 1
+        self.persistWidgetSnapshot(reason: "claude-native-login")
+    }
+
+    func startClaudeNativeDiscovery() {
+        guard !CodexCredentialFileAccess.isTestContext, self.claudeNativeDiscoveryTask == nil,
+              self.isEnabled(.claude) else { return }
+        self.claudeNativeDiscoveryTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                self.scheduleClaudeSwapAccountRefresh()
+                do { try await Task.sleep(for: .seconds(30)) } catch { return }
             }
         }
     }
 
+    func stopClaudeNativeDiscovery() {
+        self.claudeNativeDiscoveryTask?.cancel()
+        self.claudeNativeDiscoveryTask = nil
+        self.clearClaudeSwapAccountState()
+    }
+
     func retainClaudeSwapUsageDuringBackoff(retryAt: Date, now: Date = Date()) {
-        let retained = ClaudeSwapRetainedUsageStore.previousAccounts(inMemory: self.claudeSwapAccountSnapshots)
-        let previous = self.settings.agentBarAccountLabels.claudeSwapAccounts(
-            retained, includeMissing: self.settings.claudeSwapSource == .claudeSwap, missingError: nil)
-        self.claudeSwapAccountSnapshots = previous.map { account in
-            let email = account.accountEmail?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            let sharedRetry = email.flatMap {
-                try? ClaudeUsageBackoffStore.current?.retryAt(accountID: "email:\($0)", now: now)
-            }
-            // The opaque collector is deferred as a whole, including rows without a matching alias.
-            let deadline = [account.usageRetryAt, sharedRetry, retryAt]
-                .compactMap(\.self).max()
-            return ProviderAccountUsageSnapshot(
-                id: account.id,
-                provider: account.provider,
-                displayLabel: account.displayLabel.isEmpty ? L("Account") + " " + account.id.opaqueID : account
-                    .displayLabel,
-                accountEmail: account.accountEmail,
-                historyAccountKey: account.historyAccountKey,
-                isActive: false,
-                canActivate: account.canActivate,
-                usesLastKnownUsage: account.snapshot != nil,
-                usageRetryAt: deadline,
-                usageIsTemporarilyUnavailable: true,
-                snapshot: account.snapshot,
-                error: nil,
-                sourceLabel: account.sourceLabel)
-        }
-        self.claudeSwapLastError = nil
-        self.claudeSwapRevision &+= 1
-        self.persistWidgetSnapshot(reason: "claude-swap-backoff")
+        // Compatibility callback: native reads always rediscover identity before attaching retained usage.
+        self.scheduleClaudeSwapAccountRefresh()
     }
 
     func recordClaudeSwapPlanUtilizationHistory(_ accounts: [ProviderAccountUsageSnapshot]) async {
@@ -201,7 +137,7 @@ extension UsageStore {
         var buckets = originalBuckets
         for account in accounts {
             guard account.provider == .claude,
-                  ClaudeSwapAccountSource(identitySource: account.id.source) != nil,
+                  account.localLoginState != nil || ClaudeSwapAccountSource(identitySource: account.id.source) != nil,
                   account.error == nil, !account.usesLastKnownUsage,
                   let snapshot = account.snapshot, let accountKey = account.historyAccountKey,
                   let histories = Self.updatedPlanUtilizationHistories(
@@ -221,125 +157,23 @@ extension UsageStore {
         for account: ProviderAccountUsageSnapshot) -> PlanUtilizationHistorySelection
     {
         guard self.planUtilizationHistoryLoaded,
-              account.provider == .claude, ClaudeSwapAccountSource(identitySource: account.id.source) != nil,
+              account.provider == .claude,
+              account.localLoginState != nil || ClaudeSwapAccountSource(identitySource: account.id.source) != nil,
               let accountKey = account.historyAccountKey
         else { return .unavailable }
         let buckets = self.planUtilizationHistory[UsageProvider.claude.instanceID] ?? PlanUtilizationHistoryBuckets()
         return buckets.selection(for: accountKey)
     }
 
-    /// Activates one account through the configured claude-swap executable.
-    /// The numeric slot comes from the already validated list payload; requests
-    /// are serialized so two credential transactions can never overlap.
     func switchClaudeSwapAccount(
         _ accountID: ProviderAccountIdentity,
-        audit: AppAccountSwitchAudit = .production(),
+        audit: AppAccountSwitchAudit? = nil,
         progressDidChange: (@MainActor () -> Void)? = nil)
     {
-        guard self.claudeSwapTransientState.task == nil,
-              self.shouldFetchClaudeSwapAccounts(),
-              self.settings.claudeSwapSource == .claudeSwap,
-              accountID.source == ClaudeSwapAccountProjection.sourceName,
-              let account = self.claudeSwapAccountSnapshots.first(where: { $0.id == accountID }),
-              account.canActivate,
-              let accountNumber = Int(accountID.opaqueID),
-              accountNumber > 0
-        else {
-            return
-        }
-
-        let executablePath = self.settings.claudeSwapExecutablePath
-        let configurationGeneration = self.claudeSwapTransientState.configurationGeneration
-        self.claudeSwapTransientState.switchingAccountID = accountID
-        self.claudeSwapTransientState.switchPhase = .activating
-        self.claudeSwapTransientState.lastError = nil
-        self.claudeSwapTransientState.lastWarning = nil
-        self.claudeSwapTransientState.lastErrorAccountID = nil
+        self.claudeSwapTransientState.lastError = L(ClaudeNativePresentation.manualLoginRequired)
+        self.claudeSwapTransientState.lastErrorAccountID = accountID
         self.claudeSwapRevision &+= 1
-
-        let fromID = self.claudeSwapAccountSnapshots.first(where: \.isActive)?.id.opaqueID
-        self.claudeSwapTransientState.task = Task { @MainActor [weak self] in
-            var switchError: String?
-            var switchWarning: String?
-            do {
-                switchWarning = try await ClaudeAccountPromotionCoordinator(audit: audit).promote(
-                    accountID: accountID.opaqueID, fromID: fromID)
-                {
-                    _ = try await ClaudeSwapAccountReader.switchAccount(
-                        executablePath: executablePath,
-                        accountNumber: accountNumber)
-                }
-            } catch {
-                switchError = (error as? LocalizedError)?.errorDescription
-                    ?? error.localizedDescription
-            }
-
-            guard let self else { return }
-            if self.isCurrentClaudeSwapConfiguration(
-                executablePath: executablePath,
-                source: .claudeSwap,
-                configurationGeneration: configurationGeneration)
-            {
-                self.claudeSwapTransientState.lastWarning = switchWarning
-                self.claudeSwapTransientState.lastError = switchError
-                self.claudeSwapTransientState.lastErrorAccountID = switchError == nil ? nil : accountID
-                self.claudeSwapTransientState.switchPhase = .reconciling
-                self.claudeSwapRevision &+= 1
-                progressDidChange?()
-                // Claude Code owns the ambient credential, so reconcile both
-                // the provider snapshot and the adapter's active-row marker.
-                let previousAdapterTask = self.claudeSwapRefreshTask
-                let ambient = Task { await self.refreshProvider(.claude) }
-                // Cancel only the waiter: cancelling refreshProvider would cancel its provider request too.
-                let waiter = Task<Void, Error> { await ambient.value }
-                if case .timedOut = await BoundedTaskJoin(sourceTask: waiter).value(joinGrace: .seconds(5)),
-                   self.isCurrentClaudeSwapConfiguration(
-                       executablePath: executablePath,
-                       source: .claudeSwap,
-                       configurationGeneration: configurationGeneration),
-                   self.claudeSwapRefreshTask == previousAdapterTask
-                {
-                    // A stalled predecessor can prevent the ambient refresh from scheduling its adapter read.
-                    self.scheduleClaudeSwapAccountRefresh()
-                }
-                // The ambient refresh schedules this independent read; a replacement read still owns reconciliation.
-                while self.isCurrentClaudeSwapConfiguration(
-                    executablePath: executablePath,
-                    source: .claudeSwap,
-                    configurationGeneration: configurationGeneration),
-                    let adapterTask = self.claudeSwapRefreshTask
-                {
-                    await adapterTask.value
-                    if self.claudeSwapRefreshTask == adapterTask { break }
-                }
-            }
-            let isCurrent = self.isCurrentClaudeSwapConfiguration(
-                executablePath: executablePath,
-                source: .claudeSwap,
-                configurationGeneration: configurationGeneration)
-            let currentError = isCurrent ? switchError : nil
-            self.claudeSwapTransientState.task = nil
-            self.claudeSwapTransientState.switchingAccountID = nil
-            self.claudeSwapTransientState.switchPhase = nil
-            self.claudeSwapTransientState.lastWarning = isCurrent ? switchWarning : nil
-            self.claudeSwapTransientState.lastError = currentError
-            self.claudeSwapTransientState.lastErrorAccountID = currentError == nil ? nil : accountID
-            self.claudeSwapRevision &+= 1
-            if isCurrent { progressDidChange?() }
-        }
         progressDidChange?()
-    }
-
-    private func probeClaudeSwapVersionIfNeeded(executablePath: String, source: ClaudeSwapAccountSource) async {
-        guard self.claudeSwapTransientState.versionProbedPath != executablePath else { return }
-        self.claudeSwapTransientState.versionProbeGeneration &+= 1
-        let generation = self.claudeSwapTransientState.versionProbeGeneration
-        guard let version = await ClaudeSwapAccountReader.readVersion(executablePath: executablePath, source: source),
-              self.claudeSwapTransientState.versionProbeGeneration == generation,
-              self.isCurrentClaudeSwapRefresh(executablePath: executablePath, source: source, generation: nil)
-        else { return }
-        self.claudeSwapTransientState.versionProbedPath = executablePath
-        self.claudeSwapDetectedVersion = version
     }
 
     func isCurrentClaudeSwapRefresh(
@@ -347,20 +181,14 @@ extension UsageStore {
         source: ClaudeSwapAccountSource,
         generation: UInt64?) -> Bool
     {
-        !Task.isCancelled &&
-            self.isCurrentProviderRefreshGeneration(.claude, generation: generation) &&
-            self.isCurrentClaudeSwapConfiguration(executablePath: executablePath, source: source)
+        !Task.isCancelled && self.isCurrentProviderRefreshGeneration(.claude, generation: generation) && self
+            .isEnabled(.claude)
     }
 
     func isCurrentClaudeSwapConfiguration(
-        executablePath: String,
-        source: ClaudeSwapAccountSource,
-        configurationGeneration: UInt64? = nil) -> Bool
+        executablePath: String, source: ClaudeSwapAccountSource, configurationGeneration: UInt64? = nil) -> Bool
     {
-        self.isEnabled(.claude) && self.settings.claudeSwapEnabled &&
-            self.settings.claudeSwapExecutablePath == executablePath &&
-            self.settings.claudeSwapSource == source &&
-            (configurationGeneration == nil ||
-                self.claudeSwapTransientState.configurationGeneration == configurationGeneration)
+        self.isEnabled(.claude) && (configurationGeneration == nil ||
+            self.claudeSwapTransientState.configurationGeneration == configurationGeneration)
     }
 }

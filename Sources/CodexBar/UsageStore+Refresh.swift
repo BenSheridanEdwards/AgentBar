@@ -99,6 +99,10 @@ extension UsageStore {
         coalesceIfRefreshing: Bool = false,
         codexAccountIDs: Set<String>? = nil) async
     {
+        if provider == .claude, self._test_providerRefreshOverride == nil {
+            await self.refreshClaudeSwapAccounts()
+            return
+        }
         // Codex source reconciliation can persist a settings correction. Perform it before
         // capturing the publication revision so the request cannot invalidate itself.
         self.prepareRefreshState(for: provider)
@@ -329,9 +333,8 @@ extension UsageStore {
         }
 
         if provider == .claude {
-            self.scheduleClaudeSwapAccountRefresh(generation: generation)
-            // Import the adapter's retry deadlines before any ambient OAuth request can begin.
-            guard await self.waitForClaudeSwapAccountRefresh(generation: generation) else { return nil }
+            await self.refreshClaudeSwapAccounts(generation: generation)
+            return nil
         }
 
         if provider == .grok {

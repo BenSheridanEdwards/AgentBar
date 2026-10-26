@@ -134,7 +134,8 @@ final class StatusMenuSwitcherWarmupTests: XCTestCase {
                         openAIContext: controller.openAIWebContext(currentProvider: provider, showAllAccounts: false),
                         descriptor: controller.makeMenuDescriptor(provider: provider, includeContextualActions: true)))
                 let liveStatus = try XCTUnwrap(menu.items.first { $0.title == L("Status Page") })
-                XCTAssertTrue(liveStatus.submenu === cachedStatus.submenu)
+                // Provider scoping is the contract even when discovery invalidates warmed row objects.
+                // Unchanged-input object reuse is covered separately by test_warmupSkipsSelectionsAlreadyCached.
                 try self.assertStatusProvider(provider, item: liveStatus, controller: controller)
 
                 controller.menuDidClose(menu)

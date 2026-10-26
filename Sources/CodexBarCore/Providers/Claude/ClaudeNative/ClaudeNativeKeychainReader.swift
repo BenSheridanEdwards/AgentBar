@@ -1,0 +1,52 @@
+import Foundation
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
+
+extension ClaudeNativeKeychainReader {
+    /// The owner-installed ACL trusts Apple's security tool. Never use a shell, credential cache, or writer.
+    public static func productionRead(environment: [String: String]) throws -> Data {
+        let disabled = environment["CODEXBAR_DISABLE_KEYCHAIN_ACCESS"] == "1" || KeychainAccessGate.isDisabled
+        guard !disabled, !CodexCredentialFileAccess.isTestContext else { throw ClaudeNativeReadError.disabled }
+        return try Self(runner: Self.runSecurity).read(username: NSUserName(), disabled: false)
+    }
+
+    private static func runSecurity(_ request: ClaudeNativeSecurityRequest) throws -> Data {
+        // Defense in depth: even an accidental direct call under tests cannot start the system tool.
+        guard !KeychainAccessGate.isDisabled, !CodexCredentialFileAccess.isTestContext else {
+            throw ClaudeNativeReadError.disabled
+        }
+        #if os(macOS)
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: request.executable)
+        process.arguments = request.arguments
+        process.standardInput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        let capture = ProcessPipeCapture(pipe: pipe, maxBytes: 131_072)
+        capture.start()
+        defer { capture.stop() }
+        let completion = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in completion.signal() }
+        do { try process.run() } catch { throw ClaudeNativeReadError.unreadable }
+        guard completion.wait(timeout: .now() + request.timeout) == .success else {
+            if process.isRunning { process.terminate() }
+            if completion.wait(timeout: .now() + 0.2) != .success, process.isRunning {
+                kill(process.processIdentifier, SIGKILL)
+            }
+            throw ClaudeNativeReadError.timedOut
+        }
+        guard process.terminationStatus == 0 else {
+            throw process.terminationStatus == 44 ? ClaudeNativeReadError.missing : ClaudeNativeReadError.denied
+        }
+        let data = capture.finishSynchronously(timeout: 0.1)
+        guard !data.isEmpty else { throw ClaudeNativeReadError.malformed }
+        return data
+        #else
+        throw ClaudeNativeReadError.missing
+        #endif
+    }
+}

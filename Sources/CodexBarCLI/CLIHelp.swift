@@ -65,18 +65,19 @@ extension CodexBarCLI {
           Planners/reviewers: Claude, Codex, Grok (Proton), OpenCode Go. Only grok-1 is in the default Grok chain.
           Excluded rows retain usage with allowedNow=false and excluded-provider. Explicit targets are refused.
           Set policy.excludedProviders=["grok"] to opt out; --override-floor cannot bypass exclusions.
-          Default scopes: Codex agent (CODEX_HOME), Claude machine (configured claude-swap), Grok agent
+          Default scopes: Codex agent (CODEX_HOME), Grok agent
           (GROK_HOME). OpenCode Go is a paid, unrestricted final handoff with no floor or environment change.
           The default floor is 25% of the tighter session/weekly window (Grok uses credits).
           Stale or unknown usage cannot satisfy a floor. --override-floor requires a non-empty --reason.
           Codex --scope machine promotes credentials; existing app-server processes may need restarting.
-          Claude switches require a GUI session and are refused over SSH. Grok has no machine scope.
+          Claude switches always require manual login: use claude /login in Terminal, then refresh.
+          Grok has no machine scope.
           A live target uses a machine-scoped lease. Codex always exports its explicit absolute home;
           its system home is <user home>/.codex, independent of inherited CODEX_HOME (also for usage/status).
           --format sh|json always includes target env, including no-ops/stay; diagnostics go to stderr.
           Unresolvable env exits 69. Claude/OpenCode Go have no process env; use text for machine/handoff.
           Provider handoffs require the caller to launch the destination provider with the returned environment.
-          Claude handoffs require the target to be the live cswap slot; an unknown live slot is refused too.
+          Claude targets return manual-login-required (exit 69), including dry-run and forced requests.
           Applied switches use a lock, fresh policy checks, leases and audit. --allow-in-use cannot override
           an agent-scoped lease on the machine-switch target. Use agentbar leases --help to manage claims.
           Exit codes: 0 planned/applied; 1 policy refusal; 64 arguments/target; 69 unavailable/adapter failure;
@@ -85,7 +86,7 @@ extension CodexBarCLI {
         Examples:
           agentbar accounts list --cached --json
           agentbar accounts recommend --role executor --current codex-1 --json
-          agentbar accounts map --key claude-2 --account claude-swap:2 --label "Claude 2" --apply
+          agentbar accounts map --key codex-2 --account codex-system:live --label "Codex 2" --apply
           agentbar accounts switch --agent worker-1 --current codex-1 --target codex-2 --json
           agentbar accounts switch --agent worker-1 --target codex-2 --scope agent --apply --format sh
           agentbar leases list --agent worker-1 --json
@@ -237,9 +238,8 @@ extension CodexBarCLI {
           Print a one-shot usage snapshot as a responsive card grid in the terminal.
           Honors enabled providers from config and reuses the same fetch flags as agentbar usage.
           Failed providers are summarized in a footer instead of error cards.
-          Enabled claude-swap lists with 2+ accounts—or one account when `claudeSwapShowSingleAccount`
-          is enabled—replace Claude cards unless an account or explicit non-auto `--source` CLI flag is selected.
-          Sentinel accounts remain visible without metrics; claude-swap adapter failures use a separate footer entry.
+          Claude cards show every configured account and the current Claude Code login automatically.
+          Other accounts offer terminal login guidance; Agent Bar never switches or refreshes Claude logins.
           Use --brief for a compact table layout (Provider / Usage / Reset).
           Stdout is always the rendered card/table text; --json-output only affects stderr logs.
 
@@ -282,7 +282,7 @@ extension CodexBarCLI {
           Source behavior is provider-specific:
           - Codex: OpenAI web dashboard (usage limits, credits remaining, code review remaining, usage breakdown).
             Auto falls back to Codex CLI only when cookies are missing.
-          - Claude: claude.ai API.
+          - Claude: the current Claude Code login through read-only native observation.
           - Kilo: app.kilo.ai API.
             Auto falls back to Kilo CLI when API credentials are missing or unauthorized.
           Token accounts are loaded from the resolved Agent Bar config file.
