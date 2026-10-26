@@ -6,14 +6,14 @@ extension UsageStore {
         label: ProductIdentity.label("probe-timeouts"),
         qos: .userInitiated)
 
-    private final class ProbeTimeoutRace: @unchecked Sendable {
+    private final class ProbeTimeoutRace<Value: Sendable>: @unchecked Sendable {
         private let lock = NSLock()
-        private var continuation: CheckedContinuation<String, Never>?
-        private var result: String?
+        private var continuation: CheckedContinuation<Value, Never>?
+        private var result: Value?
         private var cancellations: [() -> Void] = []
 
-        func install(_ continuation: CheckedContinuation<String, Never>) {
-            let result: String? = self.lock.withLock {
+        func install(_ continuation: CheckedContinuation<Value, Never>) {
+            let result: Value? = self.lock.withLock {
                 if let result = self.result {
                     return result
                 }
@@ -48,10 +48,10 @@ extension UsageStore {
             }
         }
 
-        func complete(with result: String) {
+        func complete(with result: Value) {
             let completion = self.lock.withLock {
                 guard self.result == nil else {
-                    return (nil as CheckedContinuation<String, Never>?, [] as [() -> Void])
+                    return (nil as CheckedContinuation<Value, Never>?, [] as [() -> Void])
                 }
                 self.result = result
                 let continuation = self.continuation
@@ -70,8 +70,15 @@ extension UsageStore {
         operation: @escaping @Sendable () async -> String) async -> String
     {
         let timeoutMessage = "Probe timed out after \(Int(seconds))s"
-        let race = ProbeTimeoutRace()
+        return await Self.runWithTimeout(seconds: seconds, timeoutValue: timeoutMessage, operation: operation)
+    }
 
+    nonisolated static func runWithTimeout<Value: Sendable>(
+        seconds: Double,
+        timeoutValue: Value,
+        operation: @escaping @Sendable () async -> Value) async -> Value
+    {
+        let race = ProbeTimeoutRace<Value>()
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
                 race.install(continuation)
@@ -84,7 +91,7 @@ extension UsageStore {
                 // A Swift task-based timer can be delayed when the cooperative pool is
                 // saturated by blocking probes. Dispatch keeps the timeout wall-clock bounded.
                 let timeoutWorkItem = DispatchWorkItem {
-                    race.complete(with: timeoutMessage)
+                    race.complete(with: timeoutValue)
                 }
                 race.install(timeoutWorkItem)
                 Self.probeTimeoutQueue.asyncAfter(
@@ -92,7 +99,7 @@ extension UsageStore {
                     execute: timeoutWorkItem)
             }
         } onCancel: {
-            race.complete(with: timeoutMessage)
+            race.complete(with: timeoutValue)
         }
     }
 }

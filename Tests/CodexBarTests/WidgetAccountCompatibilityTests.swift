@@ -65,7 +65,6 @@ struct WidgetAccountCompatibilityTests {
     func `removing a Claude Swap sibling preserves the remaining pinned widget`() throws {
         let (settings, store) = self.makeStore(provider: .claude)
         settings.claudeSwapEnabled = true
-        #expect(!settings.claudeSwapShowSingleAccount)
         store.claudeSwapAccountSnapshots = self.swapAccounts([
             self.swapRow(number: 1, email: "work@example.com", usedPercent: 20),
             self.swapRow(number: 2, email: "personal@example.com", isActive: false, usedPercent: 70),
@@ -81,7 +80,6 @@ struct WidgetAccountCompatibilityTests {
         #expect(after.first?.id == survivor.id)
         #expect(self.pinnedUsage(id: survivor.id, provider: .claude, accounts: after)?.primary?.usedPercent == 70)
         #expect(after.first?.usage?.updatedAt == survivor.usage?.updatedAt)
-        #expect(!settings.claudeSwapShowSingleAccount)
     }
 
     @Test

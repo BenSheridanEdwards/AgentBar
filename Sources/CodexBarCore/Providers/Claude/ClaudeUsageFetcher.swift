@@ -969,6 +969,25 @@ extension ClaudeUsageFetcher {
         let oauthHistoryOwnerIdentifier = ClaudeOAuthCredentials.normalizedHistoryOwnerIdentifier(
             oauthHistoryOwnerIdentifier) ?? credentials.historyOwnerIdentifier
 
+        return try Self.mapOAuthUsage(
+            usage,
+            subscriptionType: credentials.subscriptionType,
+            rateLimitTier: credentials.rateLimitTier,
+            oauthHistoryOwnerIdentifier: oauthHistoryOwnerIdentifier,
+            oauthCredentialOwner: oauthCredentialOwner,
+            oauthKeychainCredentialUnavailable: oauthKeychainCredentialUnavailable,
+            now: Date())
+    }
+
+    static func mapOAuthUsage(
+        _ usage: OAuthUsageResponse,
+        subscriptionType: String?,
+        rateLimitTier: String?,
+        oauthHistoryOwnerIdentifier: String? = nil,
+        oauthCredentialOwner: ClaudeOAuthCredentialOwner? = nil,
+        oauthKeychainCredentialUnavailable: Bool = false,
+        now: Date) throws -> ClaudeUsageSnapshot
+    {
         func makeWindow(_ window: OAuthUsageWindow?, windowMinutes: Int?) -> RateWindow? {
             guard let window,
                   let utilization = window.utilization
@@ -983,8 +1002,8 @@ extension ClaudeUsageFetcher {
         }
 
         let loginMethod = ClaudePlan.oauthLoginMethod(
-            subscriptionType: credentials.subscriptionType,
-            rateLimitTier: credentials.rateLimitTier)
+            subscriptionType: subscriptionType,
+            rateLimitTier: rateLimitTier)
         let primary = makeWindow(usage.fiveHour, windowMinutes: 5 * 60)
             ?? makeWindow(usage.sevenDay, windowMinutes: 7 * 24 * 60)
             ?? makeWindow(usage.sevenDayOAuthApps, windowMinutes: 7 * 24 * 60)
@@ -994,7 +1013,8 @@ extension ClaudeUsageFetcher {
         let providerCost = Self.oauthExtraUsageCost(
             usage.extraUsage,
             loginMethod: loginMethod,
-            treatAsSpendLimit: treatAsSpendLimit)
+            treatAsSpendLimit: treatAsSpendLimit,
+            updatedAt: now)
 
         guard primary != nil || providerCost?.spendLimitWindow != nil
         else {
@@ -1007,7 +1027,7 @@ extension ClaudeUsageFetcher {
             windowMinutes: 7 * 24 * 60)
         let extraRateWindows = Self.oauthExtraRateWindows(from: usage)
 
-        let updatedAt = Date()
+        let updatedAt = now
         return ClaudeUsageSnapshot(
             primary: primary,
             secondary: weekly,
@@ -1029,7 +1049,8 @@ extension ClaudeUsageFetcher {
     private static func oauthExtraUsageCost(
         _ extra: OAuthExtraUsage?,
         loginMethod: String?,
-        treatAsSpendLimit: Bool = false) -> ProviderCostSnapshot?
+        treatAsSpendLimit: Bool = false,
+        updatedAt: Date = Date()) -> ProviderCostSnapshot?
     {
         guard let extra, extra.isEnabled == true else { return nil }
         guard let used = extra.usedCredits,
@@ -1045,7 +1066,7 @@ extension ClaudeUsageFetcher {
             currencyCode: code,
             period: isSpendLimit ? "Spend limit" : "Monthly cap",
             resetsAt: nil,
-            updatedAt: Date())
+            updatedAt: updatedAt)
     }
 
     private static func oauthExtraRateWindows(from usage: OAuthUsageResponse) -> [NamedRateWindow] {

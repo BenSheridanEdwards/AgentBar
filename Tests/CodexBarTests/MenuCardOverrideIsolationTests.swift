@@ -105,7 +105,7 @@ struct MenuCardOverrideIsolationTests {
         #expect(!model.subtitleText.contains("Claude OAuth credentials unavailable"))
 
         let liveModel = store.menuCardModel(for: .claude)
-        #expect(liveModel.subtitleStyle == .error)
+        #expect(liveModel.subtitleStyle != .error)
         #expect(liveModel.subtitleText == "Claude OAuth credentials unavailable")
     }
 

@@ -40,6 +40,14 @@ enum CLICardsBriefRenderer {
             let metric = card.usesLastKnownUsage ? nil : card.metrics.first
             let usedPercent = metric.flatMap(\.remainingPercent).map { max(0, min(100, 100 - $0)) }
             let resetLabel = Self.briefResetLabel(metric?.resetText)
+            // Provider-specific by design: Claude brief rows surface neutral login and retry diagnostics as account
+            // status.
+            let neutralClaudeStatus: String? = if card.provider == .claude {
+                card.infoLines.first { $0.lowercased().contains("retrying at") }
+                    ?? (card.usesLastKnownUsage || card.metrics.isEmpty ? card.infoLines.first : nil)
+            } else {
+                nil
+            }
             return CLICardsBriefRow(
                 provider: card.provider,
                 providerName: card.title,
@@ -47,7 +55,7 @@ enum CLICardsBriefRenderer {
                 planBadge: card.planBadge,
                 accountLabel: card.accountLine,
                 isActive: card.isActive,
-                accountProblem: card.accountProblem,
+                accountProblem: card.accountProblem ?? neutralClaudeStatus,
                 metricLabel: metric?.label,
                 usedPercent: usedPercent,
                 resetLabel: resetLabel,

@@ -28,8 +28,15 @@ public protocol AgentRegistryStoring: Sendable {
     func heartbeat(_ heartbeat: AgentHeartbeat) async throws(RegistryError) -> AgentRecord
     func unregister(_ id: AgentID) async throws(RegistryError) -> Bool
     func agent(_ id: AgentID) async throws(RegistryError) -> AgentRecord?
+    func readOnlyAgent(_ id: AgentID) async throws(RegistryError) -> AgentRecord?
     func list(includeStale: Bool) async throws(RegistryError) -> [AgentRecord]
     func prune() async throws(RegistryError) -> [AgentID]
+}
+
+extension AgentRegistryStoring {
+    public func readOnlyAgent(_ id: AgentID) async throws(RegistryError) -> AgentRecord? {
+        try await self.agent(id)
+    }
 }
 
 /// A single machine's registry, using only injected time, identity and process inputs.

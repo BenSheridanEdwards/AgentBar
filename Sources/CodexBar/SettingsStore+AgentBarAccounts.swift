@@ -88,14 +88,31 @@ extension SettingsStore {
 }
 
 extension UsageStore {
+    var claudeSwapVisibleAccountSnapshots: [ProviderAccountUsageSnapshot] {
+        // Provider-specific by design: The selected Claude token account owns Claude reads; claude-swap rows are hidden
+        // while one is selected.
+        guard self.settings.effectiveSelectedTokenAccount(for: .claude) == nil else { return [] }
+        return self.claudeSwapAccountSnapshots
+    }
+
     /// Presentation can precede discovery. Missing slots are neutral until the first discovery finishes.
     var claudeSwapPresentationAccounts: [ProviderAccountUsageSnapshot] {
-        // Provider-specific by design: Claude swap enablement controls its mapped slots before discovery completes.
-        guard self.settings.configSnapshot.providerConfig(for: .claude)?.claudeSwapEnabled != false else { return [] }
-        return self.settings.agentBarAccountLabels.claudeSwapAccounts(
-            self.claudeSwapAccountSnapshots,
-            includeMissing: self.settings.claudeSwapEnabled && self.settings.claudeSwapSource == .claudeSwap,
-            missingError: self.claudeSwapLastRefreshAt != nil || self.claudeSwapLastError != nil
-                ? L("Usage unavailable.") : nil)
+        guard self.settings.effectiveSelectedTokenAccount(for: .claude) == nil else { return [] }
+        var rows = self.settings.agentBarAccountLabels.claudeSwapAccounts(self.claudeSwapVisibleAccountSnapshots)
+        for entry in self.settings.agentBarAccountLabels.entries where entry.ref.provider == .claude {
+            let id = ProviderAccountIdentity(source: entry.ref.source.rawValue, opaqueID: entry.ref.opaqueID)
+            if !rows.contains(where: { $0.id == id }) {
+                rows.append(.init(
+                    id: id,
+                    provider: .claude,
+                    displayLabel: entry.label,
+                    isActive: false,
+                    snapshot: nil,
+                    error: L("Claude Code login could not be determined"),
+                    sourceLabel: "Claude Code",
+                    localLoginState: .unavailable))
+            }
+        }
+        return rows
     }
 }

@@ -31,7 +31,7 @@ struct AccountModelCodingTests {
         source: AccountSourceKind, provider: AccountProvider)
     {
         let providers: [AccountSourceKind: Set<AccountProvider>] = [
-            .codexManaged: [.codex], .codexSystem: [.codex], .claudeSwap: [.claude],
+            .codexManaged: [.codex], .codexSystem: [.codex], .claudeSwap: [.claude], .claudeCode: [.claude],
             .grokManaged: [.grok], .grokSystem: [.grok], .opencodegoAmbient: [.opencodego],
             .tokenAccount: Set(AccountProvider.allCases),
         ]
@@ -59,7 +59,8 @@ struct AccountModelCodingTests {
         #expect(CredentialState.allCases.map(\.rawValue) == ["ok", "expired", "needsReauth", "unknown"])
         #expect(UsageConfidence.allCases.map(\.rawValue) == ["exact", "estimated", "percentOnly", "unknown"])
         #expect(AccountSourceKind.allCases.map(\.rawValue) == [
-            "codex-managed", "codex-system", "claude-swap", "token-account", "grok-managed", "grok-system",
+            "codex-managed", "codex-system", "claude-code", "claude-swap", "token-account", "grok-managed",
+            "grok-system",
             "opencodego-ambient",
         ])
         #expect(AgentBarKit.schemaVersion == 1)

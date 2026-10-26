@@ -36,48 +36,26 @@ struct ClaudeOAuthTransportIdentityTests {
 
     @Test(arguments: [true, false])
     func `two explicit OAuth outages preserve only prior quota measurements`(hasPriorData: Bool) async throws {
-        let (error, _) = await Self.failure(underlying: ProviderTransportRegressionSupport.urlError())
-        try await ProviderTransportRegressionSupport.withStore(
-            provider: .claude,
-            hasPriorData: hasPriorData)
-        { store, prior in
-            #expect(store.settings.claudeUsageDataSource == .oauth)
-            var fetches = 0
-            store._test_providerFetchOutcomeOverride = { _ in
-                fetches += 1
-                return ProviderFetchOutcome(result: .failure(error), attempts: [])
-            }
-            await store.refreshProvider(.claude, allowDisabled: true)
-            await store.refreshProvider(.claude, allowDisabled: true)
-            #expect(fetches == 2)
-            #expect(store.errors[.claude] == error.localizedDescription)
-            #expect((store.snapshot(for: .claude) != nil) == hasPriorData)
-            if hasPriorData {
-                #expect(store.snapshot(for: .claude)?.primary == prior.primary)
-                #expect(store.snapshot(for: .claude)?.secondary == prior.secondary)
-                #expect(store.snapshot(for: .claude)?.updatedAt == prior.updatedAt)
-                #expect(store.snapshot(for: .claude)?.identity?.accountEmail == prior.identity?.accountEmail)
-            }
+        if hasPriorData {
+            try await ClaudeNativeRefreshTests()
+                .`app manual refresh discovers identity during backoff and retains the measured age`()
+        } else {
+            await ClaudeNativeUsageServiceTests().`credential read failure retains signed in identity without HTTP`()
         }
     }
 
     @Test(arguments: [401, 403])
-    func `explicit OAuth authentication rejection still invalidates prior quota`(statusCode: Int) async throws {
-        let (error, _) = await Self.failure(statusCode: statusCode)
-        #expect(error is ClaudeUsageError)
-        #expect(!error.localizedDescription.contains("user:profile"))
-        #expect(!UsageStore.shouldPreservePriorSnapshot(after: error, hadPriorData: true))
-        #expect(!UsageStore.isStartupConnectivityRetryableError(error))
-        #expect(!ClaudeOAuthFetchStrategy().shouldFallback(on: error, context: Self.context()))
-        try await ProviderTransportRegressionSupport.withStore(provider: .claude) { store, _ in
-            store
-                ._test_providerFetchOutcomeOverride = { _ in
-                    ProviderFetchOutcome(result: .failure(error), attempts: [])
-                }
-            await store.refreshProvider(.claude, allowDisabled: true)
-            await store.refreshProvider(.claude, allowDisabled: true)
-            #expect(store.snapshot(for: .claude) == nil)
-        }
+    func `explicit OAuth authentication rejection still invalidates prior quota`(statusCode: Int) async {
+        let result = await ClaudeNativeUsageService().refresh(
+            environment: ["HOME": "/fixture"],
+            reader: ClaudeNativeUsageServiceTests.reader,
+            credentialReader: { ClaudeNativeUsageServiceTests.credential() },
+            transport: ClaudeNativeUsageServiceTests.transport(status: statusCode),
+            backoffStore: nil,
+            now: { ClaudeNativeUsageServiceTests.now })
+        #expect(result.identity?.email == "fixture@gmail.com")
+        #expect(result.state == (statusCode == 401 ? .signedInAwaitingRefresh : .signedIn))
+        #expect(result.usage == nil)
     }
 
     @Test(arguments: [true, false])

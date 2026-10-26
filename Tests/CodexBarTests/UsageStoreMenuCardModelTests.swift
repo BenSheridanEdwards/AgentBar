@@ -6,31 +6,22 @@ import Testing
 @MainActor
 struct UsageStoreMenuCardModelTests {
     @Test
-    func `Claude menu separates stale usage from its error while settings retain the notice`() throws {
-        try KeychainAccessGate.withTaskOverrideForTesting(false) {
-            try CodexBarLocalizationOverride.$appLanguage.withValue("en") {
-                let store = self.makeStore()
-                let snapshot = self.snapshot()
-                let raw = ClaudeOAuthCredentialsError.missingAccessToken.localizedDescription
-                store.snapshots[.claude] = snapshot
-                store.errors[.claude] = raw
-
-                let menu = store.menuCardModel(for: .claude, now: snapshot.updatedAt.addingTimeInterval(3600))
-                #expect(menu.subtitleText == raw)
-                #expect(menu.subtitleStyle == .error)
-                #expect(menu.lastKnownUsageText?.hasPrefix("Showing last-known usage captured ") == true)
-                #expect(!menu.subtitleText.contains("Showing last-known usage"))
-
-                let settings = store.menuCardModel(for: .claude, context: .settings)
-                let message = try #require(store.userFacingError(for: .claude))
-                let pane = ProvidersPane(settings: store.settings, store: store)
-                let preview = try #require(pane._test_providerErrorDisplay(for: .claude)?.preview)
-                for text in [settings.subtitleText, message, preview] {
-                    #expect(text.components(separatedBy: "Showing last-known usage").count == 2)
-                }
-                #expect(settings.lastKnownUsageText == nil)
-            }
-        }
+    func `Claude native account keeps stale usage separate from neutral diagnostics`() {
+        let store = self.makeStore()
+        let snapshot = self.snapshot()
+        let message = ClaudeNativePresentation.message(state: .signedInAwaitingRefresh)
+        let account = UsageMenuCardContext.Account(
+            snapshot: snapshot,
+            error: message,
+            lastKnownUsageCapturedAt: snapshot.updatedAt)
+        let menu = store.menuCardModel(for: .claude, context: .account(account))
+        #expect(menu.subtitleText == message)
+        #expect(menu.subtitleStyle != .error)
+        #expect(menu.lastKnownUsageText?.hasPrefix("Showing last-known usage captured ") == true)
+        let settings = store.menuCardModel(for: .claude, context: .settingsAccount(account))
+        #expect(settings.subtitleText == message)
+        #expect(settings.subtitleStyle != .error)
+        #expect(settings.lastKnownUsageText == menu.lastKnownUsageText)
     }
 
     @Test
@@ -87,7 +78,7 @@ struct UsageStoreMenuCardModelTests {
         #expect(model.tokenUsage == nil)
         #expect(model.subtitleStyle != .error)
         #expect(!model.usesLiveSubtitle)
-        #expect(store.menuCardModel(for: provider).subtitleStyle == .error)
+        #expect(store.menuCardModel(for: provider).subtitleStyle == (provider == .claude ? .info : .error))
     }
 
     @Test

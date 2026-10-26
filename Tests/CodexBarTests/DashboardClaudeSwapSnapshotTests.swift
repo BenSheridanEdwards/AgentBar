@@ -619,8 +619,8 @@ struct DashboardClaudeSwapSnapshotTests {
         enabled.claudeSwapEnabled = true
 
         #expect(!CodexBarCLI.dashboardClaudeSwapIsEligible(config: CodexBarConfig(providers: [disabled])))
-        #expect(!CodexBarCLI.dashboardClaudeSwapIsEligible(config: CodexBarConfig(providers: [unset])))
-        #expect(!CodexBarCLI.dashboardClaudeSwapIsEligible(config: CodexBarConfig(providers: [explicitFalse])))
+        #expect(CodexBarCLI.dashboardClaudeSwapIsEligible(config: CodexBarConfig(providers: [unset])))
+        #expect(CodexBarCLI.dashboardClaudeSwapIsEligible(config: CodexBarConfig(providers: [explicitFalse])))
         #expect(CodexBarCLI.dashboardClaudeSwapIsEligible(config: CodexBarConfig(providers: [enabled])))
     }
 

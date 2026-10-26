@@ -5,144 +5,19 @@ import Testing
 
 @Suite(.serialized)
 struct ClaudeDebugDiagnosticsTests {
-    private func makeCredentialsData(
-        accessToken: String,
-        expiresAt: Date,
-        refreshToken: String? = nil) -> Data
-    {
-        let refreshTokenLine = if let refreshToken {
-            """
-                "refreshToken": "\(refreshToken)",
-            """
-        } else {
-            ""
-        }
-        let json = """
-        {
-          "claudeAiOauth": {
-            "accessToken": "\(accessToken)",
-        \(refreshTokenLine)
-            "expiresAt": \(Int(expiresAt.timeIntervalSince1970 * 1000)),
-            "scopes": ["user:profile"]
-          }
-        }
-        """
-        return Data(json.utf8)
+    @Test
+    func `debug log reports native source and Terminal login guidance`() async {
+        let text = await Self.log(environment: [:])
+        #expect(text.contains("source=Claude Code"))
+        #expect(text.contains("Log in with claude /login in Terminal"))
+        #expect(!text.contains("planner_"))
     }
 
     @Test
-    func `debug log uses planner derived order and reasons`() async throws {
-        let suite = "ClaudeDebugDiagnosticsTests-\(UUID().uuidString)"
-        let service = "com.steipete.codexbar.cache.tests.\(UUID().uuidString)"
-        let tempDir = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
-        let credentialsURL = tempDir.appendingPathComponent("credentials.json")
-        let credsJSON = """
-        {
-          "claudeAiOauth": {
-            "accessToken": "oauth-token",
-            "expiresAt": \(Int(Date(timeIntervalSinceNow: 3600).timeIntervalSince1970 * 1000)),
-            "scopes": ["user:profile"]
-          }
-        }
-        """
-        try Data(credsJSON.utf8).write(to: credentialsURL)
-
-        let store = try await MainActor.run { () -> UsageStore in
-            let defaults = try #require(UserDefaults(suiteName: suite))
-            defaults.removePersistentDomain(forName: suite)
-            let configStore = testConfigStore(suiteName: suite)
-            let settings = SettingsStore(
-                userDefaults: defaults,
-                configStore: configStore,
-                zaiTokenStore: NoopZaiTokenStore())
-            settings.claudeUsageDataSource = .auto
-            settings.claudeCookieSource = .manual
-            settings.claudeCookieHeader = "sessionKey=sk-ant-session-token"
-
-            return UsageStore(
-                fetcher: UsageFetcher(),
-                browserDetection: BrowserDetection(cacheTTL: 0),
-                settings: settings)
-        }
-
-        let text = await KeychainCacheStore.withServiceOverrideForTesting(service) {
-            KeychainCacheStore.setTestStoreForTesting(true)
-            defer { KeychainCacheStore.setTestStoreForTesting(false) }
-
-            return await ClaudeOAuthCredentialsStore.withIsolatedMemoryCacheForTesting {
-                await ClaudeOAuthCredentialsStore.withIsolatedCredentialsFileTrackingForTesting {
-                    await ClaudeOAuthCredentialsStore.withCredentialsURLOverrideForTesting(credentialsURL) {
-                        await store.debugLog(for: .claude)
-                    }
-                }
-            }
-        }
-
-        #expect(text.contains("planner_order=oauth→cli→web"))
-        #expect(text.contains("planner_selected=oauth"))
-        #expect(text.contains("planner_no_source=false"))
-        #expect(text.contains("planner_step.oauth=available reason=app-auto-preferred-oauth"))
-        #expect(text.contains("planner_step.cli="))
-        #expect(text.contains("reason=app-auto-fallback-cli"))
-        #expect(text.contains("planner_step.web=available reason=app-auto-fallback-web"))
-        #expect(!text.contains("auto_heuristic="))
-    }
-
-    @Test
-    func `debug log reports no planner selected source when auto has no available sources`() async throws {
-        let suite = "ClaudeDebugDiagnosticsTests-\(UUID().uuidString)"
-        let service = "com.steipete.codexbar.cache.tests.\(UUID().uuidString)"
-        let tempDir = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
-        let missingCredentialsURL = tempDir.appendingPathComponent("missing-credentials.json")
-
-        let store = try await MainActor.run { () -> UsageStore in
-            let defaults = try #require(UserDefaults(suiteName: suite))
-            defaults.removePersistentDomain(forName: suite)
-            let configStore = testConfigStore(suiteName: suite)
-            let settings = SettingsStore(
-                userDefaults: defaults,
-                configStore: configStore,
-                zaiTokenStore: NoopZaiTokenStore())
-            settings.claudeUsageDataSource = .auto
-            settings.claudeCookieSource = .off
-            settings.claudeWebExtrasEnabled = true
-
-            return UsageStore(
-                fetcher: UsageFetcher(),
-                browserDetection: BrowserDetection(cacheTTL: 0),
-                settings: settings)
-        }
-
-        let text = await ClaudeCLIResolver.withResolvedBinaryPathOverrideForTesting("/definitely/missing/claude") {
-            await KeychainCacheStore.withServiceOverrideForTesting(service) {
-                KeychainCacheStore.setTestStoreForTesting(true)
-                defer { KeychainCacheStore.setTestStoreForTesting(false) }
-
-                return await ClaudeOAuthCredentialsStore.withIsolatedMemoryCacheForTesting {
-                    await ClaudeOAuthCredentialsStore.withIsolatedCredentialsFileTrackingForTesting {
-                        await ClaudeOAuthCredentialsStore.withCredentialsURLOverrideForTesting(missingCredentialsURL) {
-                            await ClaudeOAuthCredentialsStore.withKeychainAccessOverrideForTesting(true) {
-                                await ClaudeOAuthCredentialsStore.withClaudeKeychainOverridesForTesting(
-                                    data: nil,
-                                    fingerprint: nil)
-                                {
-                                    await store.debugLog(for: .claude)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        #expect(text.contains("planner_selected=none"))
-        #expect(text.contains("planner_no_source=true"))
-        #expect(text.contains("No planner-selected Claude source."))
-        #expect(!text.contains("web_extras=enabled"))
+    func `debug log reports undetermined login without a native home`() async {
+        let text = await Self.log(environment: [:])
+        #expect(text.contains("loginDetermined=false"))
+        #expect(!text.contains("planner_selected="))
     }
 
     @Test
@@ -170,292 +45,51 @@ struct ClaudeDebugDiagnosticsTests {
     }
 
     @Test
-    func `debug log uses runtime OAuth availability for token account routing`() async throws {
-        let suite = "ClaudeDebugDiagnosticsTests-\(UUID().uuidString)"
-        let service = "com.steipete.codexbar.cache.tests.\(UUID().uuidString)"
-        let tempDir = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
-        let missingCredentialsURL = tempDir.appendingPathComponent("missing-credentials.json")
-
-        let store = try await MainActor.run { () -> UsageStore in
-            let defaults = try #require(UserDefaults(suiteName: suite))
-            defaults.removePersistentDomain(forName: suite)
-            let configStore = testConfigStore(suiteName: suite)
-            let settings = SettingsStore(
-                userDefaults: defaults,
-                configStore: configStore,
-                zaiTokenStore: NoopZaiTokenStore())
-            settings.claudeUsageDataSource = .auto
-            settings.claudeCookieSource = .off
-            settings.addTokenAccount(
-                provider: .claude,
-                label: "OAuth Account",
-                token: "sk-ant-oat-test-token")
-
-            return UsageStore(
-                fetcher: UsageFetcher(),
-                browserDetection: BrowserDetection(cacheTTL: 0),
-                settings: settings)
+    func `debug log never invokes the CLI usage probe`() async {
+        let text = await ClaudeStatusProbe.withFetchOverrideForTesting { _, _, _ in
+            Issue.record("Diagnostics must not invoke the CLI usage probe")
+            throw ClaudeStatusProbeError.timedOut
+        } operation: {
+            await Self.log(environment: [:])
         }
-
-        let text = await ClaudeCLIResolver.withResolvedBinaryPathOverrideForTesting("/definitely/missing/claude") {
-            await KeychainCacheStore.withServiceOverrideForTesting(service) {
-                KeychainCacheStore.setTestStoreForTesting(true)
-                defer { KeychainCacheStore.setTestStoreForTesting(false) }
-
-                return await ClaudeOAuthCredentialsStore.withIsolatedMemoryCacheForTesting {
-                    await ClaudeOAuthCredentialsStore.withIsolatedCredentialsFileTrackingForTesting {
-                        await ClaudeOAuthCredentialsStore.withCredentialsURLOverrideForTesting(missingCredentialsURL) {
-                            await ClaudeOAuthCredentialsStore.withKeychainAccessOverrideForTesting(true) {
-                                await ClaudeOAuthCredentialsStore.withClaudeKeychainOverridesForTesting(
-                                    data: nil,
-                                    fingerprint: nil)
-                                {
-                                    await store.debugLog(for: .claude)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        #expect(text.contains("planner_selected=oauth"))
-        #expect(text.contains("hasOAuthCredentials=true"))
-        #expect(text.contains("oauthCredentialOwner=environment"))
-        #expect(text.contains("oauthCredentialSource=environment"))
-        #expect(!text.contains("planner_selected=none"))
+        #expect(text.contains("source=Claude Code"))
     }
 
     @Test
-    func `debug log preserves CLI probe overrides across detached work`() async throws {
-        let suite = "ClaudeDebugDiagnosticsTests-\(UUID().uuidString)"
-        let service = "com.steipete.codexbar.cache.tests.\(UUID().uuidString)"
-        let tempDir = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
-        let missingCredentialsURL = tempDir.appendingPathComponent("missing-credentials.json")
-        let store = try await MainActor.run { () -> UsageStore in
-            let defaults = try #require(UserDefaults(suiteName: suite))
-            defaults.removePersistentDomain(forName: suite)
-            let configStore = testConfigStore(suiteName: suite)
-            let settings = SettingsStore(
-                userDefaults: defaults,
-                configStore: configStore,
-                zaiTokenStore: NoopZaiTokenStore())
-            settings.claudeUsageDataSource = .cli
-            settings.claudeCookieSource = .off
-
-            return UsageStore(
-                fetcher: UsageFetcher(),
-                browserDetection: BrowserDetection(cacheTTL: 0),
-                settings: settings)
+    func `debug log does not request credentials for a user initiated action`() async {
+        let text = await ProviderInteractionContext.$current.withValue(.userInitiated) {
+            await Self.log(environment: [:])
         }
-
-        let fetchOverride: ClaudeStatusProbe.FetchOverride = { resolved, _, _ in
-            #expect(resolved == "/usr/bin/true")
-            return ClaudeStatusSnapshot(
-                sessionPercentLeft: 76,
-                weeklyPercentLeft: 55,
-                opusPercentLeft: nil,
-                accountEmail: "cli@example.com",
-                accountOrganization: "CLI Org",
-                loginMethod: "cli",
-                primaryResetDescription: "Mar 7 at 1pm",
-                secondaryResetDescription: nil,
-                opusResetDescription: nil,
-                rawText: "probe raw")
-        }
-
-        let text = await ClaudeCLIResolver.withResolvedBinaryPathOverrideForTesting("/usr/bin/true") {
-            await KeychainCacheStore.withServiceOverrideForTesting(service) {
-                KeychainCacheStore.setTestStoreForTesting(true)
-                defer { KeychainCacheStore.setTestStoreForTesting(false) }
-
-                return await ClaudeOAuthCredentialsStore.withIsolatedMemoryCacheForTesting {
-                    await ClaudeOAuthCredentialsStore.withIsolatedCredentialsFileTrackingForTesting {
-                        await ClaudeOAuthCredentialsStore.withCredentialsURLOverrideForTesting(missingCredentialsURL) {
-                            await ClaudeOAuthCredentialsStore.withKeychainAccessOverrideForTesting(true) {
-                                await ClaudeOAuthCredentialsStore.withClaudeKeychainOverridesForTesting(
-                                    data: nil,
-                                    fingerprint: nil)
-                                {
-                                    await ClaudeStatusProbe.withFetchOverrideForTesting(fetchOverride) {
-                                        await store.debugLog(for: .claude)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        #expect(text.contains("planner_selected=cli"))
-        #expect(text.contains("session_left=76.0 weekly_left=55.0"))
-        #expect(text.contains("email cli@example.com"))
+        #expect(text.contains("loginDetermined=false"))
+        #expect(!text.contains("hasOAuthCredentials="))
+        #expect(!text.contains("oauthCredentialSource="))
     }
 
     @Test
-    func `debug log uses user initiated interaction for OAuth prompt gate`() async throws {
-        let suite = "ClaudeDebugDiagnosticsTests-\(UUID().uuidString)"
-        let service = "com.steipete.codexbar.cache.tests.\(UUID().uuidString)"
-        let tempDir = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
-        let missingCredentialsURL = tempDir.appendingPathComponent("missing-credentials.json")
-        let securityData = self.makeCredentialsData(
-            accessToken: "user-initiated-oauth",
-            expiresAt: Date(timeIntervalSinceNow: 3600))
-        let deniedStore = ClaudeOAuthKeychainAccessGate.DeniedUntilStore()
-        deniedStore.deniedUntil = Date(timeIntervalSinceNow: 300)
-
-        let store = try await MainActor.run { () -> UsageStore in
-            let defaults = try #require(UserDefaults(suiteName: suite))
-            defaults.removePersistentDomain(forName: suite)
-            let configStore = testConfigStore(suiteName: suite)
-            let settings = SettingsStore(
-                userDefaults: defaults,
-                configStore: configStore,
-                zaiTokenStore: NoopZaiTokenStore())
-            settings.claudeUsageDataSource = .auto
-            settings.claudeCookieSource = .off
-
-            return UsageStore(
-                fetcher: UsageFetcher(),
-                browserDetection: BrowserDetection(cacheTTL: 0),
-                settings: settings)
-        }
-
-        let text = await ClaudeCLIResolver.withResolvedBinaryPathOverrideForTesting("/definitely/missing/claude") {
-            await KeychainCacheStore.withServiceOverrideForTesting(service) {
-                KeychainCacheStore.setTestStoreForTesting(true)
-                defer { KeychainCacheStore.setTestStoreForTesting(false) }
-
-                return await ClaudeOAuthCredentialsStore.withIsolatedMemoryCacheForTesting {
-                    await ClaudeOAuthCredentialsStore.withIsolatedCredentialsFileTrackingForTesting {
-                        await ClaudeOAuthCredentialsStore.withCredentialsURLOverrideForTesting(missingCredentialsURL) {
-                            await ClaudeOAuthKeychainAccessGate.withDeniedUntilStoreOverrideForTesting(deniedStore) {
-                                await ClaudeOAuthKeychainPromptPreference
-                                    .withTaskOverrideForTesting(.onlyOnUserAction) {
-                                        await ClaudeOAuthKeychainReadStrategyPreference.withTaskOverrideForTesting(
-                                            .securityCLIExperimental)
-                                        {
-                                            await ClaudeOAuthCredentialsStore.withSecurityCLIReadOverrideForTesting(
-                                                .data(securityData))
-                                            {
-                                                await ProviderInteractionContext.$current.withValue(.userInitiated) {
-                                                    await store.debugLog(for: .claude)
-                                                }
-                                            }
-                                        }
-                                    }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        #expect(text.contains("planner_selected=oauth"))
-        #expect(text.contains("hasOAuthCredentials=true"))
+    func `debug log follows native identity file changes`() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let environment = ["HOME": root.path, "CLAUDE_CONFIG_DIR": root.path]
+        #expect(await Self.log(environment: environment).contains("loginDetermined=false"))
+        let config = root.appendingPathComponent(".claude.json")
+        try Data(#"{"oauthAccount":{"emailAddress":"fixture@example.com"}}"#.utf8).write(to: config)
+        #expect(await Self.log(environment: environment).contains("loginDetermined=true"))
+        try FileManager.default.removeItem(at: config)
+        #expect(await Self.log(environment: environment).contains("loginDetermined=false"))
     }
 
-    @Test
-    func `debug log invalidates cached planner output when Claude settings change`() async throws {
-        let suite = "ClaudeDebugDiagnosticsTests-\(UUID().uuidString)"
-        let service = "com.steipete.codexbar.cache.tests.\(UUID().uuidString)"
-        let tempDir = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
-        let missingCredentialsURL = tempDir.appendingPathComponent("missing-credentials.json")
-        let storeAndSettings = try await MainActor.run { () -> (UsageStore, SettingsStore) in
-            let defaults = try #require(UserDefaults(suiteName: suite))
-            defaults.removePersistentDomain(forName: suite)
-            let configStore = testConfigStore(suiteName: suite)
-            let settings = SettingsStore(
-                userDefaults: defaults,
-                configStore: configStore,
-                zaiTokenStore: NoopZaiTokenStore())
-            settings.claudeUsageDataSource = .cli
-            settings.claudeCookieSource = .off
-
-            let store = UsageStore(
-                fetcher: UsageFetcher(),
-                browserDetection: BrowserDetection(cacheTTL: 0),
-                settings: settings)
-            return (store, settings)
-        }
-        let store = storeAndSettings.0
-        let settings = storeAndSettings.1
-        let fetchOverride: ClaudeStatusProbe.FetchOverride = { _, _, _ in
-            ClaudeStatusSnapshot(
-                sessionPercentLeft: 80,
-                weeklyPercentLeft: 60,
-                opusPercentLeft: nil,
-                accountEmail: "cache@example.com",
-                accountOrganization: nil,
-                loginMethod: "cli",
-                primaryResetDescription: "Mar 7 at 1pm",
-                secondaryResetDescription: nil,
-                opusResetDescription: nil,
-                rawText: "probe raw")
-        }
-
-        let first = await ClaudeCLIResolver.withResolvedBinaryPathOverrideForTesting("/usr/bin/true") {
-            await KeychainCacheStore.withServiceOverrideForTesting(service) {
-                KeychainCacheStore.setTestStoreForTesting(true)
-                defer { KeychainCacheStore.setTestStoreForTesting(false) }
-
-                return await ClaudeOAuthCredentialsStore.withIsolatedMemoryCacheForTesting {
-                    await ClaudeOAuthCredentialsStore.withIsolatedCredentialsFileTrackingForTesting {
-                        await ClaudeOAuthCredentialsStore.withCredentialsURLOverrideForTesting(missingCredentialsURL) {
-                            await ClaudeOAuthCredentialsStore.withKeychainAccessOverrideForTesting(false) {
-                                await ClaudeOAuthCredentialsStore.withClaudeKeychainOverridesForTesting(
-                                    data: nil,
-                                    fingerprint: nil)
-                                {
-                                    await ClaudeStatusProbe.withFetchOverrideForTesting(fetchOverride) {
-                                        await store.debugLog(for: .claude)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        await MainActor.run {
-            settings.claudeUsageDataSource = .auto
-        }
-        await Task.yield()
-        await Task.yield()
-
-        let second = await ClaudeCLIResolver.withResolvedBinaryPathOverrideForTesting("/definitely/missing/claude") {
-            await KeychainCacheStore.withServiceOverrideForTesting(service) {
-                KeychainCacheStore.setTestStoreForTesting(true)
-                defer { KeychainCacheStore.setTestStoreForTesting(false) }
-
-                return await ClaudeOAuthCredentialsStore.withIsolatedMemoryCacheForTesting {
-                    await ClaudeOAuthCredentialsStore.withIsolatedCredentialsFileTrackingForTesting {
-                        await ClaudeOAuthCredentialsStore.withCredentialsURLOverrideForTesting(missingCredentialsURL) {
-                            await ClaudeOAuthCredentialsStore.withKeychainAccessOverrideForTesting(true) {
-                                await ClaudeOAuthCredentialsStore.withClaudeKeychainOverridesForTesting(
-                                    data: nil,
-                                    fingerprint: nil)
-                                {
-                                    await store.debugLog(for: .claude)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        #expect(first.contains("planner_selected=cli"))
-        #expect(second.contains("planner_selected=none"))
+    private static func log(environment: [String: String]) async -> String {
+        await UsageStore.debugClaudeLog(
+            browserDetection: BrowserDetection(cacheTTL: 0),
+            configuration: .init(
+                runtime: .app,
+                sourceMode: .auto,
+                environment: environment,
+                webExtrasEnabled: false,
+                usageDataSource: .auto,
+                cookieSource: .off,
+                cookieHeader: "",
+                keepCLISessionsAlive: false))
     }
 }

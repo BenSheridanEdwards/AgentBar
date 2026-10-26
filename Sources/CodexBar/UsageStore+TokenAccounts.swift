@@ -550,7 +550,10 @@ extension UsageStore {
             else { continue }
             let outcome = result.outcome
             let isCancellation: Bool = if case let .failure(error) = outcome.result {
-                Self.shouldSuppressProviderCancellation(error, priorSnapshot: priorByAccountID[account.id]?.snapshot)
+                Self.shouldSuppressProviderCancellation(
+                    error,
+                    priorSnapshot: self.matchingTokenAccountSnapshot(
+                        priorByAccountID[account.id], provider: provider, account: account)?.snapshot)
             } else {
                 false
             }
@@ -1241,6 +1244,18 @@ extension UsageStore {
             if Self.shouldSuppressProviderCancellation(error, priorSnapshot: prior?.snapshot) {
                 return ResolvedAccountOutcome(snapshot: prior, usage: prior?.snapshot, freshUsage: nil)
             }
+            // Provider-specific by design: A selected Claude token account failure returns its own error without
+            // retaining stale quota.
+            if provider == .claude, self.settings.effectiveSelectedTokenAccount(for: .claude)?.id == account.id {
+                let failed = TokenAccountUsageSnapshot(
+                    account: account,
+                    snapshot: nil,
+                    error: error.localizedDescription,
+                    sourceLabel: nil,
+                    cacheKey: self.tokenAccountSnapshotCacheKey(provider: provider, account: account),
+                    fetchError: error)
+                return ResolvedAccountOutcome(snapshot: failed, usage: nil, freshUsage: nil)
+            }
             let oauthLimited = Self.preservesClaudeOAuthSnapshot(error, provider: provider, snapshot: prior)
             let retained = oauthLimited || Self.shouldPreservePriorSnapshot(
                 after: error,
@@ -1258,7 +1273,7 @@ extension UsageStore {
         }
     }
 
-    private func matchingTokenAccountSnapshot(
+    func matchingTokenAccountSnapshot(
         _ snapshot: TokenAccountUsageSnapshot?,
         provider: UsageProvider,
         account: ProviderTokenAccount) -> TokenAccountUsageSnapshot?
@@ -1277,33 +1292,6 @@ extension UsageStore {
     {
         // Provider-specific by design: a matching Claude OAuth cache survives OAuth usage throttling.
         provider == .claude && snapshot?.sourceLabel == "oauth" && ClaudeUsageError.isClaudeOAuthUsageRateLimit(error)
-    }
-
-    private func publishSelectedAccountFailure(
-        _ error: Error,
-        provider: UsageProvider,
-        preserving snapshot: UsageSnapshot?,
-        sourceLabel: String?,
-        hadPriorData: Bool)
-    {
-        guard let message = self.tokenAccountErrorMessage(error) else {
-            self.errors[provider.instanceID] = nil
-            return
-        }
-        if let snapshot {
-            self.snapshots[provider.instanceID] = snapshot
-            self.lastKnownResetSnapshots[provider.instanceID] = snapshot
-            self.lastSourceLabels[provider.instanceID] = sourceLabel
-            self.installProviderDerivedTokenSnapshot(from: snapshot, for: provider)
-        }
-        let shouldSurface = self.failureGates[provider.instanceID]?
-            .shouldSurfaceError(onFailureWithPriorData: hadPriorData) ?? true
-        self.errors[provider.instanceID] = shouldSurface ? message : nil
-        if shouldSurface, snapshot == nil {
-            self.invalidateGenericWidgetUsage(for: provider)
-            self.snapshots.removeValue(forKey: provider.instanceID)
-            self.clearProviderDerivedTokenSnapshot(for: provider)
-        }
     }
 
     private func resolveCodexAccountOutcome(
@@ -1484,6 +1472,9 @@ extension UsageStore {
         {
             return
         }
+        if case let .failure(error) = outcome.result,
+           self.restoreCancelledSelectedClaudeAccount(
+               provider, error: error, account: account, prior: fallbackAccountSnapshot) { return }
         self.lastFetchAttempts[provider.instanceID] = outcome.attempts
         self.handleCredentialOutcome(
             provider: provider,
@@ -1544,6 +1535,7 @@ extension UsageStore {
                 snapshot: backfilled,
                 rateKey: warningAccountDiscriminator)
         case let .failure(error):
+            if self.failSelectedClaudeAccount(provider, error: error, account: account) { return }
             let prior = account.flatMap {
                 self.matchingTokenAccountSnapshot(fallbackAccountSnapshot, provider: provider, account: $0)
             }

@@ -55,7 +55,8 @@ extension CodexBarCLI {
                             tokenContext: tokenContext,
                             command: command)
                     }
-                })
+                },
+                config: config)
             if result.exitCode != .success {
                 exitCode = result.exitCode
             }

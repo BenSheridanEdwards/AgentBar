@@ -18,9 +18,7 @@ public enum ClaudeProviderDescriptor {
     private static let cli = ProviderCLIConfig(
         name: "claude",
         binaryLocator: { BinaryLocator.resolveClaudeBinary(env: $0) },
-        versionDetector: { browserDetection in
-            ClaudeUsageFetcher(browserDetection: browserDetection).detectVersion()
-        },
+        versionDetector: { _ in nil },
         supportsCostCommand: true,
         prefersBinaryLocatorForWhich: true,
         ttyLaunch: Self.ttyLaunch,
@@ -301,48 +299,8 @@ public enum ClaudeProviderDescriptor {
             // fall through to an ambient CLI, browser session, or global API key and be labeled as that account.
             return []
         }
-        if context.claudeOwnerCLIRecoveryOnly {
-            return [ClaudeCLIFetchStrategy(
-                useWebExtras: false,
-                includePrepaidBalance: false,
-                manualCookieHeader: nil,
-                browserDetection: context.browserDetection,
-                hasWebFallback: false)]
-        }
-        if context.sourceMode == .api ||
-            (context.sourceMode == .auto && ClaudeAdminAPISettingsReader.apiKey(environment: context.env) != nil)
-        {
-            return [ClaudeAdminAPIFetchStrategy()]
-        }
-
-        let planningInput = Self.makePlanningInput(context: context)
-        let plan = ClaudeSourcePlanner.resolve(input: planningInput)
-        let webEnrichmentAccess = Self.webEnrichmentAccess(context: context)
-
-        return plan.orderedSteps.map { step in
-            let strategy: any ProviderFetchStrategy = switch step.dataSource {
-            case .api:
-                ClaudeAdminAPIFetchStrategy()
-            case .oauth:
-                ClaudeOAuthFetchStrategy()
-            case .web:
-                ClaudeWebFetchStrategy(browserDetection: context.browserDetection)
-            case .cli:
-                ClaudeCLIFetchStrategy(
-                    useWebExtras: context.runtime == .app
-                        && planningInput.webExtrasEnabled
-                        && webEnrichmentAccess.isAvailable,
-                    includePrepaidBalance: context.runtime == .app
-                        && context.includeOptionalUsage
-                        && webEnrichmentAccess.isAvailable,
-                    manualCookieHeader: webEnrichmentAccess.manualCookieHeader,
-                    browserDetection: context.browserDetection,
-                    hasWebFallback: planningInput.hasWebSession)
-            case .auto:
-                fatalError("Planner must not emit .auto as an executable step.")
-            }
-            return ClaudePlannedFetchStrategy(base: strategy, plannedStep: step)
-        }
+        if context.sourceMode == .api { return [ClaudeAdminAPIFetchStrategy()] }
+        return [ClaudeNativeFetchStrategy()]
     }
 
     private static func isSelectedOAuthTokenAccount(context: ProviderFetchContext) -> Bool {
@@ -801,7 +759,7 @@ struct ClaudeOAuthFetchStrategy: ProviderFetchStrategy {
         #endif
     }
 
-    fileprivate static func snapshot(
+    static func snapshot(
         from usage: ClaudeUsageSnapshot,
         dataConfidence: UsageDataConfidence = .unknown,
         includeOptionalUsage: Bool = true) -> UsageSnapshot

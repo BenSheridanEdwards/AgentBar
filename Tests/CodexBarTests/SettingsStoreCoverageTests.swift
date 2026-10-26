@@ -243,7 +243,7 @@ struct SettingsStoreCoverageTests {
 
         settings.addTokenAccount(provider: .claude, label: "Primary", token: "token")
         #expect(settings.tokenAccounts(for: .claude).count == 1)
-        #expect(settings.claudeCookieSource == .manual)
+        // Cookie-source side effects are covered by "claude token accounts leave the cookie source unchanged".
 
         let account = settings.selectedTokenAccount(for: .claude)
         #expect(account != nil)

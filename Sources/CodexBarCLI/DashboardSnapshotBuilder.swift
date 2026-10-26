@@ -129,7 +129,12 @@ enum DashboardSnapshotBuilder {
         let descriptor = provider.map { ProviderDescriptorRegistry.descriptor(for: $0) }
         let metadata = descriptor?.metadata
 
-        let error = (payload.error ?? cost?.error).map {
+        // Provider-specific by design: Native Claude login diagnostics remain account-local instead of becoming
+        // provider adapter errors.
+        let nativeClaude = provider == .claude && (payload.localLoginState != nil ||
+            accountCollection?.accounts?.contains { $0.localLoginState != nil } == true)
+        let adapterError = nativeClaude ? nil : accountCollection?.adapterError
+        let error = (nativeClaude ? nil : payload.error ?? cost?.error).map {
             ProviderErrorPayload(
                 code: $0.code,
                 message: accountPayloads != nil && identityMode != .full ? "Account usage unavailable" : $0.message,
@@ -138,7 +143,7 @@ enum DashboardSnapshotBuilder {
         let collectedAccounts = accountPayloads?.enumerated().compactMap { index, payload in
             self.makeUsageAccount(payload, identityMode: identityMode, number: index + 1)
         }
-        let accounts = accountCollection?.adapterError == nil
+        let accounts = adapterError == nil
             ? accountCollection?.accounts?.filter { $0.provider == provider }.enumerated().map { index, account in
                 self.makeAccount(
                     account,
@@ -170,7 +175,7 @@ enum DashboardSnapshotBuilder {
             accounts: accountCollection != nil ? accounts :
                 (collectedAccounts?.isEmpty == false ? collectedAccounts : nil),
             accountsError: accountCollection != nil
-                ? accountCollection?.adapterError.map {
+                ? adapterError.map {
                     accountPayloads != nil && identityMode != .full ? "Account list unavailable" : $0
                 }
                 : accountCollectionIncomplete ? "Account list incomplete" : nil)
@@ -215,9 +220,9 @@ enum DashboardSnapshotBuilder {
             identity: self.makeIdentity(provider: provider, usage: payload.usage, mode: identityMode),
             windows: self.makeWindows(provider: provider, metadata: metadata, usage: payload.usage),
             pace: payload.pace,
-            error: payload.error.map {
+            error: payload.localLoginState == nil ? payload.error.map {
                 identityMode == .full ? $0.message : "Account usage unavailable"
-            },
+            } : nil,
             updatedAt: payload.usage?.updatedAt)
     }
 
@@ -287,7 +292,8 @@ enum DashboardSnapshotBuilder {
                     weeklyWorkDays: weeklyWorkDays,
                     now: generatedAt)
             },
-            error: account.error.map { privateLabel != nil ? "Account usage unavailable" : $0 },
+            error: account.localLoginState == nil
+                ? account.error.map { privateLabel != nil ? "Account usage unavailable" : $0 } : nil,
             updatedAt: account.snapshot?.updatedAt)
     }
 

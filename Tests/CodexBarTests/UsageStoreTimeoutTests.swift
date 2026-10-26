@@ -51,6 +51,18 @@ struct UsageStoreTimeoutTests {
     }
 
     @Test
+    func `typed timeout returns without draining a cancellation ignoring collector`() async {
+        let gate = ProbeGate()
+        defer { gate.release() }
+        let result = await UsageStore.runWithTimeout(seconds: 0.03, timeoutValue: [Int]()) {
+            await gate.wait()
+            return [42]
+        }
+        #expect(result.isEmpty)
+        #expect(!gate.isReleased)
+    }
+
+    @Test
     func `completed probe wins timeout race`() async {
         let result = await UsageStore.runWithTimeout(seconds: 10) {
             "probe result"

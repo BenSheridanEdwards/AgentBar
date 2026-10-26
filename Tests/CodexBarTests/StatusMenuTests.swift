@@ -12,21 +12,15 @@ struct StatusMenuTests {
     }
 
     func makeStatusBarForTesting() -> NSStatusBar {
+        NSApplication.shared.setActivationPolicy(.accessory)
         // Use the real system status bar in tests. Creating standalone NSStatusBar instances
         // has caused AppKit teardown crashes under swiftpm-testing-helper.
-        .system
+        return .system
     }
 
     func makeSettings() -> SettingsStore {
-        let suite = "StatusMenuTests-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defaults.removePersistentDomain(forName: suite)
-        let configStore = testConfigStore(suiteName: suite)
-        let settings = SettingsStore(
-            userDefaults: defaults,
-            configStore: configStore,
-            zaiTokenStore: NoopZaiTokenStore(),
-            syntheticTokenStore: NoopSyntheticTokenStore())
+        NSApplication.shared.setActivationPolicy(.accessory)
+        let settings = testSettingsStore(suiteName: "StatusMenuTests", userDefaults: InMemoryUserDefaults())
         settings.providerDetectionCompleted = true
         return settings
     }

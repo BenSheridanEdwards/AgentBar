@@ -50,7 +50,7 @@ struct UsageCommandOutput {
     var exitCode: ExitCode = .success
 }
 
-private struct UsageSuccessRenderInput {
+struct UsageSuccessRenderInput {
     let provider: UsageProvider
     let accountLabel: String?
     let cacheAccountKey: String?
@@ -162,65 +162,6 @@ extension CodexBarCLI {
         command: UsageCommandContext) async -> UsageCommandOutput
     {
         let status = includeStatus ? await Self.fetchStatus(for: provider) : nil
-        if appAutoVerifier {
-            // Background app Auto intentionally launches the opaque Claude owner CLI only after a successful
-            // user-initiated fetch has established this process's account-scoped availability marker. Recreate
-            // that real app lifecycle before exercising the background route; discard the foreground payload.
-            var establishmentCommand = command
-            establishmentCommand.sourceModeOverride = .cli
-            let establishment = await ProviderInteractionContext.$current.withValue(.userInitiated) {
-                await Self.fetchUsageOutputs(
-                    provider: provider,
-                    status: status,
-                    tokenContext: tokenContext,
-                    command: establishmentCommand)
-            }
-            if establishment.exitCode != .success {
-                return establishment
-            }
-        }
-        var command = command
-        // Provider-specific by design: one-shot Claude Auto usage follows the adapter's active slot.
-        let config = tokenContext.config.providerConfig(for: .claude)
-        if !appAutoVerifier, CLIClaudeSwapCards.isEligible(
-            provider: provider,
-            integrationEnabled: config?.claudeSwapEnabled == true,
-            hasExplicitAccountSelection: tokenContext.selection.usesOverride,
-            sourceModeOverride: command.sourceModeOverride ?? tokenContext.preferredSourceMode(for: provider))
-        {
-            let source = config?.resolvedClaudeSwapSource ?? .claudeSwap
-            if let list = try? await ClaudeSwapAccountReader.readAccountList(
-                executablePath: CLIClaudeSwapCards.executablePath(from: config), source: source),
-                let active = ClaudeSwapAccountProjection.accountSnapshots(
-                    from: list,
-                    source: source,
-                    previousAccounts: ClaudeSwapRetainedUsageStore.load()).first(where: \.isActive),
-                let usage = active.snapshot
-            {
-                let diagnostic = active.error.map(CLIClaudeSwapText.sanitizeDiagnostic)
-                var result = UsageCommandOutput()
-                Self.appendSuccessRenderOutput(
-                    UsageSuccessRenderInput(
-                        provider: provider,
-                        accountLabel: CLIClaudeSwapText.sanitizeLabel(active.displayLabel),
-                        cacheAccountKey: nil,
-                        version: nil,
-                        source: source.label,
-                        status: status,
-                        usage: usage,
-                        credits: nil,
-                        antigravityPlanInfo: nil,
-                        dashboard: nil,
-                        effectiveSourceMode: .auto,
-                        command: command,
-                        diagnostic: diagnostic,
-                        notes: diagnostic.map { [$0] } ?? [],
-                        accountIdentity: active.id),
-                    output: &result)
-                return result
-            }
-            command.sourceLabelSuffix = " (\(source.label) fallback)"
-        }
         return await Self.fetchUsageOutputs(
             provider: provider,
             status: status,
@@ -285,6 +226,15 @@ extension CodexBarCLI {
         publishPartial: CLIServeOperationCoordinator<UsageCommandOutput>
             .PublishPartial? = nil) async -> UsageCommandOutput
     {
+        // Provider-specific by design: Claude uses native login outside API mode; Codex can enumerate reconciled live,
+        // managed, and profile accounts.
+        if provider == .claude, command.sourceModeOverride != .api {
+            return await self.fetchNativeClaudeUsage(
+                config: tokenContext.config,
+                status: status,
+                command: command,
+                allAccounts: tokenContext.selection.allAccounts)
+        }
         // Provider-specific by design: Codex can enumerate reconciled live, managed, and profile-home accounts.
         if provider == .codex, command.includeAllCodexAccounts {
             let projection = tokenContext.visibleCodexAccounts()
@@ -389,7 +339,7 @@ extension CodexBarCLI {
         return output
     }
 
-    private static func appendSuccessRenderOutput(
+    static func appendSuccessRenderOutput(
         _ input: UsageSuccessRenderInput,
         output: inout UsageCommandOutput)
     {
@@ -455,6 +405,47 @@ extension CodexBarCLI {
                 mappings: input.command.accountMappings)
             output.payload.append(usagePayload)
         }
+    }
+
+    static func usageCacheFallbackOutput(
+        provider: UsageProvider,
+        status: ProviderStatusPayload? = nil,
+        usesAccountOverride: Bool = false,
+        lockedKeychainObserved: Bool,
+        error: Error,
+        effectiveSourceMode: ProviderSourceMode,
+        command: UsageCommandContext) -> UsageCommandOutput?
+    {
+        guard command.sourceModeOverride == nil, !usesAccountOverride,
+              let hit = command.usageCacheFallback?(provider, lockedKeychainObserved, error) else { return nil }
+        var output = UsageCommandOutput()
+        let usage = hit.entry.usage.scoped(to: provider)
+        let source = "codexbar-app" + command.sourceLabelSuffix
+        let appNote = "Cached by the Agent Bar app (the keychain was unavailable here). "
+            + UsageFormatter.updatedString(from: usage.updatedAt)
+        Self.appendSuccessRenderOutput(
+            UsageSuccessRenderInput(
+                provider: provider,
+                accountLabel: nil,
+                cacheAccountKey: nil,
+                version: nil,
+                source: source,
+                status: status,
+                usage: usage,
+                credits: nil,
+                antigravityPlanInfo: nil,
+                dashboard: nil,
+                effectiveSourceMode: effectiveSourceMode,
+                command: command,
+                diagnostic: nil,
+                notes: Self.usageTextNotes(
+                    provider: provider,
+                    sourceMode: effectiveSourceMode,
+                    resolvedSourceLabel: source,
+                    dataConfidence: usage.dataConfidence) + [appNote],
+                ageSeconds: hit.ageSeconds),
+            output: &output)
+        return output
     }
 
     // swiftlint:disable:next function_body_length
@@ -603,37 +594,17 @@ extension CodexBarCLI {
         case let .failure(error):
             // Only a default-account fetch without `--source` whose terminal failure is a credential-access one
             // after a locked keychain read falls back to the cache.
-            if command.sourceModeOverride == nil, !tokenContext.selection.usesOverride,
-               account == nil, codexVisibleAccount == nil, grokHome == nil,
-               let hit = command.usageCacheFallback?(provider, lockedKeychainObserved, error)
+            if let cached = Self.usageCacheFallbackOutput(
+                provider: provider,
+                status: status,
+                usesAccountOverride: tokenContext.selection.usesOverride || account != nil
+                    || codexVisibleAccount != nil || grokHome != nil,
+                lockedKeychainObserved: lockedKeychainObserved,
+                error: error,
+                effectiveSourceMode: effectiveSourceMode,
+                command: command)
             {
-                let usage = hit.entry.usage.scoped(to: provider)
-                let source = "codexbar-app" + command.sourceLabelSuffix
-                let appNote = "Cached by the Agent Bar app (the keychain was unavailable here). "
-                    + UsageFormatter.updatedString(from: usage.updatedAt)
-                Self.appendSuccessRenderOutput(
-                    UsageSuccessRenderInput(
-                        provider: provider,
-                        accountLabel: nil,
-                        cacheAccountKey: nil,
-                        version: nil,
-                        source: source,
-                        status: status,
-                        usage: usage,
-                        credits: nil,
-                        antigravityPlanInfo: nil,
-                        dashboard: nil,
-                        effectiveSourceMode: effectiveSourceMode,
-                        command: command,
-                        diagnostic: nil,
-                        notes: Self.usageTextNotes(
-                            provider: provider,
-                            sourceMode: effectiveSourceMode,
-                            resolvedSourceLabel: source,
-                            dataConfidence: usage.dataConfidence) + [appNote],
-                        ageSeconds: hit.ageSeconds),
-                    output: &output)
-                break
+                return cached
             }
             output.exitCode = Self.mapError(error)
             if command.format == .json {

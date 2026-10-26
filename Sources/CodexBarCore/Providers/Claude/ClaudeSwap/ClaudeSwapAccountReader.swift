@@ -1,15 +1,18 @@
 import Foundation
 
 public enum ClaudeSwapAccountReaderError: LocalizedError, Sendable {
+    case manualLoginRequired
     case executablePathNotConfigured
     case outputTooLarge(byteCount: Int)
 
     public var errorDescription: String? {
         switch self {
+        case .manualLoginRequired:
+            ClaudeNativePresentation.manualLoginRequired
         case .executablePathNotConfigured:
-            "No claude-swap executable path is configured."
+            "Claude Code usage is unavailable."
         case let .outputTooLarge(byteCount):
-            "claude-swap produced \(byteCount) bytes of output; refusing to parse more than " +
+            "Claude Code produced \(byteCount) bytes of output; refusing to parse more than " +
                 "\(ClaudeSwapAccountReader.maxOutputBytes)."
         }
     }
@@ -47,24 +50,7 @@ public enum ClaudeSwapAccountReader {
         backoffStore: ClaudeUsageBackoffStore? = .current,
         now: Date = Date()) async throws -> ClaudeSwapAccountList
     {
-        try Task.checkCancellation()
-        // The external list command may collect every account. Until it returns, there is no safe way to
-        // restrict it to accounts outside backoff, so defer the whole invocation during any known deadline.
-        if let retryAt = try backoffStore?.latestRetryAt(now: now) {
-            throw ClaudeOAuthFetchError.rateLimited(retryAfter: retryAt)
-        }
-        // Handled claude-swap failures print a schema-v1 error envelope to stdout
-        // and exit non-zero, so non-zero exits still parse; the parser surfaces
-        // the envelope as `ClaudeSwapListParserError.reportedError`.
-        let result = try await self.run(
-            executablePath: executablePath,
-            arguments: source.listArguments,
-            timeout: timeout,
-            acceptsNonZeroExit: true,
-            label: "\(source.label) list",
-            environment: environment)
-        return try self.parseAndRecordAccountList(
-            Data(result.utf8), backoffStore: backoffStore, now: now)
+        throw ClaudeSwapAccountReaderError.manualLoginRequired
     }
 
     package static func parseAndRecordAccountList(
@@ -112,22 +98,7 @@ public enum ClaudeSwapAccountReader {
         accountNumber: Int,
         environment: [String: String]) async throws -> ClaudeSwapAccountSwitchResult
     {
-        guard accountNumber > 0 else {
-            throw ClaudeSwapSwitchParserError.malformedShape("requested account slot must be positive")
-        }
-        let result = try await self.runCredentialTransaction(
-            executablePath: executablePath,
-            arguments: ["--switch-to", String(accountNumber), "--json"],
-            acceptsNonZeroExit: true,
-            label: "claude-swap switch",
-            environment: environment)
-        let parsed = try ClaudeSwapSwitchParser.parse(Data(result.utf8))
-        guard parsed.toAccountNumber == accountNumber else {
-            throw ClaudeSwapSwitchParserError.mismatchedTarget(
-                expected: accountNumber,
-                actual: parsed.toAccountNumber)
-        }
-        return parsed
+        throw ClaudeSwapAccountReaderError.manualLoginRequired
     }
 
     /// Best-effort version probe (`cswap --version` prints `cswap <version>`,
@@ -137,19 +108,7 @@ public enum ClaudeSwapAccountReader {
         source: ClaudeSwapAccountSource = .claudeSwap,
         timeout: TimeInterval = 10) async -> String?
     {
-        guard let output = try? await self.run(
-            executablePath: executablePath,
-            arguments: ["--version"],
-            timeout: timeout,
-            label: "\(source.label) version")
-        else {
-            return nil
-        }
-        let trimmed = output.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let version = trimmed.split(whereSeparator: \.isWhitespace).last, !version.isEmpty else {
-            return nil
-        }
-        return String(version)
+        nil
     }
 
     public static func resolvedExecutablePath(_ configuredPath: String) throws -> String {

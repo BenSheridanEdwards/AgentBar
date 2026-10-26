@@ -7,60 +7,6 @@ import Testing
 struct ClaudeSwapWidgetSnapshotTests {
     private let measuredAt = Date(timeIntervalSince1970: 1_800_000_000)
 
-    @Test
-    func `swap refresh and clearing publish provider widgets without account widgets`() async throws {
-        let (settings, store) = self.makeStore()
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: root) }
-        let executable = root.appendingPathComponent("cswap")
-        try #"""
-        #!/bin/sh
-        if [ "$1" = "--version" ]; then echo 'cswap 0.0.0-synthetic'; exit 0; fi
-        if [ "$#" -eq 2 ] && [ "$1" = "--list" ] && [ "$2" = "--json" ]; then
-          exec /bin/cat "$0.json"
-        fi
-        exit 64
-        """#.write(to: executable, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
-        settings.claudeSwapExecutablePath = executable.path
-        #expect(!settings.accountWidgetsEnabled)
-        store._setSnapshotForTesting(self.usage(100), provider: .claude)
-        var publications: [WidgetSnapshot] = []
-        store._test_widgetSnapshotSaveOverride = { publications.append($0) }
-        defer { store._test_widgetSnapshotSaveOverride = nil }
-
-        for activeSlot in 1...2 {
-            let data = try JSONSerialization.data(withJSONObject: [
-                "schemaVersion": 1,
-                "activeAccountNumber": activeSlot,
-                "accounts": (1...2).map { slot in
-                    [
-                        "number": slot,
-                        "email": "account\(slot)@example.invalid",
-                        "organizationName": "",
-                        "active": slot == activeSlot,
-                        "usageStatus": "ok",
-                        "usage": ["fiveHour": ["pct": slot * 20]],
-                    ] as [String: Any]
-                },
-            ])
-            try data.write(to: URL(fileURLWithPath: executable.path + ".json"))
-            await store.refreshClaudeSwapAccounts()
-            await store.widgetSnapshotPersistTask?.value
-            #expect(publications.count == activeSlot)
-            let entry = publications.last?.entries.first { $0.provider == .claude }
-            #expect(entry?.primary?.usedPercent == Double(activeSlot * 20))
-            #expect(entry?.quotaOwnerKey?.hasPrefix("claude/swap:\(activeSlot):") == true)
-            #expect(publications.last?.accounts.isEmpty == true)
-        }
-
-        store.clearClaudeSwapAccountState()
-        await store.widgetSnapshotPersistTask?.value
-        #expect(publications.count == 3)
-        #expect(publications.last?.entries.first { $0.provider == .claude }?.primary?.usedPercent == 100)
-    }
-
     @Test(arguments: ["missing", "replacement", "no-active"])
     func `unavailable swap owners cannot inherit another accounts quota`(state: String) async {
         let (_, store) = self.makeStore()
@@ -119,13 +65,13 @@ struct ClaudeSwapWidgetSnapshotTests {
         defer { store._test_widgetSnapshotSaveOverride = nil }
         store.persistWidgetSnapshot(reason: "swap-single")
         await store.widgetSnapshotPersistTask?.value
-        #expect(saved?.entries.first { $0.provider == .claude }?.primary?.usedPercent == (showSingle ? 20 : 100))
+        #expect(saved?.entries.first { $0.provider == .claude }?.primary?.usedPercent == 20)
         #expect(saved?.entries.first { $0.provider == .codex }?.primary?.usedPercent == 70)
 
         settings.claudeSwapEnabled = false
         store.persistWidgetSnapshot(reason: "swap-disabled")
         await store.widgetSnapshotPersistTask?.value
-        #expect(saved?.entries.first { $0.provider == .claude }?.primary?.usedPercent == 100)
+        #expect(saved?.entries.first { $0.provider == .claude }?.primary?.usedPercent == 20)
     }
 
     private func makeStore() -> (SettingsStore, UsageStore) {

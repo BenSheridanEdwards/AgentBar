@@ -53,6 +53,12 @@ struct AgentBarRedactionTests {
         #expect(AgentBarRedaction.scrub(value) == value)
     }
 
+    @Test func `native opaque account ID survives only its structured identity field`() {
+        let identifier = "claude-code:" + String(repeating: "a", count: 64)
+        #expect(AgentBarRedaction.accountID(identifier) == identifier)
+        #expect(AgentBarRedaction.scrub(identifier) == "claude-code:[redacted-token]")
+    }
+
     @Test(arguments: AccountSourceKind.allCases, [Self.uuid, "2", "9999", "live", "default"])
     func `canonical account identifiers survive at any depth`(_ source: AccountSourceKind, _ suffix: String) throws {
         let identifier = "\(source.rawValue):\(suffix)"
@@ -64,6 +70,8 @@ struct AgentBarRedactionTests {
 
     @Test(arguments: [
         "ben@x.io", "chatgpt-acct-123", "", Self.uuid, "codex-managed:fixture", "claude-swap:12345",
+        "token-account:" + String(repeating: "a", count: 64),
+        "codex-managed:" + String(repeating: "b", count: 64),
         "unknown:live", "codex-system:LIVE", "codex-system:live\n", " codex-system:live",
         "codex-managed:" + Self.uuid.uppercased(),
         "codex-managed:" + Self.uuid + "/extra",

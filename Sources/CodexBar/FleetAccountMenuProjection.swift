@@ -60,7 +60,9 @@ enum FleetAccountMenuPlanner {
         snapshots: some Sequence<AccountSnapshotSyncPayload>,
         currentDeviceID: String,
         localAccountKeys: Set<String>,
-        hasLocalUsage: Bool) -> FleetAccountMenuProjection
+        hasLocalUsage: Bool,
+        localClaudeEmail: String? = nil,
+        requiresLocalClaudeIdentity: Bool = false) -> FleetAccountMenuProjection
     {
         let providerSnapshots = snapshots.filter { $0.provider == provider.instanceID }
         let remote = providerSnapshots.filter { $0.deviceID != currentDeviceID }
@@ -68,7 +70,16 @@ enum FleetAccountMenuPlanner {
             .compactMap { _, candidates in candidates.max(by: self.isOlder) }
             .map { self.mergingRetryDeadline($0, candidates: providerSnapshots) }
             .sorted(by: self.isNewer)
-        let fallback = hasLocalUsage ? nil : freshestByAccount.first
+        // Provider-specific by design: Claude fleet fallback must match the local Claude login email before supplying
+        // quota.
+        let fallback: AccountSnapshotSyncPayload? = if provider == .claude, requiresLocalClaudeIdentity {
+            hasLocalUsage ? nil : freshestByAccount.first {
+                guard let localClaudeEmail else { return false }
+                return self.claudeEmail($0) == localClaudeEmail.lowercased()
+            }
+        } else {
+            hasLocalUsage ? nil : freshestByAccount.first
+        }
         let additionalAccounts = freshestByAccount.filter { candidate in
             !localAccountKeys.contains(candidate.accountKey) && candidate.accountKey != fallback?.accountKey
         }

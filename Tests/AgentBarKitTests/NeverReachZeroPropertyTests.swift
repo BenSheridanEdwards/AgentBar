@@ -89,6 +89,13 @@ struct NeverReachZeroPropertyTests {
             apply: true,
             overrideFloor: overrideFloor,
             reason: overrideFloor ? "Fixture explicit override" : nil))
+        if mapping.provider == .claude {
+            #expect(result.refusal?.code == .manualLoginRequired)
+            #expect(await usage.calls == 0)
+            #expect(await switcher.plans.isEmpty)
+            #expect(await leases.leases(now: Fixtures.now).isEmpty)
+            return
+        }
         let finalInventory = AccountInventoryBuilder.build(mappings: config.accounts, observations: after)
         let final = Fixtures.policyEngine(policy: config.accountPolicy).evaluate(PolicyInput(
             accounts: finalInventory, now: Fixtures.now))

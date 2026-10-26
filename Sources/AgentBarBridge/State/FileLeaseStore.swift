@@ -2,7 +2,7 @@ import AgentBarKit
 import CodexBarCore
 import Foundation
 
-/// A process-shared lease ledger. Every read/modify/write is protected by the adjacent lock file.
+/// A process-shared lease ledger. Transactions use the adjacent lock; planning reads atomic publications only.
 public struct FileLeaseStore: LeaseStoring {
     private let fileURL: URL
     private let lock: FileSwitchLock
@@ -31,6 +31,15 @@ public struct FileLeaseStore: LeaseStoring {
         }
         if let recoveredAt = loaded.recoveredAt { await self.onRecovery(recoveredAt) }
         return LeaseLedger.live(loaded.document.leases, now: now)
+    }
+
+    public func readOnlyLeases(now: Date) async throws -> [Lease] {
+        // Strict reads never chmod, create parent/lock files, quarantine data, or call recovery hooks.
+        guard let data = try PrivateFile.read(at: self.fileURL, maxBytes: 8 * 1024 * 1024, strictPermissions: true)
+        else { return [] }
+        guard let document = try? AgentBarJSON.decoder().decode(Document.self, from: data),
+              document.schemaVersion == 1, document.revision >= 0 else { throw Self.unavailable }
+        return LeaseLedger.live(document.leases, now: now)
     }
 
     public func mutate<T: Sendable>(

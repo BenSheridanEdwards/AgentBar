@@ -99,6 +99,16 @@ extension UsageStore {
         coalesceIfRefreshing: Bool = false,
         codexAccountIDs: Set<String>? = nil) async
     {
+        // Outcome injection must exercise publication and notifications without native I/O.
+        // Provider-specific by design: Native Claude Code login owns Claude refreshes unless a Claude token account is
+        // selected.
+        if provider == .claude, self.settings.effectiveSelectedTokenAccount(for: .claude) == nil,
+           self._test_providerRefreshOverride == nil,
+           self._test_providerFetchOutcomeOverride == nil
+        {
+            await self.refreshClaudeSwapAccounts()
+            return
+        }
         // Codex source reconciliation can persist a settings correction. Perform it before
         // capturing the publication revision so the request cannot invalidate itself.
         self.prepareRefreshState(for: provider)
@@ -211,9 +221,11 @@ extension UsageStore {
             }
         }
         var retryMode: ProviderRefreshRetryMode?
-        while !Task.isCancelled,
+        var attempts = 0
+        while attempts < 3, !Task.isCancelled,
               self.isCurrentProviderRefreshGeneration(provider, generation: generation)
         {
+            attempts += 1
             retryMode = await self.refreshProviderPass(
                 provider,
                 allowDisabled: allowDisabled,
@@ -299,6 +311,8 @@ extension UsageStore {
     {
         guard let spec = await self.providerRefreshSpec(provider) else { return nil }
         guard self.isCurrentProviderRefreshGeneration(provider, generation: generation) else { return nil }
+        // Provider-specific by design: Refresh dispatch handles Codex account ownership, Kilo scope fanout, native
+        // Claude login, and mapped Grok homes.
         let codexExplicitPAT = provider == .codex && self.settings.codexUsageDataSource == .pat
         let codexPreparation = provider == .codex ? self.prepareCodexRefreshPublication() : nil
         let codexExpectedGuard = codexPreparation?.expectedGuard
@@ -328,10 +342,12 @@ extension UsageStore {
             await MainActor.run { self.kiloScopeSnapshots = [] }
         }
 
-        if provider == .claude {
-            self.scheduleClaudeSwapAccountRefresh(generation: generation)
-            // Import the adapter's retry deadlines before any ambient OAuth request can begin.
-            guard await self.waitForClaudeSwapAccountRefresh(generation: generation) else { return nil }
+        // Same test-only outcome injection seam as the native early return in refreshProvider.
+        if provider == .claude, self.settings.effectiveSelectedTokenAccount(for: .claude) == nil,
+           self._test_providerFetchOutcomeOverride == nil
+        {
+            await self.refreshClaudeSwapAccounts(generation: generation)
+            return nil
         }
 
         if provider == .grok {
@@ -339,6 +355,13 @@ extension UsageStore {
         }
         self.scheduleMappedAmbientAccountRefresh(provider: provider, generation: generation)
 
+        // Provider-specific by design: A selected Claude token account owns Claude reads, so native claude-swap
+        // presentation is cleared.
+        if provider == .claude {
+            self.claudeSwapAccountSnapshots = []
+            self.claudeSwapRevision &+= 1
+            self.persistWidgetSnapshot(reason: "claude-selected-account")
+        }
         let tokenAccountPreparation = self.tokenAccountRefreshPreparation(for: provider)
         if self.shouldFetchAllTokenAccounts(provider: provider, accounts: tokenAccountPreparation.accounts) {
             await self.refreshTokenAccounts(
@@ -499,7 +522,11 @@ extension UsageStore {
     private func reconcileClaudeRefreshAfterFetch(
         input: ClaudeRefreshReconciliationInput) async -> ClaudeRefreshReconciliation
     {
-        guard input.provider == .claude else {
+        // Provider-specific by design: Ambient Claude auth reconciliation applies only when no Claude token account is
+        // selected.
+        guard input.provider == .claude,
+              self.settings.effectiveSelectedTokenAccount(for: .claude) == nil
+        else {
             return ClaudeRefreshReconciliation(
                 disposition: .apply,
                 oauthHistoryPersistentRefHash: nil,
@@ -780,6 +807,8 @@ extension UsageStore {
                 provider: provider, settings: self.settings, store: self)
             runtime.providerDidRefresh(context: runtimeContext, provider: provider)
         }
+        // Provider-specific by design: Codex records history and guards scoped failures; selected Claude failures
+        // bypass cancellation suppression; DeepSeek marks profile transitions unavailable.
         if provider == .codex {
             self.recordCodexHistoricalSampleIfNeeded(snapshot: backfilled)
         }
@@ -800,8 +829,12 @@ extension UsageStore {
                 generation: context.generation)
             return
         }
+        if self.restoreCancelledSelectedClaudeAccount(
+            provider, error: error, account: context.tokenAccount, prior: context.priorTokenAccountSnapshot) { return }
         // Credential-change cleanup already ran above; cancellation is now safe to suppress.
-        if Self.shouldSuppressProviderCancellation(error, priorSnapshot: self.snapshots[provider.instanceID]) {
+        if !(provider == .claude && context.tokenAccount != nil),
+           Self.shouldSuppressProviderCancellation(error, priorSnapshot: self.snapshots[provider.instanceID])
+        {
             if provider == .deepseek,
                self.isCurrentProviderRefreshGeneration(provider, generation: context.generation)
             {
@@ -1291,7 +1324,7 @@ extension UsageStore {
         }
     }
 
-    private func clearClaudeCredentialDerivedStateForCredentialSwap() {
+    func clearClaudeCredentialDerivedStateForCredentialSwap() {
         // Provider-specific by design: retire Claude projections but preserve scoped warning episodes, including
         // unresolved accounts.
         self.widgetUsagePreservationBlockedProviders.insert(.claude)
@@ -1337,6 +1370,7 @@ extension UsageStore {
                 self.publishTokenSnapshot(local, for: provider)
             }
             self.diagnostics[provider.instanceID] = nil
+            if self.failSelectedClaudeAccount(provider, error: error, account: context.tokenAccount) { return }
             self.recordClaudeUsageBackoff(provider: provider, error: error, accountID: context.tokenAccount?.id)
             let restoredClaudeHistory = self.prepareClaudeHistoryFallback(
                 provider: provider,

@@ -1168,11 +1168,6 @@ struct ProviderArchitectureGatekeeperTests {
             expectedProviderIDs: ["deepseek"],
             reason: "This provider-specific app branch passes its already-selected identity to a shared helper."),
         SuppressedProviderReference(
-            path: "Sources/CodexBar/UsageStore+ClaudeDebug.swift",
-            anchor: "for: .claude,",
-            expectedProviderIDs: ["claude"],
-            reason: "This provider-owned integration passes its fixed identity to a shared helper."),
-        SuppressedProviderReference(
             path: "Sources/CodexBar/UsageStore+CodexCostCatchUp.swift",
             anchor: "let scope = self.tokenCostScope(for: .codex)",
             expectedProviderIDs: ["codex"],
@@ -1755,13 +1750,6 @@ struct ProviderArchitectureGatekeeperTests {
             expectedReferenceFingerprint: ["claude@0"],
             reason: "Claude retry headlines retain fleet provenance in the secondary stale-usage row."),
         AllowedProviderConstruct(
-            path: "Sources/CodexBar/UsageStore+MenuCardModel.swift",
-            anchor: "let retryAt = provider == .claude ? account?",
-            expectedProviderIDs: ["claude"],
-            expectedReferenceCount: 1,
-            expectedReferenceFingerprint: ["claude@0"],
-            reason: "Only Claude cards consume the account or live Claude OAuth retry deadline."),
-        AllowedProviderConstruct(
             path: "Sources/CodexBar/UsageStore+OverviewAccounts.swift",
             anchor: "let pendingRetryAt: Date? = if provider == .claude, isPending,",
             expectedProviderIDs: ["claude"],
@@ -1775,14 +1763,6 @@ struct ProviderArchitectureGatekeeperTests {
             expectedReferenceCount: 1,
             expectedReferenceFingerprint: ["claude@0"],
             reason: "Outbound live usage carries the Claude OAuth retry deadline only in the Claude payload."),
-        AllowedProviderConstruct(
-            path: "Sources/CodexBarCLI/CLIClaudeSwapCards.swift",
-            occurrence: 1,
-            anchor: "provider: .claude,",
-            expectedProviderIDs: ["claude"],
-            expectedReferenceCount: 2,
-            expectedReferenceFingerprint: ["claude@0", "claude@1"],
-            reason: "A rate-limited Claude account list without retained usage emits a Claude retry card with Claude branding."),
         AllowedProviderConstruct(
             path: "Sources/CodexBarCLI/CLIClaudeUsageBackoff.swift",
             anchor: "accounts.filter { $0.provider == .claude }.map { account in",
@@ -2876,22 +2856,6 @@ struct ProviderArchitectureGatekeeperTests {
             reason: "Claude preserves session history across weekly promotion and reconciles unresolved warning owners."),
         AllowedProviderConstruct(
             path: "Sources/CodexBar/UsageStore+Refresh.swift",
-            anchor: "let codexExplicitPAT = provider == .codex && self.settings.codexUsageDataSource == .pat",
-            expectedProviderIDs: ["claude", "codex", "grok", "kilo"],
-            expectedReferenceCount: 8,
-            expectedReferenceFingerprint: [
-                "codex@0",
-                "codex@1",
-                "codex@10",
-                "codex@15",
-                "kilo@19",
-                "kilo@25",
-                "claude@29",
-                "grok@35",
-            ],
-            reason: "Refresh dispatch preserves Codex auth, Kilo scope fanout and mapped Grok homes; Claude waits for adapter backoff before ambient OAuth."),
-        AllowedProviderConstruct(
-            path: "Sources/CodexBar/UsageStore+Refresh.swift",
             anchor: "let priorClaudeSourceLabel = provider == .claude ? self.lastSourceLabels[.claude] : nil",
             expectedProviderIDs: ["claude"],
             expectedReferenceCount: 2,
@@ -2910,13 +2874,6 @@ struct ProviderArchitectureGatekeeperTests {
             expectedProviderIDs: ["codex"],
             expectedReferenceCount: 3,
             expectedReferenceFingerprint: ["codex@0", "codex@1", "codex@6"],
-            reason: "This exact app-runtime bridge coordinates provider-owned state through the shared controller."),
-        AllowedProviderConstruct(
-            path: "Sources/CodexBar/UsageStore+Refresh.swift",
-            anchor: "guard input.provider == .claude else {",
-            expectedProviderIDs: ["claude"],
-            expectedReferenceCount: 1,
-            expectedReferenceFingerprint: ["claude@0"],
             reason: "This exact app-runtime bridge coordinates provider-owned state through the shared controller."),
         AllowedProviderConstruct(
             path: "Sources/CodexBar/UsageStore+Refresh.swift",
@@ -2947,14 +2904,6 @@ struct ProviderArchitectureGatekeeperTests {
             expectedProviderIDs: ["claude"],
             expectedReferenceCount: 1,
             expectedReferenceFingerprint: ["claude@0"],
-            reason: "This exact app-runtime bridge coordinates provider-owned state through the shared controller."),
-        AllowedProviderConstruct(
-            path: "Sources/CodexBar/UsageStore+Refresh.swift",
-            occurrence: 1,
-            anchor: "if provider == .codex {",
-            expectedProviderIDs: ["codex", "deepseek"],
-            expectedReferenceCount: 4,
-            expectedReferenceFingerprint: ["codex@0", "codex@11", "deepseek@22", "deepseek@30"],
             reason: "This exact app-runtime bridge coordinates provider-owned state through the shared controller."),
         AllowedProviderConstruct(
             path: "Sources/CodexBar/UsageStore+Refresh.swift",
@@ -3106,10 +3055,10 @@ struct ProviderArchitectureGatekeeperTests {
         AllowedProviderConstruct(
             path: "Sources/CodexBar/UsageStore+TokenAccounts.swift",
             anchor: "if let resultEmail = CodexIdentityResolver.normalizeEmail(scoped.accountEmail(for: .codex)),",
-            expectedProviderIDs: ["codex"],
-            expectedReferenceCount: 1,
-            expectedReferenceFingerprint: ["codex@0"],
-            reason: "This exact app-runtime bridge coordinates provider-owned state through the shared controller."),
+            expectedProviderIDs: ["claude", "codex"],
+            expectedReferenceCount: 2,
+            expectedReferenceFingerprint: ["claude@0", "codex@12"],
+            reason: "The Claude OAuth throttling check sits beside Codex account-email scoping; each branch keeps its own provider identity."),
         AllowedProviderConstruct(
             path: "Sources/CodexBar/UsageStore+TokenAccounts.swift",
             occurrence: 1,
@@ -3238,13 +3187,6 @@ struct ProviderArchitectureGatekeeperTests {
             expectedReferenceFingerprint: ["codex@0", "claude@1"],
             reason: "This debug cache-clear action preserves its legacy Codex/Claude-only failure-gate reset; " +
                 "including Vertex AI's shared transcript scanner would change its error-surfacing behavior."),
-        AllowedProviderConstruct(
-            path: "Sources/CodexBar/UsageStore+WidgetSnapshot.swift",
-            anchor: "} else if provider == .claude {",
-            expectedProviderIDs: ["claude"],
-            expectedReferenceCount: 2,
-            expectedReferenceFingerprint: ["claude@0", "claude@5"],
-            reason: "The widget quota owner follows the active Claude swap account when the adapter owns presentation."),
         AllowedProviderConstruct(
             path: "Sources/CodexBar/UsageStore+WidgetSnapshot.swift",
             anchor: "(provider == .claude && (tokenSnapshot != nil || preservedClaudeUsage != nil))",

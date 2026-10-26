@@ -3,6 +3,7 @@ import Foundation
 public enum AccountSourceKind: String, Codable, CaseIterable, Sendable {
     case codexManaged = "codex-managed"
     case codexSystem = "codex-system"
+    case claudeCode = "claude-code"
     case claudeSwap = "claude-swap"
     case tokenAccount = "token-account"
     case grokManaged = "grok-managed"
@@ -13,7 +14,7 @@ public enum AccountSourceKind: String, Codable, CaseIterable, Sendable {
         // Provider-specific by design: each upstream account source belongs to exactly one provider.
         switch self {
         case .codexManaged, .codexSystem: provider == .codex
-        case .claudeSwap: provider == .claude
+        case .claudeSwap, .claudeCode: provider == .claude
         case .tokenAccount: true
         case .grokManaged, .grokSystem: provider == .grok
         case .opencodegoAmbient: provider == .opencodego

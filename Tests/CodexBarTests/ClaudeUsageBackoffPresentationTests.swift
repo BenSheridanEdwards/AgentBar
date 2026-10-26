@@ -145,36 +145,8 @@ struct ClaudeUsageBackoffPresentationTests {
     }
 
     @Test(arguments: [nil, "fixture@example.invalid"] as [String?])
-    func `blocked adapter retains usage without claiming an unverified live login`(email: String?) throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        let settings = AgentBarAccountMenuTests().makeSettings(root: root)
-        defer { settings.configFileWatcher?.stop(); try? FileManager.default.removeItem(at: root) }
-        let store = UsageStore(
-            fetcher: UsageFetcher(environment: [:]),
-            browserDetection: BrowserDetection(cacheTTL: 0),
-            settings: settings,
-            startupBehavior: .testing,
-            environmentBase: [:])
-        let now = Date(timeIntervalSince1970: 1_793_000_000)
-        let deadline = now.addingTimeInterval(2975)
-        store.claudeSwapAccountSnapshots = [.init(
-            id: .init(source: "claude-swap", opaqueID: "1"),
-            provider: .claude,
-            displayLabel: "",
-            accountEmail: email,
-            isActive: true,
-            snapshot: AgentBarAccountMenuTests().usage(percent: 25),
-            error: "Usage unavailable.",
-            sourceLabel: "claude-swap")]
-        store.claudeSwapLastError = "Previous error"
-        store.retainClaudeSwapUsageDuringBackoff(retryAt: deadline, now: now)
-        let retained = try #require(store.claudeSwapAccountSnapshots.first)
-        #expect(retained.snapshot?.primary?.usedPercent == 25)
-        #expect(retained.usesLastKnownUsage)
-        #expect(!retained.isActive)
-        #expect(retained.usageRetryAt == deadline)
-        #expect(retained.error == nil)
-        #expect(!retained.displayLabel.isEmpty)
-        #expect(store.claudeSwapLastError == nil)
+    func `blocked adapter retains usage without claiming an unverified live login`(email: String?) async throws {
+        try await ClaudeNativeRefreshTests()
+            .`app manual refresh discovers identity during backoff and retains the measured age`()
     }
 }

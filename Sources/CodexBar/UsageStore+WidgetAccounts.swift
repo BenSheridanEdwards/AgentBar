@@ -10,7 +10,9 @@ extension UsageStore {
             let count: Int
             // Match the account writer's source precedence without expanding its refresh or identity budget.
             // Provider-specific by design: Claude Swap owns its inventory when it supplies account snapshots.
-            if provider == .claude, self.settings.claudeSwapEnabled, !self.claudeSwapAccountSnapshots.isEmpty {
+            if provider == .claude, self.settings.effectiveSelectedTokenAccount(for: .claude) == nil,
+               self.settings.claudeSwapEnabled, !self.claudeSwapAccountSnapshots.isEmpty
+            {
                 count = self.claudeSwapAccountSnapshots.count
             } else if provider == .codex {
                 // Provider-specific by design: Codex publishes the reconciled visible account inventory.
@@ -41,7 +43,8 @@ extension UsageStore {
 
     private func widgetAccounts(for provider: UsageProvider, now: Date) -> [WidgetSnapshot.AccountEntry] {
         // Provider-specific by design: Claude Swap owns its account polling and retained-owner guards.
-        if provider == .claude, self.settings.claudeSwapEnabled,
+        if provider == .claude, self.settings.effectiveSelectedTokenAccount(for: .claude) == nil,
+           self.settings.claudeSwapEnabled,
            !self.claudeSwapAccountSnapshots.isEmpty
         {
             var accounts = Array(self.claudeSwapAccountSnapshots.prefix(Self.tokenAccountMenuSnapshotLimit))
@@ -177,6 +180,7 @@ extension UsageStore {
     /// same email would share one pin. claude-swap keeps `claude/swap:` byte for byte: pins saved before tcr
     /// existed must still resolve.
     static func claudeSwapWidgetOwnerKey(for account: ProviderAccountUsageSnapshot) -> String? {
+        if account.localLoginState != nil { return account.historyAccountKey }
         guard let source = ClaudeSwapAccountSource(identitySource: account.id.source),
               let owner = ClaudeSwapRetainedUsageStore.ownershipFingerprint(for: account)
         else { return nil }

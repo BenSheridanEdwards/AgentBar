@@ -32,14 +32,11 @@ struct AgentBarStatusIconTests {
             { controller in
                 #expect(!controller.menuBarIsStale(for: .claude))
                 #expect(!controller.shouldAnimate(provider: .claude, mergeIcons: true))
+                // Legacy flags and adapter errors cannot override a native live measurement.
                 store.claudeSwapLastError = "Adapter unavailable"
-                #expect(store.menuBarSnapshot(for: .claude) == nil)
-                #expect(controller.menuBarIsStale(for: .claude))
-                store.claudeSwapLastError = nil
                 store.settings.claudeSwapEnabled = false
-                #expect(store.menuBarSnapshot(for: .claude) == nil)
-                #expect(controller.menuBarIsStale(for: .claude))
-                store.settings.claudeSwapEnabled = true
+                #expect(store.menuBarSnapshot(for: .claude)?.primary?.usedPercent == 25)
+                #expect(!controller.menuBarIsStale(for: .claude))
                 store.claudeSwapAccountSnapshots = []
                 #expect(controller.menuBarIsStale(for: .claude))
             }
