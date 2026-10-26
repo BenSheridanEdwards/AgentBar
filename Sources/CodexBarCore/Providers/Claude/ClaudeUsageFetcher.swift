@@ -632,6 +632,9 @@ public struct ClaudeUsageFetcher: ClaudeUsageFetching, Sendable {
                     if directError is CancellationError {
                         throw directError
                     }
+                    if ClaudeUsageError.isClaudeOAuthUsageRateLimit(directError) {
+                        throw directError
+                    }
                     if ClaudeUsageFetcher.isCLIRateLimitError(directError) {
                         ClaudeCLIRateLimitGate.recordRateLimit()
                         throw directError
@@ -1167,9 +1170,11 @@ extension ClaudeUsageFetcher {
             timeout: timeout,
             keepCLISessionsAlive: self.keepCLISessionsAlive,
             environment: self.environment)
-        let snap = try await probe.fetch()
-
-        return try Self.makeSnapshot(from: snap)
+        do {
+            return try await Self.makeSnapshot(from: probe.fetch())
+        } catch {
+            throw ClaudeUsageBackoffIdentity.recordingCLIRateLimit(error)
+        }
     }
 
     private func loadViaDirectCLI(timeout: TimeInterval) async throws -> ClaudeUsageSnapshot {
@@ -1188,15 +1193,19 @@ extension ClaudeUsageFetcher {
                 environment: environment)
         }
 
-        let result = try await SubprocessRunner.run(
-            binary: claudeBinary,
-            arguments: ["--strict-mcp-config"] + ClaudeCLISession.probeSettingsArguments + ["/usage"],
-            environment: environment,
-            timeout: timeout,
-            standardInput: FileHandle.nullDevice,
-            currentDirectoryURL: workingDirectory,
-            label: "claude-direct-usage")
-        return try Self.makeSnapshot(from: ClaudeStatusProbe.parse(text: result.stdout))
+        do {
+            let result = try await SubprocessRunner.run(
+                binary: claudeBinary,
+                arguments: ["--strict-mcp-config"] + ClaudeCLISession.probeSettingsArguments + ["/usage"],
+                environment: environment,
+                timeout: timeout,
+                standardInput: FileHandle.nullDevice,
+                currentDirectoryURL: workingDirectory,
+                label: "claude-direct-usage")
+            return try Self.makeSnapshot(from: ClaudeStatusProbe.parse(text: result.stdout))
+        } catch {
+            throw ClaudeUsageBackoffIdentity.recordingCLIRateLimit(error)
+        }
     }
 
     static func makeSnapshot(
