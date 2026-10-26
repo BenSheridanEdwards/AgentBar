@@ -18,8 +18,9 @@ public enum AccountObservationMapper {
             isActive: account.isActive,
             isDisplaySelected: isDisplaySelected,
             canSwitchTo: account.canActivate,
-            credentialState: credentialState,
-            error: account.error ?? (account.usesLastKnownUsage ? "usage-unavailable" : nil),
+            credentialState: account.hasUsableCredential ? .ok : credentialState,
+            error: account.localLoginState == nil
+                ? account.error ?? (account.usesLastKnownUsage ? "usage-unavailable" : nil) : nil,
             measuredBy: measuredBy,
             usageRetryAt: account.usageRetryAt,
             localLoginState: account.localLoginState.flatMap { AccountLocalLoginState(rawValue: $0.rawValue) },
@@ -45,8 +46,8 @@ public enum AccountObservationMapper {
         else { return nil }
         let rules = Rules(provider: provider)
         let credential: CredentialState = if let localLoginState {
-            localLoginState == .signedInAwaitingRefresh ||
-                (localLoginState == .signedIn && snapshot != nil) ? .ok : .unknown
+            localLoginState == .signedInAwaitingRefresh || localLoginState == .signedIn ||
+                credentialState == .ok ? .ok : .unknown
         } else {
             credentialState ?? self.credentialState(error: error, hasSnapshot: snapshot != nil)
         }

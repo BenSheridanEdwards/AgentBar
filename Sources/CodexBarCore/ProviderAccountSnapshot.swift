@@ -44,6 +44,7 @@ public struct ProviderAccountUsageSnapshot: Identifiable, Sendable {
     public let usageIsTemporarilyUnavailable: Bool
     public let snapshot: UsageSnapshot?
     public let error: String?
+    public let hasUsableCredential: Bool
     public let localLoginState: ClaudeNativeLoginState?
     public let sourceLabel: String?
 
@@ -61,7 +62,8 @@ public struct ProviderAccountUsageSnapshot: Identifiable, Sendable {
         snapshot: UsageSnapshot?,
         error: String?,
         sourceLabel: String?,
-        localLoginState: ClaudeNativeLoginState? = nil)
+        localLoginState: ClaudeNativeLoginState? = nil,
+        hasUsableCredential: Bool = false)
     {
         self.id = id
         self.provider = provider
@@ -75,6 +77,7 @@ public struct ProviderAccountUsageSnapshot: Identifiable, Sendable {
         self.usageIsTemporarilyUnavailable = usageIsTemporarilyUnavailable
         self.snapshot = snapshot
         self.error = error
+        self.hasUsableCredential = hasUsableCredential
         self.localLoginState = localLoginState
         self.sourceLabel = sourceLabel
     }
