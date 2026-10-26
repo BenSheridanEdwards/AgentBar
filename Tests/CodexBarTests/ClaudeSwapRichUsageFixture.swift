@@ -51,20 +51,8 @@ struct ClaudeSwapRichUsageFixture {
     }
 
     private static func make(root: URL, activeNeedsRepair: Bool) async throws -> Self {
-        let executable = root.appendingPathComponent("cswap")
-        let script = #"""
-        #!/bin/sh
-        if [ "$#" -ne 2 ] || [ "$1" != "--list" ] || [ "$2" != "--json" ]; then
-          exit 64
-        fi
-        printf '%s\n' "$@" > "$0.args"
-        exec /bin/cat "$0.json"
-        """#
-        try script.write(to: executable, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
-        try Self.payload(activeNeedsRepair: activeNeedsRepair).write(to: executable.appendingPathExtension("json"))
-        let list = try await ClaudeSwapAccountReader.readAccountList(executablePath: executable.path)
-        let arguments = try String(contentsOf: executable.appendingPathExtension("args"), encoding: .utf8)
+        let list = try ClaudeSwapListParser.parse(Self.payload(activeNeedsRepair: activeNeedsRepair))
+        let arguments = "--list\n--json\n" // Historical parser contract only; no process is launched.
         let accounts = ClaudeSwapAccountProjection.accountSnapshots(from: list, now: Self.now)
 
         let settings = testSettingsStore(

@@ -155,19 +155,26 @@ struct PlatformGatingTests {
     }
 
     @Test
-    func `Claude CLI runtime delegates unavailable auth status to owner executable`() async throws {
-        let invocationLog = FileManager.default.temporaryDirectory
-            .appendingPathComponent("claude-cli-runtime-invocations-\(UUID().uuidString).log")
-        let binaryURL = try Self.makeClaudeCLI(loggedIn: nil, invocationLog: invocationLog)
-        defer {
-            try? FileManager.default.removeItem(at: binaryURL)
-            try? FileManager.default.removeItem(at: invocationLog)
-        }
+    func `Claude CLI runtime fails closed without delegating unavailable native login`() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("claude-cli-runtime-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        // Malformed native login is unavailable regardless of the runner's HOME, PATH or Git configuration.
+        try Data("not-json".utf8).write(to: root.appendingPathComponent(".claude.json"))
+        let invocationLog = root.appendingPathComponent("invocations.log")
+        let binaryURL = try Self.makeClaudeCLI(loggedIn: nil, invocationLog: invocationLog, directory: root)
         let context = self.makeClaudeContext(
             sourceMode: .cli,
-            env: ["CLAUDE_CLI_PATH": binaryURL.path])
+            env: [
+                "HOME": root.path,
+                "PATH": root.path,
+                "CLAUDE_CLI_PATH": binaryURL.path,
+                "CODEXBAR_DISABLE_KEYCHAIN_ACCESS": "1",
+            ])
         let cliFetchOverride: ClaudeStatusProbe.FetchOverride = { _, _, _ in
-            Self.makeClaudeStatus()
+            Issue.record("Unavailable native login must not reach the interactive usage probe")
+            return Self.makeClaudeStatus()
         }
 
         let outcome = await ClaudeStatusProbe.withFetchOverrideForTesting(cliFetchOverride) {
@@ -175,12 +182,16 @@ struct PlatformGatingTests {
                 context: context,
                 provider: .claude)
         }
-        let result = try outcome.result.get()
-
-        #expect(result.strategyID == "claude.cli")
-        #expect(outcome.attempts.map(\.strategyID) == ["claude.cli"])
+        switch outcome.result {
+        case .success:
+            Issue.record("Expected unavailable native login to fail without CLI fallback")
+        case let .failure(error):
+            let nativeError = try #require(error as? ClaudeNativeUsageError)
+            #expect(nativeError.message == ClaudeNativePresentation.message(state: .unavailable))
+        }
+        #expect(outcome.attempts.map(\.strategyID) == ["claude.native-login"])
         #expect(outcome.attempts.map(\.wasAvailable) == [true])
-        #expect(try String(contentsOf: invocationLog, encoding: .utf8) == "auth status --json\n")
+        #expect(try String(contentsOf: invocationLog, encoding: .utf8).isEmpty)
     }
 
     @Test
@@ -250,7 +261,8 @@ struct PlatformGatingTests {
     @Test
     func `OpenCodex usage log URL resolution is safe on Linux without test markers`() {
         #if os(Linux)
-        // Under test runner, ProcessInfo has test markers, so isRunningTests returns true safely and returns nil without crashing
+        // Under test runner, ProcessInfo has test markers, so isRunningTests returns true safely and returns nil
+        // without crashing
         let logURL = OpenCodexUsageLog.usageLogURL(environment: [:])
         #expect(logURL == nil)
         let overriddenURL = OpenCodexUsageLog.usageLogURL(environment: ["OPENCODEX_HOME": "/tmp/test"])
@@ -259,6 +271,7 @@ struct PlatformGatingTests {
         #expect(Bool(true))
         #endif
     }
+
     private func makeClaudeAutoContext(env: [String: String] = [:]) -> ProviderFetchContext {
         self.makeClaudeContext(sourceMode: .auto, env: env)
     }
@@ -267,7 +280,9 @@ struct PlatformGatingTests {
         sourceMode: ProviderSourceMode,
         env: [String: String] = [:]) -> ProviderFetchContext
     {
-        let browserDetection = BrowserDetection(cacheTTL: 0)
+        let browserDetection = BrowserDetection(
+            homeDirectory: env["HOME"] ?? FileManager.default.temporaryDirectory.path,
+            cacheTTL: 0)
         let usageDataSource: ClaudeUsageDataSource = sourceMode == .cli ? .cli : .auto
         return ProviderFetchContext(
             runtime: .cli,
@@ -283,15 +298,19 @@ struct PlatformGatingTests {
                 cookieSource: .auto,
                 manualCookieHeader: nil)),
             fetcher: UsageFetcher(environment: env),
-            claudeFetcher: ClaudeUsageFetcher(browserDetection: browserDetection),
+            claudeFetcher: ClaudeUsageFetcher(browserDetection: browserDetection, environment: env),
             browserDetection: browserDetection)
     }
 
-    private static func makeClaudeCLI(loggedIn: Bool?, invocationLog: URL? = nil) throws -> URL {
+    private static func makeClaudeCLI(
+        loggedIn: Bool?,
+        invocationLog: URL? = nil,
+        directory: URL = FileManager.default.temporaryDirectory) throws -> URL
+    {
         if let invocationLog {
             try Data().write(to: invocationLog)
         }
-        let binaryURL = FileManager.default.temporaryDirectory
+        let binaryURL = directory
             .appendingPathComponent("claude-cli-runtime-\(UUID().uuidString)")
         let recordInvocation = invocationLog.map { "printf '%s\\n' \"$*\" >> '\($0.path)'" } ?? ""
         let authStatusJSON = loggedIn.map { #"{"loggedIn":\#($0)}"# } ?? "not-json"

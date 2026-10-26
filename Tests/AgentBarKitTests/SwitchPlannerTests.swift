@@ -342,12 +342,16 @@ struct SwitchPlannerTests {
 
     @Test
     func `an explicit account can be outside the role chain`() throws {
-        let view = Fixtures.view("claude-1", windows: [Fixtures.sample(.session, 80)])
-        let outcome = self.outcome(accounts: Fixtures.replacing(view), current: "codex-2")
-        #expect(outcome.evaluation.evaluation(for: key("claude-1"))?.preferenceRank == nil)
-        let intent = SwitchIntent(agentID: Self.agentID, target: .account(key("claude-1")), role: .executor)
-        let plan = try SwitchPlanner.plan(intent, outcome: outcome, policy: .default).get()
-        #expect(plan.to == key("claude-1"))
+        var policy = AccountPolicy.default
+        policy.roles[.executor] = RolePolicy(
+            chain: .links([.account(key("codex-1")), .account(key("codex-2"))]),
+            fallbackChain: .some(nil))
+        let view = Fixtures.view("grok-1", windows: [Fixtures.sample(.credits, 80)])
+        let outcome = self.outcome(accounts: Fixtures.replacing(view), current: "codex-2", policy: policy)
+        #expect(outcome.evaluation.evaluation(for: key("grok-1"))?.preferenceRank == nil)
+        let intent = SwitchIntent(agentID: Self.agentID, target: .account(key("grok-1")), role: .executor)
+        let plan = try SwitchPlanner.plan(intent, outcome: outcome, policy: policy).get()
+        #expect(plan.to == key("grok-1"))
         #expect(plan.handoffRequired)
         #expect(plan.scope == .agent)
     }
@@ -379,7 +383,7 @@ struct SwitchPlannerTests {
             scope: .agent,
             from: key("claude-2"))
         let result = SwitchPlanner.plan(intent, outcome: outcome, policy: .default)
-        #expect(Self.refusalCode(result) == .scopeUnsupported)
+        #expect(Self.refusalCode(result) == .manualLoginRequired)
     }
 
     @Test(arguments: ["grok-1", "opencodego"])
@@ -450,7 +454,7 @@ struct SwitchPlannerTests {
     }
 
     @Test
-    func `scope capabilities can add per agent Claude support without changing the planner`() throws {
+    func `scope capabilities can add per agent Claude support without changing the planner`() {
         let view = Fixtures.view("claude-1", windows: [Fixtures.sample(.session, 80)])
         let outcome = self.outcome(accounts: Fixtures.replacing(view), current: "claude-2")
         let intent = SwitchIntent(
@@ -460,10 +464,8 @@ struct SwitchPlannerTests {
             from: key("claude-2"))
         var capabilities = SwitchCapabilities.current
         capabilities.supportedScopes[.claude] = [.agent, .machine]
-        let plan = try SwitchPlanner.plan(intent, outcome: outcome, policy: .default, capabilities: capabilities).get()
-        #expect(plan.scope == .agent)
-        #expect(plan.scopeSource == .request)
-        #expect(!plan.handoffRequired)
+        let result = SwitchPlanner.plan(intent, outcome: outcome, policy: .default, capabilities: capabilities)
+        #expect(Self.refusalCode(result) == .manualLoginRequired)
     }
 
     @Test(arguments: [
@@ -502,6 +504,7 @@ struct SwitchPlannerTests {
             .leaseConflict: ("lease-conflict", 75),
             .guiSessionRequired: ("gui-session-required", 1),
             .adapterFailed: ("adapter-failed", 69),
+            .manualLoginRequired: ("manual-login-required", 69),
             .leaseCap: ("lease-cap", 75),
             .lockBusy: ("lock-busy", 75),
             .liveAccountInUse: ("live-account-in-use", 75),

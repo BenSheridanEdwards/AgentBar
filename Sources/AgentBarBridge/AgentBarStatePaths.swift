@@ -19,6 +19,10 @@ public enum AgentBarStatePathsError: LocalizedError, Equatable, Sendable {
 public struct AgentBarStatePaths: Sendable {
     public let root: URL
 
+    public var claudeNativeUsage: URL {
+        self.root.appendingPathComponent("claude-native-usage.json")
+    }
+
     public var switchLock: URL {
         self.root.appendingPathComponent("account-switch.lock")
     }

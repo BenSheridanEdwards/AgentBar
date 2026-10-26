@@ -26,7 +26,7 @@ public struct CompositeAccountSwitcher: AccountSwitcher {
         case .opencodego:
             try await self.openCodeGo.perform(plan)
         case .claude:
-            try await self.claude.perform(plan)
+            throw .claudeManualLoginRequired
         case .grok:
             try await self.grok.perform(plan)
         }

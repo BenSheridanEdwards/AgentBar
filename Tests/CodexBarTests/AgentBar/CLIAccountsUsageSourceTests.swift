@@ -78,7 +78,7 @@ extension CLIAccountsCommandTests {
             claude.claudeSwapEnabled = true
             // The path is deliberately absent. Cached collection must never execute it.
             claude.claudeSwapExecutablePath = fixture.root.appendingPathComponent("missing-cswap").path
-            let config = CodexBarConfig(providers: [codex, claude])
+            let config = try fixture.claudeConfig(providers: [codex, claude])
             let calls = AccountsUsageCalls()
             let source = fixture.source(config: config, cached: true) { provider in
                 await calls.started(provider)
@@ -97,7 +97,8 @@ extension CLIAccountsCommandTests {
             let retained = try #require(observations.first { $0.ref.accountId == "claude-swap:2" })
             #expect(retained.measuredAt == AccountsUsageFixture.measuredAt)
             #expect(retained.windows.first?.usedPercent == 39)
-            #expect(!retained.isActive)
+            #expect(retained.isActive)
+            #expect(retained.localLoginState == .signedIn)
         }
 
         @Test
@@ -118,7 +119,7 @@ extension CLIAccountsCommandTests {
                     #expect(context.env["HOME"] == fixture.root.path)
                     #expect(context.env["CODEX_HOME"] == fixture.root.appendingPathComponent(".codex").path)
                     #expect(context.env["GROK_HOME"] == fixture.root.appendingPathComponent(".grok").path)
-                    #expect(context.env["CLAUDE_CONFIG_DIR"] == fixture.root.appendingPathComponent(".claude").path)
+                    #expect(context.env["CLAUDE_CONFIG_DIR"] == nil)
                     #expect(context.env["PATH"] == fixture.root.path)
                     return ProviderFetchOutcome(result: .success(ProviderFetchResult(
                         usage: AccountsUsageFixture.snapshot(used: 20),
@@ -139,44 +140,44 @@ extension CLIAccountsCommandTests {
         }
 
         @Test
-        func `Claude list executes only the injected adapter with a temporary home`() async throws {
+        func `Claude list uses native login with a temporary home and ignores the legacy adapter`() async throws {
             let fixture = try AccountsUsageFixture()
             defer { fixture.remove() }
-            let executable = fixture.root.appendingPathComponent("fake-cswap")
-            let script = #"""
-            #!/bin/sh
-            [ "$#" -eq 2 ] || exit 2
-            [ "$1" = "--list" ] || exit 2
-            [ "$2" = "--json" ] || exit 2
-            printf '%s' "$HOME" > "$HOME/list-home"
-            echo '{"schemaVersion":1,"activeAccountNumber":2,"accounts":[
-              {"number":2,"email":"fixture@example.com","active":true,
-               "usageStatus":"ok","usage":{"fiveHour":{"pct":39}}}]}'
-            """#
-            try script.write(to: executable, atomically: true, encoding: .utf8)
-            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
+            try fixture.writeClaudeLogin()
             var claude = ProviderConfig(id: .claude, enabled: true)
             claude.claudeSwapEnabled = true
-            claude.claudeSwapExecutablePath = executable.path
-            let source = CLIAgentBarUsageSource(
-                config: CodexBarConfig(providers: [claude]),
+            claude.claudeSwapExecutablePath = fixture.root.appendingPathComponent("missing-adapter").path
+            let calls = AccountsUsageCalls()
+            let source = try CLIAgentBarUsageSource(
+                config: fixture.claudeConfig(providers: [claude]),
                 paths: AgentBarStatePaths(root: fixture.root),
                 homes: AgentBarHomes(baseEnvironment: ["PATH": fixture.root.path], userHome: fixture.root),
                 configURL: fixture.root.appendingPathComponent("config.json"),
                 cached: false,
                 fetchUsage: { _, _ in
-                    Issue.record("Claude swap enumeration fell through to a provider fetch")
+                    Issue.record("Native Claude enumeration fell through to a provider fetch")
                     return ProviderFetchOutcome(result: .failure(AccountsUsageFailure.privateDiagnostic), attempts: [])
-                })
+                },
+                nativeClaudeRefresh: {
+                    await calls.started(.claude)
+                    return .init(
+                        identity: .init(email: "fixture@example.com"),
+                        state: .signedIn,
+                        usage: AccountsUsageFixture.snapshot(used: 39).replacing(identity: .value(.init(
+                            providerID: .claude,
+                            accountEmail: "fixture@example.com",
+                            accountOrganization: nil,
+                            loginMethod: nil))))
+                },
+                now: { AccountsUsageFixture.measuredAt })
             let observations = try await source.observations()
+            #expect(await calls.startedProviders == Set([.claude]))
             #expect(observations.count == 1)
             #expect(observations.first?.ref.accountId == "claude-swap:2")
             #expect(observations.first?.isActive == true)
             #expect(observations.first?.credentialState == .ok)
             #expect(observations.first?.windows.first?.usedPercent == 39)
-            let recordedHome = try String(contentsOf: fixture.root.appendingPathComponent("list-home"), encoding: .utf8)
-            #expect(recordedHome == fixture.root.path)
-            let cache = fixture.root.appendingPathComponent("claude-swap-retained-usage.json")
+            let cache = fixture.root.appendingPathComponent("claude-native-usage.json")
             #expect(FileManager.default.fileExists(atPath: cache.path))
         }
 
@@ -387,19 +388,24 @@ private struct AccountsUsageFixture {
         return account
     }
 
+    func claudeConfig(providers: [ProviderConfig]) throws -> CodexBarConfig {
+        var config = CodexBarConfig(providers: providers)
+        try config.setOpaqueSection("accounts", data: Data(#"""
+        [{"accountKey":"claude-2","provider":"claude","label":"Fixture",
+        "source":{"kind":"claude-swap","id":"2"},"email":"fixture@example.com"}]
+        """#.utf8))
+        return config
+    }
+
+    func writeClaudeLogin() throws {
+        try Data(#"{"oauthAccount":{"emailAddress":"fixture@example.com"}}"#.utf8)
+            .write(to: self.root.appendingPathComponent(".claude.json"))
+    }
+
     func writeClaudeCache() throws {
-        let account = ProviderAccountUsageSnapshot(
-            id: ProviderAccountIdentity(source: "claude-swap", opaqueID: "2"),
-            provider: .claude,
-            displayLabel: "Fixture",
-            accountEmail: "fixture@example.com",
-            isActive: true,
-            usesLastKnownUsage: true,
-            snapshot: Self.snapshot(used: 39),
-            error: nil,
-            sourceLabel: "claude-swap")
-        let data = try #require(ClaudeSwapRetainedUsageStore.encode([account]))
-        try data.write(to: self.root.appendingPathComponent("claude-swap-retained-usage.json"))
+        try self.writeClaudeLogin()
+        try ClaudeNativeUsageStore(root: self.root).save(
+            email: "fixture@example.com", usage: Self.snapshot(used: 39), accountKey: "claude-2")
     }
 
     static func account(provider: UsageProvider) -> ProviderAccountUsageSnapshot {

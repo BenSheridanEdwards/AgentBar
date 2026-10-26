@@ -2,6 +2,7 @@ import Foundation
 
 public enum SwitchRefusalCode: String, Codable, CaseIterable, Sendable {
     case excludedProvider = "excluded-provider"
+    case manualLoginRequired = "manual-login-required"
     case atFloor = "at-floor"
     case usageUnknown = "usage-unknown"
     case leaseConflict = "lease-conflict"
@@ -25,7 +26,7 @@ public enum SwitchRefusalCode: String, Codable, CaseIterable, Sendable {
     public var exitCode: Int32 {
         switch self {
         case .leaseCap, .leaseConflict, .lockBusy, .liveAccountInUse, .handoffTargetNotLive: 75
-        case .switcherUnavailable, .adapterFailed: 69
+        case .manualLoginRequired, .switcherUnavailable, .adapterFailed: 69
         case .unknownTarget: 64
         case .atFloor, .usageUnknown, .guiSessionRequired, .scopeUnsupported, .noRecommendation,
              .approvalRequired, .overrideReasonRequired, .credential, .accountDisabled, .accountExpired,
@@ -37,7 +38,8 @@ public enum SwitchRefusalCode: String, Codable, CaseIterable, Sendable {
         switch self {
         case .leaseCap, .leaseConflict, .lockBusy, .liveAccountInUse, .handoffTargetNotLive: 409
         case .switcherUnavailable, .adapterFailed: 503
-        case .atFloor, .usageUnknown, .guiSessionRequired, .scopeUnsupported, .unknownTarget, .noRecommendation,
+        case .manualLoginRequired, .atFloor, .usageUnknown, .guiSessionRequired, .scopeUnsupported, .unknownTarget,
+             .noRecommendation,
              .approvalRequired, .overrideReasonRequired, .credential, .accountDisabled, .accountExpired,
              .accountExhausted, .excludedProvider: 422
         }
@@ -56,6 +58,14 @@ public struct SwitchRefusal: Error, Hashable, Codable, Sendable {
     public init(code: SwitchRefusalCode, detail: String) {
         self.code = code
         self.detail = detail
+    }
+}
+
+extension SwitchRefusal {
+    public static var claudeManualLoginRequired: Self {
+        Self(
+            code: .manualLoginRequired,
+            detail: "Agent Bar does not switch Claude logins. Log in with claude /login in Terminal, then refresh.")
     }
 }
 
@@ -130,8 +140,9 @@ public enum SwitchPlanner {
         policy: AccountPolicy,
         capabilities: SwitchCapabilities = .current) -> Result<SwitchPlan, SwitchRefusal>
     {
-        do {
+        do throws(SwitchRefusal) {
             let target = try Self.target(for: intent, outcome: outcome)
+            if target.provider == .claude { throw SwitchRefusal.claudeManualLoginRequired }
             var warnings = try Self.policyWarnings(for: target, intent: intent, policy: policy)
             let from = intent.from ?? outcome.current?.accountKey
             let current = from.flatMap { outcome.evaluation.evaluation(for: $0) }
@@ -242,7 +253,8 @@ public enum SwitchPlanner {
             SwitchRefusal(code: .accountExpired, detail: "Target account is expired")
         case .accountExhausted:
             SwitchRefusal(code: .accountExhausted, detail: "Target account is marked exhausted")
-        case .atFloor, .usageUnknown, .claimed, .credential, .exhausted, .hysteresis, nil:
+        case .notSignedInHere, .loginStateUnavailable, .atFloor, .usageUnknown, .claimed, .credential, .exhausted,
+             .hysteresis, nil:
             nil
         }
     }

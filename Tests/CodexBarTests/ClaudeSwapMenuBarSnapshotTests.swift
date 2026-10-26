@@ -49,13 +49,13 @@ struct ClaudeSwapMenuBarSnapshotTests {
     }
 
     @Test
-    func `single swap account keeps the ambient snapshot without opt in`() throws {
+    func `single Claude account owns the icon without legacy opt in`() throws {
         let store = Self.makeUsageStore(suite: "ClaudeSwapMenuBarSnapshotTests-one")
         store.claudeSwapAccountSnapshots = Self.swapAccounts(count: 1, activeNumber: 1)
         store._setSnapshotForTesting(Self.ambientSnapshot(usedPercent: 42), provider: .claude)
 
         let snapshot = try #require(store.menuBarSnapshot(for: UsageProvider.claude.instanceID))
-        #expect(snapshot.primary?.usedPercent == 42)
+        #expect(snapshot.primary?.usedPercent == 25)
     }
 
     @Test
@@ -195,7 +195,7 @@ struct ClaudeSwapMenuBarSnapshotTests {
     }
 
     private static func makeUsageStore(suite: String) -> UsageStore {
-        let defaults = UserDefaults(suiteName: suite)!
+        let defaults = InMemoryUserDefaults()
         defaults.removePersistentDomain(forName: suite)
         let settings = SettingsStore(
             userDefaults: defaults,

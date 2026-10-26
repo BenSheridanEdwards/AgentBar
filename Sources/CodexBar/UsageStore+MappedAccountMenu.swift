@@ -114,7 +114,7 @@ extension UsageStore {
                 context.error = record.error
                 context.sourceLabel = record.sourceLabel
             }
-        case .claudeSwap:
+        case .claudeSwap, .claudeCode:
             break
         }
         if self.isMappedAccountLive(entry) {

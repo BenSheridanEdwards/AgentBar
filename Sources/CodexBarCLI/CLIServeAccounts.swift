@@ -30,13 +30,24 @@ enum CLIServeAccountDiscovery {
     static func makePayload(
         config: CodexBarConfig,
         managedCodexAccounts: [ManagedCodexAccount],
-        identityMode: DashboardIdentityMode) -> CLIServeAccountsPayload
+        identityMode: DashboardIdentityMode,
+        nativeClaudeAccounts: [ProviderAccountUsageSnapshot] = []) -> CLIServeAccountsPayload
     {
         var accounts = self.tokenAccounts(config: config, identityMode: identityMode)
         accounts.append(contentsOf: self.managedCodexAccounts(
             config: config,
             accounts: managedCodexAccounts,
             identityMode: identityMode))
+        accounts.append(contentsOf: nativeClaudeAccounts.map { account in
+            CLIServeAccountPayload(
+                id: "\(account.id.source):\(account.id.opaqueID)",
+                provider: "claude",
+                source: "Claude Code",
+                label: self.presentedLabel(account.displayLabel, accountID: account.id.opaqueID, mode: identityMode),
+                active: account.isActive,
+                identity: identityMode == .none ? nil : CLIServeAccountIdentityPayload(
+                    accountEmail: DashboardSnapshotBuilder.dashboardEmail(account.accountEmail, mode: identityMode)))
+        })
         accounts.sort {
             if $0.provider != $1.provider { return $0.provider < $1.provider }
             if $0.source != $1.source { return $0.source < $1.source }
@@ -63,6 +74,7 @@ enum CLIServeAccountDiscovery {
         identityMode: DashboardIdentityMode) -> [CLIServeAccountPayload]
     {
         config.providers.flatMap { providerConfig -> [CLIServeAccountPayload] in
+            guard providerConfig.id != .claude else { return [] }
             guard let data = providerConfig.tokenAccounts else { return [] }
             let activeIndex = data.clampedActiveIndex()
             return data.accounts.enumerated().map { index, account in
@@ -123,7 +135,7 @@ extension CodexBarCLI {
     static func serveAccountsRoute(
         principal _: APIPrincipal,
         id: String?,
-        runtime: ServeRuntime) -> CLILocalHTTPResponse
+        runtime: ServeRuntime) async -> CLILocalHTTPResponse
     {
         let config: CodexBarConfig
         let managedAccounts: [ManagedCodexAccount]
@@ -138,10 +150,11 @@ extension CodexBarCLI {
         let identityMode = self.resolveDashboardIdentityMode(
             configured: runtime.dashboardIdentityMode,
             hidesPersonalInfo: runtime.preferences().hidesPersonalInfo)
-        let payload = CLIServeAccountDiscovery.makePayload(
+        let payload = await CLIServeAccountDiscovery.makePayload(
             config: config,
             managedCodexAccounts: managedAccounts,
-            identityMode: identityMode)
+            identityMode: identityMode,
+            nativeClaudeAccounts: self.nativeClaudeAccounts(config: config, cached: true))
         return self.addingNoStore(CLIServeAccountDiscovery.response(
             payload: payload,
             requestedID: id))

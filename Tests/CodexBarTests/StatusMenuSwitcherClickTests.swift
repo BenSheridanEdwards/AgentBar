@@ -14,7 +14,8 @@ struct StatusMenuSwitcherClickTests {
 
     private func makeSettings() -> SettingsStore {
         let suite = "StatusMenuSwitcherClickTests-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
+        NSApplication.shared.setActivationPolicy(.accessory)
+        let defaults = InMemoryUserDefaults()
         defaults.removePersistentDomain(forName: suite)
         let configStore = testConfigStore(suiteName: suite)
         return SettingsStore(

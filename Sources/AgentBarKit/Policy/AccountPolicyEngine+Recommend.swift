@@ -69,7 +69,10 @@ extension AccountPolicyEngine {
             if let current, let trigger = annotationTrigger(current.reason) {
                 return context.move(to: best, urgency: .now, reason: trigger, keepReason: true)
             }
-            if let current, current.atOrBelowFloor || current.exhausted || current.reason == .credential {
+            if let current, current.atOrBelowFloor || current.exhausted || current.reason == .credential ||
+                current.reason == .notSignedInHere || current.reason == .loginStateUnavailable ||
+                (current.reason == .usageUnknown && current.view.localLoginState != nil)
+            {
                 let reason: ReasonCode = if current.exhausted {
                     .currentExhausted
                 } else if current.atOrBelowFloor {
@@ -186,6 +189,7 @@ private func annotationTrigger(_ reason: IneligibilityReason?) -> ReasonCode? {
     case .accountExpired: .currentAccountExpired
     case .accountExhausted: .currentAccountExhausted
     case .excludedProvider: .currentProviderExcluded
-    case .atFloor, .usageUnknown, .claimed, .credential, .exhausted, .hysteresis, nil: nil
+    case .notSignedInHere, .loginStateUnavailable, .atFloor, .usageUnknown, .claimed, .credential, .exhausted,
+         .hysteresis, nil: nil
     }
 }

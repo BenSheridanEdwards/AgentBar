@@ -220,36 +220,14 @@ struct AgentBarLiveSwitchRegressionTests {
 }
 
 extension AgentBarLiveSwitchRegressionTests {
-    @Test
-    func `Claude UsageStore retains audit warning outside switch error state`() async throws {
-        let fixture = try CodexAccountPromotionTestContainer(suiteName: "claude-audit-warning")
+    @Test func `Claude app activation is guidance without an audit transaction`() throws {
+        let fixture = try CodexAccountPromotionTestContainer(suiteName: "claude-manual-login")
         defer { fixture.tearDown() }
-        let executable = fixture.rootURL.appendingPathComponent("fixture-switch")
-        try """
-        #!/bin/sh
-        echo '{"schemaVersion":1,"switched":true,"from":{"number":1},"to":{"number":2},"reason":"switched"}'
-        """.write(to: executable, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
-        let metadata = try #require(ProviderRegistry.shared.metadata[.claude])
-        fixture.settings.setProviderEnabled(provider: .claude, metadata: metadata, enabled: true)
-        fixture.settings.claudeSwapEnabled = true
-        fixture.settings.claudeSwapExecutablePath = executable.path
-        fixture.usageStore._test_providerRefreshOverride = { _ in }
-        defer { fixture.usageStore._test_providerRefreshOverride = nil }
         let id = ProviderAccountIdentity(source: "claude-swap", opaqueID: "2")
-        fixture.usageStore.claudeSwapAccountSnapshots = [.init(
-            id: id,
-            provider: .claude,
-            displayLabel: "Fixture",
-            isActive: false,
-            canActivate: true,
-            snapshot: nil,
-            error: nil,
-            sourceLabel: "Fixture")]
         fixture.usageStore.switchClaudeSwapAccount(id, audit: .init(log: FailedAppSwitchAudit()))
-        await fixture.usageStore.claudeSwapTransientState.task?.value
-        #expect(fixture.usageStore.claudeSwapTransientState.lastError == nil)
-        #expect(fixture.usageStore.claudeSwapTransientState.lastWarning?.contains("audit") == true)
+        #expect(fixture.usageStore.claudeSwapTransientState.lastError == ClaudeNativePresentation.manualLoginRequired)
+        #expect(fixture.usageStore.claudeSwapTransientState.lastWarning == nil)
+        #expect(fixture.usageStore.claudeSwapTransientState.task == nil)
     }
 
     @Test

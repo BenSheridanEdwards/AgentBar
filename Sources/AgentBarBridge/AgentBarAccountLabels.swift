@@ -90,7 +90,8 @@ public struct AgentBarAccountLabels: Sendable, Equatable {
                 usageIsTemporarilyUnavailable: account.usageIsTemporarilyUnavailable,
                 snapshot: account.snapshot,
                 error: account.error,
-                sourceLabel: account.sourceLabel)
+                sourceLabel: account.sourceLabel,
+                localLoginState: account.localLoginState)
         }
         if includeMissing {
             // Provider-specific by design: configured Claude swap slots remain visible before adapter discovery.

@@ -177,6 +177,7 @@ extension UsageStore {
     /// same email would share one pin. claude-swap keeps `claude/swap:` byte for byte: pins saved before tcr
     /// existed must still resolve.
     static func claudeSwapWidgetOwnerKey(for account: ProviderAccountUsageSnapshot) -> String? {
+        if account.localLoginState != nil { return account.historyAccountKey }
         guard let source = ClaudeSwapAccountSource(identitySource: account.id.source),
               let owner = ClaudeSwapRetainedUsageStore.ownershipFingerprint(for: account)
         else { return nil }

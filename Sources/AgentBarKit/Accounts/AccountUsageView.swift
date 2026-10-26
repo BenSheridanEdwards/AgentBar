@@ -1,5 +1,9 @@
 import Foundation
 
+public enum AccountLocalLoginState: String, Codable, Hashable, Sendable {
+    case signedIn, signedInAwaitingRefresh, notSignedInHere, unavailable
+}
+
 public struct WindowSample: Codable, Hashable, Sendable {
     public let kind: QuotaWindowKind
     public let usedPercent: Double?
@@ -50,6 +54,7 @@ public struct AccountWindowView: Codable, Hashable, Sendable {
 }
 
 public struct AccountUsageObservation: Codable, Sendable {
+    public let displayLabel: String?
     public let ref: AccountRef
     public let isActive: Bool
     public let isDisplaySelected: Bool
@@ -61,6 +66,7 @@ public struct AccountUsageObservation: Codable, Sendable {
     public let measuredBy: MachineID?
     public let error: String?
     /// Earliest permitted usage refresh; independent of quota reset and account eligibility.
+    public let localLoginState: AccountLocalLoginState?
     public let usageRetryAt: Date?
 
     public init(
@@ -74,8 +80,11 @@ public struct AccountUsageObservation: Codable, Sendable {
         measuredAt: Date? = nil,
         measuredBy: MachineID? = nil,
         error: String? = nil,
-        usageRetryAt: Date? = nil)
+        usageRetryAt: Date? = nil,
+        localLoginState: AccountLocalLoginState? = nil,
+        displayLabel: String? = nil)
     {
+        self.displayLabel = displayLabel
         self.ref = ref
         self.isActive = isActive
         self.isDisplaySelected = isDisplaySelected
@@ -86,6 +95,7 @@ public struct AccountUsageObservation: Codable, Sendable {
         self.measuredAt = measuredAt
         self.measuredBy = measuredBy
         self.error = error
+        self.localLoginState = localLoginState
         self.usageRetryAt = usageRetryAt
     }
 }
@@ -104,6 +114,7 @@ public struct AccountUsageView: Codable, Sendable {
     public let measuredBy: MachineID?
     public let error: String?
     /// Earliest permitted usage refresh; independent of quota reset and account eligibility.
+    public let localLoginState: AccountLocalLoginState?
     public let usageRetryAt: Date?
     /// Manual restriction. Nil means no annotation status; it is unrelated to `isActive`.
     public let status: AccountStatus?
@@ -126,7 +137,8 @@ public struct AccountUsageView: Codable, Sendable {
         usageRetryAt: Date? = nil,
         status: AccountStatus? = nil,
         expiresAt: AccountExpiry? = nil,
-        note: String? = nil)
+        note: String? = nil,
+        localLoginState: AccountLocalLoginState? = nil)
     {
         self.ref = ref
         self.accountKey = accountKey
@@ -140,6 +152,7 @@ public struct AccountUsageView: Codable, Sendable {
         self.measuredAt = measuredAt
         self.measuredBy = measuredBy
         self.error = error
+        self.localLoginState = localLoginState
         self.usageRetryAt = usageRetryAt
         self.status = status
         self.expiresAt = expiresAt

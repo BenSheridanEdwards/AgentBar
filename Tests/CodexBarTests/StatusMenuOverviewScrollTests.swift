@@ -55,6 +55,7 @@ private final class DeferredOverviewScrollView: NSScrollView {
 struct StatusMenuOverviewScrollTests {
     private func makeController(suiteName: String, renderCards: Bool = false) throws -> StatusItemController {
         let suite = "\(suiteName)-\(UUID().uuidString)"
+        NSApplication.shared.setActivationPolicy(.accessory)
         let defaults = InMemoryUserDefaults()
         let configStore = testConfigStore(suiteName: suite)
         try configStore.save(CodexBarConfig(providers: UsageProvider.allCases.map {

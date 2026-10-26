@@ -3,8 +3,8 @@ import Foundation
 
 /// A blocked opaque list command cannot verify the current login. Keep each retained slot separate.
 enum CLIClaudeUsageBackoff {
-    static func retryDescription(_ retryAt: Date?, hasUsage: Bool) -> String {
-        let status = hasUsage ? "Stale" : "Rate limited"
+    static func retryDescription(_ retryAt: Date?, hasUsage: Bool, native: Bool = false) -> String {
+        let status = hasUsage ? "Stale" : native ? "Usage unavailable" : "Rate limited"
         guard let retryAt else { return status }
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -32,7 +32,8 @@ enum CLIClaudeUsageBackoff {
                 usageIsTemporarilyUnavailable: true,
                 snapshot: account.snapshot,
                 error: account.usageIsTemporarilyUnavailable ? nil : account.error,
-                sourceLabel: account.sourceLabel)
+                sourceLabel: account.sourceLabel,
+                localLoginState: account.localLoginState)
         }
     }
 }

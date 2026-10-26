@@ -248,6 +248,11 @@ struct ConfigParser {
             label: label,
             source: AccountSourceRef(kind: kind, id: id),
             credentialRef: credential,
+            email: object["email"].flatMap {
+                if case let .string(email) = $0 {
+                    email
+                } else { nil }
+            },
             status: annotations.status,
             expiresAt: annotations.expiresAt,
             note: annotations.note)

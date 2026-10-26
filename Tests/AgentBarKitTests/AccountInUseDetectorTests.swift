@@ -37,7 +37,7 @@ struct AccountInUseDetectorTests {
         let inventory = Fixtures.replacing(Fixtures.view("claude-2", windows: [Fixtures.sample(.session, 70)]))
         let outcome = Fixtures.policyEngine().recommend(PolicyInput(
             accounts: inventory, current: live, now: Fixtures.now))
-        let plan = try SwitchPlanner.plan(
+        let planning = SwitchPlanner.plan(
             SwitchIntent(
                 agentID: Self.caller,
                 target: .account(target),
@@ -45,7 +45,15 @@ struct AccountInUseDetectorTests {
                 allowInUse: allowInUse,
                 from: live),
             outcome: outcome,
-            policy: .default).get()
+            policy: .default)
+        if provider == .claude {
+            switch planning {
+            case let .failure(refusal): #expect(refusal.code == .manualLoginRequired)
+            case .success: Issue.record("Claude must refuse before in-use detection")
+            }
+            return
+        }
+        let plan = try planning.get()
         let slot = ModelSlot(
             model: "fixture-model",
             provider: situation == .differentProvider ? .grok : provider,

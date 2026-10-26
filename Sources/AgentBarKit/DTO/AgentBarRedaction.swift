@@ -15,8 +15,9 @@ public enum AgentBarRedaction: Sendable {
     private static let uuidPattern = #"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"#
     private static let canonicalUUID = Self.expression("(?i)\\A" + Self.uuidPattern + "\\z")
     private static let canonicalAccount = Self.expression(
-        #"\A(?:codex-managed|codex-system|claude-swap|token-account|grok-managed|grok-system|opencodego-ambient):"#
-            + "(?:" + Self.uuidPattern + #"|[0-9]{1,4}|live|default)\z"#)
+        #"\A(?:(?:codex-managed|codex-system|claude-swap|claude-code|token-account|"#
+            + #"grok-managed|grok-system|opencodego-ambient):"#
+            + "(?:" + Self.uuidPattern + #"|[0-9]{1,4}|live|default)|claude-code:[0-9a-f]{64})\z"#)
     private static let email = Self.expression(#"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"#)
     private static let home = Self.expression(
         #"(?:file://)?(?:/(?:Users|home)/[^/\r\n]+|/var/root(?=/|$|[\s"'<>:,;()\[\]{}]))"#)

@@ -53,9 +53,7 @@ extension SettingsStore {
     }
 
     var claudeSwapEnabled: Bool {
-        get { self.configSnapshot.providerConfig(for: .claude)?.claudeSwapEnabled
-            ?? self.agentBarAccountLabels.hasClaudeSwapAccounts
-        }
+        get { true }
         set {
             self.updateProviderConfig(provider: .claude) { entry in
                 entry.claudeSwapEnabled = newValue
@@ -65,9 +63,7 @@ extension SettingsStore {
     }
 
     var claudeSwapShowSingleAccount: Bool {
-        get { self.configSnapshot.providerConfig(for: .claude)?.claudeSwapShowSingleAccount
-            ?? self.agentBarAccountLabels.hasClaudeSwapAccounts
-        }
+        get { true }
         set {
             self.updateProviderConfig(provider: .claude) { entry in
                 entry.claudeSwapShowSingleAccount = newValue

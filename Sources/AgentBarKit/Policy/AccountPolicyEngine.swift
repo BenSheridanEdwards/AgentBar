@@ -98,10 +98,12 @@ public struct AccountPolicyEngine: Sendable {
             nil
         }
         // Manual restrictions have no predicted recovery. Measured exhaustion stays on `exhausted`.
-        let annotation: IneligibilityReason? = self.policy.excludedProviders.contains(view.provider)
-            ? .excludedProvider : self.annotationReason(for: view, now: input.now)
-        let eligibleAt = annotation == nil ? quotaEligibleAt : nil
-        let reason = annotation ?? self.ineligibilityReason(
+        let excluded: IneligibilityReason? = self.policy.excludedProviders.contains(view.provider)
+            ? .excludedProvider : nil
+        let annotation = self.annotationReason(for: view, now: input.now)
+        let nativeReason = Self.nativeAvailability(view, remaining: remaining)
+        let eligibleAt = excluded == nil && annotation == nil && nativeReason == nil ? quotaEligibleAt : nil
+        let reason = excluded ?? nativeReason ?? annotation ?? self.ineligibilityReason(
             view: view,
             remaining: remaining,
             atFloor: atFloor,
@@ -138,6 +140,16 @@ public struct AccountPolicyEngine: Sendable {
         if let expiry = view.expiresAt, now >= expiry.instant { return .accountExpired }
         if view.status == .exhausted { return .accountExhausted }
         return nil
+    }
+
+    private static func nativeAvailability(_ view: AccountUsageView, remaining: Double?) -> IneligibilityReason? {
+        guard view.provider == .claude, let state = view.localLoginState else { return nil }
+        switch state {
+        case .notSignedInHere: return .notSignedInHere
+        case .unavailable: return .loginStateUnavailable
+        case .signedInAwaitingRefresh: return .usageUnknown
+        case .signedIn: return remaining == nil ? .usageUnknown : nil
+        }
     }
 
     private func ineligibilityReason(

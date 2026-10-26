@@ -205,10 +205,12 @@ extension CodexBarCLI {
     }
 
     static func resetTimeDisplayStyleFromDefaults() -> ResetTimeDisplayStyle {
-        (self.boolFromAppDefaults("resetTimesShowAbsolute") ?? false) ? .absolute : .countdown
+        guard !CodexCredentialFileAccess.isTestContext else { return .countdown }
+        return (self.boolFromAppDefaults("resetTimesShowAbsolute") ?? false) ? .absolute : .countdown
     }
 
     static func weeklyProgressWorkDaysFromDefaults() -> Int? {
+        guard !CodexCredentialFileAccess.isTestContext else { return nil }
         let domains = ProductIdentity.applicationDefaultsDomains
         for domain in domains {
             #if os(macOS)

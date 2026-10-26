@@ -144,40 +144,11 @@ struct DashboardSnapshotProducer: Sendable {
                     return context.usage.includeAllAccounts ? nil : DashboardManagedCodexAccounts
                         .collect(config: config)
                 }
-                // Provider-specific by design: Claude uses its opt-in subprocess adapter.
                 guard provider == .claude, CodexBarCLI.dashboardClaudeSwapIsEligible(config: config) else { return nil }
-                let path = config.providerConfig(for: .claude)?.sanitizedClaudeSwapExecutablePath ?? ""
-                let source = config.providerConfig(for: .claude)?.resolvedClaudeSwapSource ?? .claudeSwap
-                let timeout = min(
-                    ClaudeSwapAccountReader.defaultTimeout,
-                    context.usage.providerTimeout ?? ClaudeSwapAccountReader.defaultTimeout)
-                do {
-                    let list = try await ClaudeSwapAccountReader.readAccountList(
-                        executablePath: path,
-                        source: source,
-                        timeout: timeout)
-                    let accounts = ClaudeSwapAccountProjection.accountSnapshots(
-                        from: list,
-                        source: source,
-                        previousAccounts: ClaudeSwapRetainedUsageStore.load())
-                    ClaudeSwapRetainedUsageStore.save(accounts)
-                    return DashboardAccountsInput(
-                        accounts: accounts,
-                        adapterError: nil,
-                        weeklyWorkDays: nil)
-                } catch let ClaudeOAuthFetchError.rateLimited(retryAt) {
-                    return DashboardAccountsInput(
-                        accounts: CLIClaudeUsageBackoff.retainedAccounts(
-                            ClaudeSwapRetainedUsageStore.load(), retryAt: retryAt),
-                        adapterError: nil,
-                        weeklyWorkDays: nil)
-                } catch {
-                    let diagnostic = CLIClaudeSwapText.sanitizeDiagnostic(error.localizedDescription)
-                    return DashboardAccountsInput(
-                        accounts: nil,
-                        adapterError: diagnostic.isEmpty ? "\(source.label) list failed." : diagnostic,
-                        weeklyWorkDays: nil)
-                }
+                return await DashboardAccountsInput(
+                    accounts: CodexBarCLI.nativeClaudeAccounts(config: config),
+                    adapterError: nil,
+                    weeklyWorkDays: nil)
             },
             weeklyWorkDays: { CodexBarCLI.weeklyProgressWorkDaysFromDefaults() },
             usageBarsShowUsed: { CodexBarCLI.usageBarsShowUsedFromDefaults() },
@@ -193,7 +164,6 @@ extension CodexBarCLI {
     static func dashboardClaudeSwapIsEligible(config: CodexBarConfig) -> Bool {
         // Provider-specific by design: only enabled Claude rows can expose claude-swap accounts.
         config.enabledProviders().compactMap(\.firstPartyProvider).contains(.claude)
-            && config.providerConfig(for: .claude)?.claudeSwapEnabled == true
     }
 
     static func runDashboard(_ values: ParsedValues) async {

@@ -75,8 +75,13 @@ struct CompositeAccountSwitcherTests {
             policy: AccountPolicy(excludedProviders: [])).switchAccount(
             SwitchRequest(agentId: "executor-agent", target: "target", apply: true))
 
-        #expect(result.applied)
-        #expect(result.warnings.contains("adapter-\(provider.rawValue)"))
+        if provider == .claude {
+            #expect(result.refusal?.code == .manualLoginRequired)
+            #expect(!result.applied)
+        } else {
+            #expect(result.applied)
+            #expect(result.warnings.contains("adapter-\(provider.rawValue)"))
+        }
     }
 
     private static func mapping(

@@ -52,14 +52,14 @@ struct ClaudeUsageBackoffPersistenceTests {
         }
         #expect(self.retryAt(retried) == deadline)
         #expect(calls.value == 1)
-        let adapter = await #expect(throws: ClaudeOAuthFetchError.self) {
+        await #expect(throws: ClaudeSwapAccountReaderError.self) {
             try await ClaudeSwapAccountReader.readAccountList(
                 executablePath: "/does-not-exist/must-not-launch",
                 environment: [:],
                 backoffStore: secondReader,
                 now: now)
         }
-        #expect(self.retryAt(adapter) == deadline)
+        #expect(try secondReader.latestRetryAt(now: now) == deadline)
         let unrelated = ClaudeUsageBackoffStore(root: root.appendingPathComponent("other-state"))
         #expect(try unrelated.latestRetryAt(now: now) == nil)
         #expect(try secondReader.latestRetryAt(now: deadline) == nil)

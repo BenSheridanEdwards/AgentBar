@@ -14,6 +14,9 @@ struct CLIAgentBarUsageSource: UsageSource {
     let configURL: URL
     let cached: Bool
     let collectLive: ProviderCollector?
+    let claudeReader: ClaudeNativeLoginReader
+    let nativeClaudeRefresh: ClaudeNativeAccountCollector.Refresh?
+    let now: @Sendable () -> Date
     let fetchUsage: UsageFetcher
 
     init(
@@ -23,7 +26,10 @@ struct CLIAgentBarUsageSource: UsageSource {
         configURL: URL,
         cached: Bool,
         collectLive: ProviderCollector? = nil,
-        fetchUsage: @escaping UsageFetcher = CodexBarCLI.fetchProviderUsage)
+        fetchUsage: @escaping UsageFetcher = CodexBarCLI.fetchProviderUsage,
+        claudeReader: ClaudeNativeLoginReader = .init(),
+        nativeClaudeRefresh: ClaudeNativeAccountCollector.Refresh? = nil,
+        now: @escaping @Sendable () -> Date = { Date() })
     {
         self.config = config
         self.paths = paths
@@ -31,6 +37,9 @@ struct CLIAgentBarUsageSource: UsageSource {
         self.configURL = configURL
         self.cached = cached
         self.collectLive = collectLive
+        self.claudeReader = claudeReader
+        self.nativeClaudeRefresh = nativeClaudeRefresh
+        self.now = now
         self.fetchUsage = fetchUsage
     }
 
@@ -97,10 +106,7 @@ struct CLIAgentBarUsageSource: UsageSource {
                 self.cachedAccount($0, usesLastKnownUsage: $0.error != nil)
             }
         case .claude:
-            guard CodexBarCLI.dashboardClaudeSwapIsEligible(config: self.config) else {
-                return self.tokenOrAmbientAccounts(for: provider)
-            }
-            return ClaudeSwapRetainedUsageStore.load(fileURL: self.retainedClaudeURL).map { self.cachedAccount($0) }
+            return self.nativeClaudeCollector.cachedAccounts()
         case .grok:
             if self.config.providerConfig(for: provider.instanceID)?.tokenAccounts?.accounts.isEmpty == false {
                 return self.tokenOrAmbientAccounts(for: provider)
