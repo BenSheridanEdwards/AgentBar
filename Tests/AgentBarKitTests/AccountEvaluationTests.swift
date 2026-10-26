@@ -120,6 +120,7 @@ struct AccountEvaluationTests {
             measuredAt: scenario.age.map { Fixtures.now.addingTimeInterval(-$0) })
         var policy = AccountPolicy.default
         policy.excludedProviders = scenario.excludedProviders
+        policy.leases.maxClaimsPerAccount = 2
         var providerPolicy = policy.providerPolicy(view.provider)
         if let floor = scenario.floor { providerPolicy.floor = floor }
         if let unrestricted = scenario.unrestricted { providerPolicy.unrestricted = unrestricted }
@@ -159,7 +160,9 @@ struct AccountEvaluationTests {
         let account = key("codex-1")
         let view = Fixtures.view("codex-1", credentialState: state, windows: [Fixtures.sample(.session, 0)])
         let latch = FloorLatch(accountKey: account, window: .session, releaseAt: nil, latchedAt: Fixtures.now)
-        let result = AccountPolicyEngine(policy: .default).evaluate(PolicyInput(
+        var policy = AccountPolicy.default
+        policy.leases.maxClaimsPerAccount = 2
+        let result = AccountPolicyEngine(policy: policy).evaluate(PolicyInput(
             accounts: [view],
             claims: ClaimSnapshot(counts: [account: 9]),
             latches: [account: latch],

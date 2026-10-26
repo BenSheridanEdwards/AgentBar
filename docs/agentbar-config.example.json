@@ -105,7 +105,7 @@
       "postCheckSeconds": 600
     },
     "agents": { "ttlSeconds": 600, "maxAgents": 64 },
-    "leases": { "ttlSeconds": 600, "maxClaimsPerAccount": 2 },
+    "leases": { "ttlSeconds": 600, "maxClaimsPerAccount": 1000 },
     "audit": { "enabled": true, "logDryRuns": false, "maxBytes": 1048576, "keepFiles": 3 }
   }
 }

@@ -18,7 +18,7 @@ struct AccountPolicyValidationTests {
         #expect(policy.agents.ttlSeconds == 600)
         #expect(policy.agents.maxAgents == 64)
         #expect(policy.leases.ttlSeconds == 600)
-        #expect(policy.leases.maxClaimsPerAccount == 2)
+        #expect(policy.leases.maxClaimsPerAccount == 1000)
         #expect(policy.resolvedRole(.subagent).links.last == .account(key("opencodego")))
         #expect(policy.resolvedRole(.planner).onExhausted == .fallback)
         #expect(policy.defaultScope(for: .codex) == .agent)
@@ -107,7 +107,7 @@ struct AccountPolicyValidationTests {
         IntegerCase(section: "agents", field: "maxAgents", value: 1025, expected: 64, invalid: true),
         IntegerCase(section: "leases", field: "ttlSeconds", value: 29, expected: 600, invalid: true),
         IntegerCase(section: "leases", field: "ttlSeconds", value: 30, expected: 30, invalid: false),
-        IntegerCase(section: "leases", field: "maxClaimsPerAccount", value: 0, expected: 2, invalid: true),
+        IntegerCase(section: "leases", field: "maxClaimsPerAccount", value: 0, expected: 1000, invalid: true),
         IntegerCase(section: "leases", field: "maxClaimsPerAccount", value: 1, expected: 1, invalid: false),
     ])
     func `agent and lease integer boundaries are validated`(test: IntegerCase) throws {
