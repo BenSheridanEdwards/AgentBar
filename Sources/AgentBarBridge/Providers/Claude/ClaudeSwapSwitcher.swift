@@ -42,16 +42,26 @@ public struct ClaudeSwapSwitcher: AccountSwitcher {
             throw SwitchRefusal(code: .guiSessionRequired, detail: "Agent Bar requires a GUI session to switch Claude")
         }
         environment["HOME"] = self.homes.userHome.path
+        let transaction: ClaudeSwapAccountSwitchResult
         do {
-            _ = try await ClaudeSwapAccountReader.switchAccount(
+            transaction = try await ClaudeSwapAccountReader.switchAccount(
                 executablePath: executablePath, accountNumber: slot, environment: environment)
         } catch {
             throw SwitchRefusal(code: .adapterFailed, detail: "claude-swap reported an error")
         }
         // A failed verification must not roll back a claim after the credential transaction has completed.
-        let list = try? await ClaudeSwapAccountReader.readAccountList(
-            executablePath: executablePath, environment: environment)
-        return SwitchOutcome(warnings: list?.activeAccountNumber == slot ? [] : ["switch-not-observed"])
+        do {
+            let list = try await ClaudeSwapAccountReader.readAccountList(
+                executablePath: executablePath, environment: environment)
+            return SwitchOutcome(warnings: list.activeAccountNumber == slot ? [] : ["switch-not-observed"])
+        } catch ClaudeOAuthFetchError.rateLimited {
+            // The validated transaction names its resulting slot. A deliberately deferred usage read
+            // supplies no contradictory evidence and must not turn that result into a failed observation.
+            let observed = transaction.switched || transaction.fromAccountNumber == slot
+            return SwitchOutcome(warnings: observed ? [] : ["switch-not-observed"])
+        } catch {
+            return SwitchOutcome(warnings: ["switch-not-observed"])
+        }
     }
 
     private func handoff(_ plan: SwitchPlan) async throws(SwitchRefusal) -> SwitchOutcome {
