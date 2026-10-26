@@ -7,7 +7,10 @@ enum CLIClaudeUsageBackoff {
         let status = hasUsage ? "Stale" : "Rate limited"
         guard let retryAt else { return status }
         let formatter = DateFormatter()
-        formatter.dateFormat = "HH:mm"
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "yyyy-MM-dd HH:mm 'UTC'"
         return "\(status) · retrying at \(formatter.string(from: retryAt))"
     }
 

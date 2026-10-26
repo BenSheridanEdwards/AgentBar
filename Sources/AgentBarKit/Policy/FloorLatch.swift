@@ -24,7 +24,7 @@ extension AccountPolicyEngine {
         var result: [AccountKey: FloorLatch] = [:]
         for view in accounts {
             guard let key = view.accountKey, let floor = self.policy.floorPercent(for: view.provider) else { continue }
-            let binding = self.usageFresh(view, now: now) ? self.binding(for: view, now: now) : nil
+            let binding = self.quotaMeasurementFresh(view, now: now) ? self.binding(for: view, now: now) : nil
             if let latch = previous[key] {
                 let releasedByReset = latch.releaseAt.map { releaseAt in
                     now >= releaseAt || (view.window(latch.window)?.resetsAt.map { $0 > releaseAt } ?? false)

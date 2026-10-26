@@ -45,8 +45,19 @@ extension UsageStore {
         context: UsageMenuCardContext = .menu,
         now: Date = Date()) -> UsageMenuCardView.Model
     {
-        UsageMenuCardView.Model.make(self.menuCardInput(for: provider, context: context, now: now))
+        var model = UsageMenuCardView.Model.make(self.menuCardInput(for: provider, context: context, now: now))
             .applyingUsageItemVisibility(hiddenItemIDs: self.settings.hiddenUsageItemIDs(for: provider))
+        if provider == .claude,
+           let account = context.account,
+           let retryAt = account.usageRetryAt, retryAt > now,
+           let subtitle = account.subtitle, !subtitle.isEmpty
+        {
+            // Keep the retry headline concise while preserving the peer and age in the visible secondary row.
+            let provenance = PersonalInfoRedactor.redactEmails(in: subtitle, isEnabled: self.settings.hidePersonalInfo)
+            model.lastKnownUsageText = [provenance, model.lastKnownUsageText].compactMap(\.self)
+                .joined(separator: " · ")
+        }
+        return model
     }
 
     func menuCardInput(
