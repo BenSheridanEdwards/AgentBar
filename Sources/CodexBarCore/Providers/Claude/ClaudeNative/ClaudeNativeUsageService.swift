@@ -37,7 +37,6 @@ public actor ClaudeNativeUsageService {
     private struct Evidence {
         let identity: ClaudeNativeIdentity
         let signature: String
-        let generation: String
     }
 
     private static let transport = ProviderHTTPClient(session: ProviderHTTPClient.redirectGuardedSession(
@@ -56,6 +55,7 @@ public actor ClaudeNativeUsageService {
         let readCredential = credentialReader ??
             { try ClaudeNativeCredentialLoader.productionRead(environment: environment) }
         let transport = transport ?? Self.transport
+        var observedCredential: ClaudeNativeAccessCredential?
         // Login writes may be non-atomic. Retry one unstable observation, then fail closed.
         for attempt in 0...1 {
             var identity: ClaudeNativeIdentity?
@@ -66,7 +66,10 @@ public actor ClaudeNativeUsageService {
                 identity = try reader.readIdentity(environment: environment)
                 let owner = identity!
                 let signature = try reader.signature(environment: environment)
-                let credential = try ClaudeNativeAccessCredential.decode(readCredential())
+                if observedCredential == nil {
+                    observedCredential = try ClaudeNativeAccessCredential.decode(readCredential())
+                }
+                let credential = observedCredential!
                 let generation = Self.generation(credential, signature: signature)
                 observedGeneration = generation
                 if self.rejectedGenerations.contains(generation) {
@@ -99,10 +102,9 @@ public actor ClaudeNativeUsageService {
                         return .init(identity: owner, state: .unavailable, issue: .changing)
                     }
                     try self.verifyCurrent(
-                        Evidence(identity: owner, signature: signature, generation: generation),
+                        Evidence(identity: owner, signature: signature),
                         reader: reader,
-                        environment: environment,
-                        readCredential: readCredential)
+                        environment: environment)
                     if let backoffStore {
                         try ClaudeUsageBackoffIdentity.register(
                             profile: profile, accessToken: credential.accessToken, store: backoffStore, now: now())
@@ -119,10 +121,9 @@ public actor ClaudeNativeUsageService {
                     backoffStore: backoffStore,
                     now: now)
                 try self.verifyCurrent(
-                    Evidence(identity: owner, signature: signature, generation: generation),
+                    Evidence(identity: owner, signature: signature),
                     reader: reader,
-                    environment: environment,
-                    readCredential: readCredential)
+                    environment: environment)
                 var usage = try ClaudeUsageFetcher.mapOAuthUsage(
                     response,
                     subscriptionType: credential.subscriptionType,
@@ -195,15 +196,14 @@ public actor ClaudeNativeUsageService {
     private func verifyCurrent(
         _ evidence: Evidence,
         reader: ClaudeNativeLoginReader,
-        environment: [String: String],
-        readCredential: @Sendable () throws -> Data) throws
+        environment: [String: String]) throws
     {
         try Task.checkCancellation()
+        // One credential read per pass. Profile attestation binds that token to the observed account;
+        // identity/file-generation checks reject owner changes without re-running security after each GET.
+        // Same-account Keychain rotation is observed on the next pass; it cannot attach usage to another email.
         guard try reader.readIdentity(environment: environment) == evidence.identity,
-              try reader.signature(environment: environment) == evidence.signature,
-              try Self.generation(
-                  ClaudeNativeAccessCredential.decode(readCredential()),
-                  signature: evidence.signature) == evidence.generation
+              try reader.signature(environment: environment) == evidence.signature
         else { throw ClaudeNativeReadError.changing }
     }
 }

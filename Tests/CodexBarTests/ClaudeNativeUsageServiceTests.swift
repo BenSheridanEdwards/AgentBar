@@ -319,3 +319,33 @@ private actor ClaudeNativeProfileLatch {
         self.waiters.removeAll()
     }
 }
+
+extension ClaudeNativeUsageServiceTests {
+    @Test func `unrelated config writes during HTTP preserve login and usage with one credential read`() async {
+        let writes = ClaudeNativeFixtureBox(0)
+        let reads = ClaudeNativeFixtureBox(0)
+        let reader = ClaudeNativeLoginReader { _ in
+            Data(
+                """
+                {"oauthAccount":{"emailAddress":"fixture@gmail.com","accountUuid":"fixture-id"},
+                "startupCount":\(writes.read())}
+                """.utf8)
+        }
+        let base = Self.transport()
+        let transport = ProviderHTTPTransportHandler { request in
+            writes.update { $0 += 1 }
+            return try await base.data(for: request)
+        }
+        let result = await ClaudeNativeUsageService().refresh(
+            environment: ["HOME": "/fixture"],
+            reader: reader,
+            credentialReader: { reads.update { $0 += 1 }; return Self.credential() },
+            transport: transport,
+            backoffStore: nil,
+            now: { Self.now })
+        #expect(result.state == .signedIn)
+        #expect(result.issue == nil)
+        #expect(result.usage?.primary?.usedPercent == 25)
+        #expect(reads.read() == 1)
+    }
+}

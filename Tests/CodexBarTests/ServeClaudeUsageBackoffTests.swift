@@ -20,6 +20,8 @@ struct ServeClaudeUsageBackoffTests {
                 usage: ClaudeNativePresentationTests.usage(email: "fixture@gmail.com", now: measuredAt),
                 accountKey: "claude-2")
         }
+        try ClaudeUsageBackoffStore(root: root).record(
+            accountID: "email:fixture@gmail.com", retryAt: deadline, now: now)
         var config = CodexBarConfig(providers: [.init(id: .claude, enabled: true)])
         var mappings = ClaudeNativeAccountBindingTests.mappings
         mappings[1] = AccountMapping(
@@ -38,11 +40,14 @@ struct ServeClaudeUsageBackoffTests {
             fetchUsage: { _, _ in Issue.record("Native login cannot use the legacy token fetcher"); return .init(
                 result: .failure(ClaudeNativeReadError.disabled), attempts: []) },
             claudeReader: ClaudeNativeUsageServiceTests.reader,
-            nativeClaudeRefresh: { .init(
-                identity: .init(email: "fixture@gmail.com"),
-                state: .signedIn,
-                retryAt: deadline,
-                issue: .denied) },
+            nativeClaudeRefresh: {
+                Issue.record("Stored backoff must gate credentials and HTTP even with fresh cached usage")
+                return .init(
+                    identity: .init(email: "fixture@gmail.com"),
+                    state: .signedIn,
+                    retryAt: deadline,
+                    issue: .denied)
+            },
             now: { now })
         let observations = try await source.observations()
         let live = try #require(observations.first { $0.ref.opaqueID == "2" })

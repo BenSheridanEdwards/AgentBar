@@ -163,3 +163,25 @@ extension ClaudeNativeLoginReaderTests {
         }
     }
 }
+
+extension ClaudeNativeLoginReaderTests {
+    @Test func `login signature ignores config metadata and counters but includes account UUID`() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appendingPathComponent(".claude.json")
+        let environment = ["HOME": root.path]
+        let reader = ClaudeNativeLoginReader()
+        try Data(#"{"oauthAccount":{"emailAddress":"fixture@gmail.com","accountUuid":"one"}}"#.utf8).write(to: url)
+        let first = try reader.signature(environment: environment)
+        try Data(#"{"startupCount":12345,"oauthAccount":{"accountUuid":"one","emailAddress":"fixture@gmail.com"}}"#
+            .utf8)
+            .write(to: url, options: .atomic)
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date(timeIntervalSince1970: 1000)],
+            ofItemAtPath: url.path)
+        #expect(try reader.signature(environment: environment) == first)
+        try Data(#"{"oauthAccount":{"emailAddress":"fixture@gmail.com","accountUuid":"two"}}"#.utf8).write(to: url)
+        #expect(try reader.signature(environment: environment) != first)
+    }
+}

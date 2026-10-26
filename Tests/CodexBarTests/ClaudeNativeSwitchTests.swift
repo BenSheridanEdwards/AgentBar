@@ -182,7 +182,9 @@ private final class ClaudeNativeMutableSwitchClock: AgentBarClock, @unchecked Se
 
 private struct ClaudeNativeClaimedCodex: ClaimSource {
     func claims(now: Date, caller: AgentID?) -> ClaimSnapshot {
-        .init(counts: [AccountKey(rawValue: "codex-1")!: 99], heldByCaller: [])
+        .init(
+            counts: [AccountKey(rawValue: "codex-1")!: AccountPolicy.default.leases.maxClaimsPerAccount],
+            heldByCaller: [])
     }
 }
 

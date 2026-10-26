@@ -164,7 +164,10 @@ All provider fields are optional unless noted.
   Example: `"modelRateLimits": [{"model": "gpt-5", "tokensPerMinute": 40000000, "requestsPerMinute": 15000}]`.
 - `tokenAccounts`: multi-account tokens for providers in `TokenAccountSupportCatalog`.
 - Claude accounts observe the current Claude Code login automatically. Run `claude`, then `/login` in your
-  own terminal. Agent Bar observes identity every 30 seconds and never changes that login or refreshes its tokens.
+  own terminal. Agent Bar observes identity every 30 seconds without network access and never changes that
+  login or refreshes its tokens. Background usage GETs follow the configured refresh cadence; manual-only mode
+  makes no background requests. A persisted per-email gate enforces at least 60 seconds between native refresh
+  attempts across app and CLI, including manual refreshes. Shared Retry-After deadlines always apply.
 - New mappings can use `source.kind: "claude-code"` and an optional explicit `email`. Existing account keys,
   source references and labels remain compatible. A uniquely matching parenthesized email/domain label can be
   learned after profile attestation; the learned email is never reassigned by domain alone.
@@ -172,7 +175,8 @@ All provider fields are optional unless noted.
 - Usage and learned identity bindings are shared with the CLI in the non-secret `claude-native-usage.json` state
   file. Live-login usage is attached only to the current local email and matching account key, with its original age.
 - Expired/rejected access credentials wait for Claude Code to refresh its login. Missing/locked credentials report
-  neutral usage unavailability; Agent Bar never opens a permission dialog. The global Keychain opt-out is respected.
+  neutral usage unavailability. A Keychain denial or timeout blocks background reads for six hours; an explicit
+  user refresh can retry sooner. The cooldown is shared with the CLI and the global Keychain opt-out is respected.
 
 ## Claude saved setup tokens
 
