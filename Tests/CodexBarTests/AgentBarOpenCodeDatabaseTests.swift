@@ -68,6 +68,44 @@ struct AgentBarOpenCodeDatabaseTests {
     }
 }
 
+extension AgentBarOpenCodeDatabaseTests {
+    @Test(arguments: [false, true])
+    func `Go accepts additive schema migrations while preserving extension data`(existing: Bool) throws {
+        let fixture = try OpenCodeDatabaseFixture()
+        defer { fixture.close() }
+        try fixture.execute(OpenCodeDatabaseFixture.schema)
+        if existing { try fixture.insert(id: "go") }
+        try fixture.execute("ALTER TABLE credential ADD COLUMN future_metadata TEXT DEFAULT 'preserved'")
+        let database = OpenCodeGoLiveCredentialDatabase(databaseURL: fixture.url)
+        #expect(try database.currentKey() == (existing ? "go_fixture" : ""))
+        #expect(try database.promote(key: "go_target"))
+        #expect(try database.currentKey() == "go_target")
+        var statement: OpaquePointer?
+        #expect(sqlite3_prepare_v2(
+            fixture.connection, "SELECT future_metadata FROM credential", -1, &statement, nil) == SQLITE_OK)
+        defer { sqlite3_finalize(statement) }
+        #expect(sqlite3_step(statement) == SQLITE_ROW)
+        #expect(sqlite3_column_text(statement, 0).map { String(cString: $0) } == "preserved")
+    }
+
+    @Test
+    func `Go detection reports a busy database without suggesting repair`() throws {
+        let fixture = try OpenCodeDatabaseFixture()
+        defer { fixture.close() }
+        try fixture.execute(OpenCodeDatabaseFixture.schema)
+        try fixture.insert(id: "go")
+        try fixture.execute("BEGIN EXCLUSIVE")
+        defer { try? fixture.execute("ROLLBACK") }
+        do {
+            _ = try OpenCodeGoLiveCredentialDatabase(databaseURL: fixture.url).currentKey()
+            Issue.record("A locked database must report busy")
+        } catch {
+            #expect((error as? AppAccountPromotionError)?.refusal == .lockBusy)
+            #expect(error.localizedDescription.contains("busy"))
+        }
+    }
+}
+
 private struct OpenCodeDatabaseFixture {
     let url: URL
     let connection: OpaquePointer

@@ -23,16 +23,19 @@ struct OpenCodeGoLiveCredentialDatabase {
     }
 
     /// False means a legacy installation, whose auth.json remains authoritative.
-    func promote(key: String) throws -> Bool {
+    func promote(key: String, onCurrentKey: (String?) -> Void = { _ in }) throws -> Bool {
         try self.withDatabase(writable: true) { database in
             try self.execute(database, sql: "BEGIN IMMEDIATE")
             defer { try? self.execute(database, sql: "ROLLBACK") }
             let rows = try self.rows(database)
             guard rows.count <= 1 else { throw self.ambiguous }
+            var currentKey: String?
             if let row = rows.first {
                 let value = try JSONSerialization.jsonObject(with: Data(row.value.utf8)) as? [String: Any]
                 guard value?["type"] as? String == "key" else { throw self.nonKey }
+                currentKey = value?["key"] as? String
             }
+            onCurrentKey(currentKey)
             // Preserve every displaced Go row before mutation. Unrelated integrations are never written.
             let backup = try JSONEncoder().encode(rows)
             try AppLiveCredentialFile.backup(backup, beside: self.databaseURL)
@@ -96,7 +99,7 @@ struct OpenCodeGoLiveCredentialDatabase {
                 methodID: sqlite3_column_text(statement, 7).map { String(cString: $0) }))
             status = sqlite3_step(statement)
         }
-        guard status == SQLITE_DONE else { throw self.unavailable }
+        guard status == SQLITE_DONE else { throw self.error(for: status) }
         return rows
     }
 
@@ -150,7 +153,9 @@ struct OpenCodeGoLiveCredentialDatabase {
             database,
             sql: "SELECT 1 FROM sqlite_master WHERE type='table' AND name='credential'")
         defer { sqlite3_finalize(statement) }
-        guard sqlite3_step(statement) == SQLITE_ROW else { return nil }
+        let status = sqlite3_step(statement)
+        if status == SQLITE_DONE { return nil }
+        guard status == SQLITE_ROW else { throw self.error(for: status) }
         try self.validateSchema(database)
         return try body(database)
     }
@@ -178,7 +183,8 @@ struct OpenCodeGoLiveCredentialDatabase {
             columns[String(cString: name)] = String(cString: type).uppercased()
             status = sqlite3_step(statement)
         }
-        guard status == SQLITE_DONE, columns == expected else { throw self.unavailable }
+        guard status == SQLITE_DONE else { throw self.error(for: status) }
+        guard expected.allSatisfy({ columns[$0.key] == $0.value }) else { throw self.unavailable }
     }
 
     private func execute(_ database: OpaquePointer, sql: String, bindings: [String] = []) throws {
@@ -196,22 +202,26 @@ struct OpenCodeGoLiveCredentialDatabase {
             guard status == SQLITE_OK else { throw self.unavailable }
         }
         let status = sqlite3_step(statement)
-        guard status == SQLITE_DONE else {
-            if status == SQLITE_BUSY || status == SQLITE_LOCKED {
-                throw AppAccountPromotionError(
-                    message: "OpenCode credential storage is busy. Try again after the CLI finishes writing.",
-                    refusal: .lockBusy)
-            }
-            throw self.unavailable
-        }
+        guard status == SQLITE_DONE else { throw self.error(for: status) }
     }
 
     private func prepare(_ database: OpaquePointer, sql: String) throws -> OpaquePointer {
         var statement: OpaquePointer?
-        guard sqlite3_prepare_v2(database, sql, -1, &statement, nil) == SQLITE_OK, let statement else {
-            throw self.unavailable
+        let status = sqlite3_prepare_v2(database, sql, -1, &statement, nil)
+        guard status == SQLITE_OK, let statement else {
+            if let statement { sqlite3_finalize(statement) }
+            throw self.error(for: status)
         }
         return statement
+    }
+
+    private func error(for status: Int32) -> AppAccountPromotionError {
+        if status & 0xFF == SQLITE_BUSY || status & 0xFF == SQLITE_LOCKED {
+            return .init(
+                message: "OpenCode credential storage is busy. Try again after the CLI finishes writing.",
+                refusal: .lockBusy)
+        }
+        return self.unavailable
     }
 
     private var unavailable: AppAccountPromotionError {
