@@ -12,15 +12,20 @@ import Foundation
 public struct ClaudeUsageBackoffStore: Sendable {
     public let fileURL: URL
     private static let maximumDelay: TimeInterval = 3600
+    public static let maximumRetryDelay: TimeInterval = 24 * 3600
+    private static let log = CodexBarLog.logger(LogCategories.provider(.claude, scope: "usage-backoff"))
+    private static let memoryLock = NSLock()
+    private nonisolated(unsafe) static var lastGoodStates: [URL: State] = [:]
 
-    private struct Entry: Codable {
+    private struct Entry: Codable, Sendable {
         var identities: Set<String>
         var retryAt: Date
         var failures: Int
         var hasAccountIdentity: Bool
+        var lastSuccessAt: Date?
     }
 
-    private struct State: Codable {
+    private struct State: Codable, Sendable {
         var entries: [Entry] = []
     }
 
@@ -42,16 +47,40 @@ public struct ClaudeUsageBackoffStore: Sendable {
         self.fileURL = root.appendingPathComponent("claude-usage-backoff.json")
     }
 
+    /// External deadlines beyond one day are implausible; callers use their bounded fallback instead.
+    public static func validatedDeadline(_ retryAt: Date?, now: Date) -> Date? {
+        guard let retryAt, retryAt > now else { return nil }
+        guard retryAt.timeIntervalSince1970.isFinite,
+              retryAt.timeIntervalSince(now) <= Self.maximumRetryDelay
+        else {
+            Self.log.warning("Discarded an implausible Claude usage retry deadline")
+            return nil
+        }
+        return retryAt
+    }
+
     /// Only register an alias after the credential's owner has been established, never by display position.
     public func register(accountID: String, accessToken: String, now: Date = Date()) throws {
         if let fallback = ClaudeUsageBackoffFallback.retryAt(fileURL: self.fileURL, now: now) {
             throw try ClaudeOAuthFetchError.rateLimited(retryAfter: self.latestRetryAt(now: now) ?? fallback)
         }
         let identities = Self.identities(accountID: accountID, accessToken: accessToken)
-        try self.update { state in
+        let associate: (inout State) -> Void = { state in
             var entry = Self.merged(identities: identities, state: &state)
             entry.hasAccountIdentity = entry.hasAccountIdentity || Self.isAccountIdentity(accountID)
             state.entries.append(entry)
+        }
+        do {
+            // Registration only associates identities; request reads validate deadlines before using them.
+            try self.update(now: now, validateDeadlines: false, associate)
+        } catch {
+            Self.memoryLock.withLock {
+                let key = self.fileURL.standardizedFileURL
+                var state = Self.lastGoodStates[key] ?? State()
+                associate(&state)
+                Self.lastGoodStates[key] = state
+            }
+            Self.log.warning("Could not persist Claude usage identity; retaining it in process state")
         }
     }
 
@@ -97,10 +126,10 @@ public struct ClaudeUsageBackoffStore: Sendable {
         let identities = Self.identities(accountID: accountID, accessToken: accessToken)
         guard !identities.isEmpty else { throw POSIXError(.EINVAL) }
         let fallback = ClaudeUsageBackoffFallback.retryAt(fileURL: self.fileURL, now: now)
-        let supplied = retryAt.flatMap { $0.timeIntervalSince1970.isFinite && $0 > now ? $0 : nil }
+        let supplied = Self.validatedDeadline(retryAt, now: now)
         var attempted = max(supplied ?? now.addingTimeInterval(Self.maximumDelay), fallback ?? .distantPast)
         do {
-            return try self.update { state in
+            return try self.update(now: now) { state in
                 var entry = Self.merged(identities: identities, state: &state)
                 entry.hasAccountIdentity = entry.hasAccountIdentity || Self.isAccountIdentity(accountID)
                 let delay = min(
@@ -126,11 +155,18 @@ public struct ClaudeUsageBackoffStore: Sendable {
         now: Date = Date()) throws
     {
         let identities = Self.identities(accountID: accountID, accessToken: accessToken)
-        try self.update { state in
-            var entry = Self.merged(identities: identities, state: &state)
-            // A request already in flight cannot clear a newer throttle published by another process.
-            if entry.retryAt <= now { entry.failures = 0 }
-            state.entries.append(entry)
+        do {
+            try self.update(now: now) { state in
+                var entry = Self.merged(identities: identities, state: &state)
+                // A request already in flight cannot clear a newer throttle published by another process.
+                if entry.retryAt <= now {
+                    entry.failures = 0
+                    entry.lastSuccessAt = now
+                }
+                state.entries.append(entry)
+            }
+        } catch {
+            Self.log.warning("Could not persist Claude usage success; retaining the valid response")
         }
     }
 
@@ -160,6 +196,7 @@ public struct ClaudeUsageBackoffStore: Sendable {
                 merged.retryAt = max(merged.retryAt, entry.retryAt)
                 merged.failures = max(merged.failures, entry.failures)
                 merged.hasAccountIdentity = merged.hasAccountIdentity || entry.hasAccountIdentity
+                merged.lastSuccessAt = [merged.lastSuccessAt, entry.lastSuccessAt].compactMap(\.self).max()
             }
         }
         state.entries = remaining
@@ -168,27 +205,79 @@ public struct ClaudeUsageBackoffStore: Sendable {
 
     private func deadline(now: Date, read: (State) -> Date?) throws -> Date? {
         let fallback = ClaudeUsageBackoffFallback.retryAt(fileURL: self.fileURL, now: now)
+        let state: State
         do {
-            let persisted = try self.withLock { try read(self.read()) }
-            return [fallback, persisted].compactMap(\.self).max()
+            state = try self.withLock {
+                var state = try self.read()
+                if Self.prune(&state, now: now) {
+                    try? CredentialFileWriter.writePrivate(JSONEncoder().encode(state), to: self.fileURL)
+                }
+                self.remember(state)
+                return state
+            }
         } catch {
-            guard let fallback else { throw error }
-            return fallback
+            Self.log.warning("Claude usage backoff storage is unavailable; using retained process state")
+            var retained = self.rememberedState()
+            Self.prune(&retained, now: now)
+            state = retained
         }
+        return [fallback, read(state)].compactMap(\.self).max()
     }
 
     private func read() throws -> State {
         guard FileManager.default.fileExists(atPath: self.fileURL.path) else { return State() }
-        return try JSONDecoder().decode(State.self, from: Data(contentsOf: self.fileURL))
+        do {
+            let state = try JSONDecoder().decode(State.self, from: Data(contentsOf: self.fileURL))
+            self.remember(state)
+            return state
+        } catch is DecodingError {
+            let quarantine = self.fileURL.appendingPathExtension("corrupt-\(UUID().uuidString)")
+            try? FileManager.default.moveItem(at: self.fileURL, to: quarantine)
+            Self.log.warning("Quarantined invalid Claude usage backoff state; using retained process state")
+            let state = self.rememberedState()
+            try? CredentialFileWriter.writePrivate(JSONEncoder().encode(state), to: self.fileURL)
+            return state
+        }
     }
 
-    private func update<T>(_ operation: (inout State) throws -> T) throws -> T {
+    private func update<T>(
+        now: Date,
+        validateDeadlines: Bool = true,
+        _ operation: (inout State) throws -> T) throws -> T
+    {
         try self.withLock {
             var state = try self.read()
+            Self.prune(&state, now: now, validateDeadlines: validateDeadlines)
             let result = try operation(&state)
             try CredentialFileWriter.writePrivate(JSONEncoder().encode(state), to: self.fileURL)
+            self.remember(state)
             return result
         }
+    }
+
+    @discardableResult
+    private static func prune(_ state: inout State, now: Date, validateDeadlines: Bool = true) -> Bool {
+        let previousCount = state.entries.count
+        let oldest = now.addingTimeInterval(-Self.maximumRetryDelay)
+        state.entries.removeAll { entry in
+            if validateDeadlines, entry.retryAt > now, Self.validatedDeadline(entry.retryAt, now: now) == nil {
+                return true
+            }
+            // Keep identity-only registrations: unlike completed fetches they have no obsolete usage state.
+            // Older stores did not timestamp successes; their unlinked, failure-free tokens can be removed too.
+            let lastSuccess = entry.lastSuccessAt
+                ?? (entry.identities.count == 1 && !entry.hasAccountIdentity ? entry.retryAt : now)
+            return entry.failures == 0 && entry.retryAt < oldest && lastSuccess < oldest
+        }
+        return previousCount != state.entries.count
+    }
+
+    private func rememberedState() -> State {
+        Self.memoryLock.withLock { Self.lastGoodStates[self.fileURL.standardizedFileURL] ?? State() }
+    }
+
+    private func remember(_ state: State) {
+        Self.memoryLock.withLock { Self.lastGoodStates[self.fileURL.standardizedFileURL] = state }
     }
 
     private func withLock<T>(_ operation: () throws -> T) throws -> T {
