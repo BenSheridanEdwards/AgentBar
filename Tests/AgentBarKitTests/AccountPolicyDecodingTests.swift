@@ -422,9 +422,11 @@ struct AccountPolicyDecodingTests {
     }
 
     @Test(arguments: ["0", "-1", "1.5", "true", #""600""#, "null", "[]", "9223372036854775808"])
-    func `invalid freshness durations fall back without throwing`(value: String) throws {
-        let loaded = try self.policy(#""maxUsageAgeSeconds":\#(value)"#)
+    func `invalid freshness durations and lease limits fall back without throwing`(value: String) throws {
+        let loaded = try self.policy(#""maxUsageAgeSeconds":\#(value),"leases":{"maxClaimsPerAccount":\#(value)}"#)
         #expect(loaded.config.accountPolicy.maxUsageAgeSeconds == 600)
+        #expect(loaded.config.accountPolicy.leases.maxClaimsPerAccount == 1000)
+        #expect(loaded.issues.contains { $0.path == "accountPolicy.leases.maxClaimsPerAccount" })
         #expect(loaded.issues.contains { $0.path == "accountPolicy.maxUsageAgeSeconds" })
     }
 
@@ -610,7 +612,7 @@ struct AccountPolicyDecodingTests {
         "switching": { "defaultScope": { "codex": "agent", "claude": "machine", "grok": "agent" },
                        "dryRunByDefault": true },
         "agents": { "ttlSeconds": 600, "maxAgents": 64 },
-        "leases": { "ttlSeconds": 600, "maxClaimsPerAccount": 2 },
+        "leases": { "ttlSeconds": 600, "maxClaimsPerAccount": 1000 },
         "audit": { "enabled": true, "logDryRuns": false, "maxBytes": 1048576, "keepFiles": 3 }
       },
       "serve": { "bind": "tailscale", "port": 8765, "webUI": false },

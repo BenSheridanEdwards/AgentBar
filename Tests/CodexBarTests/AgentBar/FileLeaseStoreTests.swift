@@ -217,6 +217,7 @@ struct FileLeaseStoreTests {
         return try await store.mutate { leases throws(SwitchRefusal) in
             var policy = AccountPolicy.default
             policy.leases.ttlSeconds = 120
+            policy.leases.maxClaimsPerAccount = 2
             let result = try LeaseLedger.claim(
                 LeaseClaim(
                     accountKey: fixture.accountKey,

@@ -230,7 +230,7 @@ paths:
                 revision: 4182
                 role: executor
                 roleDefaulted: false
-                policy: { excludedProviders: [grok], switchFloorPercent: 25, hysteresisPercent: 5, maxUsageAgeSeconds: 600, maxClaimsPerAccount: 2 }
+                policy: { excludedProviders: [grok], switchFloorPercent: 25, hysteresisPercent: 5, maxUsageAgeSeconds: 600, maxClaimsPerAccount: 1000 }
                 accounts:
                   - accountKey: codex-1
                     accountId: codex-managed:6F0C2A1E-0000-4000-8000-000000000001
@@ -1084,7 +1084,9 @@ components:
         switchFloorPercent: { type: number }
         hysteresisPercent: { type: number }
         maxUsageAgeSeconds: { type: integer }
-        maxClaimsPerAccount: { type: integer }
+        maxClaimsPerAccount:
+          type: integer
+          description: Defaults to 1000 (no practical cap); configurable via accountPolicy.leases.maxClaimsPerAccount.
         roles:
           type: object
           description: Per-role settings from `accountPolicy.roles`, keyed by role. Chains are in ChainDocument.

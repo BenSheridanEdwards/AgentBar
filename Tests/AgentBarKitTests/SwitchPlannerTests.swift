@@ -250,6 +250,8 @@ struct SwitchPlannerTests {
         _ claims: ClaimCase,
         _ target: ClaimTarget) throws
     {
+        var policy = AccountPolicy.default
+        policy.leases.maxClaimsPerAccount = 2
         let account = key("codex-1")
         let view = Fixtures.view("codex-1", windows: [Fixtures.sample(.session, target.remaining)])
         let input = PolicyInput(
@@ -257,13 +259,13 @@ struct SwitchPlannerTests {
             claims: ClaimSnapshot(counts: [account: claims.count], heldByCaller: claims.held ? [account] : []),
             latches: target == .hysteresis ? Self.latches(for: "codex-1") : [:],
             now: Fixtures.now)
-        let outcome = Fixtures.policyEngine().recommend(input)
+        let outcome = Fixtures.policyEngine(policy: policy).recommend(input)
         let intent = SwitchIntent(
             agentID: Self.agentID,
             target: .account(account),
             overrideFloor: target == .floor,
             reason: target == .floor ? "Finish the current step" : nil)
-        let result = SwitchPlanner.plan(intent, outcome: outcome, policy: .default)
+        let result = SwitchPlanner.plan(intent, outcome: outcome, policy: policy)
         if claims.refused {
             #expect(Self.refusalCode(result) == .leaseCap)
         } else {
