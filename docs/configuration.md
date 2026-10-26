@@ -163,12 +163,16 @@ All provider fields are optional unless noted.
   ID followed by a hyphen (covering dated snapshots).
   Example: `"modelRateLimits": [{"model": "gpt-5", "tokensPerMinute": 40000000, "requestsPerMinute": 15000}]`.
 - `tokenAccounts`: multi-account tokens for providers in `TokenAccountSupportCatalog`.
-- `claudeSwapEnabled`: allow the Claude provider to read account usage from claude-swap.
-- `claudeSwapExecutablePath`: path to the `cswap` executable, or to `tcr` when `claudeSwapSource` is `"tcr"`.
-- `claudeSwapSource`: `"claude-swap"` (default) or `"tcr"`; selects the list command (`cswap --list --json` or
-  `tcr list --json`), the card label and the `<source>:<slot>` identity. Machine-local like the executable path.
-- `claudeSwapShowSingleAccount`: prefer a claude-swap card when exactly one account is available. Defaults to
-  `false`; multiple claude-swap accounts retain their existing precedence.
+- Claude accounts observe the current Claude Code login automatically. Run `claude`, then `/login` in your
+  own terminal. Agent Bar observes identity every 30 seconds and never changes that login or refreshes its tokens.
+- New mappings can use `source.kind: "claude-code"` and an optional explicit `email`. Existing account keys,
+  source references and labels remain compatible. A uniquely matching parenthesized email/domain label can be
+  learned after profile attestation; the learned email is never reassigned by domain alone.
+- Legacy Claude account-adapter settings remain decodable but cannot enable executable discovery or switching.
+- Usage and learned identity bindings are shared with the CLI in the non-secret `claude-native-usage.json` state
+  file. Stored usage is attached only to the current local email and matching account key, with its original age.
+- Expired/rejected access credentials wait for Claude Code to refresh its login. Missing/locked credentials report
+  neutral usage unavailability; Agent Bar never opens a permission dialog. The global Keychain opt-out is respected.
 
 ## Manual cookies
 Use manual cookies when automatic browser import is unavailable, disabled, or too noisy for your setup.
