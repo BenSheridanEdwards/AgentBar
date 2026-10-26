@@ -229,7 +229,7 @@ See [Work provider exclusions](configuration.md#work-provider-exclusions) for co
 | P6 | **Sub-agents** have their own chain. OpenCode Go ranks **last but always allowed** (no approval, no floor). **DECIDED** (a), Ben, 2026-10-23 16:01 BST. **Default: last but always allowed.** Ranking it first remains supported through config. | `roles.subagent.chain` (stored default: codex-1 → codex-2 → grok-1 (Proton) → opencodego) |
 | P7 | **Exhaustion.** If nothing in a role's chain (and, with `onExhausted: "fallback"`, its fallback chain) is usable, `recommend` returns `action: "wait"` with `waitUntil`, the earliest time an account becomes eligible. | n/a |
 | P8 | **Agent registry with heartbeat and TTL**, shown in the menu bar on both Macs. | `agents.ttlSeconds: 600` |
-| P9 | **Leases.** At most 2 agents across both Macs hold a claim on one floored account at a time; claims expire. OpenCode Go has no cap. | `leases.maxClaimsPerAccount: 2`, `leases.ttlSeconds: 600` |
+| P9 | **Leases.** The default is 1000 live claims per floored account across both Macs (no practical cap; configurable); claims expire. OpenCode Go has no cap. | `leases.maxClaimsPerAccount: 1000`, `leases.ttlSeconds: 600` |
 | P10 | **Switch scope.** Every switch carries `scope: agent` (the agent's own `CODEX_HOME`) or `scope: machine` (rewrite `~/.codex`, the Mac's active account). The machine-wide active account always exists and the menu bar always switches it. When an agent omits `scope`, the provider default applies. **DECIDED** (c), Ben, 2026-10-23 16:01 BST: **Codex defaults to `agent`**, its own `CODEX_HOME`; machine-wide remains a config option. Claude defaults to `machine` (the only scope claude-swap supports today). | `switching.defaultScope: {codex: "agent", claude: "machine", grok: "agent"}` |
 | P11 | **Name and port at cutover** (**DECIDED**, Ben, 2026-10-23). Before cutover: `agentbar`, port 8765, side by side with upstream. At cutover: Agent Bar takes over `codexbar` (alias to its own CLI) and upstream's port 8080. Bundle ID, Keychain prefix, and config dir stay Agent Bar's. Gated on Ben's explicit approval; rollback kept. | `serve.port` (8765 → 8080 at cutover) |
 
@@ -681,8 +681,8 @@ Callers without a role get `executor`, flagged `roleDefaulted: true`.
 
 | Option | `roles.subagent.chain` | Consequences |
 | --- | --- | --- |
-| **Last but always allowed** (decided default) | codex-1 → codex-2 → grok-1 (Proton) → opencodego | Sub-agents get Codex models while Codex has headroom and compete with executors for it (the lease cap of 2 per account limits pile-ups). OpenCode Go is used mostly once Codex accounts are at the floor, so its paid capacity can sit idle. Fewer provider handoffs for sub-agents. A sub-agent may still pick OpenCode Go explicitly at any time. |
-| **First** | opencodego → codex-1 → codex-2 → grok-1 (Proton) | Codex headroom is kept for main executors; the paid OpenCode Go subscription does the bulk of sub-agent work. OpenCode Go has no floor, so it reaches zero sooner (warning at 10%); at 0 it is `exhausted` and sub-agents move on to codex-1. Sub-agent output comes from OpenCode Go models, a different quality profile. A sub-agent that fell back to Codex is told to return to OpenCode Go only at its next boundary (`atNextBoundary`, a provider handoff), which in practice is its next spawn. |
+| **Last but always allowed** (decided default) | codex-1 → codex-2 → grok-1 (Proton) → opencodego | Sub-agents get Codex models while Codex has headroom and compete with executors for it (the configurable lease cap defaults to 1000 per account, imposing no practical cap). OpenCode Go is used mostly once Codex and Grok are at the floor, so its paid capacity can sit idle. Fewer provider handoffs for sub-agents. A sub-agent may still pick OpenCode Go explicitly at any time. |
+| **First** | opencodego → codex-1 → codex-2 → grok-1 (Proton) | Codex and Grok headroom is kept for main executors; the paid OpenCode Go subscription does the bulk of sub-agent work. OpenCode Go has no floor, so it reaches zero sooner (warning at 10%); at 0 it is `exhausted` and sub-agents move on to codex-1. Sub-agent output comes from OpenCode Go models, a different quality profile. A sub-agent that fell back to Codex is told to return to OpenCode Go only at its next boundary (`atNextBoundary`, a provider handoff), which in practice is its next spawn. |
 
 In both options OpenCode Go stays `allowedNow: true` unless `exhausted`, needs no approval, and has no floor or lease
 cap. The engine has no OpenCode Go special case for ranking; position comes only from the chain.
@@ -1033,8 +1033,9 @@ One lease type covers both needs (single-writer homes on one Mac, and capacity c
 - Pruning at `2 × ttl`, rather than initial staleness, triggers local lease cleanup. The registry lock is released
   before acquiring the switch lock for cleanup. If cleanup cannot acquire its locks, pruning stays committed,
   `lease-release-deferred` is reported, and unrenewed leases expire by their own TTL.
-- **Cap:** at most `maxClaimsPerAccount` (2) live claims per floored account across both Macs. OpenCode Go has no
-  cap. At the cap, the account is `allowedNow: false` for new claimants, with `reason: "claimed"`.
+- **Cap:** at most `maxClaimsPerAccount` live claims per floored account across both Macs. The default is 1000
+  (no practical cap; configurable). OpenCode Go has no cap. At the cap, the account is `allowedNow: false` for new
+  claimants, with `reason: "claimed"`.
 - **Races:** both Macs may grant a claim before they see each other's. On the next sync, if the cap is exceeded, the
   earliest `claimedAt` wins (ties: lower machine id, then lower lease ID). The losing agent gets
   `leaseConflict: true` on its next heartbeat or guard and re-recommends at its next boundary. Nobody is interrupted
@@ -1462,7 +1463,7 @@ has no body. See the OpenAPI operation responses for the full status and schema 
   "machine": "mini",
   "role": "executor",
   "roleDefaulted": false,
-  "policy": { "switchFloorPercent": 25, "hysteresisPercent": 5, "maxUsageAgeSeconds": 600, "maxClaimsPerAccount": 2 },
+  "policy": { "switchFloorPercent": 25, "hysteresisPercent": 5, "maxUsageAgeSeconds": 600, "maxClaimsPerAccount": 1000 },
   "accounts": [
     {
       "accountKey": "codex-1", "accountId": "codex-managed:6f0c2a1e-0000-4000-8000-000000000001",
@@ -1923,7 +1924,7 @@ plain JSON; the `//` comments below are annotations for this document only. See 
       "postCheckSeconds": 600
     },
     "agents": { "ttlSeconds": 600, "maxAgents": 64 },
-    "leases": { "ttlSeconds": 600, "maxClaimsPerAccount": 2 },
+    "leases": { "ttlSeconds": 600, "maxClaimsPerAccount": 1000 },
     "audit": { "enabled": true, "logDryRuns": false, "maxBytes": 1048576, "keepFiles": 3 }
   },
   // --port overrides this; 8080 is reserved for the approved cutover. bind/webUI config keys are ignored.
@@ -2288,7 +2289,7 @@ default: `"agent"`, its own `CODEX_HOME`.** Machine-wide remains supported. See 
 | Q8 | Agent TTL 600 s, heartbeat 120 s, lease TTL 600 s: right for the longest tool runs? | Yes |
 | Q10 | Enable `requiresApproval` for any provider (e.g. Claude, to protect planner capacity)? Who approves? | Off everywhere |
 | Q11 | Propose the provider-neutral account projection upstream as an issue? | Keep Agent Bar private; at most an upstream issue for the projection idea if Ben wants it |
-| Q12 | `maxClaimsPerAccount` 2 across both Macs: right number? | 2 |
+| Q12 | Default `maxClaimsPerAccount` across both Macs? | 1000 (no practical cap; configurable) |
 | Q13 | Allow a custom `chatgpt_base_url` behind an explicit config flag? | No |
 | Q14 | Keep the browser dashboard with an in-memory token? | Decided: off by default; `--web-ui` enables static assets requiring a `read` bearer token, as do data fetches. Plain browser access awaits a session mechanism from Preferences in a later release; tokens never go in URLs. |
 | Q15 | Agent Bar's own update channel (own Sparkle feed and key) after cutover? Must not reuse upstream's `codexbar` cask name, which the cutover alias now occupies. | Later; manual installs until then |

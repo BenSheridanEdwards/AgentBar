@@ -155,7 +155,7 @@ struct CLIAccountsSwitchCommandTests {
 
     @Test
     func `third caller cannot exceed the floored account lease cap`() async throws {
-        let fixture = try SwitchCommandFixture()
+        let fixture = try SwitchCommandFixture(maxClaimsPerAccount: 2)
         defer { fixture.tearDown() }
         #expect(try await fixture.run(["--apply"], agent: "first-agent").exitCode == 0)
         #expect(try await fixture.run(["--apply"], agent: "second-agent").exitCode == 0)
@@ -493,7 +493,11 @@ private struct SwitchCommandFixture {
     let mappings: [AccountMapping]
     let targetRemaining: Double
 
-    init(targetRemaining: Double = 80, dryRunByDefault: Bool = true) throws {
+    init(
+        targetRemaining: Double = 80,
+        dryRunByDefault: Bool = true,
+        maxClaimsPerAccount: Int? = nil) throws
+    {
         let container = try CodexAccountPromotionTestContainer(
             suiteName: "agentbar-cli-switch-\(UUID().uuidString)",
             liveHomeName: ".codex")
@@ -514,6 +518,7 @@ private struct SwitchCommandFixture {
             Self.mapping("claude-2", provider: .claude, source: .claudeSwap, id: "2"),
         ]
         var policy = AccountPolicy.default
+        if let maxClaimsPerAccount { policy.leases.maxClaimsPerAccount = maxClaimsPerAccount }
         policy.switching.lockTimeoutMilliseconds = 25
         policy.switching.dryRunByDefault = dryRunByDefault
         let config = AgentBarConfig(
