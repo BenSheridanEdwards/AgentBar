@@ -1,8 +1,26 @@
 import Foundation
 
+package struct CredentialFreshnessError: LocalizedError, Sendable {
+    package let accountName: String
+
+    package var errorDescription: String? {
+        "Both copies of \(self.accountName) were refreshed independently and their order is unknown; " +
+            "re-authenticate \(self.accountName) before switching."
+    }
+}
+
 /// Identity must be checked by the caller before comparing refresh material from the same account.
 package enum CredentialFreshness {
     package enum Format { case codex, grok }
+
+    /// Account-facing callers add recovery context without changing the low-level refusal contract.
+    package static func newest(live: Data, managed: Data, format: Format, accountName: String) throws -> Data {
+        do {
+            return try self.newest(live: live, managed: managed, format: format)
+        } catch ManagedPrivateDirectoryError.unsafe {
+            throw CredentialFreshnessError(accountName: accountName)
+        }
+    }
 
     package static func newest(live: Data, managed: Data, format: Format) throws -> Data {
         if live == managed { return live }

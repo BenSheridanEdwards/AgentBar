@@ -16,9 +16,9 @@ protocol CodexAccountScopedRefreshing {
     func refreshCodexAccountScopedState(allowDisabled: Bool) async
 }
 
-extension SettingsStore: CodexAccountReconciliationSnapshotLoading, CodexActiveSourceWriting {
-    func loadSnapshot() -> CodexAccountReconciliationSnapshot {
-        self.codexAccountReconciliationSnapshot
+extension SettingsStore: CodexActiveSourceWriting {
+    func loadSnapshot() async -> CodexAccountReconciliationSnapshot {
+        await self.loadPromotionReconciliationSnapshot()
     }
 
     func writeCodexActiveSource(_ source: CodexActiveSource) {

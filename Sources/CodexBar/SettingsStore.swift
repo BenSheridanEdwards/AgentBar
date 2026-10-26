@@ -244,7 +244,7 @@ struct SettingsStoreKeychainAccessPolicy {
 
 @MainActor
 @Observable
-final class SettingsStore {
+final class SettingsStore: CodexAccountReconciliationSnapshotLoading {
     static let sharedDefaults = SettingsStore.resolveSharedDefaults()
     static let mergedOverviewProviderLimit = 6
     static let productionCodexAccountReconciliationSnapshotCacheInterval: TimeInterval = 2

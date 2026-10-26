@@ -8,6 +8,7 @@ struct AppAccountSwitchAudit: Sendable {
     let log: (any SwitchAuditing)?
     var machine: MachineID = .init(rawValue: "local")!
     var accountKeys: [AccountRef: AccountKey] = [:]
+    var configurationURL: URL?
 
     private static let cachedProduction = Self.loadProduction()
 
@@ -15,17 +16,13 @@ struct AppAccountSwitchAudit: Sendable {
 
     private static func loadProduction() -> Self {
         if CodexCredentialFileAccess.isTestContext { return Self(log: InMemorySwitchAuditLog()) }
-        var audit = Self(log: (try? AgentBarStatePaths.production()).map { JSONLSwitchAuditLog(fileURL: $0.audit) })
-        if let loaded = try? AgentBarConfigFile.load(url: CodexBarConfigStore.defaultURL()) {
-            audit.machine = loaded.config.machine.id
-            for account in loaded.config.accounts {
-                audit.accountKeys[account.ref] = account.accountKey
-            }
-        }
-        return audit
+        return Self(
+            log: (try? AgentBarStatePaths.production()).map { JSONLSwitchAuditLog(fileURL: $0.audit) },
+            configurationURL: CodexBarConfigStore.defaultURL())
     }
 
     @discardableResult
+    @concurrent
     func record(
         provider: AccountProvider,
         targetID: String,
@@ -34,6 +31,17 @@ struct AppAccountSwitchAudit: Sendable {
         refusal: SwitchRefusalCode = .adapterFailed) async -> Bool
     {
         guard let log else { return false }
+        var machine = self.machine
+        var accountKeys = self.accountKeys
+        // Account annotations can change while the app is running. Only explicit switch auditing
+        // reads the latest config, on this worker; menu construction remains memory-only.
+        if let configurationURL, let loaded = try? AgentBarConfigFile.load(url: configurationURL) {
+            machine = loaded.config.machine.id
+            accountKeys = [:]
+            for account in loaded.config.accounts {
+                accountKeys[account.ref] = account.accountKey
+            }
+        }
         let source: AccountSourceKind = switch provider {
         case .codex: .codexManaged
         case .grok: .grokManaged
@@ -43,7 +51,7 @@ struct AppAccountSwitchAudit: Sendable {
         let target = AccountRef(provider: provider, source: source, opaqueID: targetID)
         return await log.appendReportingFailure(SwitchAuditRecord(
             ts: Date(),
-            machine: self.machine,
+            machine: machine,
             actor: .init(kind: .user),
             surface: .app,
             action: .switch,
@@ -53,11 +61,11 @@ struct AppAccountSwitchAudit: Sendable {
             provider: provider,
             from: fromID.flatMap { id in
                 let ref = AccountRef(provider: provider, source: source, opaqueID: id)
-                return self.accountKeys[ref] ?? AccountKey(rawValue: id.lowercased().replacingOccurrences(
+                return accountKeys[ref] ?? AccountKey(rawValue: id.lowercased().replacingOccurrences(
                     of: "-",
                     with: ""))
             },
-            to: self.accountKeys[target]
+            to: accountKeys[target]
                 ?? AccountKey(rawValue: targetID.lowercased().replacingOccurrences(of: "-", with: "")),
             result: succeeded ? .ok : .refused(refusal)))
     }
@@ -65,6 +73,8 @@ struct AppAccountSwitchAudit: Sendable {
     static func refusal(for error: Error) -> SwitchRefusalCode {
         if let refusal = error as? SwitchRefusal { return refusal.code }
         if error is GrokCredentialsError { return .credential }
+        if error is CredentialFreshnessError || error is ManagedLiveCredentialHomeError { return .credential }
+        if error is ManagedCodexLinkedHomeOwner.Refusal { return .credential }
         if let error = error as? ManagedPrivateDirectoryError, error == .unsafe { return .credential }
         if let error = error as? FileManagedGrokAccountStoreError, error == .busy { return .lockBusy }
         if let error = error as? ManagedCodexAccountLockError, error == .busy { return .lockBusy }
@@ -84,6 +94,11 @@ struct AppAccountSwitchAudit: Sendable {
 
     static func restartWarning(provider: String, audited: Bool, daemonNote: String? = nil) -> String {
         var notes = ["Restart any running \(provider) CLI sessions to use the new live account."]
+        if provider == "codex" || provider == "grok" {
+            notes.append(
+                "Restart bots that already hold a managed home path. Linked homes use the live configuration, " +
+                    "sessions and MCP settings; an external login or logout also changes their credentials.")
+        }
         if let daemonNote { notes.append(daemonNote) }
         if !audited { notes.append("The account switched, but the switch audit could not be written.") }
         return notes.joined(separator: "\n\n")

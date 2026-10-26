@@ -7,9 +7,18 @@ import Glibc
 import Musl
 #endif
 
-package enum ManagedPrivateDirectoryError: Error, Equatable, Sendable {
+package enum ManagedPrivateDirectoryError: LocalizedError, Equatable, Sendable {
     case unavailable
     case unsafe
+
+    package var errorDescription: String? {
+        switch self {
+        case .unavailable:
+            "Saved credential storage is unavailable. Check the saved home or re-authenticate the account."
+        case .unsafe:
+            "Saved credential storage is unsafe. Repair the saved home or re-authenticate the account."
+        }
+    }
 }
 
 package struct ManagedDirectoryIdentity: Equatable, Sendable {

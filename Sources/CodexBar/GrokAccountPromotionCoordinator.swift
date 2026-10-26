@@ -76,7 +76,8 @@ struct GrokAccountPromotionCoordinator: Sendable {
             guard owners.count == 1, let owner = owners.first else { throw self.refusal }
             if owner.id == target.id {
                 if !targetLinked {
-                    let newest = try CredentialFreshness.newest(live: original, managed: targetData, format: .grok)
+                    let newest = try CredentialFreshness.newest(
+                        live: original, managed: targetData, format: .grok, accountName: target.email)
                     try AppLiveCredentialFile.backup(original, beside: liveAuth)
                     try AppLiveCredentialFile.write(newest, to: liveAuth) {
                         guard try AppLiveCredentialFile.read(liveAuth) == original else { throw self.refusal }
@@ -84,6 +85,7 @@ struct GrokAccountPromotionCoordinator: Sendable {
                     do {
                         try targetLink.attach(expectedAuth: targetData)
                     } catch {
+                        if error as? ManagedLiveCredentialHomeError == .repairNeeded { throw error }
                         try self.restoreLiveIfUnchanged(original: original, published: newest, at: liveAuth)
                         throw error
                     }
@@ -102,7 +104,10 @@ struct GrokAccountPromotionCoordinator: Sendable {
                 try AppLiveCredentialFile.backup(previous, beside: previousURL)
             }
             let preserved = try previous
-                .map { try CredentialFreshness.newest(live: original, managed: $0, format: .grok) }
+                .map {
+                    try CredentialFreshness.newest(
+                        live: original, managed: $0, format: .grok, accountName: owner.email)
+                }
                 ?? original
             try AppLiveCredentialFile.backup(original, beside: liveAuth)
             guard try AppLiveCredentialFile.read(liveAuth) == original,
@@ -129,13 +134,16 @@ struct GrokAccountPromotionCoordinator: Sendable {
             }
             try targetLink.attach(expectedAuth: targetData)
         } catch {
+            // A failed undo may have left the target linked to live: do not point it at the old owner.
+            if error as? ManagedLiveCredentialHomeError == .repairNeeded { throw error }
             // Never overwrite an external refresh while undoing our own partial publication.
             try self.restoreLiveIfUnchanged(original: original, published: targetData, at: liveAuth)
             try self.rollbackOwner(
                 url: ownerURL,
                 previous: ownerPrevious,
                 published: ownerPublished,
-                link: ownerWasLinked ? ownerLink : nil)
+                link: ownerWasLinked ? ownerLink : nil,
+                original: original)
             throw error
         }
     }
@@ -147,20 +155,64 @@ struct GrokAccountPromotionCoordinator: Sendable {
                 guard try AppLiveCredentialFile.read(url) == published else { throw self.changed }
             }
         } else {
-            try FileManager.default.removeItem(at: url)
+            try CredentialFileRemoval.removeIfUnchanged(published, at: url)
         }
     }
 
-    private func rollbackOwner(url: URL?, previous: Data?, published: Data?, link: ManagedLiveCredentialHome?) throws {
-        guard let url, try AppLiveCredentialFile.read(url) == published else { return }
-        if let link, let published {
-            try link.attach(expectedAuth: published)
-        } else if let previous {
+    private func rollbackOwner(
+        url: URL?,
+        previous: Data?,
+        published: Data?,
+        link: ManagedLiveCredentialHome?,
+        original: Data?) throws
+    {
+        guard let url else { return }
+        if let link, let original {
+            do {
+                try self.relinkOwner(
+                    link: link,
+                    url: url,
+                    liveURL: link.live.appendingPathComponent("auth.json"),
+                    original: original)
+            } catch {
+                try? ManagedLiveCredentialHome.recordPendingRepair(at: link.home)
+                throw error
+            }
+            return
+        }
+        guard try AppLiveCredentialFile.read(url) == published else { return }
+        if let previous {
             try AppLiveCredentialFile.write(previous, to: url) {
                 guard try AppLiveCredentialFile.read(url) == published else { throw self.changed }
             }
-        } else {
-            try FileManager.default.removeItem(at: url)
+        } else if let published {
+            try CredentialFileRemoval.removeIfUnchanged(published, at: url)
+        }
+    }
+
+    private func relinkOwner(link: ManagedLiveCredentialHome, url: URL, liveURL: URL, original: Data) throws {
+        guard let current = try AppLiveCredentialFile.read(url),
+              try AppLiveCredentialFile.read(liveURL) == original,
+              let previousIdentity = try? GrokCredentialsStore.parse(data: original),
+              let identity = try? GrokCredentialsStore.parse(data: current),
+              let owner = previousIdentity.userId, !owner.isEmpty, identity.userId == owner
+        else { throw ManagedLiveCredentialHomeError.repairNeeded }
+        let newest = try CredentialFreshness.newest(
+            live: original,
+            managed: current,
+            format: .grok,
+            accountName: previousIdentity.email ?? "this Grok account")
+        if newest != original {
+            try AppLiveCredentialFile.write(newest, to: liveURL) {
+                guard try AppLiveCredentialFile.read(liveURL) == original,
+                      try AppLiveCredentialFile.read(url) == current
+                else { throw ManagedLiveCredentialHomeError.repairNeeded }
+            }
+        }
+        do {
+            try link.attach(expectedAuth: current)
+        } catch {
+            throw ManagedLiveCredentialHomeError.repairNeeded
         }
     }
 

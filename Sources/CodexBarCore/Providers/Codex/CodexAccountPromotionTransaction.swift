@@ -1,8 +1,8 @@
 import Foundation
 
 @MainActor
-package protocol CodexAccountReconciliationSnapshotLoading {
-    func loadSnapshot() -> CodexAccountReconciliationSnapshot
+package protocol CodexAccountReconciliationSnapshotLoading: Sendable {
+    func loadSnapshot() async -> CodexAccountReconciliationSnapshot
 }
 
 package protocol CodexAuthMaterialReading: Sendable {
@@ -74,13 +74,13 @@ package struct DefaultCodexLiveAuthSwapper: CodexLiveAuthSwapping {
     }
 }
 
-package struct CodexAccountPromotionResult: Equatable {
-    package enum Outcome: Equatable {
+package struct CodexAccountPromotionResult: Equatable, Sendable {
+    package enum Outcome: Equatable, Sendable {
         case promoted
         case convergedNoOp
     }
 
-    package enum DisplacedLiveDisposition: Equatable {
+    package enum DisplacedLiveDisposition: Equatable, Sendable {
         case none
         case alreadyManaged(managedAccountID: UUID)
         case imported(managedAccountID: UUID)
@@ -111,8 +111,7 @@ package enum CodexAccountPromotionError: Error, Equatable {
     case liveHomeIsManaged
 }
 
-@MainActor
-package final class CodexAccountPromotionTransaction {
+package struct CodexAccountPromotionTransaction: Sendable {
     private let store: any ManagedCodexAccountStoring
     private let homeFactory: any ManagedCodexHomeProducing
     // The CLI omits app snapshots and network-backed workspace enrichment.
@@ -121,7 +120,7 @@ package final class CodexAccountPromotionTransaction {
     private let authMaterialReader: any CodexAuthMaterialReading
     private let liveAuthSwapper: any CodexLiveAuthSwapping
     @ProcessEnvironment private var baseEnvironment: [String: String]
-    private let fileManager: FileManager
+    private let fileAccess: CodexPromotionFileAccess
 
     package init(
         store: any ManagedCodexAccountStoring,
@@ -140,19 +139,21 @@ package final class CodexAccountPromotionTransaction {
         self.authMaterialReader = authMaterialReader
         self.liveAuthSwapper = liveAuthSwapper
         self.baseEnvironment = baseEnvironment
-        self.fileManager = fileManager
+        self.fileAccess = CodexPromotionFileAccess(fileManager)
     }
 
+    @concurrent
     package func promoteManagedAccount(id: UUID) async throws -> CodexAccountPromotionResult {
-        try await ManagedCodexAccountLock.withLock(at: self.store.lockURL) {
+        try await ManagedCodexAccountLock.withConcurrentLock(at: self.store.lockURL) {
             try await self.promoteLocked(id: id)
         }
     }
 
+    @concurrent
     package func promoteManagedAccount(
-        resolveTargetID: ([ManagedCodexAccount]) throws -> UUID) async throws -> CodexAccountPromotionResult
+        resolveTargetID: @Sendable ([ManagedCodexAccount]) throws -> UUID) async throws -> CodexAccountPromotionResult
     {
-        try await ManagedCodexAccountLock.withLock(at: self.store.lockURL) {
+        try await ManagedCodexAccountLock.withConcurrentLock(at: self.store.lockURL) {
             let targetID = try resolveTargetID(self.store.loadAccounts().accounts)
             return try await self.promoteLocked(id: targetID)
         }
@@ -165,7 +166,7 @@ package final class CodexAccountPromotionTransaction {
             snapshotLoader: self.snapshotLoader,
             authMaterialReader: self.authMaterialReader,
             baseEnvironment: self.baseEnvironment,
-            fileManager: self.fileManager)
+            fileAccess: self.fileAccess)
         let context = try await contextBuilder.build(targetID: id)
         let liveHomePath = context.live.homeURL.resolvingSymlinksInPath().standardizedFileURL.path
         guard !context.storedManagedAccounts.contains(where: {
@@ -180,14 +181,7 @@ package final class CodexAccountPromotionTransaction {
         }
 
         if let resultingActiveSource = self.convergedActiveSource(for: context) {
-            // Preserve the established read-only convergence contract for byte-different snapshots.
-            // A real account promotion below always canonicalizes its target.
-            if case let .readable(material) = context.target.homeState,
-               try self.authMaterialReader.readAuthData(homeURL: context.live.homeURL) == material.rawData
-            {
-                try ManagedLiveCredentialHome(home: material.homeURL, live: context.live.homeURL)
-                    .attach(expectedAuth: material.rawData)
-            }
+            // Matching credentials are a read-only convergence. Only an actual promotion changes home layout.
             return CodexAccountPromotionResult(
                 targetManagedAccountID: id,
                 outcome: .convergedNoOp,
@@ -212,7 +206,7 @@ package final class CodexAccountPromotionTransaction {
             store: self.store,
             homeFactory: self.homeFactory,
             authMaterialReader: self.authMaterialReader,
-            fileManager: self.fileManager)
+            fileAccess: self.fileAccess)
             .execute(plan: preservationPlan, context: context)
 
         let expectedLiveData: Data? = switch context.live.homeState {
@@ -233,18 +227,24 @@ package final class CodexAccountPromotionTransaction {
                 try ManagedLiveCredentialHome(home: targetAuthMaterial.homeURL, live: context.live.homeURL)
                     .attach(expectedAuth: targetAuthMaterial.rawData)
             } catch {
+                // A failed undo may have left the target alias pointing at live. Restoring the
+                // displaced owner here would silently hand that owner to target-account bots.
+                if error as? ManagedLiveCredentialHomeError == .repairNeeded { throw error }
                 if try self.authMaterialReader.readAuthData(homeURL: context.live.homeURL) == targetAuthMaterial
                     .rawData
                 {
                     if let expectedLiveData {
                         try self.liveAuthSwapper.swapLiveAuthData(expectedLiveData, liveHomeURL: context.live.homeURL)
                     } else {
-                        try self.fileManager.removeItem(at: context.live.homeURL.appendingPathComponent("auth.json"))
+                        try CredentialFileRemoval.removeIfUnchanged(
+                            targetAuthMaterial.rawData, at: context.live.homeURL.appendingPathComponent("auth.json"))
                     }
                 }
+                if error is ManagedLiveCredentialHomeError { throw error }
                 throw CodexAccountPromotionError.liveAuthSwapFailed
             }
         } catch {
+            if error as? ManagedLiveCredentialHomeError == .repairNeeded { throw error }
             try self.rollbackPreservation(
                 executionResult: executionResult,
                 context: context,
@@ -319,7 +319,8 @@ package final class CodexAccountPromotionTransaction {
         if let previous = context.storedManagedAccounts.first(where: { $0.persisted.id == preservedAccountID }),
            case let .readable(material) = previous.homeState
         {
-            expectedData = try CredentialFreshness.newest(live: live.rawData, managed: material.rawData, format: .codex)
+            expectedData = try CredentialFreshness.newest(
+                live: live.rawData, managed: material.rawData, format: .codex, accountName: previous.persisted.email)
         }
         let preservedHomeURL = URL(fileURLWithPath: preservedAccount.managedHomePath, isDirectory: true)
         guard (try? self.authMaterialReader.readAuthData(homeURL: preservedHomeURL)) == expectedData else {
@@ -336,23 +337,55 @@ package final class CodexAccountPromotionTransaction {
               let before = context.storedManagedAccounts.first(where: { $0.persisted.id == id }),
               case let .readable(previous) = before.homeState,
               case let .readable(live) = context.live.homeState else { return }
-        let preserved = try CredentialFreshness.newest(live: live.rawData, managed: previous.rawData, format: .codex)
-        guard try self.authMaterialReader.readAuthData(homeURL: previous.homeURL) == preserved else { return }
-        // An alias was detached by the executor; restore it only if the live owner is still intact.
-        if linkedBefore.contains(id),
-           try self.authMaterialReader.readAuthData(homeURL: context.live.homeURL) == live.rawData
-        {
-            try ManagedLiveCredentialHome(home: previous.homeURL, live: context.live.homeURL)
-                .attach(expectedAuth: preserved)
-        } else {
-            try CredentialFileWriter.writePrivate(
-                previous.rawData,
-                to: previous.homeURL.appendingPathComponent("auth.json"))
-            { _ in
-                guard try self.authMaterialReader.readAuthData(homeURL: previous.homeURL) == preserved else {
-                    throw CodexAccountPromotionError.displacedLiveManagedAccountConflict
-                }
+        if linkedBefore.contains(id) {
+            do {
+                try self.relinkPreservedOwner(previous: previous, live: live)
+            } catch {
+                try? ManagedLiveCredentialHome.recordPendingRepair(at: previous.homeURL)
+                throw error
             }
+            return
+        }
+        let preserved = try CredentialFreshness.newest(
+            live: live.rawData, managed: previous.rawData, format: .codex, accountName: before.persisted.email)
+        guard try self.authMaterialReader.readAuthData(homeURL: previous.homeURL) == preserved else { return }
+        try CredentialFileWriter.writePrivate(
+            previous.rawData,
+            to: previous.homeURL.appendingPathComponent("auth.json"))
+        { _ in
+            guard try self.authMaterialReader.readAuthData(homeURL: previous.homeURL) == preserved else {
+                throw CodexAccountPromotionError.displacedLiveManagedAccountConflict
+            }
+        }
+    }
+
+    private func relinkPreservedOwner(previous: PreparedAuthMaterial, live: PreparedAuthMaterial) throws {
+        guard let current = try self.authMaterialReader.readAuthData(homeURL: previous.homeURL),
+              try self.authMaterialReader.readAuthData(homeURL: live.homeURL) == live.rawData,
+              let identity = try? PreparedPromotionContextBuilder.runtimeAccount(from: current),
+              identity.email == previous.authIdentity.email,
+              CodexIdentityMatcher.matches(
+                  identity.identity,
+                  lhsEmail: identity.email,
+                  previous.authIdentity.identity,
+                  rhsEmail: previous.authIdentity.email)
+        else { throw ManagedLiveCredentialHomeError.repairNeeded }
+        let newest = try CredentialFreshness.newest(
+            live: live.rawData,
+            managed: current,
+            format: .codex,
+            accountName: previous.authIdentity.email ?? "this Codex account")
+        if newest != live.rawData {
+            try CredentialFileWriter.writePrivate(newest, to: live.homeURL.appendingPathComponent("auth.json")) { _ in
+                guard try self.authMaterialReader.readAuthData(homeURL: live.homeURL) == live.rawData,
+                      try self.authMaterialReader.readAuthData(homeURL: previous.homeURL) == current
+                else { throw ManagedLiveCredentialHomeError.repairNeeded }
+            }
+        }
+        do {
+            try ManagedLiveCredentialHome(home: previous.homeURL, live: live.homeURL).attach(expectedAuth: current)
+        } catch {
+            throw ManagedLiveCredentialHomeError.repairNeeded
         }
     }
 

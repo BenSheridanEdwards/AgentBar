@@ -39,6 +39,19 @@ package enum ManagedCodexAccountLock {
             self.heldPaths.union([url.standardizedFileURL.path]), operation: operation)
     }
 
+    /// Promotion performs filesystem work on a worker while retaining the same process lock and task-local ownership.
+    @concurrent
+    package static func withConcurrentLock<T: Sendable>(
+        at url: URL?,
+        operation: @Sendable () async throws -> T) async throws -> T
+    {
+        guard let url, !self.heldPaths.contains(url.standardizedFileURL.path) else { return try await operation() }
+        let descriptor = try self.acquire(url)
+        defer { _ = flock(descriptor, LOCK_UN); _ = close(descriptor) }
+        return try await self.$heldPaths.withValue(
+            self.heldPaths.union([url.standardizedFileURL.path]), operation: operation)
+    }
+
     private static func acquire(_ url: URL) throws -> Int32 {
         let directory = try self.openParent(url.deletingLastPathComponent())
         defer { _ = close(directory) }
