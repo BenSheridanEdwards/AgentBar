@@ -182,10 +182,10 @@ struct ProviderRegistry {
         // Provider-specific by design: managed Codex account selection scopes the fetcher's CODEX_HOME.
         if provider == .codex {
             let codexActiveSource = codexActiveSourceOverride ?? settings.codexResolvedActiveSource
-            if let managedHomePath = settings.managedCodexRemoteHomePath(
-                forActiveSource: codexActiveSource)
+            if let managedEnvironment = settings.managedCodexRemoteEnvironment(
+                base: env, forActiveSource: codexActiveSource)
             {
-                env = CodexHomeScope.scopedEnvironment(base: env, codexHome: managedHomePath)
+                env = managedEnvironment
             } else if let liveHomePath = settings.liveSystemCodexHomePath(
                 forActiveSource: codexActiveSource)
             {

@@ -973,6 +973,7 @@ private final class CodexRPCClient: @unchecked Sendable {
     {
         self.initializeTimeoutSeconds = initializeTimeoutSeconds
         self.requestTimeoutSeconds = requestTimeoutSeconds
+        try ManagedCodexLinkedHomeOwner.validateBeforeNativeLaunch(environment: environment)
         let resolution = resolveExecutable(environment, executable)
 
         guard let resolution else {

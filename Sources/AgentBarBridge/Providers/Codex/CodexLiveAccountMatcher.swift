@@ -28,8 +28,13 @@ public struct CodexLiveAccountMatcher: Sendable {
 
     @MainActor
     public func isLive(_ account: ManagedCodexAccount) throws(SwitchRefusal) -> Bool {
+        do {
+            try ManagedCodexLinkedHomeOwner.validate(account)
+        } catch {
+            throw SwitchRefusal(code: .credential, detail: "The saved account no longer owns its linked Codex home")
+        }
         let home = URL(fileURLWithPath: account.managedHomePath, isDirectory: true)
-        guard let target = try self.inspect(home) else {
+        guard let target = try self.inspect(home, expectedAccount: account) else {
             throw SwitchRefusal(code: .credential, detail: "Target account credentials are unavailable")
         }
         if let selectedWorkspace = account.effectiveWorkspaceAccountID,
@@ -46,9 +51,13 @@ public struct CodexLiveAccountMatcher: Sendable {
     }
 
     @MainActor
-    private func inspect(_ home: URL) throws(SwitchRefusal) -> CodexAuthBackedAccount? {
+    private func inspect(_ home: URL, expectedAccount: ManagedCodexAccount? = nil)
+        throws(SwitchRefusal) -> CodexAuthBackedAccount?
+    {
+        let binding = expectedAccount.map { ManagedCodexLinkedHomeOwner.environment(base: [:], account: $0) }
         do {
             guard let data = try self.reader.readAuthData(homeURL: home) else { return nil }
+            if let binding { try ManagedCodexLinkedHomeOwner.validateRead(data, home: home, environment: binding) }
             _ = try CodexOAuthCredentialsStore.parse(data: data)
             let account = try PreparedPromotionContextBuilder.runtimeAccount(from: data)
             guard account.identity != .unresolved else { throw CodexOAuthCredentialsError.missingTokens }

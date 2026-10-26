@@ -163,9 +163,10 @@ public enum CodexOAuthCredentialsStore {
         homeDirectory: URL?,
         allowExternalSources: Bool) throws -> CodexOAuthCredentials
     {
-        guard CodexCredentialFileAccess.permits(self.authFilePath(env: env, homeDirectory: homeDirectory)) else {
-            throw CodexOAuthCredentialsError.notFound
-        }
+        let nativeURL = self.authFilePath(env: env, homeDirectory: homeDirectory)
+        guard CodexCredentialFileAccess.permits(nativeURL) ||
+            (try? DefaultCodexAuthMaterialReader().readAuthData(homeURL: nativeURL.deletingLastPathComponent())) != nil
+        else { throw CodexOAuthCredentialsError.notFound }
         do {
             return try self.loadNative(env: env, homeDirectory: homeDirectory)
         } catch let nativeError as CodexOAuthCredentialsError {
@@ -235,7 +236,18 @@ public enum CodexOAuthCredentialsStore {
         homeDirectory: URL? = nil) throws -> Data
     {
         let url = self.authFilePath(env: env, fileManager: fileManager, homeDirectory: homeDirectory)
-        return try self.readAuthData(at: url)
+        let data: Data
+        if CodexCredentialFileAccess.permits(url) {
+            data = try self.readAuthData(at: url)
+        } else {
+            // The promotion reader permits only marked aliases whose live target has its own fixture grant.
+            guard let linked = try DefaultCodexAuthMaterialReader()
+                .readAuthData(homeURL: url.deletingLastPathComponent())
+            else { throw CodexOAuthCredentialsError.notFound }
+            data = linked
+        }
+        try ManagedCodexLinkedHomeOwner.validateRead(data, home: url.deletingLastPathComponent(), environment: env)
+        return data
     }
 
     private static func readAuthData(at url: URL) throws -> Data {
