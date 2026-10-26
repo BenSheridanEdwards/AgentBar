@@ -80,7 +80,7 @@ public struct AccountPolicyEngine: Sendable {
         let floor = self.policy.floorPercent(for: view.provider)
         let binding = self.binding(for: view, now: input.now)
         let fresh = self.usageFresh(view, now: input.now)
-        let remaining = fresh ? binding?.remaining : nil
+        let remaining = self.quotaMeasurementFresh(view, now: input.now) ? binding?.remaining : nil
         let atFloor = floor.flatMap { floor in remaining.map { $0 <= floor } } ?? false
         let exhausted = remaining.map { $0 <= 0 } ?? false
         let latch = view.accountKey.flatMap { input.latches[$0] }

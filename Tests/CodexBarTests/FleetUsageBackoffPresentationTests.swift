@@ -31,6 +31,24 @@ struct FleetUsageBackoffPresentationTests {
         #expect(selected.usageRetryAt == self.now.addingTimeInterval(3600))
     }
 
+    @Test(arguments: [false, true])
+    func `implausible peer deadlines cannot hide a valid matching deadline`(hasValidDeadline: Bool) throws {
+        let validDeadline = hasValidDeadline ? self.now.addingTimeInterval(2975) : nil
+        let newest = self.snapshot(
+            device: "peer-new", fetchedAt: self.now, retryAt: self.now.addingTimeInterval(99_999_999_999))
+        let older = self.snapshot(
+            device: "peer-old", fetchedAt: self.now.addingTimeInterval(-60), retryAt: validDeadline)
+        let projection = FleetAccountMenuPlanner.projection(
+            provider: .claude,
+            snapshots: [newest, older],
+            currentDeviceID: "local",
+            localAccountKeys: [],
+            hasLocalUsage: false)
+        let selected = try #require(projection.fallback)
+        #expect(selected.deviceID == "peer-new")
+        #expect(selected.usageRetryAt == validDeadline)
+    }
+
     private func snapshot(
         device: String,
         fetchedAt: Date,
