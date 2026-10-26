@@ -113,7 +113,7 @@ struct AccountObservationMapperTests {
     }
 
     @Test
-    func `expired Claude slot preserves only last known windows and cannot be recommended`() throws {
+    func `retired Claude expiry stays neutral and last known windows cannot imply eligibility`() throws {
         let measuredAt = Self.now.addingTimeInterval(-90)
         let row = ClaudeSwapAccountRow(
             number: 2,
@@ -130,11 +130,11 @@ struct AccountObservationMapperTests {
         #expect(projected.usesLastKnownUsage)
         let observation = try #require(AccountObservationMapper.map(projected))
         #expect(observation.ref.accountId == "claude-swap:2")
-        #expect(observation.credentialState == .expired)
+        #expect(observation.credentialState == .unknown)
         #expect(!observation.canSwitchTo)
         #expect(observation.windows.first?.usedPercent == 44)
         #expect(observation.measuredAt == measuredAt)
-        #expect(observation.error == "credential-expired")
+        #expect(observation.error == "usage-unavailable")
         #expect(try Self.evaluation(observation).reason == .credential)
     }
 

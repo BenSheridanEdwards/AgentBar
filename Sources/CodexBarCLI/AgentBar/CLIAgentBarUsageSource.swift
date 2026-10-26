@@ -13,6 +13,8 @@ struct CLIAgentBarUsageSource: UsageSource {
     let homes: AgentBarHomes
     let configURL: URL
     let cached: Bool
+    let probeClaudeTokens: Bool
+    let claudeTokenTransport: (any ProviderHTTPTransport)?
     let collectLive: ProviderCollector?
     let claudeReader: ClaudeNativeLoginReader
     let nativeClaudeRefresh: ClaudeNativeAccountCollector.Refresh?
@@ -25,6 +27,8 @@ struct CLIAgentBarUsageSource: UsageSource {
         homes: AgentBarHomes,
         configURL: URL,
         cached: Bool,
+        probeClaudeTokens: Bool = false,
+        claudeTokenTransport: (any ProviderHTTPTransport)? = nil,
         collectLive: ProviderCollector? = nil,
         fetchUsage: @escaping UsageFetcher = CodexBarCLI.fetchProviderUsage,
         claudeReader: ClaudeNativeLoginReader = .init(),
@@ -36,6 +40,8 @@ struct CLIAgentBarUsageSource: UsageSource {
         self.homes = homes
         self.configURL = configURL
         self.cached = cached
+        self.probeClaudeTokens = probeClaudeTokens
+        self.claudeTokenTransport = claudeTokenTransport
         self.collectLive = collectLive
         self.claudeReader = claudeReader
         self.nativeClaudeRefresh = nativeClaudeRefresh

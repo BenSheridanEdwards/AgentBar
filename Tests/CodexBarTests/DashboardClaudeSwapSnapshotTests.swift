@@ -455,7 +455,7 @@ struct DashboardClaudeSwapSnapshotTests {
         #expect((healthy["windows"] as? [[String: Any]])?.count == 2)
         #expect(healthy["error"] is NSNull)
         #expect(failed["error"] as? String ==
-            "Token expired. Switch to this account in claude-swap to refresh it.")
+            ClaudeNativePresentation.message(state: .signedInAwaitingRefresh))
         #expect((failed["windows"] as? [Any])?.isEmpty == true)
         #expect(failed["label"] as? String == "redacted@example.com")
         #expect((failed["identity"] as? [String: Any])?["accountEmail"] as? String == "redacted@example.com")

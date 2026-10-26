@@ -76,7 +76,7 @@ extension UsageStore {
         let request = self.claudeNativeRefreshGeneration
         // Discovery publishes before credential access or HTTP, even during a shared cooldown.
         self.publishClaudeNative(collector.cachedAccounts(), measured: false)
-        let rows = await collector.refresh()
+        let rows = await collector.refresh(manual: ProviderInteractionContext.current == .userInitiated)
         guard !Task.isCancelled, request == self.claudeNativeRefreshGeneration,
               self.isCurrentProviderRefreshGeneration(.claude, generation: generation), self.isEnabled(.claude)
         else { return }
@@ -138,7 +138,7 @@ extension UsageStore {
         for account in accounts {
             guard account.provider == .claude,
                   account.localLoginState != nil || ClaudeSwapAccountSource(identitySource: account.id.source) != nil,
-                  account.error == nil, !account.usesLastKnownUsage,
+                  account.localLoginState != nil || account.error == nil, !account.usesLastKnownUsage,
                   let snapshot = account.snapshot, let accountKey = account.historyAccountKey,
                   let histories = Self.updatedPlanUtilizationHistories(
                       existingHistories: buckets.histories(for: accountKey),

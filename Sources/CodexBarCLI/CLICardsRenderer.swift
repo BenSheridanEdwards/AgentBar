@@ -186,16 +186,15 @@ enum CLICardsRenderer {
         renderOptions: CLIClaudeSwapCardsRenderOptions) -> CLICardModel
     {
         // The projection stamps every account with its source (claude-swap or tcr).
-        let sourceLabel = account.sourceLabel ?? ClaudeSwapAccountProjection.sourceLabel
+        let sourceLabel = account.sourceLabel == "Saved token" ? "Saved token" : "Claude Code"
         let sanitizedLabel = CLIClaudeSwapText.sanitizeLabel(account.displayLabel)
         let label = sanitizedLabel.isEmpty
             ? CLIClaudeSwapText.sanitizeLabel("Account \(account.id.opaqueID)")
             : sanitizedLabel
-        let problem = account.localLoginState == nil ? account.error.map(CLIClaudeSwapText.sanitizeDiagnostic) : nil
+        let problem: String? = nil
         if let snapshot = account.snapshot {
-            var notes: [String] = account.localLoginState.map {
-                [account.error ?? ClaudeNativePresentation.message(state: $0)]
-            } ?? []
+            var notes = [ClaudeNativePresentation.neutralDiagnostic(account.error)
+                ?? account.localLoginState.map { ClaudeNativePresentation.message(state: $0) }].compactMap(\.self)
             if let retryAt = account.usageRetryAt, retryAt > renderOptions.now {
                 notes.append(CLIClaudeUsageBackoff.retryDescription(retryAt, hasUsage: true))
             }
@@ -246,13 +245,14 @@ enum CLICardsRenderer {
             accountLine: label,
             isActive: account.isActive,
             accountProblem: problem,
-            infoLines: account.localLoginState.map {
-                var lines = [account.error ?? ClaudeNativePresentation.message(state: $0)]
+            infoLines: {
+                var lines = [ClaudeNativePresentation.neutralDiagnostic(account.error)
+                    ?? account.localLoginState.map { ClaudeNativePresentation.message(state: $0) }].compactMap(\.self)
                 if let retryAt = account.usageRetryAt, retryAt > renderOptions.now {
                     lines.append(CLIClaudeUsageBackoff.retryDescription(retryAt, hasUsage: false, native: true))
                 }
                 return lines
-            } ?? [],
+            }(),
             metrics: [],
             extraLines: [],
             statusLine: statusLine)
@@ -334,7 +334,7 @@ enum CLICardsRenderer {
             }
         }
 
-        for infoLine in card.infoLines {
+        for infoLine in card.infoLines.flatMap({ Self.wrapPlainText($0, width: innerWidth) }) {
             lines.append(Self.detailLine(
                 infoLine,
                 innerWidth: innerWidth,

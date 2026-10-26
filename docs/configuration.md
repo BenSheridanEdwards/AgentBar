@@ -170,9 +170,29 @@ All provider fields are optional unless noted.
   learned after profile attestation; the learned email is never reassigned by domain alone.
 - Legacy Claude account-adapter settings remain decodable but cannot enable executable discovery or switching.
 - Usage and learned identity bindings are shared with the CLI in the non-secret `claude-native-usage.json` state
-  file. Stored usage is attached only to the current local email and matching account key, with its original age.
+  file. Live-login usage is attached only to the current local email and matching account key, with its original age.
 - Expired/rejected access credentials wait for Claude Code to refresh its login. Missing/locked credentials report
   neutral usage unavailability; Agent Bar never opens a permission dialog. The global Keychain opt-out is respected.
+
+## Claude saved setup tokens
+
+Each configured Claude account can read a long-lived `claude setup-token` token from
+`~/.config/agentbar/claude-tokens/claude-<suffix>.token`. The suffix is the label’s final parenthesized
+word, lowercased with punctuation removed: `Claude (Gmail)` uses `claude-gmail.token` and
+`Claude (CodeWalnut)` uses `claude-codewalnut.token`. An account mapping can override this with
+`"tokenFile": "~/private/claude.token"` and optionally `"tokenProbeModel": "claude-haiku-4-5"`.
+
+Files must be owned by the current user, mode `0600`, regular files smaller than 4 KB, containing only the
+plain token. Keep the directory mode `0700`. A symlink is accepted only when its target meets the same rules.
+Agent Bar only reads these files; it never writes, copies, moves or logs them.
+
+Usage costs one Haiku request with `max_tokens: 1` per account, at most once every 10 minutes. A manual refresh
+can request another measurement after 60 seconds; upstream backoff always applies. App and CLI share the
+non-secret measurement and throttle. Cached/read-only commands never probe. Setup tokens cannot read the OAuth
+profile/usage endpoints, so Agent Bar reads quota response headers from the tiny inference request instead.
+
+Fresh native live-login usage takes precedence. Otherwise a saved token can supply usage for either account.
+This does not sign an account in or enable switching: only the Claude Code login on this Mac is eligible for use.
 
 ## Manual cookies
 Use manual cookies when automatic browser import is unavailable, disabled, or too noisy for your setup.

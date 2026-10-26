@@ -46,7 +46,7 @@ struct ClaudeSwapTcrSourceTests {
         #expect(alice.snapshot?.identity?.accountID == "tcr:1")
 
         #expect(accounts[2].displayLabel == "carol@example.com (disabled)")
-        #expect(accounts[4].error == "Re-login required. Re-authenticate this account in tcr.")
+        #expect(accounts[4].error == ClaudeNativePresentation.message(state: .notSignedInHere))
     }
 
     @Test
@@ -69,7 +69,7 @@ struct ClaudeSwapTcrSourceTests {
         let accounts = ClaudeSwapAccountProjection.accountSnapshots(from: list)
         #expect(accounts.first?.id == ProviderAccountIdentity(source: "claude-swap", opaqueID: "1"))
         #expect(accounts.first?.sourceLabel == "claude-swap")
-        #expect(accounts[4].error == "Re-login required. Re-authenticate this account in claude-swap.")
+        #expect(accounts[4].error == ClaudeNativePresentation.message(state: .notSignedInHere))
     }
 
     @Test func `retired tcr source cannot launch a list or version probe`() async {

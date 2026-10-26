@@ -30,6 +30,10 @@ struct AccountsCommandRequest: Sendable {
     let account: String?
     let label: String?
 
+    var permitsClaudeTokenProbe: Bool {
+        self.command == "status" && !self.cached
+    }
+
     init(path: [String], values: ParsedValues) throws {
         guard path.count == 2, path[0] == "accounts",
               ["list", "status", "chain", "recommend", "map"].contains(path[1]), values.positional.isEmpty

@@ -211,7 +211,7 @@ struct AccountMenuLayoutPlannerTests {
     }
 
     @Test
-    func `error account without snapshot sorts with the constrained rows`() {
+    func `Claude account without usage stays neutral and sorts with constrained rows`() {
         var accounts = self.screenshotFixture()
         accounts[3] = self.account(
             slot: 4,
@@ -225,7 +225,7 @@ struct AccountMenuLayoutPlannerTests {
         let compacts = self.compactRows(in: plan)
         let errorRow = compacts.first { $0.label == "team@example.com" }
         #expect(errorRow != nil)
-        #expect(errorRow?.hasError == true)
+        #expect(errorRow?.hasError == false)
         #expect(errorRow?.headroomPercent == nil)
         #expect(errorRow?.severity == nil)
         // Unknown headroom sorts alongside the critical rows, never into the healthy tail.

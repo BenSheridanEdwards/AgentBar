@@ -21,7 +21,7 @@ struct ClaudeSwapAccountMenuDisplayTests {
     }
 
     @Test(arguments: [true, false])
-    func `cswap backoff has the same neutral message on account cards and Overview`(hasUsage: Bool) throws {
+    func `legacy backoff has the same neutral message on account cards and Overview`(hasUsage: Bool) throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let settings = AgentBarAccountMenuTests().makeSettings(root: root)
         defer { settings.configFileWatcher?.stop(); try? FileManager.default.removeItem(at: root) }
@@ -107,14 +107,15 @@ struct ClaudeSwapAccountMenuDisplayTests {
                     lastGoodUsage: previousUsage)])).first)
             let context = try #require(ClaudeSwapAccountMenuDisplay.cardContext(
                 for: account, planLabel: nil, adapterError: nil, switchError: nil).account)
-            #expect(context.error == (previousUsage == nil ? "Usage unavailable." : nil))
+            #expect(context.error == nil)
+            #expect(context.subtitle == (previousUsage == nil ? L("Usage unavailable.") : nil))
             #expect(context.snapshot?.primary?.usedPercent == (previousUsage == nil ? nil : 25))
             #expect(context.lastKnownUsageCapturedAt == (previousUsage == nil ? nil : capturedAt))
         }
     }
 
     @Test(arguments: ["cswap executable was not found", "Unsupported claude-swap schema version: 2"])
-    func `adapter failures remain visible beside last known usage`(adapterError: String) throws {
+    func `retired adapter failures cannot become errors beside last known usage`(adapterError: String) throws {
         let account = ProviderAccountUsageSnapshot(
             id: .init(source: "claude-swap", opaqueID: "1"),
             provider: .claude,
@@ -130,14 +131,14 @@ struct ClaudeSwapAccountMenuDisplayTests {
             sourceLabel: "claude-swap")
         let context = try #require(ClaudeSwapAccountMenuDisplay.cardContext(
             for: account, planLabel: nil, adapterError: adapterError, switchError: nil).account)
-        #expect(context.error?.contains(adapterError) == true)
-        #expect(context.error?.contains("Usage unavailable.") == false)
+        #expect(context.error == nil)
+        #expect(context.subtitle == nil)
         #expect(context.lastKnownUsageCapturedAt == account.snapshot?.updatedAt)
         #expect(context.snapshot?.primary?.usedPercent == 25)
     }
 
     @Test
-    func `plain OAuth rate limit diagnostics retain their existing presentation`() {
+    func `plain OAuth rate limit diagnostics stay visible with neutral styling`() {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let settings = AgentBarAccountMenuTests().makeSettings(root: root)
         defer { settings.configFileWatcher?.stop(); try? FileManager.default.removeItem(at: root) }
@@ -151,7 +152,7 @@ struct ClaudeSwapAccountMenuDisplayTests {
         store.snapshots[.claude] = AgentBarAccountMenuTests().usage(percent: 25)
         store.errors[.claude] = "Claude OAuth usage fetch failed (HTTP 429)."
         let model = store.menuCardModel(for: .claude)
-        #expect(model.subtitleStyle == .error)
+        #expect(model.subtitleStyle == .info)
         #expect(model.subtitleText.contains("HTTP 429"))
         #expect(model.lastKnownUsageText != nil)
     }

@@ -5,8 +5,8 @@ import Testing
 @testable import CodexBar
 
 /// tcr accounts reach the same menu, privacy and widget consumers as claude-swap
-/// accounts. Each consumer must keep the account's own source, and claude-swap
-/// identities written before tcr existed must keep their exact bytes.
+/// accounts. Display badges use the native name; source identities and widget pins
+/// written before native login observation keep their exact bytes.
 @MainActor
 struct ClaudeSwapTcrConsumerTests {
     private let now = Date(timeIntervalSince1970: 1_767_225_600)
@@ -14,7 +14,7 @@ struct ClaudeSwapTcrConsumerTests {
     // MARK: Menu card source
 
     @Test
-    func `tcr menu cards carry the tcr source and keep the decorated label`() throws {
+    func `legacy tcr cards use the native source name and keep the decorated label`() throws {
         let (settings, store) = self.makeStore()
         let accounts = try self.tcrAccounts()
         let carol = try #require(accounts.first { $0.id.opaqueID == "3" })
@@ -25,7 +25,7 @@ struct ClaudeSwapTcrConsumerTests {
             planLabel: nil,
             adapterError: nil,
             switchError: nil)
-        #expect(context.account?.sourceLabel == "tcr")
+        #expect(context.account?.sourceLabel == "Claude Code")
 
         settings.hidePersonalInfo = false
         let model = store.menuCardModel(for: .claude, context: context, now: self.now)
@@ -33,14 +33,14 @@ struct ClaudeSwapTcrConsumerTests {
     }
 
     @Test
-    func `claude-swap menu cards keep the claude-swap source`() throws {
+    func `legacy slot cards use the native display source name`() throws {
         let accounts = try self.tcrAccounts(source: .claudeSwap)
         let context = ClaudeSwapAccountMenuDisplay.cardContext(
             for: accounts[0],
             planLabel: nil,
             adapterError: nil,
             switchError: nil)
-        #expect(context.account?.sourceLabel == "claude-swap")
+        #expect(context.account?.sourceLabel == "Claude Code")
     }
 
     // MARK: Privacy labels

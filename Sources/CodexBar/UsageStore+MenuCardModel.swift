@@ -119,8 +119,16 @@ extension UsageStore {
             .usageRetryAt ?? (isLive ? self.currentClaudeUsageRetryAt() : nil) : nil
         let retryMessage = ClaudeUsageBackoffPresentation.message(
             retryAt: retryAt, hasUsage: snapshot != nil, now: now)
-        let lastError = account?.error ?? codexProjection?.userFacingErrors.usage
+        let lastError = provider == .claude ? nil : account?.error ?? codexProjection?.userFacingErrors.usage
             ?? (isLive && isSettings ? self.userFacingError(for: provider) : presentation?.message)
+        // Claude login/usage failures are neutral, including provider errors retained before native discovery.
+        let claudeSubtitle: String? = if provider == .claude {
+            (isLive ? self.claudeSwapAccountSnapshots.first(where: \.isActive) : nil).map {
+                L($0.error ?? ClaudeNativePresentation.message(state: $0.localLoginState ?? .unavailable))
+            } ?? ClaudeNativePresentation.neutralDiagnostic(account?.error ?? presentation?.message).map { L($0) }
+        } else {
+            nil
+        }
         // Settings keeps its error preview intact; menu cards have a dedicated secondary stale-usage line.
         let lastKnownUsageCapturedAt = isSettings ? nil : presentation?.lastKnownUsageCapturedAt
         let throughputScope: ProviderModelRateLimitScope? = isLive
@@ -178,7 +186,7 @@ extension UsageStore {
             copilotBudgetExtrasEnabled: self.settings.copilotBudgetExtrasEnabled,
             showsAllUsageLanes: isSettings,
             sourceLabel: account?.sourceLabel ?? (!isSettings && isLive ? self.sourceLabel(for: provider) : nil),
-            subtitleOverride: retryMessage ?? account?.subtitle,
+            subtitleOverride: retryMessage ?? account?.subtitle ?? claudeSubtitle,
             // Provider-specific by design: Kilo's menu explains its automatic source fallback.
             kiloAutoMode: !isSettings && provider == .kilo && self.settings.kiloUsageDataSource == .auto,
             hidePersonalInfo: self.settings.hidePersonalInfo,

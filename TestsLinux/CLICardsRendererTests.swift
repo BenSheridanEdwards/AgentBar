@@ -693,6 +693,7 @@ struct CLICardsRendererTests {
         #expect(full.contains("API-key account;"))
         #expect(full.contains("subscription usage"))
         #expect(full.contains("unavailable."))
+        #expect(full.split(separator: "\n").allSatisfy { $0.count == 42 })
         #expect(brief.contains("Claude [active]"))
         #expect(brief.contains("API-key account"))
         #expect(briefRow.hasSuffix(" — │"))
