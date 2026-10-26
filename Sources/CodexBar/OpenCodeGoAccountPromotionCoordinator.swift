@@ -31,7 +31,16 @@ struct OpenCodeGoAccountPromotionCoordinator: Sendable {
 
     @discardableResult
     @concurrent
-    func promote(account: ProviderTokenAccount, fromID: String? = nil) async throws -> String? {
+    func promote(
+        account: ProviderTokenAccount,
+        fromID: String? = nil,
+        knownAccounts: [ProviderTokenAccount] = []) async throws -> String?
+    {
+        var displacedID = fromID
+        let recordCurrentKey: (String?) -> Void = { currentKey in
+            guard !knownAccounts.isEmpty else { return }
+            displacedID = knownAccounts.first { currentKey != nil && self.key($0) == currentKey }?.id.uuidString
+        }
         do {
             guard let key = self.key(account) else {
                 throw AppAccountPromotionError(message: Self.disabledReason(account: account) ?? "API key unavailable.")
@@ -40,24 +49,28 @@ struct OpenCodeGoAccountPromotionCoordinator: Sendable {
                 throw AppAccountPromotionError(message: "Unset OPENCODE_API_KEY before switching the live Go account.")
             }
             try ManagedCodexAccountLock.withLock(at: self.authURL.appendingPathExtension("agentbar.lock")) {
-                if try !OpenCodeGoLiveCredentialDatabase(databaseURL: self.databaseURL).promote(key: key) {
-                    try self.promoteJSON(key: key)
+                if try !OpenCodeGoLiveCredentialDatabase(databaseURL: self.databaseURL)
+                    .promote(key: key, onCurrentKey: recordCurrentKey)
+                {
+                    try self.promoteJSON(key: key, onCurrentKey: recordCurrentKey)
                 }
             }
         } catch {
             await self.audit.record(
                 provider: .opencodego,
                 targetID: account.id.uuidString,
-                fromID: fromID,
+                fromID: displacedID,
                 succeeded: false,
                 refusal: AppAccountSwitchAudit.refusal(for: error))
-            throw AppAccountPromotionError(message: (error as? AppAccountPromotionError)?.message
-                ?? "Could not safely switch OpenCode Go. Check saved authentication and retry.")
+            throw AppAccountPromotionError(
+                message: (error as? AppAccountPromotionError)?.message
+                    ?? "Could not safely switch OpenCode Go. Check saved authentication and retry.",
+                refusal: AppAccountSwitchAudit.refusal(for: error))
         }
         let audited = await self.audit.record(
             provider: .opencodego,
             targetID: account.id.uuidString,
-            fromID: fromID,
+            fromID: displacedID,
             succeeded: true)
         return AppAccountSwitchAudit.restartWarning(provider: "opencode", audited: audited)
     }
@@ -66,7 +79,7 @@ struct OpenCodeGoAccountPromotionCoordinator: Sendable {
         TokenAccountSupportCatalog.envOverride(for: .opencodego, token: account.token)?["OPENCODE_API_KEY"]
     }
 
-    private func promoteJSON(key: String) throws {
+    private func promoteJSON(key: String, onCurrentKey: (String?) -> Void) throws {
         let original = try AppLiveCredentialFile.read(self.authURL)
         var root: [String: Any] = [:]
         if let original {
@@ -78,8 +91,9 @@ struct OpenCodeGoAccountPromotionCoordinator: Sendable {
                     message: "The live Go credential is not an API key. Select a key login in OpenCode first.")
             }
             root = decoded
-            try AppLiveCredentialFile.backup(original, beside: self.authURL)
         }
+        onCurrentKey((root["opencode-go"] as? [String: Any])?["key"] as? String)
+        if let original { try AppLiveCredentialFile.backup(original, beside: self.authURL) }
         root["opencode-go"] = ["type": "api", "key": key]
         let replacement = try JSONSerialization.data(
             withJSONObject: root,
