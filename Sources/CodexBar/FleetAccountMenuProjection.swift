@@ -45,10 +45,13 @@ enum FleetAccountMenuPlanner {
         now: Date = Date()) -> UsageMenuCardContext
     {
         let label = snapshot.displayLabel.trimmingCharacters(in: .whitespacesAndNewlines)
+        let retryAt = snapshot.provider == .claude
+            ? ClaudeUsageBackoffStore.validatedDeadline(snapshot.usageRetryAt, now: now)
+            : snapshot.usageRetryAt
         return .account(.init(
             snapshot: snapshot.usage,
             info: AccountInfo(email: label.isEmpty ? nil : label, plan: nil),
-            usageRetryAt: snapshot.usageRetryAt,
+            usageRetryAt: retryAt,
             subtitle: self.badge(deviceName: deviceName, fetchedAt: snapshot.fetchedAt, now: now)))
     }
 
@@ -78,7 +81,11 @@ enum FleetAccountMenuPlanner {
     {
         // Source-issued slots can differ across Macs; require the same Claude principal before merging deadlines.
         guard snapshot.provider == .claude, let email = self.claudeEmail(snapshot) else { return snapshot }
-        let retryAt = candidates.filter { self.claudeEmail($0) == email }.compactMap(\.usageRetryAt).max()
+        // A persisted peer payload must not let an implausible value hide a valid nearer deadline.
+        // Validate each source's duration before merging; cardContext also checks against the current clock.
+        let retryAt = candidates.filter { self.claudeEmail($0) == email }.compactMap { candidate in
+            ClaudeUsageBackoffStore.validatedDeadline(candidate.usageRetryAt, now: candidate.fetchedAt)
+        }.max()
         guard retryAt != snapshot.usageRetryAt else { return snapshot }
         return AccountSnapshotSyncPayload(
             provider: snapshot.provider,

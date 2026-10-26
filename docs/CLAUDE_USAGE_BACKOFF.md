@@ -21,9 +21,13 @@ of a cached token. Unattributed credentials conservatively honor all potentially
 matching deadlines. The opaque Claude CLI and swap list commands honor every
 active deadline because their selected accounts cannot be proven before launch.
 This can defer unrelated accounts temporarily. Missing/invalid Retry-After uses
-exponential delays starting at 60 seconds, with jitter, capped at one hour;
-explicit server deadlines are not capped. Successful in-flight responses cannot
-clear a later deadline recorded by another process.
+exponential delays starting at 60 seconds, with jitter, capped at one hour.
+Incoming deadlines must be finite and no more than 24 hours ahead. Implausible
+server or adapter deadlines use the bounded fallback; implausible persisted and
+peer deadlines are dropped. Peer deadlines must also fit within 24 hours of the
+snapshot's measurement time, so re-importing an old saved snapshot cannot renew
+an unreasonable delay. Successful in-flight responses cannot clear a later
+deadline recorded by another process.
 
 Checks prevent later guarded requests. Requests or opaque subprocesses already
 started before a deadline was published can finish; this is not request
@@ -31,16 +35,23 @@ coalescing or a fleet lease. If atomic deadline publication fails, a sticky
 in-process deadline protects that process's readers and preserves the typed
 cooldown result. That deadline remains process-local unless a later record
 successfully publishes it, and is lost on restart if it was never published.
+Corrupt JSON is quarantined and the last valid in-process state is retained while
+storage recovers. Storage failures do not turn a valid usage response into an
+error. Old successful entries are pruned; alias-only registrations remain so
+token rotation does not lose a known account association.
 
 ## What this change shares
 
 The service account observation and inventory carry an optional `usageRetryAt`
 absolute UTC date. Authenticated `GET /api/v1/accounts` includes that metadata;
 `GET /api/v1/usage` includes the deadline together with last-known quota windows,
-`measuredAt` and `measuredBy`. A window is not considered fresh while its account
-has an active usage deadline. Older documents without the optional field remain
-decodable. Clients must merge deadlines by maximum rather than overwrite a later
-local deadline with an earlier or absent remote deadline.
+`measuredAt` and `measuredBy`. The API's `usageFresh` collection status remains
+false while its account has an active usage deadline. Routing eligibility and
+floor latches use measurement age separately: a recent reading remains usable
+during backoff, and expires at the existing freshness limit. Older documents
+without the optional field remain decodable. Clients must validate deadlines
+before merging by maximum rather than overwrite a later local deadline with an
+earlier or absent remote deadline.
 
 The existing opt-in CloudKit account snapshots also carry the optional deadline.
 They publish and import deadlines by normalized Claude account email when the
@@ -114,7 +125,8 @@ and fleet-wide single-poller enforcement are **not implemented by this change**.
 - **Opaque owner CLI:** `ClaudeCLIFetchStrategy` / `ClaudeUsageFetcher` can
   launch Claude's `/usage` probe explicitly or as a fallback. That subprocess
   may make its own usage request; Agent Bar checks shared backoff before
-  launching it and treats an OAuth rate-limit result as terminal. The debug
+  launching it and records CLI rate-limit failures in the shared store too.
+  A typed rate-limit result is terminal, including for manual refresh. The debug
   panel (`UsageStore+ClaudeDebug` → `debugRawProbe`) uses the same guarded PTY
   probe; the noninteractive direct CLI probe is guarded too.
 - **Widgets:** timeline providers only read `WidgetSnapshotStore`; they neither
@@ -146,3 +158,21 @@ and fleet-wide single-poller enforcement are **not implemented by this change**.
 
 The inventory covers code in this repository. It does not claim control over
 requests initiated independently by cswap, T3 Code or Claude Code.
+
+## Adapter and presentation limits
+
+A validated successful switch transaction does not become a failed observation
+just because its follow-up usage list is backed off. Handoff and live-slot
+resolution still require fresh adapter evidence; retained slot metadata cannot
+prove which credential is live. The current adapter offers no usage-free status
+query, so these operations remain unavailable during backoff. Retained rows do
+not claim an active login, and the menu keeps the no-active-account notice visible.
+
+Ambient refresh still waits for the adapter read to import its deadlines before
+starting OAuth. This preserves the throttle boundary at the cost of waiting for
+a slow adapter's existing timeout. Parallel collection would reopen the race
+that this ordering prevents.
+
+App retry text follows the user's short time format and includes a date when
+needed. CLI retry text uses a fixed UTC date and time. Fleet device and age
+provenance remains visible on the secondary last-known-usage line during backoff.

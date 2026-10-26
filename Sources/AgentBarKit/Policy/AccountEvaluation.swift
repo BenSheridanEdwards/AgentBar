@@ -68,6 +68,7 @@ public struct AccountEvaluation: Sendable {
     public let claims: Int
     /// Live claims excluding the caller's own claim, retained for explicit switch policy checks.
     public let claimsOthers: Int
+    /// Collection freshness; eligibility separately uses the age of the last quota measurement during a retry pause.
     public let usageFresh: Bool
     public let warnings: [PolicyWarning]
 

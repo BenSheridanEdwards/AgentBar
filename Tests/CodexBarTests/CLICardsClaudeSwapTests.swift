@@ -5,6 +5,15 @@ import Testing
 
 struct CLICardsClaudeSwapTests {
     @Test
+    func `CLI retry deadline has a stable UTC date and time`() throws {
+        let deadline = try #require(ISO8601DateFormatter().date(from: "2026-07-26T12:34:00Z"))
+        #expect(CLIClaudeUsageBackoff.retryDescription(deadline, hasUsage: true) ==
+            "Stale · retrying at 2026-07-26 12:34 UTC")
+        #expect(CLIClaudeUsageBackoff.retryDescription(deadline, hasUsage: false) ==
+            "Rate limited · retrying at 2026-07-26 12:34 UTC")
+    }
+
+    @Test
     func `backoff without retained usage renders a neutral retry message`() async {
         let output = await CLIClaudeSwapCards.fetch(
             eligible: true,
