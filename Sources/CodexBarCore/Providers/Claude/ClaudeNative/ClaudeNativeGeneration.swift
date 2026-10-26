@@ -12,29 +12,22 @@ enum ClaudeNativeGeneration {
 }
 
 extension ClaudeNativeLoginReader {
-    /// Re-resolve links on every read. Contents detect rewrites even when an owner preserves mtime and size.
+    /// Re-resolve credential links, but only oauthAccount contributes config identity. Claude Code routinely
+    /// rewrites counters, project state and flags in this file without changing the login.
     func signature(environment: [String: String]) throws -> String {
-        _ = try self.readIdentity(environment: environment)
-        let url = ClaudeConfigPaths.accountConfigURL(environment: environment, workingDirectory: self.workingDirectory)
-        let resolved = url.resolvingSymlinksInPath()
-        let attributes = try? FileManager.default.attributesOfItem(atPath: resolved.path)
-        let linkAttributes = try? FileManager.default.attributesOfItem(atPath: url.path)
+        let identity = try self.readIdentity(environment: environment)
         let credentialsURL = ClaudeConfigPaths.credentialsURL(
             environment: environment,
             workingDirectory: self.workingDirectory)
         let credentials = try? FileManager.default.attributesOfItem(atPath: credentialsURL.path)
         let metadata = [
+            identity.email,
+            identity.accountUUID?.lowercased() ?? "",
             credentialsURL.resolvingSymlinksInPath().path,
             String(describing: credentials?[.systemFileNumber]),
             String(describing: credentials?[.modificationDate]), String(describing: credentials?[.size]),
-            url.path,
-            resolved.path,
-            String(describing: attributes?[.systemFileNumber]),
-            String(describing: attributes?[.modificationDate]),
-            String(describing: attributes?[.size]),
-            String(describing: linkAttributes?[.systemFileNumber]),
         ].joined(separator: "\0")
-        return try ClaudeNativeGeneration.digest(Data(metadata.utf8) + self.configData(at: url))
+        return ClaudeNativeGeneration.digest(Data(metadata.utf8))
     }
 }
 

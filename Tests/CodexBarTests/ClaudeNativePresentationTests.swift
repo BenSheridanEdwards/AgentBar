@@ -87,7 +87,7 @@ struct ClaudeNativePresentationTests {
         #expect(active.displayLabel == "Claude (Gmail)")
         #expect(active.snapshot?.primary?.usedPercent == 25)
         #expect(active.snapshot?.updatedAt == now)
-        #expect(active.usesLastKnownUsage)
+        #expect(!active.usesLastKnownUsage)
         let wrong = ClaudeNativeAccountCollector(
             mappings: ClaudeNativeAccountBindingTests.mappings,
             environment: ["HOME": root.path],
