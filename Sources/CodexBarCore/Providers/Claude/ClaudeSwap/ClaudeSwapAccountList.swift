@@ -43,7 +43,7 @@ public struct ClaudeSwapAccountRow: Equatable, Sendable {
     public let scoped: [ClaudeSwapScopedUsageWindow]
     /// The adapter's measurement time, which can precede this list refresh.
     public let usageFetchedAt: Date?
-    public let usageRetryAt: Date?
+    public internal(set) var usageRetryAt: Date?
     public let usageRateLimited: Bool
     public let spend: ClaudeSwapSpendWindow?
     /// Excluded from source-owned rotation, but still eligible for explicit switching.

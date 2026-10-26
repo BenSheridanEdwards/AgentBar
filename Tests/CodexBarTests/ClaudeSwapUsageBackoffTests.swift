@@ -5,6 +5,32 @@ import Testing
 struct ClaudeSwapUsageBackoffTests {
     private let now = Date(timeIntervalSince1970: 1_793_000_000)
 
+    @Test(arguments: ["2026-10-25T00:00:00Z", "60"])
+    func `rate limited rows with past or relative timestamps still defer another request`(retryAt: String) throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = ClaudeUsageBackoffStore(root: root)
+        _ = try ClaudeSwapAccountReader.parseAndRecordAccountList(
+            self.payload(retryAt: retryAt), backoffStore: store, now: self.now, jitter: 0)
+        #expect(try store.retryAt(accountID: "email:person@example.test", now: self.now) ==
+            self.now.addingTimeInterval(60))
+    }
+
+    @Test(arguments: ["2061-10-26T12:00:00Z", "1793016000000000"])
+    func `oversized adapter deadlines cannot pin imported or projected usage`(retryAt: String) throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = ClaudeUsageBackoffStore(root: root)
+        let list = try ClaudeSwapAccountReader.parseAndRecordAccountList(
+            self.payload(retryAt: retryAt), backoffStore: store, now: self.now, jitter: 0)
+        let maximum = self.now.addingTimeInterval(24 * 60 * 60)
+        let imported = try #require(try store.retryAt(accountID: "email:person@example.test", now: self.now))
+        #expect(imported <= maximum)
+        let projected = try #require(ClaudeSwapAccountProjection.accountSnapshots(
+            from: list, now: self.now, backoffStore: store).first)
+        #expect(try #require(projected.usageRetryAt) <= maximum)
+    }
+
     @Test
     func `list response imports deadline before another process can read usage`() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

@@ -74,15 +74,21 @@ public enum ClaudeSwapAccountReader {
         jitter: Double = Double.random(in: 0...1)) throws -> ClaudeSwapAccountList
     {
         let list = try ClaudeSwapListParser.parse(data)
-        for row in list.accounts {
-            guard row.usageRetryAt.map({ $0 > now }) == true ||
-                (row.usageRateLimited && row.usageRetryAt == nil)
-            else { continue }
+        let accounts = try list.accounts.map { original in
+            var row = original
+            row.usageRetryAt = ClaudeUsageBackoffStore.validatedDeadline(row.usageRetryAt, now: now)
+            guard row.usageRetryAt != nil || row.usageRateLimited else { return row }
             let email = row.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             let accountID = email.isEmpty ? "unidentified:claude" : "email:\(email)"
-            try backoffStore?.record(accountID: accountID, retryAt: row.usageRetryAt, now: now, jitter: jitter)
+            // A 429 with a past, relative, or rejected deadline still needs the bounded fallback delay.
+            row.usageRetryAt = try backoffStore?.record(
+                accountID: accountID, retryAt: row.usageRetryAt, now: now, jitter: jitter) ?? row.usageRetryAt
+            return row
         }
-        return list
+        return ClaudeSwapAccountList(
+            activeAccountNumber: list.activeAccountNumber,
+            accounts: accounts,
+            supportsAccountSwitching: list.supportsAccountSwitching)
     }
 
     /// Activates one source-issued numeric slot through claude-swap.
