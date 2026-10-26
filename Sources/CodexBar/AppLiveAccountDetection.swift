@@ -37,6 +37,10 @@ struct AppLiveAccountContext: Sendable {
 /// Menu construction reads this memory-only snapshot. Detection runs on a worker, once per refresh.
 @MainActor
 final class AppLiveAccountDetection {
+    #if DEBUG
+    @TaskLocal static var beforeSnapshotForTesting: (@Sendable () async -> Void)?
+    #endif
+
     private(set) var context: AppLiveAccountContext?
     private(set) var liveGrokID: String?
     private(set) var liveGoIDs: Set<String> = []
@@ -44,16 +48,39 @@ final class AppLiveAccountDetection {
     private(set) var goError: String?
     private(set) var refreshedAt: Date?
     private(set) var isRefreshing = false
+    private var pendingGoAccounts: [ProviderTokenAccount]?
+    private var refreshWaiters: [CheckedContinuation<Void, Never>] = []
 
     init(context: AppLiveAccountContext? = nil) { self.context = context }
 
     func refresh(goAccounts: [ProviderTokenAccount]) async {
-        guard !self.isRefreshing else { return }
+        self.pendingGoAccounts = goAccounts
+        if self.isRefreshing {
+            await withCheckedContinuation { self.refreshWaiters.append($0) }
+            return
+        }
         self.isRefreshing = true
         defer {
             self.isRefreshing = false
             self.refreshedAt = Date()
+            let waiters = self.refreshWaiters
+            self.refreshWaiters.removeAll()
+            for waiter in waiters {
+                waiter.resume()
+            }
         }
+        // A post-switch request must outlive an older menu-open read. Coalesce pending requests,
+        // then let every caller return only after the newest requested snapshot has been published.
+        while let accounts = self.pendingGoAccounts {
+            self.pendingGoAccounts = nil
+            await self.refreshSnapshot(goAccounts: accounts)
+        }
+    }
+
+    private func refreshSnapshot(goAccounts: [ProviderTokenAccount]) async {
+        #if DEBUG
+        await Self.beforeSnapshotForTesting?()
+        #endif
         if self.context == nil, !CodexCredentialFileAccess.isTestContext {
             self.context = try? await Task.detached { try AppLiveAccountContext.production() }.value
         }
@@ -71,7 +98,11 @@ final class AppLiveAccountDetection {
                         .envOverride(for: .opencodego, token: $0.token)?["OPENCODE_API_KEY"] == key
                         && key != nil
                 }.map { $0.id.uuidString.lowercased() })
-            } catch { result.goError = "Live OpenCode Go login is unavailable. Repair it before switching." }
+            } catch {
+                result.goError = (error as? AppAccountPromotionError)?.refusal == .lockBusy
+                    ? error.localizedDescription
+                    : "Live OpenCode Go login is unavailable. Repair it before switching."
+            }
             return result
         }.value
         self.liveGrokID = result.grokID

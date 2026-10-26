@@ -117,7 +117,7 @@ extension StatusItemController {
             }
             let coordinator = context.go
             let accounts = self.settings.tokenAccounts(for: .opencodego)
-            let options = entries.map { entry in
+            var options = entries.map { entry in
                 let account = accounts.first { $0.id.uuidString.lowercased() == entry.ref.opaqueID }
                 return AppLiveAccountMenuModel.Option(
                     id: entry.ref.opaqueID,
@@ -125,6 +125,15 @@ extension StatusItemController {
                     isLive: self.liveAccountDetection.liveGoIDs.contains(entry.ref.opaqueID),
                     disabledReason: account == nil ? "No saved CLI API key is available for this account."
                         : account.flatMap { OpenCodeGoAccountPromotionCoordinator.disabledReason(account: $0) }
+                        ?? self.liveAccountDetection.goError)
+            }
+            let mappedIDs = Set(options.map(\.id))
+            options += accounts.filter { !mappedIDs.contains($0.id.uuidString.lowercased()) }.map { account in
+                .init(
+                    id: account.id.uuidString.lowercased(),
+                    label: self.settings.accountLabel(for: .opencodego, tokenAccount: account).displayName,
+                    isLive: self.liveAccountDetection.liveGoIDs.contains(account.id.uuidString.lowercased()),
+                    disabledReason: OpenCodeGoAccountPromotionCoordinator.disabledReason(account: account)
                         ?? self.liveAccountDetection.goError)
             }
             return AppLiveAccountMenuModel(options: options) { [weak self] id in
@@ -135,8 +144,7 @@ extension StatusItemController {
                         message: "The selected account is no longer available.",
                         refusal: .unknownTarget)
                 }
-                let fromID = self.liveAccountDetection.liveGoIDs.first
-                self.lastLiveAccountSwitchNote = try await coordinator.promote(account: account, fromID: fromID)
+                self.lastLiveAccountSwitchNote = try await coordinator.promote(account: account, knownAccounts: current)
                 // Resolve again after the asynchronous write; the settings list may have changed meanwhile.
                 if let index = self.settings.tokenAccounts(for: .opencodego)
                     .firstIndex(where: { $0.id == account.id })
@@ -187,7 +195,8 @@ extension StatusItemController {
                 let alert = NSAlert()
                 alert.messageText = "Switch the live Codex account?"
                 alert.informativeText = "This rewrites the live Codex login used by CLI sessions on this Mac. " +
-                    "Restart running codex sessions afterwards."
+                    "Restart running codex sessions and bots afterwards. Linked managed homes use the live " +
+                    "Codex configuration, sessions and MCP settings."
                 alert.addButton(withTitle: "Switch Account")
                 alert.addButton(withTitle: "Cancel")
                 confirmed = alert.runModal() == .alertFirstButtonReturn
