@@ -25,18 +25,31 @@ enum ClaudeUsageBackoffIdentity {
     }
 
     static func checkCLI(environment _: [String: String]) throws {
-        let now: Date
-        #if DEBUG
-        now = self.clockOverrideForTesting?() ?? Date()
-        #else
-        now = Date()
-        #endif
         guard let store = ClaudeUsageBackoffStore.current else { return }
         // The CLI chooses its own credential at launch. Plaintext config can describe a different login
         // than a cached credential, so it cannot narrow the accounts whose deadlines this invocation honors.
-        if let retryAt = try store.latestRetryAt(now: now) {
+        if let retryAt = try store.latestRetryAt(now: self.now()) {
             throw ClaudeOAuthFetchError.rateLimited(retryAfter: retryAt)
         }
+    }
+
+    static func recordingCLIRateLimit(_ error: any Error) -> any Error {
+        guard ClaudeCLIRateLimitGate.isRateLimitError(error),
+              let store = ClaudeUsageBackoffStore.current,
+              let retryAt = try? store.record(
+                  accountID: "unidentified:claude", retryAt: nil, now: self.now())
+        else { return error }
+        // A CLI failure does not prove which credential the subprocess selected. Share its cooldown
+        // conservatively, including with manual refresh and other processes, before allowing a fallback.
+        return ClaudeOAuthFetchError.rateLimited(retryAfter: retryAt)
+    }
+
+    private static func now() -> Date {
+        #if DEBUG
+        self.clockOverrideForTesting?() ?? Date()
+        #else
+        Date()
+        #endif
     }
 
     private static func normalized(_ value: String?) -> String? {

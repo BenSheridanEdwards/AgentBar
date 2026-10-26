@@ -244,6 +244,42 @@ struct ClaudeCLIUsageSpawnThrottleTests {
         }
     }
 
+    @Test
+    func `CLI only rate limits persist and block a second manual probe`() async throws {
+        defer { ClaudeCLIRateLimitGate.resetForTesting() }
+        let strategy = self.makeStrategy()
+        let profile = try self.makeProfile(accountID: "limited-account")
+        defer { try? FileManager.default.removeItem(at: profile.root) }
+        let store = ClaudeUsageBackoffStore(root: profile.root.appendingPathComponent("backoff"))
+        let context = self.makeContext(environment: profile.environment)
+        let attempts = AttemptRecorder()
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let clock: @Sendable () -> Date = { now }
+        let fetchOverride: ClaudeStatusProbe.FetchOverride = { _, _, _ in
+            _ = await attempts.record()
+            throw ClaudeStatusProbeError.parseFailed(ClaudeCLIRateLimitGate.message)
+        }
+
+        try await self.withGateStack {
+            try await ClaudeUsageBackoffIdentity.$clockOverrideForTesting.withValue(clock) {
+                try await ClaudeUsageBackoffStore.$overrideForTesting.withValue(store) {
+                    await ClaudeStatusProbe.$fetchOverride.withValue(fetchOverride) {
+                        for _ in 0..<2 {
+                            await #expect(throws: (any Error).self) {
+                                try await self.fetch(strategy, context: context, interaction: .userInitiated)
+                            }
+                        }
+                    }
+                    #expect(await attempts.snapshot() == 1)
+                    let reopened = ClaudeUsageBackoffStore(root: profile.root.appendingPathComponent("backoff"))
+                    let deadline = try #require(try reopened.latestRetryAt(now: now))
+                    #expect(deadline >= now.addingTimeInterval(60))
+                    #expect(deadline <= now.addingTimeInterval(3600))
+                }
+            }
+        }
+    }
+
     private enum ExpectedFetchError: Error {
         case failed
     }
