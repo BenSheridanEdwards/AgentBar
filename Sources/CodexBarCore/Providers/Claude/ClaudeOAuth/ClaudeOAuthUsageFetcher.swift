@@ -239,7 +239,7 @@ enum ClaudeOAuthUsageFetcher {
         return usage
     }
 
-    private static func retryAfterDate(from response: HTTPURLResponse, now: Date = Date()) -> Date? {
+    static func retryAfterDate(from response: HTTPURLResponse, now: Date = Date()) -> Date? {
         guard let raw = response.value(forHTTPHeaderField: "Retry-After")?
             .trimmingCharacters(in: .whitespacesAndNewlines),
             !raw.isEmpty

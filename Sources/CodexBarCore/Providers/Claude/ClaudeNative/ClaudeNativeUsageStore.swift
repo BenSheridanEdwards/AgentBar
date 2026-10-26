@@ -30,6 +30,8 @@ public struct ClaudeNativeStoredState: Codable, Sendable {
     public var version = 1
     public var bindings: [String: ClaudeNativeAccountBinding] = [:]
     public var measurements: [String: ClaudeNativeUsageMeasurement] = [:]
+    /// Optional for compatibility with the round-1 store. Never contains credentials or HTTP bodies.
+    public var tokenFiles: [String: ClaudeTokenFileStoredProbe]?
 }
 
 /// Only identity metadata and measured usage. Login truth and credentials are never serialized.
@@ -63,7 +65,41 @@ public struct ClaudeNativeUsageStore: Sendable {
         }
     }
 
-    private func update(_ body: (inout ClaudeNativeStoredState) throws -> Void) throws {
+    public func reserveTokenProbe(accountKey: String, fileID: String, manual: Bool, now: Date) throws -> Bool {
+        try self.update { state in
+            let old = state.tokenFiles?[accountKey]
+            if let last = old?.lastProbeAt {
+                let elapsed = now.timeIntervalSince(last)
+                guard manual ? elapsed > 60 : elapsed >= 600 else { return false }
+            }
+            var entry = old.flatMap { $0.fileID == fileID ? $0 : nil } ?? ClaudeTokenFileStoredProbe(fileID: fileID)
+            entry.lastProbeAt = now
+            var entries = state.tokenFiles ?? [:]
+            entries[accountKey] = entry
+            state.tokenFiles = entries
+            return true
+        }
+    }
+
+    public func finishTokenProbe(
+        accountKey: String,
+        fileID: String,
+        startedAt: Date,
+        result: ClaudeTokenFileResult) throws
+    {
+        try self.update { state in
+            guard var entry = state.tokenFiles?[accountKey], entry.fileID == fileID,
+                  entry.lastProbeAt == startedAt else { return }
+            if let usage = result.usage { entry.usage = usage }
+            entry.issue = result.issue
+            entry.status = result.status
+            entry.sessionStatus = result.sessionStatus
+            entry.weeklyStatus = result.weeklyStatus
+            state.tokenFiles?[accountKey] = entry
+        }
+    }
+
+    private func update<Result>(_ body: (inout ClaudeNativeStoredState) throws -> Result) throws -> Result {
         try FileManager.default.createDirectory(
             at: self.fileURL.deletingLastPathComponent(),
             withIntermediateDirectories: true)
@@ -85,7 +121,8 @@ public struct ClaudeNativeUsageStore: Sendable {
         }
         defer { _ = flock(descriptor, LOCK_UN) }
         var state = try self.load()
-        try body(&state)
+        let result = try body(&state)
         try CredentialFileWriter.writePrivate(JSONEncoder().encode(state), to: self.fileURL)
+        return result
     }
 }

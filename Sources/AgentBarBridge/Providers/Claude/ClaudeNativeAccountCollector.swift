@@ -9,6 +9,7 @@ public struct ClaudeNativeAccountCollector: Sendable {
     @ProcessEnvironment private var environment: [String: String]
     private let store: ClaudeNativeUsageStore
     private let reader: ClaudeNativeLoginReader
+    private let tokenUsage: ClaudeTokenFileUsageService
     private let refreshLogin: Refresh
     private let now: @Sendable () -> Date
 
@@ -18,6 +19,7 @@ public struct ClaudeNativeAccountCollector: Sendable {
         store: ClaudeNativeUsageStore,
         reader: ClaudeNativeLoginReader = .init(),
         refresh: Refresh? = nil,
+        tokenTransport: (any ProviderHTTPTransport)? = nil,
         now: @escaping @Sendable () -> Date = { Date() })
     {
         self.mappings = mappings.filter { $0.provider == .claude }
@@ -25,6 +27,7 @@ public struct ClaudeNativeAccountCollector: Sendable {
         self.store = store
         self.reader = reader
         self.now = now
+        self.tokenUsage = .init(store: store, transport: tokenTransport)
         self.refreshLogin = refresh ?? {
             await ClaudeNativeUsageService.shared.refresh(
                 environment: environment,
@@ -37,22 +40,42 @@ public struct ClaudeNativeAccountCollector: Sendable {
     public func cachedAccounts() -> [ProviderAccountUsageSnapshot] {
         do {
             let identity = try self.reader.readIdentity(environment: self.environment)
-            return self.project(.init(identity: identity, state: .signedIn), persist: false)
+            return self.withCachedTokens(self.project(.init(identity: identity, state: .signedIn), persist: false))
         } catch {
-            return self.project(.init(
+            return self.withCachedTokens(self.project(.init(
                 identity: nil,
                 state: .unavailable,
-                issue: error as? ClaudeNativeReadError), persist: false)
+                issue: error as? ClaudeNativeReadError), persist: false))
         }
     }
 
-    public func refresh() async -> [ProviderAccountUsageSnapshot] {
+    public func refresh(manual: Bool = false, probeSavedTokens: Bool = true) async -> [ProviderAccountUsageSnapshot] {
         let login = await self.refreshLogin()
         // An older response cannot learn a binding or publish usage after a terminal login changed.
         guard !Task.isCancelled,
               (try? self.reader.readIdentity(environment: self.environment)) == login.identity
         else { return self.cachedAccounts() }
-        return self.project(login, persist: true)
+        let rows = self.project(login, persist: true)
+        if !probeSavedTokens { return self.withCachedTokens(rows) }
+        var result: [ProviderAccountUsageSnapshot] = []
+        for row in rows {
+            guard let (mapping, url) = self.tokenSource(for: row) else { result.append(row); continue }
+            let token: ClaudeTokenFileResult = if self.knownRetryAt(for: mapping, row: row) != nil {
+                self.cachedToken(for: mapping, row: row, url: url)
+            } else {
+                await self.tokenUsage.refresh(
+                    accountKey: mapping.accountKey.rawValue,
+                    fileURL: url,
+                    model: mapping.tokenProbeModel ?? "claude-haiku-4-5",
+                    manual: manual,
+                    clock: self.now)
+            }
+            guard !Task.isCancelled,
+                  (try? self.reader.readIdentity(environment: self.environment)) == login.identity
+            else { return self.cachedAccounts() }
+            result.append(self.applying(token, to: row, accountKey: mapping.accountKey.rawValue))
+        }
+        return result
     }
 
     private func project(_ login: ClaudeNativeLoginSnapshot, persist: Bool) -> [ProviderAccountUsageSnapshot] {
@@ -136,7 +159,14 @@ public struct ClaudeNativeAccountCollector: Sendable {
             $0.id.source == mapping.source.kind.rawValue && $0.id.opaqueID == mapping.source.id &&
                 ClaudeSwapRetainedUsageStore.ownershipFingerprint(for: $0) ==
                 ClaudeSwapRetainedUsageStore.fingerprint(email: identity.email, slot: mapping.source.id)
-        }), old.snapshot?.identity?.providerID == .claude { return old.snapshot }
+        }), let snapshot = old.snapshot, snapshot.identity?.providerID == .claude {
+            return snapshot.replacing(identity: .value(.init(
+                providerID: .claude,
+                accountEmail: identity.email,
+                accountOrganization: nil,
+                loginMethod: nil,
+                accountID: identity.accountUUID)))
+        }
         return nil
     }
 
@@ -182,5 +212,94 @@ public struct ClaudeNativeAccountCollector: Sendable {
             error: state == .signedIn && issue == nil && !unmapped ? nil : message,
             sourceLabel: "Claude Code",
             localLoginState: state)
+    }
+}
+
+extension ClaudeNativeAccountCollector {
+    private func tokenSource(for row: ProviderAccountUsageSnapshot) -> (AccountMapping, URL)? {
+        // A fresh native measurement always wins, including one written by the app while the CLI was offline.
+        if row.isActive, row.localLoginState == .signedIn, let usage = row.snapshot,
+           Self.isFresh(usage, now: self.now()) { return nil }
+        guard let mapping = self.mappings.first(where: {
+            $0.source.kind.rawValue == row.id.source && $0.source.id == row.id.opaqueID
+        }), let home = self.environment["HOME"], !home.isEmpty,
+        let url = ClaudeTokenFileReader.locate(
+            label: mapping.label,
+            explicitPath: mapping.tokenFile,
+            home: URL(fileURLWithPath: home)) else { return nil }
+        return (mapping, url)
+    }
+
+    private func withCachedTokens(_ rows: [ProviderAccountUsageSnapshot]) -> [ProviderAccountUsageSnapshot] {
+        rows.map { row in
+            guard let (mapping, url) = self.tokenSource(for: row) else { return row }
+            return self.applying(
+                self.cachedToken(for: mapping, row: row, url: url),
+                to: row,
+                accountKey: mapping.accountKey.rawValue)
+        }
+    }
+
+    private func knownRetryAt(for mapping: AccountMapping, row: ProviderAccountUsageSnapshot) -> Date? {
+        let binding = try? self.store.load().bindings[mapping.accountKey.rawValue]
+        let email = mapping.email ?? (binding?.source == mapping.ref.accountId ? binding?.email : nil)
+        let shared = email.flatMap {
+            try? ClaudeUsageBackoffStore(root: self.store.fileURL.deletingLastPathComponent())
+                .retryAt(
+                    accountID: "email:" + $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+                    now: self.now())
+        }
+        return [row.usageRetryAt, shared].compactMap(\.self).filter { $0 > self.now() }.max()
+    }
+
+    private func cachedToken(
+        for mapping: AccountMapping,
+        row: ProviderAccountUsageSnapshot,
+        url: URL) -> ClaudeTokenFileResult
+    {
+        var token = self.tokenUsage.cached(accountKey: mapping.accountKey.rawValue, fileURL: url, now: self.now())
+        token.retryAt = [token.retryAt, self.knownRetryAt(for: mapping, row: row)].compactMap(\.self).max()
+        return token
+    }
+
+    private func applying(
+        _ token: ClaudeTokenFileResult,
+        to row: ProviderAccountUsageSnapshot,
+        accountKey: String) -> ProviderAccountUsageSnapshot
+    {
+        if token.issue == .missing { return row }
+        let usage = token.usage ?? row.snapshot
+        let fresh = usage.map { Self.isFresh($0, now: self.now()) } == true && token.issue == nil
+        let retryAt = [row.usageRetryAt, token.retryAt].compactMap(\.self).filter { $0 > self.now() }.max()
+        let state: ClaudeNativeLoginState = row.isActive
+            ? (fresh ? .signedIn : row.localLoginState ?? .signedIn) : .notSignedInHere
+        let message = token.issue?.message ?? (usage == nil ? "Saved token · usage unavailable" :
+            row.isActive ? "Signed in on this Mac" : "Usage from saved token")
+        return .init(
+            id: row.id,
+            provider: .claude,
+            displayLabel: row.displayLabel,
+            accountEmail: row.accountEmail,
+            historyAccountKey: row.historyAccountKey ?? "claude/saved:" + accountKey,
+            isActive: row.isActive,
+            usesLastKnownUsage: usage != nil && (!fresh || retryAt != nil),
+            usageRetryAt: retryAt,
+            usageIsTemporarilyUnavailable: !fresh || retryAt != nil,
+            snapshot: usage,
+            error: message,
+            sourceLabel: "Saved token",
+            localLoginState: state,
+            hasUsableCredential: row.isActive || token.hasCredential)
+    }
+
+    private static func isFresh(_ usage: UsageSnapshot, now: Date) -> Bool {
+        let age = now.timeIntervalSince(usage.updatedAt)
+        guard age >= -300, age < 600 else { return false }
+        let windows = [usage.primary, usage.secondary].compactMap(\.self)
+        guard windows.contains(where: { !$0.isSyntheticPlaceholder && $0.usedPercent.isFinite }) else { return false }
+        return windows.allSatisfy { window in
+            guard let reset = window.resetsAt else { return true }
+            return !(usage.updatedAt < reset && reset <= now)
+        }
     }
 }
