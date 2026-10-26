@@ -33,7 +33,10 @@ extension AccountSnapshotSyncPayload {
     public func importClaudeUsageBackoff(store: ClaudeUsageBackoffStore?, now: Date) throws {
         guard self.provider == .claude,
               self.usage.identity?.providerID == .claude,
-              let retryAt = self.usageRetryAt, retryAt > now,
+              let retryAt = ClaudeUsageBackoffStore.validatedDeadline(self.usageRetryAt, now: now),
+              self.fetchedAt.timeIntervalSince1970.isFinite,
+              self.fetchedAt <= now.addingTimeInterval(300),
+              ClaudeUsageBackoffStore.validatedDeadline(retryAt, now: self.fetchedAt) != nil,
               let email = self.usage.identity?.accountEmail?.trimmingCharacters(in: .whitespacesAndNewlines),
               email.contains("@"), let store
         else { return }

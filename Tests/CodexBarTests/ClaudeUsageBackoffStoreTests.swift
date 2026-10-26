@@ -316,6 +316,65 @@ struct ClaudeUsageBackoffStoreTests {
         }
     }
 
+    @Test
+    func `unreasonable direct and persisted deadlines cannot freeze usage`() throws {
+        try self.withStore { store, _ in
+            let deadline = try store.record(
+                accessToken: "fixture-oversized",
+                retryAt: self.now.addingTimeInterval(99_999_999_999),
+                now: self.now,
+                jitter: 0)
+            #expect(deadline == self.now.addingTimeInterval(60))
+            var state = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: store.fileURL))
+                as? [String: Any])
+            var entries = try #require(state["entries"] as? [[String: Any]])
+            entries[0]["retryAt"] = self.now.addingTimeInterval(99_999_999_999).timeIntervalSinceReferenceDate
+            state["entries"] = entries
+            try JSONSerialization.data(withJSONObject: state).write(to: store.fileURL)
+            #expect(try store.latestRetryAt(now: self.now) == nil)
+        }
+    }
+
+    @Test
+    func `successful old token entries are pruned while active failures survive`() throws {
+        try self.withStore { store, _ in
+            try store.recordSuccess(accessToken: "fixture-old-success", now: self.now)
+            let later = self.now.addingTimeInterval(86401)
+            try store.record(
+                accessToken: "fixture-active-failure", retryAt: later.addingTimeInterval(60), now: later)
+            let state = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: store.fileURL))
+                as? [String: Any])
+            let entries = try #require(state["entries"] as? [[String: Any]])
+            #expect(entries.count == 1)
+            #expect(try store.retryAt(accessToken: "fixture-active-failure", now: later) == later
+                .addingTimeInterval(60))
+        }
+    }
+
+    @Test
+    func `retry after accepts obsolete HTTP dates but rejects nondecimal delays`() throws {
+        let url = try #require(URL(string: "https://fixture.invalid/usage"))
+        for (raw, expected): (String, Date?) in [
+            ("1e3", nil), ("0x1p4", nil), ("1.5", nil), ("+10", nil),
+            ("Sunday, 06-Nov-94 08:49:37 GMT", Date(timeIntervalSince1970: 784_111_777)),
+            ("Sun Nov  6 08:49:37 1994", Date(timeIntervalSince1970: 784_111_777)),
+        ] {
+            let response = try #require(HTTPURLResponse(
+                url: url, statusCode: 429, httpVersion: nil, headerFields: ["Retry-After": raw]))
+            #expect(ClaudeOAuthUsageFetcher._retryAfterDateForTesting(from: response, now: self.now) == expected)
+        }
+    }
+
+    @Test
+    func `unreasonable legacy gate deadlines use a bounded cooldown`() {
+        ClaudeOAuthUsageRateLimitGate.recordRateLimit(
+            accessToken: "fixture-oversized-legacy",
+            retryAfter: self.now.addingTimeInterval(99_999_999_999),
+            now: self.now)
+        #expect(ClaudeOAuthUsageRateLimitGate.currentBlockedUntil(
+            accessToken: "fixture-oversized-legacy", now: self.now) == self.now.addingTimeInterval(300))
+    }
+
     private func withStore(_ operation: (ClaudeUsageBackoffStore, URL) throws -> Void) throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

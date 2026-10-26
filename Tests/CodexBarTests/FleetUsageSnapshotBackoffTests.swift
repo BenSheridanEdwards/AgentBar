@@ -104,4 +104,40 @@ struct FleetUsageSnapshotBackoffTests {
         }
         #expect(try store.latestRetryAt(now: now) == nil)
     }
+
+    @Test
+    func `implausible peer clocks and saved deadlines stay rejected across launches`() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let now = Date(timeIntervalSince1970: 1_792_842_000)
+        for (fetchedAt, retryAt) in [
+            (now, now.addingTimeInterval(99_999_999_999)),
+            (now.addingTimeInterval(-172_800), now.addingTimeInterval(3600)),
+            (now.addingTimeInterval(172_800), now.addingTimeInterval(172_860)),
+        ] {
+            let usage = UsageSnapshot(
+                primary: nil,
+                secondary: nil,
+                updatedAt: fetchedAt,
+                identity: ProviderIdentitySnapshot(
+                    providerID: .claude,
+                    accountEmail: "fixture@example.test",
+                    accountOrganization: nil,
+                    loginMethod: "oauth"))
+            let payload = AccountSnapshotSyncPayload(
+                provider: .claude,
+                deviceID: "peer",
+                accountIdentity: "fixture@example.test",
+                displayLabel: "Fixture",
+                usage: usage,
+                usageRetryAt: retryAt)
+            let encoded = try JSONEncoder().encode(payload)
+            for launch in 0..<2 {
+                let saved = try JSONDecoder().decode(AccountSnapshotSyncPayload.self, from: encoded)
+                let store = ClaudeUsageBackoffStore(root: root.appendingPathComponent("launch-\(launch)"))
+                try saved.importClaudeUsageBackoff(store: store, now: now)
+                #expect(try store.latestRetryAt(now: now) == nil)
+            }
+        }
+    }
 }
