@@ -145,8 +145,13 @@ enum ClaudeOAuthUsageFetcher {
             throw error
         } catch let error as ClaudeOAuthFetchError {
             throw error
-        } catch {
+        } catch is DecodingError {
+            throw ClaudeOAuthFetchError.invalidResponse
+        } catch let error as URLError {
             throw ClaudeOAuthFetchError.networkError(error)
+        } catch {
+            // Storage and other local failures keep their original, non-network classification.
+            throw error
         }
     }
 
@@ -226,8 +231,10 @@ enum ClaudeOAuthUsageFetcher {
             throw error
         } catch is DecodingError {
             throw ClaudeOAuthFetchError.invalidResponse
-        } catch {
+        } catch let error as URLError {
             throw ClaudeOAuthFetchError.networkError(error)
+        } catch {
+            throw error
         }
     }
 
