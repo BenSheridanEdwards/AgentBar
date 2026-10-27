@@ -20,23 +20,29 @@ LAUNCHERS='/absolute/path/to/AgentBar/Integrations/Launchers'
 # Set this only in the bot process, before the real codex/claude directories.
 export PATH="$LAUNCHERS/shims:$PATH"
 
-ab_step --agent my-bot --role executor --task 'Implement the next step' -- \
+ab_step --agent my-bot --provider codex --role executor --task 'Implement the next step' -- \
     codex exec 'Implement the next step'
 code=$?
 [ "$code" -eq 0 ] || exit "$code"
 
-ab_step --agent my-bot --role reviewer --task 'Review the changes' -- \
+ab_step --agent my-bot --provider codex --role reviewer --task 'Review the changes' -- \
     codex exec 'Review the changes'
 ```
 
 Make each resumable step one `ab_step` call. Roles are `executor`, `planner`, and
-`reviewer`. Arguments, standard input, and the child's exit status are preserved.
+`reviewer`. A nonempty `--task` and explicit `--provider codex|claude` are required,
+including for commands run through `env`, `nice`, or wrapper scripts. The requested
+provider must match the recommendation before any command runs. Arguments,
+standard input, and the child's exit status are preserved.
 The helper registers the agent when its initial heartbeat fails, then sends
 heartbeats every 30 seconds until the step exits. `AB_HEARTBEAT_SECONDS` can
 change that interval to a positive integer. Existing registrations are reused;
 registrations remain available after the step. Step environment and signal traps
 are confined to a subshell, so sourcing does not change the caller's environment
 or traps. HUP/INT/TERM stop the heartbeat and terminate the immediate child.
+After SIGKILL, the heartbeat detects the missing step process after its next sleep
+and exits (normally within one interval). SIGKILL cannot clean up the command;
+supervisors should terminate its process group too.
 
 For each launch, including a floor handoff, the helper:
 
@@ -53,19 +59,42 @@ For each launch, including a floor handoff, the helper:
 3. For Claude, verifies that the recommended key is active in `accounts list
    --provider claude --json`. It never invokes the machine-wide Claude switcher.
    A different or unverifiable live account, or an inherited `CLAUDE_CONFIG_DIR`,
-   is refused. This version does not support per-process Claude config switching.
+   is refused. Inherited `CODEX_HOME` is cleared for Claude steps too. This version
+   does not support per-process Claude config switching.
 4. If `agentbar guard --help` advertises `--account`, calls `guard --account KEY
    --min-remaining 15` immediately before launch. Blocked and unavailable results
-   both return 77. With older Agent Bar builds it warns and relies on the account
-   recommendation and switch policy; it never calls a provider/default-login guard
+   both return 77 with the account and recommendation reset time (or unknown).
+   Argument errors (2 or 64) return 78. With older Agent Bar builds it warns and
+   relies on the account recommendation and switch policy; it never calls a provider/default-login guard
    or uses `--fail-open`. `--min-remaining N` raises the launch floor (integer
    15–100); older builds cannot enforce this extra guard threshold.
 5. Exports `AGENTBAR_STEP_ACCOUNT`, `AGENTBAR_STEP_AGENT`, and
    `AGENTBAR_STEP_PROVIDER`, then runs the command.
 
-Only Codex and the verified live Claude account are supported. A provider fallback
-cannot turn a Codex command into a Claude command: it is refused. The shims also
-refuse a command that conflicts with the helper's provider marker.
+Only Codex and the verified live Claude account are supported. OpenCode Go steps
+always return 78 in this version, including `opencode run`. A provider fallback
+requires a matching command. The shims refuse a command that conflicts with the
+helper's provider marker.
+
+A build launcher can try Claude after Codex when the recommendation selects Claude:
+
+```sh
+ab_step --agent my-bot --provider codex --role executor --task "$task" -- \
+    codex exec "$task"
+code=$?
+if [ "$code" -eq 78 ]; then
+    ab_step --agent my-bot --provider claude --role executor --task "$task" -- \
+        claude -p "$task"
+    code=$?
+fi
+exit "$code"
+```
+
+Each call reads a fresh recommendation. The Claude attempt runs only if Claude is
+recommended and its account is the machine's current live account; otherwise it
+refuses too. A 77 means wait: do not force a fallback outside Agent Bar's policy.
+A 76 replay that changes provider returns 78 so the launcher can select the matching
+command. Use explicit status handling as above; `set -e` would exit before fallback.
 
 ## Opt-in PATH shims
 
@@ -78,8 +107,10 @@ and exit status. Repeated or symlinked entries for the shim are skipped. Missing
 real binaries return 78. Interactive shells without this PATH setup are unaffected.
 
 The markers prevent accidental bypasses; shell code can forge or remove them.
-Keep direct provider calls out of shell wrappers passed to `ab_step`, and do not
-replace its selected account with CLI flags or environment overrides.
+Wrappers passed to `ab_step` must use the declared provider; install the shims on
+their PATH to catch accidental calls to a different provider. A declaration cannot
+inspect a wrapper's internals or intercept an absolute binary path. Do not replace
+the selected account with CLI flags or environment overrides.
 
 ## Exit codes
 
@@ -88,7 +119,7 @@ replace its selected account with CLI flags or environment overrides.
 | Child's code | The command ran; its result is returned. |
 | 76 | Reserved for floor handoff. Recommends and reruns the **entire step** up to three times after the initial launch (four launches maximum). If exhausted, returns 76; resume later through `ab_step`. Steps must tolerate replay. |
 | 77 | Wait/no eligible account, or account guard blocked/unavailable. Command did not run on that attempt. |
-| 78 | Unsafe or unverifiable environment, unsupported provider, registration/switch failure, or shim refusal. |
+| 78 | Unsafe or unverifiable environment, provider mismatch, missing task/provider, guard argument error, registration/switch failure, or shim refusal. |
 | 129/130/143 | Helper received HUP/INT/TERM. |
 
 A child can itself return 77 or 78; those results are preserved too.
@@ -106,12 +137,15 @@ The checker prints `file:line:source` for bare `codex exec`, Codex prompts,
 `claude -p`/`--print`, and `opencode run`, returning 1 if any are found (2 for
 invalid inputs). It accepts directories or individual scripts, including `.sh`,
 `.bash`, `.zsh`, and extensionless scripts with shell shebangs. It recognizes
-`ab_step` wrappers, continuations, command separators, command substitutions, quotes, and comments. It is
+`ab_step` wrappers, common command prefixes (`timeout`, `nice`, `caffeinate`,
+`xargs`, `stdbuf`, and `npx @openai/codex`), continuations, command separators,
+command substitutions, quotes, and comments. Known Codex account/admin subcommands
+such as `login`, `logout`, `mcp`, and `completion` are ignored. It is
 a static review aid: dynamically generated commands, aliases, heredocs, and nested
 shell strings need manual review; option arguments can look like Codex prompts.
 
 Tests use only temporary fake executables and synthetic account directories.
-They exercise bash and zsh, never launch the app/server, contact providers, or read
-account stores. Run them separately: the existing portable repository lint path
+They exercise bash, zsh, and `/bin/sh`, never launch the app/server, contact
+providers, or read account stores. Run them separately: the existing portable repository lint path
 also runs on Linux, where macOS `plutil` is unavailable. No Swift changes or tests
 are required for this integration.

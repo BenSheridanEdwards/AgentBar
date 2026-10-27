@@ -70,9 +70,9 @@ case "$1 $2" in
         esac ;;
     'accounts list')
         prefix=
-        [[ "$MODE" != claude-null-key ]] || prefix='{"accountKey":null,"accountId":"unmapped","provider":"claude","label":"Unmapped","isActive":false,"credentialState":"available","canSwitchTo":false,"status":null,"expiresAt":null,"note":null},'
+        [[ "$MODE" != claude-null-key ]] || prefix='{"accountKey":null,"accountId":"unmapped","provider":"claude","label":"Unmapped","isActive":false,"credentialState":"ok","canSwitchTo":false,"status":null,"expiresAt":null,"note":null},'
         [[ "$MODE" != claude-missing-key ]] || prefix='{"isActive":false},'
-        printf '{"schemaVersion":1,"machine":"test-mac","accounts":[%s{"accountKey":"claude-main","accountId":"main","provider":"claude","label":"Main","isActive":%s,"credentialState":"available","canSwitchTo":true,"status":null,"expiresAt":null,"note":null}]}\n' "$prefix" "$([[ "$LIVE_CLAUDE" == yes ]] && printf true || printf false)"
+        printf '{"schemaVersion":1,"machine":"test-mac","accounts":[%s{"accountKey":"claude-main","accountId":"main","provider":"claude","label":"Main","isActive":%s,"credentialState":"ok","canSwitchTo":true,"status":null,"expiresAt":null,"note":null}]}\n' "$prefix" "$([[ "$LIVE_CLAUDE" == yes ]] && printf true || printf false)"
         ;;
     'guard --help')
         [[ "$GUARD_ACCOUNT" != broken ]] || exit 69
@@ -151,7 +151,11 @@ wait_reports_account_and_reset() {
 }
 no_account_waits() { export MODE=no-account; step codex exec prompt; status_is 77 && no_child; }
 malformed_recommendation_refuses() { export MODE=malformed; step codex exec prompt; status_is 78 && no_child; }
-guard_low_waits() { export GUARD_CODE=1; step codex exec prompt; status_is 77 && no_child; }
+guard_low_waits() {
+    export GUARD_CODE=1
+    step codex exec prompt
+    status_is 77 && no_child && contains "$CASE/stderr" 'codex-main resets at unknown (no reset reported)'
+}
 guard_unknown_waits() { export GUARD_CODE=69; step codex exec prompt; status_is 77 && no_child; }
 old_guard_uses_recommendation() {
     export GUARD_ACCOUNT=no
@@ -386,6 +390,11 @@ wrapped_provider_mismatch_refuses_without_shims() {
     step env codex exec prompt
     status_is 78 && no_child && contains "$CASE/stderr" 'provider'
 }
+claude_wrapper_cannot_run_codex() {
+    export MODE=claude TEST_PROVIDER=claude CODEX_HOME="$TEST_HOME"
+    step env codex exec prompt
+    status_is 78 && no_child && contains "$CASE/stderr" ab_step
+}
 claude_fallback_rechecks_recommendation() {
     export MODE=claude
     step codex exec prompt
@@ -396,6 +405,9 @@ claude_fallback_rechecks_recommendation() {
         [[ $(grep -c 'accounts recommend' "$CASE/agentbar.calls") == 2 ]]
 }
 missing_provider_refuses() {
+    /bin/bash -c '. "$1/ab.sh"; ab_step --agent bot-test --role executor --task test -- codex exec prompt' step "$ROOT" > "$CASE/stdout" 2> "$CASE/stderr"
+    ACTUAL=$?
+    status_is 78 && no_child && absent "$CASE/agentbar.calls" || return 1
     export TEST_PROVIDER=
     step env codex exec prompt
     status_is 78 && no_child && absent "$CASE/agentbar.calls"
@@ -438,7 +450,7 @@ heartbeat_stops_on_kill() {
     heartbeat=$(tail -1 "$CASE/heartbeat.parents")
     kill -KILL "$(cat "$CASE/step.pid")"
     wait "$runner"
-    # SIGKILL cannot clean up the immediate child; the test owns and reaps it.
+    # SIGKILL cannot clean up the immediate child; terminate this fixture explicitly.
     kill -TERM "$(cat "$CASE/child.pid")" 2>/dev/null || true
     for ((attempt = 0; attempt < 25; attempt++)); do
         kill -0 "$heartbeat" 2>/dev/null || return 0
@@ -502,7 +514,7 @@ if [[ $# == 0 ]]; then
     checker_flags_command_substitutions checker_ignores_literal_substitutions \
     wait_with_null_account_reports_reset no_account_with_null_reset_reports_unknown \
     claude_list_skips_null_key claude_list_skips_missing_key claude_clears_inherited_codex_home \
-    wrapped_provider_mismatch_refuses_without_shims claude_fallback_rechecks_recommendation \
+    wrapped_provider_mismatch_refuses_without_shims claude_wrapper_cannot_run_codex claude_fallback_rechecks_recommendation \
     missing_provider_refuses empty_task_refuses guard_argument_errors_refuse guard_wait_reports_reset opencode_refuses \
     heartbeat_stops_on_kill zsh_heartbeat_stops_on_kill sh_heartbeat_stops_on_kill \
     checker_flags_common_wrappers checker_accepts_non_session_subcommands

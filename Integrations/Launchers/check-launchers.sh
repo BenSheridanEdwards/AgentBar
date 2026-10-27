@@ -37,7 +37,7 @@ check_file() {
         }
         depth--
     }
-    function inspect(    i,cmd,found,j,arg) {
+    function inspect(    i,cmd,found,j,arg,admin) {
         token()
         i = 1
         while (i <= n) {
@@ -47,19 +47,33 @@ check_file() {
                 words[i] ~ /^[A-Za-z_][A-Za-z0-9_]*=/ || words[i] ~ /^-/) { i++; continue }
             break
         }
-        found = 0
-        if (cmd == "codex") {
-            for (j = i+1; j <= n; j++) {
-                arg = words[j]
-                if (arg == "exec" || arg == "e" || arg == "-p" || arg == "--prompt" || arg !~ /^-/) found = 1
+        # Inspect provider words behind wrappers, including their option values.
+        # ab_step owns the whole segment; literal documentation is not a launch.
+        if (cmd == "ab_step" || cmd == "printf" || cmd == "echo") i = n+1
+        for (; i <= n; i++) {
+            cmd = words[i]
+            sub(/^.*\//, "", cmd)
+            found = 0
+            if (cmd == "codex") {
+                # These subcommands manage accounts/tools and do not start a session.
+                admin = 0
+                for (j = i+1; j <= n; j++) {
+                    if (words[j] ~ /^-/) continue
+                    admin = words[j] ~ /^(login|logout|mcp|mcp-server|completion|app-server|debug|features|help)$/
+                    break
+                }
+                for (j = i+1; !admin && j <= n; j++) {
+                    arg = words[j]
+                    if (arg == "exec" || arg == "e" || arg == "-p" || arg == "--prompt" || arg !~ /^-/) found = 1
+                }
+            } else if (cmd == "claude") {
+                for (j = i+1; j <= n; j++)
+                    if (words[j] ~ /^(-p|--print)(=|$)/ || words[j] ~ /^-[A-Za-z]*p[A-Za-z]*$/) found = 1
+            } else if (cmd == "opencode" && words[i+1] == "run") found = 1
+            if (found && !reported[lines[i]]++) {
+                printf "%s:%d:%s\n", FILENAME, lines[i], source[lines[i]]
+                bad = 1
             }
-        } else if (cmd == "claude") {
-            for (j = i+1; j <= n; j++)
-                if (words[j] ~ /^(-p|--print)(=|$)/ || words[j] ~ /^-[A-Za-z]*p[A-Za-z]*$/) found = 1
-        } else if (cmd == "opencode" && words[i+1] == "run") found = 1
-        if (found && !reported[lines[i]]++) {
-            printf "%s:%d:%s\n", FILENAME, lines[i], source[lines[i]]
-            bad = 1
         }
         for (j = 1; j <= n; j++) { delete words[j]; delete lines[j] }
         n = 0

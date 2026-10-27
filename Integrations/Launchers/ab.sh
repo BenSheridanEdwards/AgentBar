@@ -12,8 +12,14 @@ _ab_refuse() {
 
 _ab_live_claude() (
     _ab_list=$(agentbar accounts list --provider claude --json) || exit 78
+    # plutil raw extraction of an array returns its length. Null keys are not sentinels.
+    _ab_count=$(printf '%s' "$_ab_list" | _ab_json accounts) || exit 78
+    case "$_ab_count" in ''|*[!0-9]*) exit 78 ;; esac
     _ab_i=0
-    while _ab_key=$(printf '%s' "$_ab_list" | _ab_json "accounts.$_ab_i.accountKey"); do
+    while [ "$_ab_i" -lt "$_ab_count" ]; do
+        _ab_key=$(printf '%s' "$_ab_list" | _ab_json "accounts.$_ab_i.accountKey") || {
+            _ab_i=$((_ab_i + 1)); continue
+        }
         _ab_active=$(printf '%s' "$_ab_list" | _ab_json "accounts.$_ab_i.isActive") || exit 78
         if [ "$_ab_key" = "$1" ] && [ "$_ab_active" = true ]; then exit 0; fi
         _ab_i=$((_ab_i + 1))
@@ -29,6 +35,9 @@ _ab_heartbeat() {
         sleep "$3" &
         _ab_pending=$!
         wait "$_ab_pending" || exit 0
+        _ab_pending=
+        # SIGKILL cannot run the step traps. Do not keep its registration alive.
+        kill -0 "$4" 2>/dev/null || exit 0
         agentbar agents heartbeat --agent "$1" --task "$2" >/dev/null 2>&1 &
         _ab_pending=$!
         wait "$_ab_pending"
@@ -41,25 +50,30 @@ ab_step() (
     set +e
     set +u
     set +x
-    _ab_agent= _ab_role= _ab_task= _ab_floor=15
+    _ab_agent= _ab_role= _ab_task= _ab_requested_provider= _ab_floor=15
     while [ "$#" -gt 0 ]; do
         case "$1" in
-            --agent|--role|--task|--min-remaining)
+            --agent|--role|--task|--provider|--min-remaining)
                 [ "$#" -ge 2 ] || { _ab_refuse "missing value for $1"; exit 78; }
                 case "$1" in
                     --agent) _ab_agent=$2 ;;
                     --role) _ab_role=$2 ;;
                     --task) _ab_task=$2 ;;
+                    --provider) _ab_requested_provider=$2 ;;
                     --min-remaining) _ab_floor=$2 ;;
                 esac
                 shift 2 ;;
             --) shift; break ;;
-            *) _ab_refuse 'usage: ab_step --agent ID --role executor|planner|reviewer --task TEXT [--min-remaining N] -- command ...'; exit 78 ;;
+            *) _ab_refuse 'usage: ab_step --agent ID --provider codex|claude --role executor|planner|reviewer --task TEXT [--min-remaining N] -- command ...'; exit 78 ;;
         esac
     done
     case "$_ab_role" in executor|planner|reviewer) ;; *) _ab_refuse 'a valid --role is required'; exit 78 ;; esac
-    if [ -z "$_ab_agent" ] || [ "$#" -eq 0 ]; then
-        _ab_refuse '--agent and a command after -- are required'; exit 78
+    case "$_ab_requested_provider" in
+        codex|claude) ;;
+        *) _ab_refuse '--provider codex|claude is required'; exit 78 ;;
+    esac
+    if [ -z "$_ab_agent" ] || [ -z "$_ab_task" ] || [ "$#" -eq 0 ]; then
+        _ab_refuse 'nonempty --agent, --task and a command after -- are required'; exit 78
     fi
     case "$_ab_floor" in ''|*[!0-9]*|????*) _ab_refuse 'floor must be an integer from 15 through 100'; exit 78 ;; esac
     if [ "$_ab_floor" -lt 15 ] || [ "$_ab_floor" -gt 100 ]; then
@@ -83,13 +97,16 @@ ab_step() (
     trap 'exit 130' INT
     trap 'exit 143' TERM
 
+    # $$ still identifies the sourcing shell in POSIX subshells. Exec inside the
+    # substitution lets this tiny child's PPID identify the actual step process.
+    _ab_step_pid=$(exec /bin/sh -c 'printf "%s\n" "$PPID"') || exit 78
     if ! agentbar agents heartbeat --agent "$_ab_agent" --task "$_ab_task" >/dev/null 2>&1; then
         agentbar agents register --id "$_ab_agent" --name "$_ab_agent" --origin launcher \
-            --role "$_ab_role" --task "$_ab_task" --pid "$$" >/dev/null || {
+            --role "$_ab_role" --task "$_ab_task" --pid "$_ab_step_pid" >/dev/null || {
             _ab_refuse 'could not register agent'; exit 78
         }
     fi
-    _ab_heartbeat "$_ab_agent" "$_ab_task" "$_ab_interval" &
+    _ab_heartbeat "$_ab_agent" "$_ab_task" "$_ab_interval" "$_ab_step_pid" &
     _ab_heartbeat_pid=$!
 
     _ab_guard_help=$(agentbar guard --help 2>/dev/null) || {
@@ -111,8 +128,8 @@ ab_step() (
             _ab_refuse 'invalid account recommendation JSON'; exit 78
         }
         _ab_account=$(printf '%s' "$_ab_recommendation" | _ab_json recommendedNext.accountKey) || _ab_account=
+        _ab_reset=$(printf '%s' "$_ab_recommendation" | _ab_json recommendedNext.waitUntil) || _ab_reset='unknown (no reset reported)'
         if [ "$_ab_action" = wait ] || [ -z "$_ab_account" ]; then
-            _ab_reset=$(printf '%s' "$_ab_recommendation" | _ab_json recommendedNext.waitUntil) || _ab_reset='unknown (no reset reported)'
             printf 'ab_step: no eligible account; %s resets at %s\n' "${_ab_account:-no account}" "$_ab_reset" >&2
             exit 77
         fi
@@ -120,8 +137,12 @@ ab_step() (
         _ab_provider=$(printf '%s' "$_ab_recommendation" | _ab_json recommendedNext.provider) || {
             _ab_refuse 'recommendation has no provider'; exit 78
         }
+        if [ "$_ab_requested_provider" != "$_ab_provider" ]; then
+            _ab_refuse "requested provider $_ab_requested_provider does not match recommended provider $_ab_provider"
+            exit 78
+        fi
         case "${1##*/}:$_ab_provider" in
-            codex:claude|claude:codex) _ab_refuse 'command does not match the recommended provider'; exit 78 ;;
+            codex:claude|claude:codex) _ab_refuse 'command does not match the declared provider'; exit 78 ;;
         esac
         case "$_ab_provider" in
             codex)
@@ -144,6 +165,7 @@ ab_step() (
                 ;;
             claude)
                 # Claude's adapter is machine-wide. Never call it from a launcher.
+                unset CODEX_HOME
                 if [ -n "${CLAUDE_CONFIG_DIR:-}" ]; then
                     _ab_refuse 'inherited CLAUDE_CONFIG_DIR cannot verify the live Claude account'; exit 78
                 fi
@@ -155,11 +177,17 @@ ab_step() (
         esac
         export AGENTBAR_STEP_ACCOUNT="$_ab_account" AGENTBAR_STEP_AGENT="$_ab_agent" AGENTBAR_STEP_PROVIDER="$_ab_provider"
         if [ "$_ab_guard_account" = yes ]; then
-            agentbar guard --account "$_ab_account" --min-remaining "$_ab_floor" || {
-                printf 'ab_step: account %s guard blocked or unavailable; waiting for quota/reset.\n' "$_ab_account" >&2
-                exit 77
-            }
+            agentbar guard --account "$_ab_account" --min-remaining "$_ab_floor"
+            _ab_guard_code=$?
+            case "$_ab_guard_code" in
+                0) ;;
+                64|2) _ab_refuse 'guard rejected arguments; upgrade/check Agent Bar'; exit 78 ;;
+                *) printf 'ab_step: guard blocked or unavailable; account %s resets at %s\n' "$_ab_account" "$_ab_reset" >&2
+                   exit 77 ;;
+            esac
         fi
+        # With job control off, asynchronous commands inherit ignored INT/QUIT.
+        # HUP/TERM cleanup above still forwards termination to the immediate child.
         "$@" <&0 &
         _ab_child_pid=$!
         wait "$_ab_child_pid"
