@@ -1,0 +1,176 @@
+#!/bin/sh
+# Source from sh, bash or zsh. All step state and traps stay in a subshell.
+
+_ab_json() {
+    plutil -extract "$1" raw -o - - 2>/dev/null
+}
+
+_ab_refuse() {
+    printf 'ab_step: %s\n' "$*" >&2
+    return 78
+}
+
+_ab_live_claude() (
+    _ab_list=$(agentbar accounts list --provider claude --json) || exit 78
+    _ab_i=0
+    while _ab_key=$(printf '%s' "$_ab_list" | _ab_json "accounts.$_ab_i.accountKey"); do
+        _ab_active=$(printf '%s' "$_ab_list" | _ab_json "accounts.$_ab_i.isActive") || exit 78
+        if [ "$_ab_key" = "$1" ] && [ "$_ab_active" = true ]; then exit 0; fi
+        _ab_i=$((_ab_i + 1))
+    done
+    exit 78
+)
+
+_ab_heartbeat() {
+    _ab_pending=
+    trap 'if [ -n "$_ab_pending" ]; then kill "$_ab_pending" 2>/dev/null; wait "$_ab_pending" 2>/dev/null; fi' 0
+    trap 'exit 0' HUP INT TERM
+    while :; do
+        sleep "$3" &
+        _ab_pending=$!
+        wait "$_ab_pending" || exit 0
+        agentbar agents heartbeat --agent "$1" --task "$2" >/dev/null 2>&1 &
+        _ab_pending=$!
+        wait "$_ab_pending"
+        _ab_pending=
+    done
+}
+
+ab_step() (
+    # Do not leak the caller's errexit/nounset/xtrace options into account handling.
+    set +e
+    set +u
+    set +x
+    _ab_agent= _ab_role= _ab_task= _ab_floor=15
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --agent|--role|--task|--min-remaining)
+                [ "$#" -ge 2 ] || { _ab_refuse "missing value for $1"; exit 78; }
+                case "$1" in
+                    --agent) _ab_agent=$2 ;;
+                    --role) _ab_role=$2 ;;
+                    --task) _ab_task=$2 ;;
+                    --min-remaining) _ab_floor=$2 ;;
+                esac
+                shift 2 ;;
+            --) shift; break ;;
+            *) _ab_refuse 'usage: ab_step --agent ID --role executor|planner|reviewer --task TEXT [--min-remaining N] -- command ...'; exit 78 ;;
+        esac
+    done
+    case "$_ab_role" in executor|planner|reviewer) ;; *) _ab_refuse 'a valid --role is required'; exit 78 ;; esac
+    if [ -z "$_ab_agent" ] || [ "$#" -eq 0 ]; then
+        _ab_refuse '--agent and a command after -- are required'; exit 78
+    fi
+    case "$_ab_floor" in ''|*[!0-9]*|????*) _ab_refuse 'floor must be an integer from 15 through 100'; exit 78 ;; esac
+    if [ "$_ab_floor" -lt 15 ] || [ "$_ab_floor" -gt 100 ]; then
+        _ab_refuse 'floor must be an integer from 15 through 100'; exit 78
+    fi
+    _ab_interval=${AB_HEARTBEAT_SECONDS:-30}
+    case "$_ab_interval" in ''|*[!0-9]*|0) _ab_refuse 'AB_HEARTBEAT_SECONDS must be a positive integer'; exit 78 ;; esac
+    if ! [ "$_ab_interval" -gt 0 ] 2>/dev/null; then
+        _ab_refuse 'AB_HEARTBEAT_SECONDS must be a positive integer'; exit 78
+    fi
+    command -v plutil >/dev/null 2>&1 || { _ab_refuse 'macOS plutil is required'; exit 78; }
+
+    _ab_heartbeat_pid= _ab_child_pid=
+    trap 'if [ -n "$_ab_heartbeat_pid" ]; then
+              kill "$_ab_heartbeat_pid" 2>/dev/null; wait "$_ab_heartbeat_pid" 2>/dev/null
+          fi
+          if [ -n "$_ab_child_pid" ]; then
+              kill "$_ab_child_pid" 2>/dev/null; wait "$_ab_child_pid" 2>/dev/null
+          fi' 0
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+
+    if ! agentbar agents heartbeat --agent "$_ab_agent" --task "$_ab_task" >/dev/null 2>&1; then
+        agentbar agents register --id "$_ab_agent" --name "$_ab_agent" --origin launcher \
+            --role "$_ab_role" --task "$_ab_task" --pid "$$" >/dev/null || {
+            _ab_refuse 'could not register agent'; exit 78
+        }
+    fi
+    _ab_heartbeat "$_ab_agent" "$_ab_task" "$_ab_interval" &
+    _ab_heartbeat_pid=$!
+
+    _ab_guard_help=$(agentbar guard --help 2>/dev/null) || {
+        _ab_refuse 'could not determine guard --account support'; exit 78
+    }
+    _ab_guard_account=no
+    if printf '%s\n' "$_ab_guard_help" | grep -Eq -- '(^|[[:space:],])--account([[:space:]=,]|$)'; then
+        _ab_guard_account=yes
+    else
+        printf 'ab_step: installed Agent Bar lacks guard --account; relying on account recommendation and switch policy. Upgrade Agent Bar.\n' >&2
+    fi
+
+    _ab_handoffs=0
+    while :; do
+        _ab_recommendation=$(agentbar accounts recommend --agent "$_ab_agent" --role "$_ab_role" --json) || {
+            _ab_refuse 'account recommendation failed'; exit 78
+        }
+        _ab_action=$(printf '%s' "$_ab_recommendation" | _ab_json recommendedNext.action) || {
+            _ab_refuse 'invalid account recommendation JSON'; exit 78
+        }
+        _ab_account=$(printf '%s' "$_ab_recommendation" | _ab_json recommendedNext.accountKey) || _ab_account=
+        if [ "$_ab_action" = wait ] || [ -z "$_ab_account" ]; then
+            _ab_reset=$(printf '%s' "$_ab_recommendation" | _ab_json recommendedNext.waitUntil) || _ab_reset='unknown (no reset reported)'
+            printf 'ab_step: no eligible account; %s resets at %s\n' "${_ab_account:-no account}" "$_ab_reset" >&2
+            exit 77
+        fi
+        case "$_ab_action" in stay|switch-account|switch-provider) ;; *) _ab_refuse 'unknown recommendation action'; exit 78 ;; esac
+        _ab_provider=$(printf '%s' "$_ab_recommendation" | _ab_json recommendedNext.provider) || {
+            _ab_refuse 'recommendation has no provider'; exit 78
+        }
+        case "${1##*/}:$_ab_provider" in
+            codex:claude|claude:codex) _ab_refuse 'command does not match the recommended provider'; exit 78 ;;
+        esac
+        case "$_ab_provider" in
+            codex)
+                # Clear inherited state: only a fresh switch result can authorize this step.
+                unset CODEX_HOME CLAUDE_CONFIG_DIR
+                _ab_env=$(agentbar accounts switch --agent "$_ab_agent" --target "$_ab_account" \
+                    --role "$_ab_role" --provider codex --scope agent --apply --format sh) || {
+                    _ab_refuse 'account switch failed; refusing default login'; exit 78
+                }
+                if [ -z "$_ab_env" ]; then
+                    _ab_refuse 'switch emitted no CODEX_HOME; upgrade Agent Bar (refusing default login)'; exit 78
+                fi
+                # Agent Bar is a trusted local executable; never print its shell output.
+                eval "$_ab_env" || { _ab_refuse 'could not apply switch environment'; exit 78; }
+                case "${CODEX_HOME:-}" in
+                    /*) [ -d "$CODEX_HOME" ] || { _ab_refuse 'CODEX_HOME is not an existing directory'; exit 78; } ;;
+                    *) _ab_refuse 'switch must emit an absolute, existing CODEX_HOME'; exit 78 ;;
+                esac
+                export CODEX_HOME
+                ;;
+            claude)
+                # Claude's adapter is machine-wide. Never call it from a launcher.
+                if [ -n "${CLAUDE_CONFIG_DIR:-}" ]; then
+                    _ab_refuse 'inherited CLAUDE_CONFIG_DIR cannot verify the live Claude account'; exit 78
+                fi
+                _ab_live_claude "$_ab_account" || {
+                    _ab_refuse 'recommended account is not the machine current live Claude account; refusing machine-wide switch'; exit 78
+                }
+                ;;
+            *) _ab_refuse 'recommended provider has no safe launcher environment'; exit 78 ;;
+        esac
+        export AGENTBAR_STEP_ACCOUNT="$_ab_account" AGENTBAR_STEP_AGENT="$_ab_agent" AGENTBAR_STEP_PROVIDER="$_ab_provider"
+        if [ "$_ab_guard_account" = yes ]; then
+            agentbar guard --account "$_ab_account" --min-remaining "$_ab_floor" || {
+                printf 'ab_step: account %s guard blocked or unavailable; waiting for quota/reset.\n' "$_ab_account" >&2
+                exit 77
+            }
+        fi
+        "$@" <&0 &
+        _ab_child_pid=$!
+        wait "$_ab_child_pid"
+        _ab_code=$?
+        _ab_child_pid=
+        [ "$_ab_code" -eq 76 ] || exit "$_ab_code"
+        if [ "$_ab_handoffs" -ge 3 ]; then
+            printf 'ab_step: stopped after 3 handoffs; resume the step later via ab_step.\n' >&2
+            exit 76
+        fi
+        _ab_handoffs=$((_ab_handoffs + 1))
+        printf 'ab_step: floor handoff %s/3; re-running step via ab_step.\n' "$_ab_handoffs" >&2
+    done
+)

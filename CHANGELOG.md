@@ -4,6 +4,7 @@
 
 ### Added
 
+- Bot launchers: add account-verified shell steps, opt-in Codex/Claude PATH shims, and a bare-launch checker to prevent accidental default-login use (#26, #28).
 - Plugins: support custom usage-window titles, shared reset text, and existing external usage/quota hooks for installed providers (#4722, #4723, #4724). Thanks @coygeek!
 
 ### Fixed

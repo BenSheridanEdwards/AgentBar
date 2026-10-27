@@ -1,6 +1,7 @@
 #!/bin/bash
 # Behavioural tests: every provider and Agent Bar call goes to a temporary fake.
 set -u
+unset BASH_ENV ENV
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SUITE=$(mktemp -d "${TMPDIR:?}/agentbar-launchers.XXXXXX")
 # Only synthetic files are created here; never touch the caller's account stores.
@@ -21,11 +22,12 @@ count_is() {
 
 setup() {
     CASE="$SUITE/$TESTS"
-    mkdir -p "$CASE/bin" "$CASE/home with space" "$CASE/other home"
+    mkdir -p "$CASE/bin" "$CASE/home with space" "$CASE/other home" "$CASE/zsh"
+    export ZDOTDIR="$CASE/zsh"
     export CASE TEST_HOME="$CASE/home with space"
     export PATH="$ROOT/shims:$CASE/bin:/usr/bin:/bin:/usr/sbin:/sbin"
     export MODE=stay CHILD_CODE=0 GUARD_CODE=0 GUARD_ACCOUNT=yes LIVE_CLAUDE=yes
-    export AB_HEARTBEAT_SECONDS=1
+    export AB_HEARTBEAT_SECONDS=1 TEST_FLOOR=15
     unset CODEX_HOME CLAUDE_CONFIG_DIR AGENTBAR_STEP_ACCOUNT AGENTBAR_STEP_AGENT AGENTBAR_STEP_PROVIDER
     cat > "$CASE/bin/agentbar" <<'FAKE'
 #!/bin/bash
@@ -34,6 +36,10 @@ case "$1 $2" in
     'agents heartbeat')
         if [[ ! -f "$CASE/registered" ]]; then exit 64; fi
         printf '%s\n' "$PPID" >> "$CASE/heartbeat.parents"
+        if [[ "$MODE" == heartbeat-flaky && ! -f "$CASE/heartbeat.failed" ]]; then
+            touch "$CASE/heartbeat.failed"
+            exit 69
+        fi
         exit 0 ;;
     'agents register') touch "$CASE/registered"; exit 0 ;;
     'accounts recommend')
@@ -71,11 +77,28 @@ FAKE
     cat > "$CASE/bin/codex" <<'FAKE'
 #!/bin/bash
 printf '%s|%s|%s|%s|%s\n' "${CODEX_HOME-}" "${AGENTBAR_STEP_ACCOUNT-}" "${AGENTBAR_STEP_AGENT-}" "${CLAUDE_CONFIG_DIR-}" "$*" >> "$CASE/child.calls"
-if [[ "$MODE" == heartbeat || "$MODE" == signal ]]; then
+printf '%s\0' "$@" > "$CASE/child.argv"
+if [[ "$MODE" == stdin ]]; then cat > "$CASE/child.stdin"; fi
+if [[ "$MODE" == heartbeat* || "$MODE" == signal ]]; then
     printf '%s\n' "$$" > "$CASE/child.pid"
-    sleep 2
+    printf '%s\n' "$PPID" > "$CASE/step.pid"
+    ready=no
+    for ((attempt = 0; attempt < 100; attempt++)); do
+        if [[ -f "$CASE/heartbeat.parents" && $(wc -l < "$CASE/heartbeat.parents") -ge 3 ]]; then
+            ready=yes; break
+        fi
+        sleep 0.1
+    done
+    [[ "$ready" == yes ]] || exit 90
+    if [[ "$MODE" == signal ]]; then
+        sleep 30 &
+        sleeper=$!
+        trap 'kill "$sleeper" 2>/dev/null; wait "$sleeper" 2>/dev/null; exit 143' TERM
+        touch "$CASE/signal.ready"
+        wait "$sleeper"
+    fi
 fi
-if [[ "$MODE" == handoff-once && $(wc -l < "$CASE/child.calls") == 1 ]]; then exit 76; fi
+if [[ "$MODE" == handoff-once && $(wc -l < "$CASE/child.calls") -eq 1 ]]; then exit 76; fi
 exit "$CHILD_CODE"
 FAKE
     cp "$CASE/bin/codex" "$CASE/bin/claude"
@@ -84,7 +107,7 @@ FAKE
 
 step() {
     local shell=${STEP_SHELL:-/bin/bash}
-    "$shell" -c '. "$1/ab.sh"; shift; ab_step --agent bot-test --role executor --task "task with spaces" -- "$@"' step "$ROOT" "$@" > "$CASE/stdout" 2> "$CASE/stderr"
+    "$shell" -c '. "$1/ab.sh"; shift; ab_step --agent bot-test --role executor --task "task with spaces" --min-remaining "$TEST_FLOOR" -- "$@"' step "$ROOT" "$@" > "$CASE/stdout" 2> "$CASE/stderr"
     ACTUAL=$?
 }
 no_child() { absent "$CASE/child.calls"; }
@@ -147,8 +170,9 @@ heartbeat_stops_after_child() {
     [[ $(wc -l < "$CASE/heartbeat.parents") -ge 3 ]] || return 1
     while read -r pid; do
         # The initial synchronous heartbeat's parent may be the launch shell.
-        kill -0 "$pid" 2>/dev/null && return 1
+        kill -0 "$pid" 2>/dev/null && { ps -p "$pid" -o pid=,ppid=,stat=,comm= >&2; fail "Heartbeat parent still alive: $pid"; return 1; }
     done < "$CASE/heartbeat.parents"
+    return 0
 }
 claude_other_login_refuses_without_switch() {
     export MODE=claude LIVE_CLAUDE=no
@@ -196,7 +220,10 @@ shim_requires_existing_home() {
 }
 shim_finds_next_real_binary() {
     export AGENTBAR_STEP_ACCOUNT=codex-main AGENTBAR_STEP_AGENT=bot-test CODEX_HOME="$TEST_HOME"
-    export PATH="$CASE/bin:$ROOT/shims:$ROOT/shims:/usr/bin:/bin"
+    mkdir "$CASE/before"
+    printf '#!/bin/sh\nexit 94\n' > "$CASE/before/codex"
+    chmod +x "$CASE/before/codex"
+    export PATH="$CASE/before:$ROOT/shims:$ROOT/shims:$CASE/bin:/usr/bin:/bin"
     "$ROOT/shims/codex" exec 'two words' > "$CASE/stdout" 2> "$CASE/stderr"; ACTUAL=$?
     status_is 0 && count_is "$CASE/child.calls" 1 && contains "$CASE/child.calls" 'exec two words'
 }
@@ -231,8 +258,88 @@ checker_accepts_wrapped_launches() {
 ab_step --agent bot --role executor --task t -- codex exec 'prompt'
 ab_step --agent bot --role planner --task t -- \
     claude -p 'prompt'
+ab_step --agent bot --role executor --task "$(printf info)" -- codex exec prompt
 codex --version
 printf '%s\n' 'codex exec documentation'
+FIXTURE
+    "$ROOT/check-launchers.sh" "$CASE/fixtures" > "$CASE/stdout" 2> "$CASE/stderr"; ACTUAL=$?
+    status_is 0 && absent "$CASE/stdout"
+}
+
+argv_and_stdin_reach_child() {
+    export MODE=stdin
+    printf 'input for the child\n' > "$CASE/input"
+    printf '%s\0' exec 'prompt with spaces' '' 'a;b' > "$CASE/expected.argv"
+    step codex exec 'prompt with spaces' '' 'a;b' < "$CASE/input"
+    status_is 0 && cmp -s "$CASE/input" "$CASE/child.stdin" && cmp -s "$CASE/expected.argv" "$CASE/child.argv"
+}
+heartbeat_retries_after_transient_failure() {
+    export MODE=heartbeat-flaky
+    step codex exec prompt
+    status_is 0 && [[ -f "$CASE/heartbeat.failed" ]]
+}
+heartbeat_stops_on_term() {
+    export MODE=signal
+    (step codex exec prompt; printf '%s\n' "$ACTUAL" > "$CASE/actual") &
+    runner=$!
+    ready=no
+    for ((attempt = 0; attempt < 200; attempt++)); do
+        if [[ -f "$CASE/signal.ready" ]]; then ready=yes; break; fi
+        sleep 0.1
+    done
+    if [[ "$ready" != yes ]]; then
+        wait "$runner"
+        fail 'Signal fixture did not become ready'; return 1
+    fi
+    kill -TERM "$(cat "$CASE/step.pid")"
+    wait "$runner"
+    ACTUAL=$(cat "$CASE/actual")
+    status_is 143 || return
+    while read -r pid; do kill -0 "$pid" 2>/dev/null && { ps -p "$pid" -o pid=,ppid=,stat=,comm= >&2; fail "Heartbeat parent still alive: $pid"; return 1; }; done < "$CASE/heartbeat.parents"
+    ! kill -0 "$(cat "$CASE/child.pid")" 2>/dev/null || fail "Child still alive after TERM"
+}
+switching_pins_recommended_account() {
+    step codex exec prompt
+    status_is 0 && contains "$CASE/agentbar.calls" 'accounts switch --agent bot-test --target codex-main' &&
+        contains "$CASE/agentbar.calls" '--scope agent --apply --format sh'
+}
+
+raised_floor_is_checked() {
+    export TEST_FLOOR=25
+    step codex exec prompt
+    status_is 0 && contains "$CASE/agentbar.calls" 'guard --account codex-main --min-remaining 25'
+}
+oversize_floor_refuses() {
+    export TEST_FLOOR=9999999999999999999999999999999
+    step codex exec prompt
+    status_is 78 && no_child
+}
+zero_heartbeat_interval_refuses() {
+    export AB_HEARTBEAT_SECONDS=00
+    step codex exec prompt
+    status_is 78 && no_child
+}
+sh_sourcing_works() { STEP_SHELL=/bin/sh; stay_uses_emitted_home; }
+zsh_heartbeat_stops_after_child() { STEP_SHELL=/bin/zsh; heartbeat_stops_after_child; }
+
+checker_flags_command_substitutions() {
+    mkdir "$CASE/fixtures"
+    cat > "$CASE/fixtures/substitutions.sh" <<'FIXTURE'
+#!/bin/sh
+result="$(codex exec "$prompt")"
+result=`claude -p 'prompt'`
+ab_step --agent bot --role executor --task "$(codex exec 'unsafe')" -- codex exec prompt
+FIXTURE
+    "$ROOT/check-launchers.sh" "$CASE/fixtures" > "$CASE/stdout" 2> "$CASE/stderr"; ACTUAL=$?
+    status_is 1 && count_is "$CASE/stdout" 3
+}
+checker_ignores_literal_substitutions() {
+    mkdir "$CASE/fixtures"
+    cat > "$CASE/fixtures/literals.sh" <<'FIXTURE'
+#!/bin/sh
+printf '%s\n' '$(codex exec example)'
+printf '%s\n' "\$(codex exec example)"
+printf '%s\n' '`claude -p example`'
 FIXTURE
     "$ROOT/check-launchers.sh" "$CASE/fixtures" > "$CASE/stdout" 2> "$CASE/stderr"; ACTUAL=$?
     status_is 0 && absent "$CASE/stdout"
@@ -245,7 +352,8 @@ run() {
         FAILURES=$((FAILURES + 1))
     fi
 }
-for test in stay_uses_emitted_home existing_agent_is_not_registered_again \
+if [[ $# == 0 ]]; then
+    set -- stay_uses_emitted_home existing_agent_is_not_registered_again \
     empty_switch_refuses_inherited_home missing_env_refuses_inherited_home missing_directory_refuses relative_home_refuses \
     wait_reports_account_and_reset no_account_waits malformed_recommendation_refuses guard_low_waits guard_unknown_waits \
     old_guard_uses_recommendation broken_guard_help_refuses switch_failure_refuses child_code_is_preserved \
@@ -254,8 +362,12 @@ for test in stay_uses_emitted_home existing_agent_is_not_registered_again \
     provider_mismatch_refuses zsh_sourcing_works sourcing_preserves_callers_environment_and_traps \
     shim_refuses_without_marker claude_shim_refuses_without_marker shim_requires_existing_home \
     shim_finds_next_real_binary claude_shim_passes_with_marker shim_missing_binary_refuses \
-    checker_flags_bare_launches checker_accepts_wrapped_launches; do
-    run "$test"
-done
+    checker_flags_bare_launches checker_accepts_wrapped_launches \
+    argv_and_stdin_reach_child heartbeat_retries_after_transient_failure heartbeat_stops_on_term \
+    switching_pins_recommended_account raised_floor_is_checked oversize_floor_refuses \
+    zero_heartbeat_interval_refuses sh_sourcing_works zsh_heartbeat_stops_after_child \
+    checker_flags_command_substitutions checker_ignores_literal_substitutions
+fi
+for test in "$@"; do run "$test"; done
 printf '%s tests, %s failures\n' "$TESTS" "$FAILURES"
 [[ "$FAILURES" == 0 ]]
