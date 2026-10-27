@@ -23,6 +23,7 @@ permissions:
   contents: read
 jobs:
   test:
+    if: ${{ vars.AGENTBAR_HOSTED_LINUX_CI == 'true' }}
     strategy:
       fail-fast: false
       matrix:

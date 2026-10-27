@@ -1012,6 +1012,8 @@ extension CostUsageStoreTests {
         "f8577be489f4c13d",
         "d9a91f31d0addc15",
         "7b1b44d62a411215",
+        "6f7da625668eb9e8", // Musl imports leave native rows, checkpoints, and reports unchanged.
+        "89641be29cb0f080", // Project metadata migration preserves native rows and checkpoints.
     ]
 
     @Test(arguments: Self.testedPredecessorParserHashes)

@@ -181,6 +181,10 @@ Control Center host removal or placement after process exit. This does not diagn
 
 ### Run Tests Only
 
+Test hosts substitute accessory activation policy for regular requests to stay out of the Dock.
+Set `AGENTBAR_ALLOW_DOCK_TEST_UI=1` when running native UI proofs that need regular activation or window
+behavior; this also disables the shell runner's Dock visibility watcher.
+
 The shell test runners and all Make test targets source `Scripts/test_environment.sh` before launching Swift.
 The Linux CI test step sources it too. It removes exported variables whose names contain `TOKEN`, `KEY`, `SECRET`,
 `PASSWORD`, `PASSWD`, `WEBHOOK`, `CREDENTIAL`, `COOKIE`, `PRIVATE`, or `_PAT`, ignoring case. Explicit non-secret
@@ -574,6 +578,12 @@ when the shared macOS/Linux path gate requires it. Both platforms use the same d
 test, widget, and workflow paths always require builds, including Markdown resources and fixtures. Linux has
 no draft deferral. Only `required=true / result=success` or `required=false / result=skipped` passes; failure,
 cancellation, missing or unknown values, and unexpected skips or executions fail verification.
+Each Linux architecture has independent release and debug-test lanes, both retaining the 20-minute job
+deadline. A cold x64 release build took 13m44s, while a separate debug test build took about 5m39s;
+running both in one job leaves no reliable time for setup and tests. The release lane retains static Swift
+linking, CLI smoke tests and linkage verification; the test lane runs the full `swift test --parallel`
+inventory and procfs checks. The aggregate requires all four lanes. The existing Swift toolchain cache
+does not contain compiled package products; this separation also works on cache misses.
 The musl build retains its separate path gate; required macOS
 tests deferred for a draft still leave the aggregate incomplete. Whole-workflow cancellation retains the existing
 `always() && !cancelled()` condition, so the verifier does not run in that case.

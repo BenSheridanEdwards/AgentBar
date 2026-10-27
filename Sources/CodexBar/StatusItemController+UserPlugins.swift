@@ -404,14 +404,14 @@ struct UserPluginMenuCardView: View {
         let resets = [snapshot?.primary, snapshot?.secondary, snapshot?.tertiary].map { window in
             window.flatMap { UsageFormatter.resetLine(for: $0, style: resetStyle) } ?? ""
         }
-        return ([
-            snapshot?.updatedAt.timeIntervalSinceReferenceDate.description ?? "none",
-            String(snapshot?.details.count ?? 0),
-            snapshot?.primary?.title ?? "",
-            snapshot?.secondary?.title ?? "",
-            snapshot?.tertiary?.title ?? "",
-            error ?? "",
-        ] + resets).joined(separator: "|")
+        let updated: String = snapshot?.updatedAt.timeIntervalSinceReferenceDate.description ?? "none"
+        let detailCount = String(snapshot?.details.count ?? 0)
+        let primaryTitle: String = snapshot?.primary?.title ?? ""
+        let secondaryTitle: String = snapshot?.secondary?.title ?? ""
+        let tertiaryTitle: String = snapshot?.tertiary?.title ?? ""
+        let errorText: String = error ?? ""
+        let fields: [String] = [updated, detailCount, primaryTitle, secondaryTitle, tertiaryTitle, errorText]
+        return (fields + resets).joined(separator: "|")
     }
 }
 #endif

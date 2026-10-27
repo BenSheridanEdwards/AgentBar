@@ -92,6 +92,7 @@ check_mimo_usage_script() {
 }
 
 check_swift_test_sharding() {
+  python3 "${ROOT_DIR}/Scripts/test_dock_visibility_watch.py"
   python3 "${ROOT_DIR}/Scripts/test_direct_swift_test_groups.py"
   "${ROOT_DIR}/Scripts/test_swift_test_sharding.sh"
 }
@@ -167,6 +168,8 @@ run_portable_checks() {
   check_mimo_usage_script
   check_swift_test_sharding
   check_ci_path_gate
+  python3 "${ROOT_DIR}/Scripts/test_linux_libc_imports.py"
+  python3 "${ROOT_DIR}/Scripts/test_linux_serve_fixtures.py"
   python3 "${ROOT_DIR}/Scripts/test_linux_cli_linkage.py"
   python3 "${ROOT_DIR}/Scripts/test_linux_cli_codex_cost_smoke.py"
   check_ci_build_cache

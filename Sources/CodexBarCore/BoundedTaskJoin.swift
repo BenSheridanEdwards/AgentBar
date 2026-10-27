@@ -34,7 +34,7 @@ package final class BoundedTaskJoin<Value: Sendable>: @unchecked Sendable {
 
                 self.continuation = continuation
                 let sourceTask = self.sourceTask
-                self.observerTask = Task { [weak self] in
+                self.observerTask = TaskExecutorContext.task { [weak self] in
                     do {
                         let value = try await sourceTask.value
                         self?.resolve(.value(value), cancelSource: false)
@@ -43,7 +43,7 @@ package final class BoundedTaskJoin<Value: Sendable>: @unchecked Sendable {
                     }
                 }
                 if let joinGrace {
-                    self.timeoutTask = Task { [weak self] in
+                    self.timeoutTask = TaskExecutorContext.task { [weak self] in
                         do {
                             if joinGrace > .zero {
                                 try await BoundedTaskJoinTiming.sleep(joinGrace)

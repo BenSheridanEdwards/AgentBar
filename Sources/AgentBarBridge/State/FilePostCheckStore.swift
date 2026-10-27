@@ -10,16 +10,19 @@ public struct FilePostCheckStore: PostCheckStoring {
 
     private let fileURL: URL
     private let lock: FileSwitchLock
+    private let lockTimeout: Duration
     private let diagnostic: @Sendable (String) -> Void
 
     public init(
         fileURL: URL,
+        lockTimeout: Duration = .milliseconds(500),
         diagnostic: @escaping @Sendable (String) -> Void = { _ in
             CodexBarLog.logger("switching").warning("Agent Bar post-check state is unavailable")
         })
     {
         self.fileURL = fileURL
         self.lock = FileSwitchLock(fileURL: fileURL.appendingPathExtension("lock"))
+        self.lockTimeout = lockTimeout
         self.diagnostic = diagnostic
     }
 
@@ -42,7 +45,7 @@ public struct FilePostCheckStore: PostCheckStoring {
         _ body: @Sendable ([PendingPostCheck]) -> ([PendingPostCheck], T)) async -> T
     {
         do {
-            return try await self.lock.withSwitchLock(timeout: .milliseconds(500)) { () throws(SwitchRefusal) in
+            return try await self.lock.withSwitchLock(timeout: self.lockTimeout) { () throws(SwitchRefusal) in
                 let checks: [PendingPostCheck]
                 do {
                     checks = try self.read()

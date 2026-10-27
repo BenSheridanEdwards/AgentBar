@@ -7,11 +7,13 @@ public struct FileLeaseStore: LeaseStoring {
     private let fileURL: URL
     private let lock: FileSwitchLock
     private let clock: any AgentBarClock
+    private let lockTimeout: Duration
     private let onRecovery: @Sendable (Date) async -> Void
 
     public init(
         fileURL: URL,
         clock: any AgentBarClock = SystemClock(),
+        lockTimeout: Duration = .milliseconds(500),
         onRecovery: @escaping @Sendable (Date) async -> Void = { _ in
             CodexBarLog.logger("agentbar-leases").warning("lease-store-recovered")
         })
@@ -19,11 +21,12 @@ public struct FileLeaseStore: LeaseStoring {
         self.fileURL = fileURL
         self.lock = FileSwitchLock(fileURL: fileURL.appendingPathExtension("lock"))
         self.clock = clock
+        self.lockTimeout = lockTimeout
         self.onRecovery = onRecovery
     }
 
     public func leases(now: Date) async throws -> [Lease] {
-        let loaded = try await self.lock.withSwitchLock(timeout: .milliseconds(500)) { () throws(SwitchRefusal) in
+        let loaded = try await self.lock.withSwitchLock(timeout: self.lockTimeout) { () throws(SwitchRefusal) in
             try self.loadLocked()
         }
         if let recoveredAt = loaded.recoveredAt { await self.onRecovery(recoveredAt) }
@@ -33,7 +36,7 @@ public struct FileLeaseStore: LeaseStoring {
     public func mutate<T: Sendable>(
         _ body: @Sendable ([Lease]) throws(SwitchRefusal) -> ([Lease], T)) async throws(SwitchRefusal) -> T
     {
-        let mutation = try await self.lock.withSwitchLock(timeout: .milliseconds(500)) {
+        let mutation = try await self.lock.withSwitchLock(timeout: self.lockTimeout) {
             () throws(SwitchRefusal) -> Mutation<T> in
             let loaded = try self.loadLocked()
             do {

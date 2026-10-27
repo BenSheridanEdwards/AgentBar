@@ -4,6 +4,7 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TEMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/codexbar-test-sharding.XXXXXX")"
+export AGENTBAR_ALLOW_DOCK_TEST_UI=1
 trap 'rm -rf "${TEMP_DIR}"' EXIT
 
 IFS= read -r -d '' FAKE_SWIFT_SCRIPT <<'EOF' || true
@@ -137,7 +138,7 @@ if not job_match:
 
 job = job_match.group("body")
 required_not_deferred = (
-    "if: ${{ needs.changes.outputs.macos-tests == 'true' && "
+    "needs.changes.outputs.macos-tests == 'true' && "
     "needs.changes.outputs.macos-tests-deferred != 'true' }}"
 )
 if required_not_deferred not in job:

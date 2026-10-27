@@ -496,6 +496,7 @@ def run_command(command: list[str], timeout: int | None = None, environment: dic
         # SwiftPM children can create their own groups; killing only the root group leaks them.
         propagating_error = sys.exc_info()[0] is not None
         previous_interrupt = signal.signal(signal.SIGINT, signal.SIG_IGN)
+        previous_terminate = signal.signal(signal.SIGTERM, signal.SIG_IGN)
         try:
             if process is None:
                 pass
@@ -509,6 +510,7 @@ def run_command(command: list[str], timeout: int | None = None, environment: dic
             print(f"Cleanup also failed: {type(error).__name__}: {error}", file=sys.stderr, flush=True)
         finally:
             signal.signal(signal.SIGINT, previous_interrupt)
+            signal.signal(signal.SIGTERM, previous_terminate)
 
 
 def is_missing_sparkle_runtime_failure(result: subprocess.CompletedProcess[str]) -> bool:
@@ -734,6 +736,9 @@ def retry_selections_individually(
 
 
 def main() -> int:
+    # Background shells may ignore SIGINT; both cancellation signals must unwind child cleanup.
+    signal.signal(signal.SIGINT, signal.default_int_handler)
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
     total_started = time.monotonic()
     args = parse_args()
     stats = RunStats(

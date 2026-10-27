@@ -1,7 +1,9 @@
-#if canImport(Glibc) || canImport(Musl)
+#if canImport(Darwin) || canImport(Glibc) || canImport(Musl)
 import AgentBarKit
 import Foundation
-#if canImport(Glibc)
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
 import Glibc
 #elseif canImport(Musl)
 import Musl
@@ -17,15 +19,35 @@ struct CLIServeRequestDeadlineLinuxTests {
         private let writerFinished = DispatchGroup()
         private var stopped = false
 
+        private static var sendFlags: Int32 {
+            #if canImport(Darwin)
+            0
+            #else
+            Int32(MSG_NOSIGNAL)
+            #endif
+        }
+
         init(port: UInt16) throws {
-            #if canImport(Glibc)
+            #if canImport(Darwin)
+            let streamType = SOCK_STREAM
+            #elseif canImport(Glibc)
             let streamType = Int32(SOCK_STREAM.rawValue)
             #else
             let streamType = Int32(SOCK_STREAM)
             #endif
             let fd = socket(AF_INET, streamType, 0)
             guard fd >= 0 else { throw POSIXError(.EIO) }
+            #if canImport(Darwin)
+            var noSignal: Int32 = 1
+            guard setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &noSignal, socklen_t(MemoryLayout<Int32>.size)) == 0 else {
+                close(fd)
+                throw POSIXError(.EIO)
+            }
+            #endif
             var address = sockaddr_in()
+            #if canImport(Darwin)
+            address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+            #endif
             address.sin_family = sa_family_t(AF_INET)
             address.sin_port = port.bigEndian
             address.sin_addr.s_addr = inet_addr("127.0.0.1")
@@ -47,7 +69,7 @@ struct CLIServeRequestDeadlineLinuxTests {
 
         func sendRequest(_ request: String) -> Bool {
             let bytes = Array(request.utf8)
-            let sent = bytes.withUnsafeBytes { send(self.fd, $0.baseAddress, $0.count, Int32(MSG_NOSIGNAL)) }
+            let sent = bytes.withUnsafeBytes { send(self.fd, $0.baseAddress, $0.count, Self.sendFlags) }
             return sent == bytes.count
         }
 
@@ -59,7 +81,7 @@ struct CLIServeRequestDeadlineLinuxTests {
                 // Keep sending inside the per-read window until the server responds.
                 while !self.lock.withLock({ self.stopped }) {
                     var byte: UInt8 = 97
-                    guard send(self.fd, &byte, 1, Int32(MSG_NOSIGNAL)) == 1 else { return }
+                    guard send(self.fd, &byte, 1, Self.sendFlags) == 1 else { return }
                     Thread.sleep(forTimeInterval: 0.3)
                 }
             }
@@ -98,8 +120,8 @@ struct CLIServeRequestDeadlineLinuxTests {
         }
     }
 
-    /// The accept loop and handlers use the cooperative executor. Keep blocking
-    /// fixture I/O off it so a two-core runner still has a thread to serve clients.
+    /// Keep blocking fixture I/O off the cooperative executor, just like the server's socket I/O,
+    /// so even a one-worker pool can run the async handler and the test's continuations.
     private static func onBackgroundThread<Value: Sendable>(
         onFailure: @escaping @Sendable () -> Void = {},
         _ operation: @escaping @Sendable () throws -> Value) async throws -> Value

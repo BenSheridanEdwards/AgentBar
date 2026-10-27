@@ -8,11 +8,17 @@ on:
 permissions: {}
 jobs:
   policy:
-    runs-on: ubuntu-24.04
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: [self-hosted, macOS, ARM64, agentbar]
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          clean: false
           persist-credentials: false
+
+      - name: Clean workspace while preserving SwiftPM products
+        run: git -C "$GITHUB_WORKSPACE" clean -ffdx -e .build/ -- .
+
       - run: python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v
