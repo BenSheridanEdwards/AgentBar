@@ -365,7 +365,7 @@
 "Stores local Codex usage history (8 weeks) to personalize Pace predictions." = "Menyimpan riwayat penggunaan Codex lokal (8 minggu) untuk personalisasi prediksi Pace.";
 "Surprise me" = "Kejutkan saya";
 "Switcher shows icons" = "Pengalih tampilkan ikon";
-"Install the Agent Bar CLI as agentbar." = "Symlink Agent Bar CLI ke /usr/local/bin dan /opt/homebrew/bin sebagai codexbar.";
+"Install the Agent Bar CLI as agentbar." = "Symlink Agent Bar CLI ke /usr/local/bin dan /opt/homebrew/bin sebagai agentbar.";
 "System" = "Sistem";
 "Temporarily shows the loading animation after the next refresh." = "Sementara menampilkan animasi pemuatan setelah penyegaran berikutnya.";
 "terminal_app_subtitle" = "Terminal yang digunakan oleh tindakan Buka Terminal";

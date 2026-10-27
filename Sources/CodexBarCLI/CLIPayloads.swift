@@ -22,7 +22,7 @@ struct ProviderPayload: Encodable {
     var diagnostic: String?
     var error: ProviderErrorPayload?
     let pace: ProviderPacePayload?
-    /// Seconds since the menu bar app fetched this usage; set only when `source` is `codexbar-app`.
+    /// Seconds since the menu bar app fetched this usage; set only when `source` is `agentbar-app`.
     var ageSeconds: Int?
     /// Present only when a typed source identity matches a mapping that has an annotation.
     var accountAnnotations: UsageAccountAnnotationPayload?

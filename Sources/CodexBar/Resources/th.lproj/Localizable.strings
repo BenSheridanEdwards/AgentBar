@@ -365,7 +365,7 @@
 "Stores local Codex usage history (8 weeks) to personalize Pace predictions." = "จัดเก็บประวัติการใช้งาน Codex ในพื้นที่ (8 สัปดาห์) เพื่อปรับแต่งการคาดการณ์ Pace ในแบบของคุณ";
 "Surprise me" = "ทําให้ฉันประหลาดใจ";
 "Switcher shows icons" = "ตัวสลับแสดงไอคอน";
-"Install the Agent Bar CLI as agentbar." = "Symlink Agent Bar CLI เป็น /usr/local/bin และ /opt/homebrew/bin เป็น codexbar";
+"Install the Agent Bar CLI as agentbar." = "Symlink Agent Bar CLI เป็น /usr/local/bin และ /opt/homebrew/bin เป็น agentbar";
 "System" = "ระบบ";
 "Temporarily shows the loading animation after the next refresh." = "แสดงภาพเคลื่อนไหวการโหลดชั่วคราวหลังจากการรีเฟรชครั้งถัดไป";
 "terminal_app_subtitle" = "เทอร์มินัลที่ใช้โดยการดําเนินการ Open Terminal";

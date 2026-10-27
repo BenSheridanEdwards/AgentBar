@@ -380,7 +380,7 @@
 "Stores local Codex usage history (8 weeks) to personalize Pace predictions." = "Stocke l’historique d’utilisation local du Codex (8 semaines) pour personnaliser les prédictions Pace.";
 "Surprise me" = "Surprenez-moi";
 "Switcher shows icons" = "Le commutateur affiche des icônes";
-"Install the Agent Bar CLI as agentbar." = "Lien symbolique Agent Bar CLI vers /usr/local/bin et /opt/homebrew/bin en tant que codexbar.";
+"Install the Agent Bar CLI as agentbar." = "Lien symbolique Agent Bar CLI vers /usr/local/bin et /opt/homebrew/bin en tant que agentbar.";
 "System" = "Système";
 "Temporarily shows the loading animation after the next refresh." = "Affiche temporairement l'animation de chargement après la prochaine actualisation.";
 "terminal_app_subtitle" = "Terminal utilisé par l'action Ouvrir le terminal";
