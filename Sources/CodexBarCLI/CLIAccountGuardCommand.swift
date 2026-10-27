@@ -41,24 +41,35 @@ extension CodexBarCLI {
         return key
     }
 
+    /// Pure production routing: decode the same config extension used by the account service before any fetch.
+    static func guardAccountRoute(values: ParsedValues, config: CodexBarConfig) throws -> AccountKey? {
+        let provider = try self.guardProvider(rawOverride: values.options["provider"]?.last).get()
+        let accountConfig = try AgentBarConfigLoader.decode(config.encodedData()).config
+        return try self.guardAccountKey(
+            provider: provider, raw: values.options["account"]?.last, accounts: accountConfig.accounts)
+    }
+
     /// Request-level path shared by the CLI and offline tests. Nil retains the legacy single-provider gate.
     static func accountGuardOutput(values: ParsedValues, runtime: AgentBarCLIRuntime) async -> GuardCommandOutput? {
         do {
             let provider = try self.guardProvider(rawOverride: values.options["provider"]?.last).get()
-            guard let key = try self.guardAccountKey(
-                provider: provider, raw: values.options["account"]?.last, accounts: runtime.config.accounts)
+            guard let key = try self.guardAccountRoute(values: values, config: runtime.switchAdapters.config)
             else { return nil }
             let minimum = try self.decodeGuardMinimumRemaining(from: values).get()
             let timeout = try self.guardTimeout(raw: values.options["timeout"]?.last).get()
             let outcome = await self.runGuardFetch(timeout: timeout) {
                 do {
                     let usage = try await runtime.service.usage(provider: AccountProvider(rawValue: provider.rawValue))
-                    guard let account = usage.accounts.first(where: { $0.accountKey == key }),
-                          let remaining = account.remainingPercentBinding
-                    else { return .unavailable(.windowUnavailable) }
-                    if account.atOrBelowFloor || account.exhausted || account.reason == .hysteresis {
-                        return .policyBlocked(remaining)
+                    guard let account = usage.accounts.first(where: { $0.accountKey == key })
+                    else { return .unavailable(.accountResolution) }
+                    if account.reason == .credential { return .unavailable(.accountResolution) }
+                    if let reason = account.reason, reason != .claimed, reason != .usageUnknown {
+                        return .policyBlocked(account.remainingPercentBinding)
                     }
+                    guard let remaining = account.remainingPercentBinding else {
+                        return .unavailable(.windowUnavailable)
+                    }
+                    if account.atOrBelowFloor || account.exhausted { return .policyBlocked(remaining) }
                     return .available(remaining)
                 } catch {
                     return .unavailable(.fetchFailed)
@@ -85,9 +96,11 @@ extension CodexBarCLI {
                 }
                 stdout = json
             } else {
-                let remaining = evaluation.remainingPercent.map { "\($0)% remaining" } ?? "unknown"
+                let remaining = evaluation.remainingPercent
+                    .map { "\(self.guardPercentString($0)) remaining" } ?? "unknown"
                 stdout = "\(provider.rawValue) \(key.rawValue) binding: \(remaining) — "
-                    + "\(evaluation.decision.rawValue.uppercased()) (minimum \(minimum)%; account policy enforced)"
+                    + "\(evaluation.decision.rawValue.uppercased()) "
+                    + "(minimum \(self.guardPercentString(minimum)); account policy enforced)"
             }
             return GuardCommandOutput(stdout: stdout, stderr: "", exitCode: evaluation.exitCode)
         } catch let error as CLIArgumentError {

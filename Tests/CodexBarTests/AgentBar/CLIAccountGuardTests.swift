@@ -1,5 +1,6 @@
 import AgentBarBridge
 import AgentBarKit
+import CodexBarCore
 import Commander
 import Foundation
 import Testing
@@ -11,6 +12,35 @@ struct CLIAccountGuardTests {
         let invocation = try Program(descriptors: CodexBarCLI.commandDescriptors()).resolve(
             argv: ["guard", "--provider", "codex", "--account", "codex-1"])
         #expect(invocation.parsedValues.options["account"]?.last == "codex-1")
+    }
+
+    @Test(arguments: ["codex-1", "codex-2"])
+    func `production guard routing selects a named account from encoded config`(key: String) throws {
+        let fixture = try AccountGuardFixture()
+        defer { fixture.tearDown() }
+        let route = try CodexBarCLI.guardAccountRoute(
+            values: AccountGuardFixture.values(["--account", key]), config: fixture.runtime.switchAdapters.config)
+        #expect(route?.rawValue == key)
+    }
+
+    @Test
+    func `production guard routing rejects ambiguous config before fetching`() async throws {
+        let fixture = try AccountGuardFixture()
+        defer { fixture.tearDown() }
+        let values = try AccountGuardFixture.values([])
+        #expect(throws: CLIArgumentError.self) {
+            try CodexBarCLI.guardAccountRoute(values: values, config: fixture.runtime.switchAdapters.config)
+        }
+        #expect(await fixture.usage.calls == 0)
+    }
+
+    @Test
+    func `production guard routing preserves the single account and unconfigured provider paths`() throws {
+        let fixture = try AccountGuardFixture(singleAccount: true)
+        defer { fixture.tearDown() }
+        let values = try AccountGuardFixture.values([])
+        #expect(try CodexBarCLI.guardAccountRoute(values: values, config: fixture.runtime.switchAdapters.config) == nil)
+        #expect(try CodexBarCLI.guardAccountRoute(values: values, config: CodexBarConfig(providers: [])) == nil)
     }
 
     @Test
@@ -76,13 +106,58 @@ struct CLIAccountGuardTests {
     }
 
     @Test
-    func `one hundred percent used blocks even with a zero minimum`() async throws {
-        let fixture = try AccountGuardFixture()
+    func `one hundred percent used blocks even with no floor and a zero minimum`() async throws {
+        let fixture = try AccountGuardFixture(floor: .none)
         defer { fixture.tearDown() }
         let output = try #require(await CodexBarCLI.accountGuardOutput(
             values: AccountGuardFixture.values(["--account", "codex-1", "--min-remaining", "0"]),
             runtime: fixture.runtime))
         #expect(output.exitCode == 1)
+    }
+
+    @Test(arguments: [AccountStatus.exhausted, .disabled])
+    func `manual restrictions block a named guard despite healthy quota`(status: AccountStatus) async throws {
+        let fixture = try AccountGuardFixture(status: status)
+        defer { fixture.tearDown() }
+        await fixture.usage.setRemaining(80)
+        let output = try #require(await CodexBarCLI.accountGuardOutput(
+            values: AccountGuardFixture.values(["--account", "codex-1", "--fail-open"]), runtime: fixture.runtime))
+        #expect(output.exitCode == 1)
+        #expect(output.stdout.contains("blocked"))
+    }
+
+    @Test
+    func `expired account blocks a named guard despite healthy quota`() async throws {
+        let fixture = try AccountGuardFixture(expiresAt: AccountExpiry(parsing: "2020-01-01"))
+        defer { fixture.tearDown() }
+        await fixture.usage.setRemaining(80)
+        let output = try #require(await CodexBarCLI.accountGuardOutput(
+            values: AccountGuardFixture.values(["--account", "codex-1", "--fail-open"]), runtime: fixture.runtime))
+        #expect(output.exitCode == 1)
+    }
+
+    @Test(arguments: [false, true])
+    func `credential failures preserve unavailable and fail open exits`(failOpen: Bool) async throws {
+        let fixture = try AccountGuardFixture()
+        defer { fixture.tearDown() }
+        await fixture.usage.setRemaining(80)
+        await fixture.usage.setCredentialState(.needsReauth)
+        let output = try #require(await CodexBarCLI.accountGuardOutput(
+            values: AccountGuardFixture.values(["--account", "codex-1"] + (failOpen ? ["--fail-open"] : [])),
+            runtime: fixture.runtime))
+        #expect(output.exitCode == (failOpen ? 0 : 69))
+        #expect(output.stdout.contains("unknown"))
+    }
+
+    @Test
+    func `named guard formats whole percentages like the provider guard`() async throws {
+        let fixture = try AccountGuardFixture()
+        defer { fixture.tearDown() }
+        var values = try AccountGuardFixture.values(["--account", "codex-2"])
+        values.flags.remove("json")
+        let output = try #require(await CodexBarCLI.accountGuardOutput(values: values, runtime: fixture.runtime))
+        #expect(output.stdout.contains("61% remaining"))
+        #expect(!output.stdout.contains("61.0%"))
     }
 
     @Test
@@ -121,7 +196,12 @@ private struct AccountGuardFixture {
     let runtime: AgentBarCLIRuntime
     let usage: AccountGuardUsage
 
-    init(singleAccount: Bool = false) throws {
+    init(
+        singleAccount: Bool = false,
+        floor: FloorSetting = .percent(15),
+        status: AccountStatus? = nil,
+        expiresAt: AccountExpiry? = nil) throws
+    {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         self.root = root
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -139,8 +219,10 @@ private struct AccountGuardFixture {
             provider: .claude,
             label: "Claude fixture",
             source: .init(kind: .claudeSwap, id: "1")))
+        mappings[0].status = status
+        mappings[0].expiresAt = expiresAt
         var policy = AccountPolicy.default
-        policy.providers[.codex] = ProviderPolicy(floor: .percent(15), bindingWindows: [.session, .weekly])
+        policy.providers[.codex] = ProviderPolicy(floor: floor, bindingWindows: [.session, .weekly])
         let config = AgentBarConfig(accounts: mappings, accountPolicy: policy)
         let configURL = root.appendingPathComponent("config.json")
         try AgentBarJSON.encoder().encode(config).write(to: configURL)
@@ -174,10 +256,12 @@ private struct AccountGuardClock: AgentBarClock {
 private actor AccountGuardUsage: UsageSource {
     let mappings: [AccountMapping]
     var remaining: Double? = 0
+    var credentialState: CredentialState = .ok
     private(set) var calls = 0
 
     init(mappings: [AccountMapping]) { self.mappings = mappings }
     func setRemaining(_ remaining: Double?) { self.remaining = remaining }
+    func setCredentialState(_ state: CredentialState) { self.credentialState = state }
 
     func observations() async throws -> [AccountUsageObservation] {
         self.calls += 1
@@ -185,7 +269,7 @@ private actor AccountGuardUsage: UsageSource {
             let remaining = mapping.accountKey.rawValue == "codex-1" ? self.remaining : 61
             return AccountUsageObservation(
                 ref: mapping.ref,
-                credentialState: .ok,
+                credentialState: self.credentialState,
                 windows: [
                     WindowSample(kind: .session, usedPercent: 20, resetsAt: nil, windowMinutes: 300),
                     WindowSample(

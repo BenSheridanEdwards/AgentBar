@@ -31,7 +31,7 @@ extension CodexBarCLI {
 
     enum GuardFetchOutcome: Sendable {
         case available(Double)
-        case policyBlocked(Double)
+        case policyBlocked(Double?)
         case unavailable(GuardUnavailableReason)
     }
 
@@ -133,10 +133,7 @@ extension CodexBarCLI {
         }
         let config = Self.loadConfig(output: output)
         do {
-            let accountConfig = try AgentBarConfigLoader.decode(config.encodedData()).config
-            if try self.guardAccountKey(
-                provider: provider, raw: values.options["account"]?.last, accounts: accountConfig.accounts) != nil
-            {
+            if try self.guardAccountRoute(values: values, config: config) != nil {
                 let runtime = try AgentBarCLIRuntime.production(cached: false)
                 guard let result = await self.accountGuardOutput(values: values, runtime: runtime) else {
                     Self.exit(
@@ -409,7 +406,7 @@ extension CodexBarCLI {
             + "\(verdict) (minimum \(Self.guardPercentString(minimumRemainingPercent))\(reasonText))"
     }
 
-    private static func guardPercentString(_ value: Double) -> String {
+    static func guardPercentString(_ value: Double) -> String {
         let rounded = value.rounded()
         if abs(value - rounded) < 0.05 {
             return "\(Int(rounded))%"

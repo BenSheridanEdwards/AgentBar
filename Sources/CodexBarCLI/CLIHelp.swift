@@ -673,7 +673,8 @@ extension CodexBarCLI {
 
         Description:
           Exit non-zero when a provider or named account lacks quota headroom, for gating scripts.
-          --account <key> checks that account's policy binding window, floor and exhaustion latch.
+          --account <key> checks its binding window, floor/latch and manual exhausted/disabled/expired status.
+          Credential failures follow the unavailable/fail-open contract.
           Providers with multiple configured accounts require --account; omission exits 64 and lists keys.
           Named-account checks use the binding window regardless of --window. Single-account providers
           without --account retain the provider/window check.
