@@ -13,7 +13,7 @@ struct FloorLatchTests {
     @Test(arguments: [22.0, 25.0])
     func `observing at or below floor creates a latch with binding reset`(_ remaining: Double) throws {
         let view = Fixtures.view("codex-1", windows: [Fixtures.sample(.session, remaining)])
-        let result = AccountPolicyEngine(policy: .default).updatedLatches(
+        let result = AccountPolicyEngine(policy: AccountPolicy(switchFloorPercent: 25)).updatedLatches(
             previous: [:], accounts: [view], now: Fixtures.now)
         let latch = try #require(result[key("codex-1")])
         #expect(latch.accountKey == key("codex-1"))
@@ -32,13 +32,13 @@ struct FloorLatchTests {
         RecoveryScenario(remaining: 22, hysteresis: 5, kept: true),
         RecoveryScenario(remaining: 28, hysteresis: 5, kept: true),
         RecoveryScenario(remaining: 30, hysteresis: 5, kept: true),
-        RecoveryScenario(remaining: 30.5, hysteresis: 5, kept: false),
+        RecoveryScenario(remaining: 30.5, hysteresis: 5, kept: true),
         RecoveryScenario(remaining: 25, hysteresis: 0, kept: true),
-        RecoveryScenario(remaining: 25.01, hysteresis: 0, kept: false),
+        RecoveryScenario(remaining: 25.01, hysteresis: 0, kept: true),
         RecoveryScenario(remaining: 100, hysteresis: 75, kept: true),
     ])
-    func `hysteresis releases only strictly above the configured recovery threshold`(_ scenario: RecoveryScenario) {
-        var policy = AccountPolicy.default
+    func `headroom recovery never releases cooldown before reset`(_ scenario: RecoveryScenario) {
+        var policy = AccountPolicy(switchFloorPercent: 25)
         policy.hysteresisPercent = scenario.hysteresis
         let view = Fixtures.view("codex-1", windows: [Fixtures.sample(.session, scenario.remaining)])
         let previous = [key("codex-1"): Self.latch]
@@ -50,7 +50,7 @@ struct FloorLatchTests {
     @Test(arguments: [0.0, 1.0])
     func `elapsed reset releases a latch without assuming refreshed usage`(_ secondsAfterReset: TimeInterval) {
         let view = Fixtures.view("codex-1", windows: [Fixtures.sample(.session, 22)])
-        let result = AccountPolicyEngine(policy: .default).updatedLatches(
+        let result = AccountPolicyEngine(policy: AccountPolicy(switchFloorPercent: 25)).updatedLatches(
             previous: [key("codex-1"): Self.latch],
             accounts: [view],
             now: Self.reset.addingTimeInterval(secondsAfterReset))
@@ -62,7 +62,7 @@ struct FloorLatchTests {
         let view = Fixtures.view("codex-1", windows: [
             Fixtures.sample(.session, 28, resetsAt: Self.reset.addingTimeInterval(5 * 3600)),
         ])
-        let result = AccountPolicyEngine(policy: .default).updatedLatches(
+        let result = AccountPolicyEngine(policy: AccountPolicy(switchFloorPercent: 25)).updatedLatches(
             previous: [key("codex-1"): Self.latch], accounts: [view], now: Fixtures.now)
         #expect(result.isEmpty)
     }
@@ -71,7 +71,7 @@ struct FloorLatchTests {
     func `rollover with another low observation creates a new latch`() throws {
         let nextReset = Self.reset.addingTimeInterval(5 * 3600)
         let view = Fixtures.view("codex-1", windows: [Fixtures.sample(.session, 22, resetsAt: nextReset)])
-        let result = AccountPolicyEngine(policy: .default).updatedLatches(
+        let result = AccountPolicyEngine(policy: AccountPolicy(switchFloorPercent: 25)).updatedLatches(
             previous: [key("codex-1"): Self.latch], accounts: [view], now: Fixtures.now)
         let latch = try #require(result[key("codex-1")])
         #expect(latch.releaseAt == nextReset)
@@ -126,7 +126,7 @@ struct FloorLatchTests {
             windows: scenario.windows,
             dataConfidence: scenario.confidence,
             measuredAt: scenario.measuredAt)
-        let engine = AccountPolicyEngine(policy: .default)
+        let engine = AccountPolicyEngine(policy: AccountPolicy(switchFloorPercent: 25))
         let previous = [key("codex-1"): Self.latch]
         #expect(
             engine.updatedLatches(previous: previous, accounts: [view], now: Fixtures.now) == previous,
@@ -142,7 +142,7 @@ struct FloorLatchTests {
         let view = Fixtures.view("opencodego", windows: [Fixtures.sample(.session, 0)])
         let previous = [account: FloorLatch(
             accountKey: account, window: .session, releaseAt: Self.reset, latchedAt: Fixtures.now)]
-        let engine = AccountPolicyEngine(policy: .default)
+        let engine = AccountPolicyEngine(policy: AccountPolicy(switchFloorPercent: 25))
         #expect(engine.updatedLatches(previous: previous, accounts: [view], now: Fixtures.now).isEmpty)
         #expect(engine.updatedLatches(previous: [:], accounts: [view], now: Fixtures.now).isEmpty)
     }
@@ -153,7 +153,7 @@ struct FloorLatchTests {
         let view = Fixtures.view("codex-1", windows: [
             Fixtures.sample(.session, 10), Fixtures.sample(.weekly, 20, resetsAt: weeklyReset),
         ])
-        let result = AccountPolicyEngine(policy: .default).updatedLatches(
+        let result = AccountPolicyEngine(policy: AccountPolicy(switchFloorPercent: 25)).updatedLatches(
             previous: [:], accounts: [view], now: Fixtures.now)
         let latch = try #require(result[key("codex-1")])
         #expect(latch.window == .session)
@@ -161,16 +161,16 @@ struct FloorLatchTests {
     }
 
     @Test
-    func `unknown reset latches until recovered above threshold`() throws {
+    func `unknown reset retains cooldown despite recovered headroom`() throws {
         let account = key("codex-1")
         let view = Fixtures.view("codex-1", windows: [
             WindowSample(kind: .session, usedPercent: 78, resetsAt: nil, windowMinutes: 300),
         ])
-        let engine = AccountPolicyEngine(policy: .default)
+        let engine = AccountPolicyEngine(policy: AccountPolicy(switchFloorPercent: 25))
         let previous = engine.updatedLatches(previous: [:], accounts: [view], now: Fixtures.now)
         #expect(try #require(previous[account]).releaseAt == nil)
         let recovered = Fixtures.view("codex-1", windows: [Fixtures.sample(.session, 31)])
-        #expect(engine.updatedLatches(previous: previous, accounts: [recovered], now: Fixtures.now).isEmpty)
+        #expect(engine.updatedLatches(previous: previous, accounts: [recovered], now: Fixtures.now) == previous)
     }
 
     @Test
@@ -182,7 +182,7 @@ struct FloorLatchTests {
             credentialState: .ok,
             windows: [AccountWindowView(sample: Fixtures.sample(.session, 0))],
             measuredAt: Fixtures.now)
-        let result = AccountPolicyEngine(policy: .default).updatedLatches(
+        let result = AccountPolicyEngine(policy: AccountPolicy(switchFloorPercent: 25)).updatedLatches(
             previous: [key("codex-1"): Self.latch], accounts: [unnamed], now: Fixtures.now)
         #expect(result.isEmpty)
     }

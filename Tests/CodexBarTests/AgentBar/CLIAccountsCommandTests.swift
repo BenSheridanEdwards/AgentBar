@@ -167,6 +167,26 @@ struct CLIAccountsCommandTests {
     }
 
     @Test
+    func `recommend without current chooses first eligible tier and exposes balance scores`() async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let data = try await fixture.run(["recommend", "--role", "executor"])
+        let json = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(json["selection"] as? String == "balanced")
+        let next = try #require(json["recommendedNext"] as? [String: Any])
+        #expect(next["accountKey"] as? String == "codex-2")
+        let rows = try #require(json["fallbackChain"] as? [[String: Any]])
+        #expect(rows[0]["score"] as? Double == 7)
+        #expect(rows[1]["score"] as? Double == 25)
+        let text = try await CodexBarCLI.accountsOutput(
+            request: Self.request(["recommend", "--role", "executor"]),
+            runtime: fixture.runtime(), output: .from(argv: []))
+        #expect(text.contains("Account"))
+        #expect(text.contains("Score"))
+        #expect(text.contains("balanced: codex-2 25 > codex-1 7"))
+    }
+
+    @Test
     func `recommend uses persisted current and refreshes only the registered heartbeat`() async throws {
         let fixture = try Fixture()
         defer { fixture.remove() }
