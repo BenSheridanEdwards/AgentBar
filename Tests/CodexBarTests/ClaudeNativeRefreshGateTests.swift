@@ -197,3 +197,31 @@ extension ClaudeNativeRefreshGateTests {
         #expect(result.usage == nil)
     }
 }
+
+extension ClaudeNativeRefreshGateTests {
+    @Test(arguments: [59.0, 60.0])
+    func `reset invalidation keeps the sixty second floor measured from the successful attempt`(
+        elapsed: TimeInterval) throws
+    {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let now = ClaudeNativeUsageServiceTests.now
+        let store = ClaudeNativeUsageStore(root: root)
+        #expect(try store.reserveNativeUsage(
+            email: "fixture@gmail.com", manual: false, refreshInterval: 600, now: now.addingTimeInterval(-elapsed)))
+        try store.save(
+            email: "fixture@gmail.com",
+            usage: UsageSnapshot(
+                primary: .init(
+                    usedPercent: 15,
+                    windowMinutes: 300,
+                    resetsAt: now.addingTimeInterval(-5),
+                    resetDescription: nil),
+                secondary: nil,
+                updatedAt: now.addingTimeInterval(-10)),
+            accountKey: nil)
+        #expect(try !store.reserveNativeUsage(email: "fixture@gmail.com", manual: true, refreshInterval: 600, now: now))
+        #expect(try store.reserveNativeUsage(
+            email: "fixture@gmail.com", manual: false, refreshInterval: 600, now: now) == (elapsed == 60))
+    }
+}
