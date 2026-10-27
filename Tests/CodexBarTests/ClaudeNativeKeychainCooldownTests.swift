@@ -85,6 +85,35 @@ struct ClaudeNativeKeychainCooldownTests {
         #expect(calls.read() == (failure == .timedOut ? 3 : 2))
     }
 
+    @Test(arguments: [false, true])
+    func `an unreadable login file retains the known email through a new denied reservation`(manual: Bool) throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = ClaudeNativeUsageStore(root: root)
+        let calls = ClaudeNativeFixtureBox(0)
+        let start = ClaudeNativeUsageServiceTests.now
+        func reader() -> ClaudeNativeKeychainReader {
+            ClaudeNativeKeychainReader(cooldownStore: store, securityRunner: { _ in
+                calls.update { $0 += 1 }
+                return .exited(51, Data())
+            })
+        }
+        #expect(throws: ClaudeNativeReadError.denied) {
+            try reader().read(
+                username: "fixture", disabled: false, now: start, loginEmail: " ONE@example.com ")
+        }
+        let retry = start.addingTimeInterval(manual ? 1 : 21600)
+        #expect(throws: ClaudeNativeReadError.denied) {
+            try reader().read(username: "fixture", disabled: false, manual: manual, now: retry, loginEmail: nil)
+        }
+        #expect(try store.load().keychainCooldown?.loginEmail == "one@example.com")
+        #expect(throws: ClaudeNativeReadError.denied) {
+            try reader().read(
+                username: "fixture", disabled: false, now: retry.addingTimeInterval(1), loginEmail: "one@example.com")
+        }
+        #expect(calls.read() == 2)
+    }
+
     @Test func `an interrupted read uses doubling short reservations capped at thirty minutes`() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

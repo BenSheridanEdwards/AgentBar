@@ -161,7 +161,10 @@ public struct ClaudeNativeUsageStore: Sendable {
             let delay = min(30 * 60, max(120, previousDelay * 2))
             // Reserve a short timeout before security starts, including when this process is killed.
             state.keychainCooldown = .init(
-                startedAt: now, until: now.addingTimeInterval(delay), timedOut: true, loginEmail: email)
+                startedAt: now,
+                until: now.addingTimeInterval(delay),
+                timedOut: true,
+                loginEmail: email ?? previous?.loginEmail)
         }
     }
 
