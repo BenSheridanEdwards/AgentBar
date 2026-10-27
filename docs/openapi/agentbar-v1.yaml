@@ -38,7 +38,7 @@ info:
     - Switches carry `scope: agent | machine`. When omitted, the provider default from config
       (`accountPolicy.switching.defaultScope`) applies: Codex and Grok default to `agent`, Claude to `machine`.
       OpenCode Go is a paid, unrestricted handoff target with no floor.
-    - The default floor is 25% of the tighter session/weekly window (Grok uses credits). Executor and subagent
+    - The default floor is 15% of the tighter session/weekly window (Grok uses credits). Executor and subagent
       fallback order is Codex 1, Codex 2, Grok, then OpenCode Go. Role policy is configurable.
     - Versioning: changes inside v1 are additive. Documents, results and errors carry `schemaVersion: 1`;
       the bare Agent record returned by registration follows its own schema. Clients must ignore unknown
@@ -213,7 +213,7 @@ paths:
         - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
-          description: Usage document
+          description: Usage document (example uses an explicit 25% floor override)
           headers:
             ETag: { $ref: '#/components/headers/ETag' }
           content:
@@ -363,7 +363,7 @@ paths:
               schema: { $ref: '#/components/schemas/RecommendationDocument' }
               examples:
                 executor:
-                  summary: Executor at the floor moves to the next Codex account
+                  summary: Executor at an explicitly configured 25% floor moves to the next Codex account
                   value:
                     schemaVersion: 1
                     machine: mini
@@ -479,7 +479,7 @@ paths:
                 value: { agentId: exec-auth-refactor, target: codex-2, scope: machine, apply: true }
       responses:
         '200':
-          description: Switch planned or applied
+          description: Switch planned or applied (example uses an explicit 25% floor override)
           content:
             application/json:
               schema: { $ref: '#/components/schemas/SwitchResult' }
