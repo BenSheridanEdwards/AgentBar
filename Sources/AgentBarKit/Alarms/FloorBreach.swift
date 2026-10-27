@@ -8,7 +8,7 @@ public struct FloorUsageSnapshot: Codable, Sendable {
     public let creditBalance: Double?
     public let creditUsed: Double?
     public let creditResetsAt: Date?
-    public let spendingCredits: Bool
+    public let spendingCredits: Bool?
     public let measuredAt: Date
 
     public init(
@@ -18,7 +18,7 @@ public struct FloorUsageSnapshot: Codable, Sendable {
         creditBalance: Double? = nil,
         creditUsed: Double? = nil,
         creditResetsAt: Date? = nil,
-        spendingCredits: Bool = false,
+        spendingCredits: Bool? = nil,
         measuredAt: Date)
     {
         self.ref = ref
@@ -55,7 +55,7 @@ public struct FloorUsageSnapshot: Codable, Sendable {
             creditBalance: self.creditBalance ?? prior.creditBalance,
             creditUsed: self.creditUsed ?? (sameCreditWindow ? prior.creditUsed : nil),
             creditResetsAt: self.creditResetsAt ?? prior.creditResetsAt,
-            spendingCredits: self.spendingCredits,
+            spendingCredits: self.spendingCredits ?? (sameCreditWindow ? prior.spendingCredits : nil),
             measuredAt: self.measuredAt)
     }
 
@@ -73,7 +73,7 @@ public struct FloorUsageSnapshot: Codable, Sendable {
                 creditBalance: observation.creditBalance,
                 creditUsed: observation.creditUsed,
                 creditResetsAt: observation.creditResetsAt,
-                spendingCredits: observation.spendingCredits == true,
+                spendingCredits: observation.spendingCredits,
                 measuredAt: max(measuredAt, observation.creditMeasuredAt ?? measuredAt))
         }
     }
@@ -156,7 +156,8 @@ public enum FloorBreachDetector {
             } else {
                 false
             }
-            let startedSpending = snapshot.spendingCredits && prior?.spendingCredits != true
+            let startedSpending = snapshot.spendingCredits == true
+                && (prior?.spendingCredits != true || prior?.creditResetsAt != snapshot.creditResetsAt)
             if snapshot.ref.provider == .codex, balanceFell || spendRose || startedSpending {
                 breaches.append(FloorBreach(
                     ref: snapshot.ref,

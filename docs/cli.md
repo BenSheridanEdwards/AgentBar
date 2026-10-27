@@ -1019,10 +1019,11 @@ Agent Bar did not launch. Rising usage on an account that was already at/below i
 remaining-percent floor, or already on cooldown before the measurement, produces a `floor-breach`
 audit record. Crossing the floor during normal use establishes cooldown without raising an alarm;
 continued use then alarms. Falling Codex credit balances and increasing credit spend totals also alarm.
-A reported credit-spending flag alarms when first observed or when it changes from false to true;
-an unchanged positive monthly used-credit total does not repeatedly alarm. A changed window
-reset time is not counted as rising usage. Raw percentages above 100% remain comparable. Unknown measurements do
-not alarm or erase the last usable baseline.
+A reported credit-spending flag alarms when first observed, when it changes from false to true,
+or when spending is reported in a new credit window. Missing credit data preserves the previous
+spending state; an unchanged positive monthly used-credit total does not repeatedly alarm.
+A changed quota-window reset time is not counted as rising usage. Raw percentages above 100%
+remain comparable. Unknown measurements do not alarm or erase the last usable baseline.
 
 ```sh
 agentbar floor-check

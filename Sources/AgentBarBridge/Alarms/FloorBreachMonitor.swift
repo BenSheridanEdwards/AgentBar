@@ -135,7 +135,7 @@ public struct FloorBreachMonitor: FloorBreachChecking {
             // Missing windows and failed measurements must not erase the last comparable baseline.
             let usable = snapshot.windows.contains { !$0.isSyntheticPlaceholder && $0.usedPercent?.isFinite == true }
                 || snapshot.creditBalance?.isFinite == true || snapshot.creditUsed?.isFinite == true
-                || snapshot.spendingCredits
+                || snapshot.spendingCredits != nil
             if usable { saved[snapshot.ref] = snapshot.mergingKnown(with: previous[snapshot.ref]) }
         }
         let updated = saved.values.sorted { $0.ref.accountId < $1.ref.accountId }
