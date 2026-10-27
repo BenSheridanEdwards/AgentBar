@@ -361,12 +361,12 @@ FIXTURE
 wait_with_null_account_reports_reset() {
     export MODE=wait-no-account
     step codex exec prompt
-    status_is 77 && no_child && contains "$CASE/stderr" 'no account resets at 2026-10-28T10:00:00Z'
+    status_is 77 && no_child && contains "$CASE/stderr" 'no eligible account; next reset at 2026-10-28T10:00:00Z'
 }
 no_account_with_null_reset_reports_unknown() {
     export MODE=no-account
     step codex exec prompt
-    status_is 77 && no_child && contains "$CASE/stderr" 'no account resets at unknown (no reset reported)'
+    status_is 77 && no_child && contains "$CASE/stderr" 'no eligible account; next reset at unknown (no reset reported)'
 }
 claude_list_skips_null_key() {
     export MODE=claude-null-key TEST_PROVIDER=claude
@@ -483,11 +483,31 @@ codex logout
 codex mcp list
 codex completion zsh
 nice -n 5 codex login
+if command -v codex >/dev/null 2>&1; then :; fi
+codex --version > "$log"
+codex --version >> "$log"
+codex --version 2> "$log"
+codex --version < "$input"
+codex --version >& "$fd"
+codex --version <& "$fd"
+codex --version > codex
 ab_step --agent bot --provider codex --role executor --task t -- timeout 900 codex exec prompt
 printf '%s\n' 'codex exec documentation'
 FIXTURE
     "$ROOT/check-launchers.sh" "$CASE/admin.sh" > "$CASE/stdout" 2> "$CASE/stderr"; ACTUAL=$?
     status_is 0 && absent "$CASE/stdout"
+}
+checker_flags_redirected_launches() {
+    cat > "$CASE/redirected.sh" <<'FIXTURE'
+#!/bin/sh
+codex exec "$p" > "$log"
+codex 2>&1 exec "$p"
+codex > "$log" exec "$p"
+codex < "$input" "$p"
+> "$log" codex exec "$p"
+FIXTURE
+    "$ROOT/check-launchers.sh" "$CASE/redirected.sh" > "$CASE/stdout" 2> "$CASE/stderr"; ACTUAL=$?
+    status_is 1 && count_is "$CASE/stdout" 5
 }
 
 run() {
@@ -517,7 +537,7 @@ if [[ $# == 0 ]]; then
     wrapped_provider_mismatch_refuses_without_shims claude_wrapper_cannot_run_codex claude_fallback_rechecks_recommendation \
     missing_provider_refuses empty_task_refuses guard_argument_errors_refuse guard_wait_reports_reset opencode_refuses \
     heartbeat_stops_on_kill zsh_heartbeat_stops_on_kill sh_heartbeat_stops_on_kill \
-    checker_flags_common_wrappers checker_accepts_non_session_subcommands
+    checker_flags_common_wrappers checker_accepts_non_session_subcommands checker_flags_redirected_launches
 fi
 for test in "$@"; do run "$test"; done
 printf '%s tests, %s failures\n' "$TESTS" "$FAILURES"
