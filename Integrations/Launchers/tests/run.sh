@@ -27,7 +27,7 @@ setup() {
     export CASE TEST_HOME="$CASE/home with space"
     export PATH="$ROOT/shims:$CASE/bin:/usr/bin:/bin:/usr/sbin:/sbin"
     export MODE=stay CHILD_CODE=0 GUARD_CODE=0 GUARD_ACCOUNT=yes LIVE_CLAUDE=yes
-    export AB_HEARTBEAT_SECONDS=1 TEST_FLOOR=15
+    export AB_HEARTBEAT_SECONDS=1 TEST_FLOOR=15 TEST_PROVIDER=codex TEST_TASK="task with spaces"
     unset CODEX_HOME CLAUDE_CONFIG_DIR AGENTBAR_STEP_ACCOUNT AGENTBAR_STEP_AGENT AGENTBAR_STEP_PROVIDER
     cat > "$CASE/bin/agentbar" <<'FAKE'
 #!/bin/bash
@@ -47,11 +47,16 @@ case "$1 $2" in
         key=codex-main
         action=stay
         [[ "$MODE" != claude* ]] || { provider=claude; key=claude-main; }
-        [[ "$MODE" != wait ]] || action=wait
-        [[ "$MODE" != no-account ]] || key=''
+        reset=null
+        [[ "$MODE" != wait* && "$MODE" != guard-reset ]] || reset='"2026-10-28T10:00:00Z"'
+        [[ "$MODE" != wait* ]] || action=wait
+        [[ "$MODE" != opencode ]] || { provider=opencode-go; key=opencode-main; }
         [[ "$MODE" != malformed ]] || { printf 'invalid json\n'; exit 0; }
         if [[ "$MODE" == handoff* && -s "$CASE/child.calls" ]]; then key=codex-next; fi
-        printf '{"recommendedNext":{"action":"%s","provider":"%s","accountKey":"%s","waitUntil":"2026-10-28T10:00:00Z"},"fallbackChain":[]}\n' "$action" "$provider" "$key"
+        provider="\"$provider\""; key="\"$key\""
+        [[ "$MODE" != no-account && "$MODE" != wait-no-account ]] || { key=null; provider=null; }
+        # RecommendationDocument / Recommendation wire shape, including nullable fields.
+        printf '{"schemaVersion":1,"machine":"test-mac","role":"executor","roleDefaulted":false,"recommendedNext":{"action":"%s","provider":%s,"accountKey":%s,"preferenceRank":null,"urgency":"none","reason":"current-preferred","detail":"Synthetic recommendation","waitUntil":%s,"handoffRequired":false},"fallbackChain":[],"warnings":[]}\n' "$action" "$provider" "$key" "$reset"
         ;;
     'accounts switch')
         [[ "$MODE" != switch-fails ]] || exit 69
@@ -64,7 +69,10 @@ case "$1 $2" in
             *) printf "export CODEX_HOME='%s'\n" "$TEST_HOME" ;;
         esac ;;
     'accounts list')
-        printf '{"accounts":[{"accountKey":"claude-main","provider":"claude","isActive":%s}]}\n' "$([[ "$LIVE_CLAUDE" == yes ]] && printf true || printf false)"
+        prefix=
+        [[ "$MODE" != claude-null-key ]] || prefix='{"accountKey":null,"accountId":"unmapped","provider":"claude","label":"Unmapped","isActive":false,"credentialState":"available","canSwitchTo":false,"status":null,"expiresAt":null,"note":null},'
+        [[ "$MODE" != claude-missing-key ]] || prefix='{"isActive":false},'
+        printf '{"schemaVersion":1,"machine":"test-mac","accounts":[%s{"accountKey":"claude-main","accountId":"main","provider":"claude","label":"Main","isActive":%s,"credentialState":"available","canSwitchTo":true,"status":null,"expiresAt":null,"note":null}]}\n' "$prefix" "$([[ "$LIVE_CLAUDE" == yes ]] && printf true || printf false)"
         ;;
     'guard --help')
         [[ "$GUARD_ACCOUNT" != broken ]] || exit 69
@@ -79,7 +87,7 @@ FAKE
 printf '%s|%s|%s|%s|%s\n' "${CODEX_HOME-}" "${AGENTBAR_STEP_ACCOUNT-}" "${AGENTBAR_STEP_AGENT-}" "${CLAUDE_CONFIG_DIR-}" "$*" >> "$CASE/child.calls"
 printf '%s\0' "$@" > "$CASE/child.argv"
 if [[ "$MODE" == stdin ]]; then cat > "$CASE/child.stdin"; fi
-if [[ "$MODE" == heartbeat* || "$MODE" == signal ]]; then
+if [[ "$MODE" == heartbeat* || "$MODE" == signal* ]]; then
     printf '%s\n' "$$" > "$CASE/child.pid"
     printf '%s\n' "$PPID" > "$CASE/step.pid"
     ready=no
@@ -90,7 +98,7 @@ if [[ "$MODE" == heartbeat* || "$MODE" == signal ]]; then
         sleep 0.1
     done
     [[ "$ready" == yes ]] || exit 90
-    if [[ "$MODE" == signal ]]; then
+    if [[ "$MODE" == signal* ]]; then
         sleep 30 &
         sleeper=$!
         trap 'kill "$sleeper" 2>/dev/null; wait "$sleeper" 2>/dev/null; exit 143' TERM
@@ -107,7 +115,7 @@ FAKE
 
 step() {
     local shell=${STEP_SHELL:-/bin/bash}
-    "$shell" -c '. "$1/ab.sh"; shift; ab_step --agent bot-test --role executor --task "task with spaces" --min-remaining "$TEST_FLOOR" -- "$@"' step "$ROOT" "$@" > "$CASE/stdout" 2> "$CASE/stderr"
+    "$shell" -c '. "$1/ab.sh"; shift; ab_step --agent bot-test --provider "$TEST_PROVIDER" --role executor --task "$TEST_TASK" --min-remaining "$TEST_FLOOR" -- "$@"' step "$ROOT" "$@" > "$CASE/stdout" 2> "$CASE/stderr"
     ACTUAL=$?
 }
 no_child() { absent "$CASE/child.calls"; }
@@ -175,19 +183,19 @@ heartbeat_stops_after_child() {
     return 0
 }
 claude_other_login_refuses_without_switch() {
-    export MODE=claude LIVE_CLAUDE=no
+    export MODE=claude TEST_PROVIDER=claude LIVE_CLAUDE=no
     step claude -p prompt
     status_is 78 && no_child && contains "$CASE/stderr" 'live Claude account' &&
         ! grep -q 'accounts switch' "$CASE/agentbar.calls"
 }
 claude_live_runs_without_switch() {
-    export MODE=claude
+    export MODE=claude TEST_PROVIDER=claude
     step claude -p prompt
     status_is 0 && contains "$CASE/child.calls" '|claude-main|bot-test|' &&
         ! grep -q 'accounts switch' "$CASE/agentbar.calls"
 }
 claude_inherited_config_refuses() {
-    export MODE=claude CLAUDE_CONFIG_DIR="$CASE/other home"
+    export MODE=claude TEST_PROVIDER=claude CLAUDE_CONFIG_DIR="$CASE/other home"
     step claude -p prompt
     status_is 78 && no_child
 }
@@ -199,7 +207,7 @@ sourcing_preserves_callers_environment_and_traps() {
         . "$1/ab.sh"
         trap ": caller" EXIT
         before=$(trap -p EXIT)
-        ab_step --agent bot-test --role executor --task test -- codex exec prompt
+        ab_step --agent bot-test --provider codex --role executor --task test -- codex exec prompt
         [[ "$CODEX_HOME" == "$CASE/other home" && "$(trap -p EXIT)" == "$before" ]]
     ' step "$ROOT" > "$CASE/stdout" 2> "$CASE/stderr"
     ACTUAL=$?
@@ -345,6 +353,131 @@ FIXTURE
     status_is 0 && absent "$CASE/stdout"
 }
 
+
+wait_with_null_account_reports_reset() {
+    export MODE=wait-no-account
+    step codex exec prompt
+    status_is 77 && no_child && contains "$CASE/stderr" 'no account resets at 2026-10-28T10:00:00Z'
+}
+no_account_with_null_reset_reports_unknown() {
+    export MODE=no-account
+    step codex exec prompt
+    status_is 77 && no_child && contains "$CASE/stderr" 'no account resets at unknown (no reset reported)'
+}
+claude_list_skips_null_key() {
+    export MODE=claude-null-key TEST_PROVIDER=claude
+    step claude -p prompt
+    status_is 0 && count_is "$CASE/child.calls" 1
+}
+claude_list_skips_missing_key() {
+    export MODE=claude-missing-key TEST_PROVIDER=claude
+    step claude -p prompt
+    status_is 0 && count_is "$CASE/child.calls" 1
+}
+claude_clears_inherited_codex_home() {
+    export MODE=claude TEST_PROVIDER=claude CODEX_HOME="$TEST_HOME"
+    step claude -p prompt
+    status_is 0 && contains "$CASE/child.calls" '|claude-main|bot-test||-p prompt' &&
+        ! grep -Fq "$TEST_HOME" "$CASE/child.calls"
+}
+wrapped_provider_mismatch_refuses_without_shims() {
+    export MODE=claude
+    export PATH="$CASE/bin:/usr/bin:/bin"
+    step env codex exec prompt
+    status_is 78 && no_child && contains "$CASE/stderr" 'provider'
+}
+claude_fallback_rechecks_recommendation() {
+    export MODE=claude
+    step codex exec prompt
+    status_is 78 && no_child || return
+    export TEST_PROVIDER=claude
+    step claude -p prompt
+    status_is 0 && count_is "$CASE/child.calls" 1 &&
+        [[ $(grep -c 'accounts recommend' "$CASE/agentbar.calls") == 2 ]]
+}
+missing_provider_refuses() {
+    export TEST_PROVIDER=
+    step env codex exec prompt
+    status_is 78 && no_child && absent "$CASE/agentbar.calls"
+}
+empty_task_refuses() {
+    export TEST_TASK=
+    step codex exec prompt
+    status_is 78 && no_child && absent "$CASE/agentbar.calls" && contains "$CASE/stderr" '--task'
+}
+guard_argument_errors_refuse() {
+    for code in 64 2; do
+        export GUARD_CODE=$code
+        step codex exec prompt
+        status_is 78 && no_child && contains "$CASE/stderr" 'guard rejected arguments' || return 1
+    done
+}
+guard_wait_reports_reset() {
+    export MODE=guard-reset GUARD_CODE=1
+    step codex exec prompt
+    status_is 77 && no_child && contains "$CASE/stderr" 'codex-main resets at 2026-10-28T10:00:00Z'
+}
+opencode_refuses() {
+    export MODE=opencode
+    step opencode run prompt
+    status_is 78 && no_child
+}
+heartbeat_stops_on_kill() {
+    export MODE=signal-kill
+    (step codex exec prompt; printf '%s\n' "$ACTUAL" > "$CASE/actual") &
+    runner=$!
+    ready=no
+    for ((attempt = 0; attempt < 200; attempt++)); do
+        if [[ -f "$CASE/signal.ready" ]]; then ready=yes; break; fi
+        sleep 0.1
+    done
+    if [[ "$ready" != yes ]]; then
+        wait "$runner"
+        fail 'SIGKILL fixture did not become ready'; return 1
+    fi
+    heartbeat=$(tail -1 "$CASE/heartbeat.parents")
+    kill -KILL "$(cat "$CASE/step.pid")"
+    wait "$runner"
+    # SIGKILL cannot clean up the immediate child; the test owns and reaps it.
+    kill -TERM "$(cat "$CASE/child.pid")" 2>/dev/null || true
+    for ((attempt = 0; attempt < 25; attempt++)); do
+        kill -0 "$heartbeat" 2>/dev/null || return 0
+        sleep 0.1
+    done
+    kill -TERM "$heartbeat" 2>/dev/null || true
+    fail 'Heartbeat survived SIGKILL of step for more than two intervals'
+}
+zsh_heartbeat_stops_on_kill() { STEP_SHELL=/bin/zsh; heartbeat_stops_on_kill; }
+sh_heartbeat_stops_on_kill() { STEP_SHELL=/bin/sh; heartbeat_stops_on_kill; }
+checker_flags_common_wrappers() {
+    cat > "$CASE/wrapped.sh" <<'FIXTURE'
+#!/bin/sh
+timeout 900 codex exec "$p"
+gtimeout 900 codex exec "$p"
+nice -n 5 claude -p "$p"
+caffeinate -i codex exec "$p"
+xargs -I{} claude -p '{}'
+stdbuf -oL opencode run "$p"
+npx @openai/codex exec "$p"
+FIXTURE
+    "$ROOT/check-launchers.sh" "$CASE/wrapped.sh" > "$CASE/stdout" 2> "$CASE/stderr"; ACTUAL=$?
+    status_is 1 && count_is "$CASE/stdout" 7
+}
+checker_accepts_non_session_subcommands() {
+    cat > "$CASE/admin.sh" <<'FIXTURE'
+#!/bin/sh
+codex login
+codex logout
+codex mcp list
+codex completion zsh
+nice -n 5 codex login
+ab_step --agent bot --provider codex --role executor --task t -- timeout 900 codex exec prompt
+printf '%s\n' 'codex exec documentation'
+FIXTURE
+    "$ROOT/check-launchers.sh" "$CASE/admin.sh" > "$CASE/stdout" 2> "$CASE/stderr"; ACTUAL=$?
+    status_is 0 && absent "$CASE/stdout"
+}
+
 run() {
     TESTS=$((TESTS + 1))
     if (setup; "$1"); then printf 'PASS %s\n' "$1"; else
@@ -366,7 +499,13 @@ if [[ $# == 0 ]]; then
     argv_and_stdin_reach_child heartbeat_retries_after_transient_failure heartbeat_stops_on_term \
     switching_pins_recommended_account raised_floor_is_checked oversize_floor_refuses \
     zero_heartbeat_interval_refuses sh_sourcing_works zsh_heartbeat_stops_after_child \
-    checker_flags_command_substitutions checker_ignores_literal_substitutions
+    checker_flags_command_substitutions checker_ignores_literal_substitutions \
+    wait_with_null_account_reports_reset no_account_with_null_reset_reports_unknown \
+    claude_list_skips_null_key claude_list_skips_missing_key claude_clears_inherited_codex_home \
+    wrapped_provider_mismatch_refuses_without_shims claude_fallback_rechecks_recommendation \
+    missing_provider_refuses empty_task_refuses guard_argument_errors_refuse guard_wait_reports_reset opencode_refuses \
+    heartbeat_stops_on_kill zsh_heartbeat_stops_on_kill sh_heartbeat_stops_on_kill \
+    checker_flags_common_wrappers checker_accepts_non_session_subcommands
 fi
 for test in "$@"; do run "$test"; done
 printf '%s tests, %s failures\n' "$TESTS" "$FAILURES"
