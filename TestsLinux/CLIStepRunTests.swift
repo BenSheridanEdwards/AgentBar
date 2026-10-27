@@ -31,6 +31,41 @@ struct CLIStepRunTests {
     }
 
     @Test
+    func `active record failure warns and preserves the child exit without enforcement`() async throws {
+        let fixture = try StepFixture()
+        defer { fixture.cleanup() }
+        try FileManager.default.createDirectory(at: fixture.paths.root, withIntermediateDirectories: true)
+        try Data("blocked".utf8).write(to: fixture.paths.runs)
+        let result = await fixture.run("sleep 0.1; exit 23")
+        #expect(result.exitCode == 23)
+        #expect(result.stderr.contains("Agent Bar warning: active-run-record-unavailable"))
+        try await fixture.expectReleased()
+    }
+
+    @Test
+    func `run publishes its nonce and active pid until the child exits`() async throws {
+        let fixture = try StepFixture()
+        defer { fixture.cleanup() }
+        let result = await fixture.run(
+            "printf '%s' \"$AGENTBAR_RUN_ID\" > \"$HOME/run-id\"; sleep 0.15; exit 23",
+            usage: {
+                let store = FileStepRunStore(paths: fixture.paths)
+                let active = try? store.active()
+                #expect(active?.count == 1)
+                #expect(active?.first?.pid ?? 0 > 1)
+                #expect(active?.first?.accountKey.rawValue == "codex-1")
+                return .init(remaining: 80)
+            })
+        #expect(result.exitCode == 23)
+        let nonce = try String(contentsOf: fixture.root.appendingPathComponent("run-id"), encoding: .utf8)
+        let records = try await FileStepRunStore(paths: fixture.paths).list(agent: nil, limit: 1)
+        #expect(records.first?.id == nonce)
+        #expect(try FileStepRunStore(paths: fixture.paths).active().isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: fixture.paths.runs
+            .appendingPathComponent(nonce).appendingPathComponent("active.json").path))
+    }
+
+    @Test
     func `missing home refuses before launching and releases ownership`() async throws {
         let fixture = try StepFixture(hasHome: false)
         defer { fixture.cleanup() }

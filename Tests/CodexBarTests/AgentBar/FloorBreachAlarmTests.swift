@@ -7,6 +7,12 @@ import Testing
 
 struct FloorBreachAlarmTests {
     private let key = AccountKey(rawValue: "codex-1")!
+    private var config: AgentBarConfig {
+        var config = AgentBarConfig.default
+        config.accountPolicy.switchFloorPercent = 25
+        return config
+    }
+
     private let now = Date(timeIntervalSince1970: 10000)
 
     private func snapshot(_ used: Double, at: Date) -> FloorUsageSnapshot {
@@ -95,13 +101,13 @@ struct FloorBreachAlarmTests {
             notify: { await effects.notify($0) })
         _ = try await monitor.check(
             snapshots: [self.snapshot(80, at: self.now)],
-            config: .default,
+            config: self.config,
             latches: [:],
             now: self.now)
         let later = self.now.addingTimeInterval(60)
         #expect(try await monitor.check(
             snapshots: [self.snapshot(81, at: later)],
-            config: .default,
+            config: self.config,
             latches: [:],
             now: later).count == 1)
         let second = FloorBreachMonitor(
@@ -111,7 +117,7 @@ struct FloorBreachAlarmTests {
             notify: { await effects.notify($0) })
         _ = try await second.check(
             snapshots: [self.snapshot(82, at: later.addingTimeInterval(60))],
-            config: .default,
+            config: self.config,
             latches: [:],
             now: later.addingTimeInterval(60))
         #expect(await effects.notices.count == 1)
@@ -121,7 +127,7 @@ struct FloorBreachAlarmTests {
         let hourLater = later.addingTimeInterval(3600)
         _ = try await second.check(
             snapshots: [self.snapshot(83, at: hourLater)],
-            config: .default,
+            config: self.config,
             latches: [:],
             now: hourLater)
         #expect(await effects.notices.count == 2)
@@ -142,7 +148,7 @@ struct FloorBreachAlarmTests {
         let store = FileStepRunStore(paths: fixture.paths)
         try await store.saveActive(.init(id: id, pid: 41, accountKey: self.key, provider: .codex))
         try await store.saveActive(.init(id: UUID().uuidString, pid: 43, accountKey: self.key, provider: .codex))
-        var config = AgentBarConfig.default
+        var config = self.config
         config.accountPolicy.enforceOnBreach = enabled
         config.accountPolicy.observedHomes = [.init(path: home, accountKey: self.key)]
         let monitor = FloorBreachMonitor(
@@ -173,29 +179,44 @@ struct FloorBreachAlarmTests {
         let monitor = FloorBreachMonitor(paths: fixture.paths, scan: { await effects.scan() })
         _ = try await monitor.check(
             snapshots: [self.snapshot(80, at: self.now)],
-            config: .default,
+            config: self.config,
             latches: [:],
             now: self.now)
-        #expect(try await monitor.checkSaved(config: .default, latches: [:], now: self.now).isEmpty)
+        #expect(try await monitor.checkSaved(config: self.config, latches: [:], now: self.now).isEmpty)
         #expect(await effects.scans == 0)
         let later = self.now.addingTimeInterval(60)
         _ = try await monitor.check(
             snapshots: [self.snapshot(81, at: later)],
-            config: .default,
+            config: self.config,
             latches: [:],
             now: later)
         let result = try await CodexBarCLI.floorCheck(
             arguments: ["--json"],
             monitor: monitor,
-            config: .default,
+            config: self.config,
             latches: [:],
             now: later)
         #expect(result.exitCode == 1)
         let breaches = try AgentBarJSON.decoder().decode([FloorBreach].self, from: Data(result.stdout.utf8))
         #expect(breaches.count == 1)
         #expect(await effects.scans == 2)
-        #expect(try await monitor.checkSaved(config: .default, latches: [:], now: later).isEmpty)
+        #expect(try await monitor.checkSaved(config: self.config, latches: [:], now: later).isEmpty)
         #expect(await effects.scans == 2)
+    }
+
+    @Test func `mapped Codex credit spend reports a credits breach without a prior balance`() throws {
+        let usage = UsageSnapshot(
+            primary: nil, secondary: nil,
+            providerCost: ProviderCostSnapshot(
+                used: 5, limit: 100, currencyCode: "Credits",
+                resetsAt: self.now.addingTimeInterval(600), updatedAt: self.now),
+            updatedAt: self.now)
+        let observation = try #require(AccountObservationMapper.map(provider: .codex, snapshot: usage))
+        let breaches = FloorBreachDetector.detect(
+            previous: [], current: FloorUsageSnapshot.from(observations: [observation], mappings: []),
+            policy: self.config.accountPolicy, latches: [:], now: self.now)
+        #expect(breaches.first?.window == .credits)
+        #expect(breaches.first?.after == 5)
     }
 
     @Test func `credit only refreshes are observed when quota time has not changed`() async throws {
@@ -224,13 +245,13 @@ struct FloorBreachAlarmTests {
         }
         _ = try await monitor.check(
             snapshots: snapshots(100, at: self.now),
-            config: .default,
+            config: self.config,
             latches: [:],
             now: self.now)
         let later = self.now.addingTimeInterval(60)
         let breaches = try await monitor.check(
             snapshots: snapshots(90, at: later),
-            config: .default,
+            config: self.config,
             latches: [:],
             now: later)
         #expect(breaches.first?.creditsBefore == 100)
@@ -261,19 +282,19 @@ struct FloorBreachAlarmTests {
         }
         _ = try await monitor.check(
             snapshots: snapshots(80, weekly: 10, at: self.now),
-            config: .default,
+            config: self.config,
             latches: [:],
             now: self.now)
         let later = self.now.addingTimeInterval(60)
         _ = try await monitor.check(
             snapshots: snapshots(nil, weekly: 10, at: later),
-            config: .default,
+            config: self.config,
             latches: [:],
             now: later)
         let end = later.addingTimeInterval(60)
         let breaches = try await monitor.check(
             snapshots: snapshots(82, weekly: 10, at: end),
-            config: .default,
+            config: self.config,
             latches: [:],
             now: end)
         #expect(breaches.first?.window == .session)
@@ -291,8 +312,8 @@ struct FloorBreachAlarmTests {
             windows: [],
             spendingCredits: true,
             measuredAt: instant)
-        #expect(try await monitor.check(snapshots: [snapshot], config: .default, latches: [:], now: instant).count == 1)
-        #expect(try await monitor.check(snapshots: [snapshot], config: .default, latches: [:], now: instant).isEmpty)
+        #expect(try await monitor.check(snapshots: [snapshot], config: self.config, latches: [:], now: instant).count == 1)
+        #expect(try await monitor.check(snapshots: [snapshot], config: self.config, latches: [:], now: instant).isEmpty)
     }
 
     @Test func `floor check returns clean and breach exit codes with JSON and suspects`() throws {
@@ -302,7 +323,7 @@ struct FloorBreachAlarmTests {
         let breaches = FloorBreachDetector.detect(
             previous: [self.snapshot(80, at: self.now)],
             current: [self.snapshot(81, at: self.now)],
-            policy: .default,
+            policy: self.config.accountPolicy,
             latches: [:],
             now: self.now)
         let output = try CodexBarCLI.floorCheckOutput(arguments: ["--json"], breaches: breaches)

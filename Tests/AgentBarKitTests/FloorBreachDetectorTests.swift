@@ -33,7 +33,7 @@ struct FloorBreachDetectorTests {
         let result = FloorBreachDetector.detect(
             previous: [self.snapshot(80)],
             current: [self.snapshot(81)],
-            policy: .default,
+            policy: AccountPolicy(switchFloorPercent: 25),
             latches: [:],
             now: self.now)
         #expect(result.count == 1)
@@ -67,7 +67,7 @@ struct FloorBreachDetectorTests {
         #expect(FloorBreachDetector.detect(
             previous: [sample(10)],
             current: [sample(11)],
-            policy: .default,
+            policy: AccountPolicy(switchFloorPercent: 25),
             latches: [:],
             now: self.now).first?.window == .session)
     }
@@ -76,28 +76,45 @@ struct FloorBreachDetectorTests {
         #expect(FloorBreachDetector.detect(
             previous: [self.snapshot(10)],
             current: [self.snapshot(20)],
-            policy: .default,
+            policy: AccountPolicy(switchFloorPercent: 25),
             latches: [:],
             now: self.now)
             .isEmpty)
     }
 
-    @Test func `crossing the floor and usage past one hundred both alarm`() {
-        for (before, after) in [(74.0, 75.0), (100, 101)] {
+    @Test func `crossing the floor is clean even when this refresh just latched cooldown`() {
+        let latch = FloorLatch(
+            accountKey: self.key, window: .session,
+            releaseAt: self.now.addingTimeInterval(600), latchedAt: self.now, requiresReset: true)
+        for latches in [[:], [self.key: latch]] {
             #expect(FloorBreachDetector.detect(
-                previous: [self.snapshot(before)],
-                current: [self.snapshot(after)],
-                policy: .default,
-                latches: [:],
-                now: self.now).count == 1)
+                previous: [self.snapshot(74)], current: [self.snapshot(75)],
+                policy: AccountPolicy(switchFloorPercent: 25), latches: latches, now: self.now).isEmpty)
         }
+    }
+
+    @Test func `usage past one hundred alarms`() {
+        #expect(FloorBreachDetector.detect(
+            previous: [self.snapshot(100)], current: [self.snapshot(101)],
+            policy: AccountPolicy(switchFloorPercent: 25), latches: [:], now: self.now).count == 1)
+    }
+
+    @Test func `errored observations never become alarm snapshots`() {
+        let observation = AccountUsageObservation(
+            ref: self.snapshot(90).ref,
+            windows: self.snapshot(90).windows,
+            measuredAt: self.now,
+            error: "usage-unavailable",
+            creditBalance: 10,
+            spendingCredits: true)
+        #expect(FloorUsageSnapshot.from(observations: [observation], mappings: []).isEmpty)
     }
 
     @Test func `changed reset ignores a rise`() {
         #expect(FloorBreachDetector.detect(
             previous: [self.snapshot(80)],
             current: [self.snapshot(90, reset: 30000)],
-            policy: .default,
+            policy: AccountPolicy(switchFloorPercent: 25),
             latches: [:],
             now: self.now).isEmpty)
     }
@@ -112,7 +129,7 @@ struct FloorBreachDetectorTests {
         #expect(FloorBreachDetector.detect(
             previous: [self.snapshot(10, provider: .claude)],
             current: [self.snapshot(11, provider: .claude)],
-            policy: .default,
+            policy: AccountPolicy(switchFloorPercent: 25),
             latches: [self.key: latch],
             now: self.now).count == 1)
     }
@@ -121,7 +138,7 @@ struct FloorBreachDetectorTests {
         let result = FloorBreachDetector.detect(
             previous: [self.snapshot(10, balance: 100)],
             current: [self.snapshot(10, balance: 90)],
-            policy: .default,
+            policy: AccountPolicy(switchFloorPercent: 25),
             latches: [:],
             now: self.now)
         #expect(result.first?.window == .credits)
@@ -133,16 +150,16 @@ struct FloorBreachDetectorTests {
         #expect(FloorBreachDetector.detect(
             previous: [],
             current: [self.snapshot(nil, spending: true)],
-            policy: .default,
+            policy: AccountPolicy(switchFloorPercent: 25),
             latches: [:],
             now: self.now).count == 1)
         #expect(FloorBreachDetector.detect(
             previous: [self.snapshot(90)],
             current: [self.snapshot(nil)],
-            policy: .default,
+            policy: AccountPolicy(switchFloorPercent: 25),
             latches: [:],
             now: self.now).isEmpty)
-        #expect(FloorBreachDetector.detect(previous: [], current: [], policy: .default, latches: [:], now: self.now)
+        #expect(FloorBreachDetector.detect(previous: [], current: [], policy: AccountPolicy(switchFloorPercent: 25), latches: [:], now: self.now)
             .isEmpty)
     }
 
