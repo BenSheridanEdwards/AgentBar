@@ -9,7 +9,9 @@ import Testing
 struct CompositeAccountSwitcherTests {
     @Test
     func `planner fallback from Claude returns the next Codex home without promoting`() async throws {
-        let container = try CodexAccountPromotionTestContainer(suiteName: "composite-switch-\(UUID().uuidString)")
+        let container = try CodexAccountPromotionTestContainer(
+            suiteName: "composite-switch-\(UUID().uuidString)",
+            liveHomeName: ".codex")
         defer { container.tearDown() }
         let liveData = try container.writeLiveOAuthAuthFile(email: "live@example.com", accountID: "acct-live")
         let target = try container.createManagedAccount(

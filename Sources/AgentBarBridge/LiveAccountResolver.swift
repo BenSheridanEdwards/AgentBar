@@ -38,7 +38,7 @@ public struct LiveAccountResolver: LiveAccountSource {
             // Provider-specific by design: live identity comes from each provider's own home or slot list.
             switch provider {
             case .codex:
-                let home = try CodexLiveAccountMatcher.liveHomeURL(homes: self.homes)
+                let home = CodexLiveAccountMatcher.liveHomeURL(homes: self.homes)
                 let accounts = try self.codexStore.loadAccountMetadata().accounts
                 return try CodexLiveAccountMatcher(liveHomeURL: home).liveAccount(in: accounts)
             case .claude:

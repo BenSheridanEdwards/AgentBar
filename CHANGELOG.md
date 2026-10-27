@@ -8,9 +8,8 @@
 
 ### Fixed
 
-- CLI: always emit the target account environment from `accounts switch --format sh|json`, including already-on-target and stay results; fail closed when no process environment is available (#26).
+- CLI: always emit the target account environment from `accounts switch --format sh|json`, including already-on-target and stay results; isolate system-home resolution from inherited `CODEX_HOME` in switches and account usage/status; fail closed when no process environment is available (#26).
 - CLI: add `guard --account <key>` to check a named account’s binding quota and policy floor/latch, and reject ambiguous provider-only guards with exit 64 (#26).
-
 - Menu bar: improve stacked text legibility with medium weight while preserving regular weight for single-line layouts (#4713). Thanks @arnodirlam!
 - Linux desktop: fix launcher, Settings/Spending actions, and login startup when home paths contain quotes, dollar signs, backticks, backslashes, or percent signs (#4715). Thanks @Lucenx9!
 - Plugins: show refresh failures alongside last-good usage and clear the error after recovery (#4726). Thanks @coygeek!
