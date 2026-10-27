@@ -89,7 +89,7 @@ struct CLIAccountsSwitchCommandTests {
         #expect(result.refusal == nil)
         #expect(result.to?.rawValue == "codex-2")
         #expect(result.scope == .agent)
-        #expect(result.env == nil)
+        #expect(result.env?.CODEX_HOME == fixture.target.managedHomePath)
         #expect(result.lease == nil)
         #expect(!FileManager.default.fileExists(atPath: fixture.paths.leases.path))
         #expect(!FileManager.default.fileExists(atPath: fixture.paths.audit.path))
@@ -215,14 +215,103 @@ struct CLIAccountsSwitchCommandTests {
     }
 
     @Test(arguments: [false, true])
-    func `shell dry runs and refusals have empty stdout and explanatory stderr`(refused: Bool) async throws {
+    func `shell dry runs emit env while refusals have empty stdout`(refused: Bool) async throws {
         let fixture = try SwitchCommandFixture(targetRemaining: refused ? 25 : 80)
         defer { fixture.tearDown() }
         let output = try await fixture.run(["--format", "sh"] + (refused ? ["--apply"] : []))
-        #expect(output.stdout.isEmpty)
+        #expect(output.stdout.isEmpty == refused)
         #expect(output.stderr.hasPrefix("#"))
         #expect(output.exitCode == (refused ? 1 : 0))
         #expect(!output.stderr.contains(fixture.container.rootURL.path))
+    }
+
+    @Test(arguments: ["sh", "json"])
+    func `already on target emits the complete account environment`(format: String) async throws {
+        let fixture = try SwitchCommandFixture()
+        defer { fixture.tearDown() }
+        let runtime = try fixture.runtime()
+        _ = try await runtime.service.register(RegisterAgentRequest(
+            name: "Worker",
+            origin: "Fixture",
+            role: .executor,
+            executor: ModelSlotRequest(model: "fixture-model", provider: .codex),
+            id: "worker-1",
+            current: CurrentAccountRequest(provider: .codex, accountKey: "codex-2")))
+        let request = try Self.request([
+            "--agent", "worker-1", "--target", "codex-2", "--apply", "--format", format,
+        ])
+        let output = await CodexBarCLI.accountsSwitchOutput(request: request, runtime: runtime)
+        #expect(output.exitCode == 0)
+        if format == "sh" {
+            #expect(output.stdout.contains("export CODEX_HOME='\(fixture.target.managedHomePath)'"))
+            #expect(output.stdout.contains("unset OPENAI_API_KEY"))
+        } else {
+            #expect(try Self.result(output).env?.CODEX_HOME == fixture.target.managedHomePath)
+        }
+        #expect(try await fixture.leases().isEmpty)
+    }
+
+    @Test
+    func `stay recommendation emits env on every launcher invocation`() async throws {
+        let fixture = try SwitchCommandFixture()
+        defer { fixture.tearDown() }
+        for _ in 0..<2 {
+            let output = try await fixture.run(
+                ["--apply", "--format", "sh"], target: "recommended", current: "codex-2")
+            #expect(output.exitCode == 0)
+            #expect(output.stdout.contains("export CODEX_HOME='\(fixture.target.managedHomePath)'"))
+        }
+    }
+
+    @Test
+    func `system target emits its explicit absolute home`() async throws {
+        let fixture = try SwitchCommandFixture()
+        defer { fixture.tearDown() }
+        let output = try await fixture.run(
+            ["--apply", "--format", "sh"],
+            target: "codex-1",
+            current: "codex-1",
+            usage: SwitchCommandUsage(mappings: fixture.mappings, remaining: 80, systemRemaining: 80))
+        #expect(output.exitCode == 0)
+        #expect(output.stdout.contains("export CODEX_HOME='\(fixture.container.liveHomeURL.path)'"))
+        #expect(!output.stdout.contains("unset CODEX_HOME"))
+    }
+
+    @Test(arguments: ["sh", "json"])
+    func `managed live target emits the explicit live home`(format: String) async throws {
+        let fixture = try SwitchCommandFixture()
+        defer { fixture.tearDown() }
+        try fixture.targetData.write(to: fixture.container.liveHomeURL.appendingPathComponent("auth.json"))
+        let output = try await fixture.run(["--apply", "--format", format], current: "codex-2")
+        #expect(output.exitCode == 0)
+        if format == "sh" {
+            #expect(output.stdout.contains("export CODEX_HOME='\(fixture.container.liveHomeURL.path)'"))
+        } else {
+            #expect(try Self.result(output).env?.CODEX_HOME == fixture.container.liveHomeURL.path)
+        }
+    }
+
+    @Test(arguments: ["sh", "json"])
+    func `providers without per process env report it and fail the launcher`(format: String) async throws {
+        let fixture = try SwitchCommandFixture()
+        defer { fixture.tearDown() }
+        try fixture.installClaudeSwitcher()
+        let output = try await fixture.run(
+            ["--apply", "--format", format], target: "claude-1", current: "claude-1")
+        #expect(output.exitCode == 69)
+        #expect(output.stderr.contains("no per-process environment"))
+        if format == "sh" { #expect(output.stdout.isEmpty) }
+    }
+
+    @Test(arguments: ["sh", "json"])
+    func `unresolvable target environment fails closed`(format: String) async throws {
+        let fixture = try SwitchCommandFixture()
+        defer { fixture.tearDown() }
+        try fixture.container.persistAccounts([])
+        let output = try await fixture.run(["--apply", "--format", format], current: "codex-2")
+        #expect(output.exitCode != 0)
+        #expect(output.stderr.localizedCaseInsensitiveContains("environment"))
+        #expect(!output.stdout.contains("export "))
     }
 
     @Test
@@ -259,7 +348,8 @@ struct CLIAccountsSwitchCommandTests {
             ["--apply"], target: "claude-2", current: "claude-1")
         let result = try Self.result(output)
 
-        #expect(output.exitCode == 0)
+        #expect(output.exitCode == 69)
+        #expect(output.stderr.contains("no per-process environment"))
         #expect(result.applied)
         #expect(result.scope == .machine)
         #expect(result.env == nil)
@@ -489,10 +579,11 @@ private struct SwitchCommandClock: AgentBarClock {
 private struct SwitchCommandUsage: UsageSource {
     let mappings: [AccountMapping]
     let remaining: Double
+    var systemRemaining: Double = 22
 
     func observations() async throws -> [AccountUsageObservation] {
         self.mappings.map { mapping in
-            let remaining = mapping.accountKey.rawValue == "codex-1" ? 22 : self.remaining
+            let remaining = mapping.accountKey.rawValue == "codex-1" ? self.systemRemaining : self.remaining
             return AccountUsageObservation(
                 ref: mapping.ref,
                 canSwitchTo: true,
