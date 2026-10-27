@@ -381,7 +381,7 @@
 "Stores local Codex usage history (8 weeks) to personalize Pace predictions." = "사용 속도 예측을 개인화하기 위해 로컬 Codex 사용 기록(8주)을 저장합니다.";
 "Surprise me" = "랜덤으로 선택";
 "Switcher shows icons" = "전환기에 아이콘 표시";
-"Install the Agent Bar CLI as agentbar." = "Agent Bar CLI를 codexbar로 /usr/local/bin 및 /opt/homebrew/bin에 심볼릭 링크합니다.";
+"Install the Agent Bar CLI as agentbar." = "Agent Bar CLI를 agentbar로 /usr/local/bin 및 /opt/homebrew/bin에 심볼릭 링크합니다.";
 "System" = "시스템";
 "Temporarily shows the loading animation after the next refresh." = "다음 새로 고침 후 불러오는 중 애니메이션을 일시적으로 표시합니다.";
 "terminal_app_subtitle" = "터미널 열기 동작에서 사용하는 터미널";

@@ -236,12 +236,12 @@ struct CLIUsageCacheTests {
     }
 
     #if os(macOS)
-    /// Claude's web strategy fails with `failure` after reading the keychain with `lockStatus`; the CLI then decides
-    /// whether the app cache may stand in for that failure.
-    private static func fetchClaudeWeb(
+    /// Exercise the generic fallback directly: Claude's public dispatcher and descriptor both use native login.
+    /// The witness is simulated, with a fixture cache; no provider, browser or Keychain is accessed.
+    private static func cachedOutput(
         lockStatus: OSStatus?,
         failure: Error,
-        sourceOverride: ProviderSourceMode? = nil) async throws -> UsageCommandOutput
+        sourceOverride: ProviderSourceMode? = nil) async throws -> UsageCommandOutput?
     {
         let root = try Self.makeRoot()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -249,42 +249,31 @@ struct CLIUsageCacheTests {
         try CLIUsageCache.write(
             Self.cache(.claude, UsageSnapshot(primary: Self.window(42), secondary: nil, updatedAt: Date())),
             to: url)
-        let reader = try #require(CLIUsageCache.fallbackReader(
-            config: Self.enabledConfig, url: url, hasGraphicSession: { false }))
         var command = try Self.command(provider: .claude)
         command.sourceModeOverride = sourceOverride
-        command.usageCacheFallback = reader
-        let context = try TokenAccountCLIContext(
-            selection: TokenAccountCLISelection(label: nil, index: nil, allAccounts: false),
-            config: CodexBarConfig(providers: [ProviderConfig(id: .claude, enabled: true, source: .web)]),
-            verbose: false,
-            baseEnvironment: [
-                "HOME": root.path,
-                "CLAUDE_CONFIG_DIR": root.appendingPathComponent(".claude").path,
-            ],
-            configStore: CodexBarConfigStore(fileURL: root.appendingPathComponent("config.json")))
-        let loader: ClaudeWebFetchStrategy.UsageLoader = { _ in
+        command.usageCacheFallback = try #require(CLIUsageCache.fallbackReader(
+            config: Self.enabledConfig, url: url, hasGraphicSession: { false }))
+        let (_, locked) = await CLIUsageCache.observingLockedKeychain {
             if let lockStatus { KeychainLockWitness.note(lockStatus) }
-            throw failure
         }
-        return await CookieHeaderCache.withLegacyBaseURLOverrideForTesting(root.appendingPathComponent("cookies")) {
-            await KeychainCacheStore.withImplicitTestStoreForTesting {
-                await ClaudeWebFetchStrategy.$usageLoaderOverrideForTesting.withValue(loader) {
-                    await CodexBarCLI.fetchUsageOutputs(
-                        provider: .claude, status: nil, tokenContext: context, command: command)
-                }
-            }
-        }
+        return CodexBarCLI.usageCacheFallbackOutput(
+            provider: .claude,
+            status: nil,
+            usesAccountOverride: false,
+            lockedKeychainObserved: locked,
+            error: failure,
+            effectiveSourceMode: .web,
+            command: command)
     }
 
     @Test
     func `cli serves the cache when a locked cookie import ends with no session key`() async throws {
-        let output = try await Self.fetchClaudeWeb(
+        let output = try #require(await Self.cachedOutput(
             lockStatus: errSecInteractionNotAllowed,
-            failure: ClaudeWebAPIFetcher.FetchError.noSessionKeyFound)
+            failure: ClaudeWebAPIFetcher.FetchError.noSessionKeyFound))
 
         #expect(output.exitCode == .success)
-        #expect(output.payload.first?.source == "codexbar-app")
+        #expect(output.payload.first?.source == "agentbar-app")
         #expect((output.payload.first?.ageSeconds ?? -1) >= 0)
         #expect(output.payload.first?.usage?.identity == nil)
         #expect(output.payload.first?.credits == nil)
@@ -293,33 +282,28 @@ struct CLIUsageCacheTests {
 
     @Test
     func `cli keeps its own error when no keychain read was locked`() async throws {
-        let output = try await Self.fetchClaudeWeb(
+        let output = try await Self.cachedOutput(
             lockStatus: nil,
             failure: ClaudeWebAPIFetcher.FetchError.noSessionKeyFound)
 
-        #expect(output.exitCode != .success)
-        #expect(output.payload.first?.source != "codexbar-app")
-        #expect(output.payload.first?.error != nil)
+        #expect(output == nil)
     }
 
     @Test
     func `cli keeps an unrelated failure after a locked optional lookup`() async throws {
-        let output = try await Self.fetchClaudeWeb(
+        let output = try await Self.cachedOutput(
             lockStatus: errSecInteractionNotAllowed, failure: URLError(.timedOut))
 
-        #expect(output.exitCode != .success)
-        #expect(output.payload.first?.source != "codexbar-app")
-        #expect(output.payload.first?.error != nil)
+        #expect(output == nil)
     }
 
     @Test
     func `explicit source selection keeps its own credential failure`() async throws {
-        let output = try await Self.fetchClaudeWeb(
+        let output = try await Self.cachedOutput(
             lockStatus: errSecInteractionNotAllowed,
             failure: ClaudeWebAPIFetcher.FetchError.noSessionKeyFound,
             sourceOverride: .web)
-        #expect(output.exitCode != .success)
-        #expect(output.payload.first?.source != "codexbar-app")
+        #expect(output == nil)
     }
     #endif
 

@@ -405,6 +405,47 @@ extension CodexBarCLI {
         }
     }
 
+    static func usageCacheFallbackOutput(
+        provider: UsageProvider,
+        status: ProviderStatusPayload? = nil,
+        usesAccountOverride: Bool = false,
+        lockedKeychainObserved: Bool,
+        error: Error,
+        effectiveSourceMode: ProviderSourceMode,
+        command: UsageCommandContext) -> UsageCommandOutput?
+    {
+        guard command.sourceModeOverride == nil, !usesAccountOverride,
+              let hit = command.usageCacheFallback?(provider, lockedKeychainObserved, error) else { return nil }
+        var output = UsageCommandOutput()
+        let usage = hit.entry.usage.scoped(to: provider)
+        let source = "agentbar-app" + command.sourceLabelSuffix
+        let appNote = "Cached by the Agent Bar app (the keychain was unavailable here). "
+            + UsageFormatter.updatedString(from: usage.updatedAt)
+        Self.appendSuccessRenderOutput(
+            UsageSuccessRenderInput(
+                provider: provider,
+                accountLabel: nil,
+                cacheAccountKey: nil,
+                version: nil,
+                source: source,
+                status: status,
+                usage: usage,
+                credits: nil,
+                antigravityPlanInfo: nil,
+                dashboard: nil,
+                effectiveSourceMode: effectiveSourceMode,
+                command: command,
+                diagnostic: nil,
+                notes: Self.usageTextNotes(
+                    provider: provider,
+                    sourceMode: effectiveSourceMode,
+                    resolvedSourceLabel: source,
+                    dataConfidence: usage.dataConfidence) + [appNote],
+                ageSeconds: hit.ageSeconds),
+            output: &output)
+        return output
+    }
+
     // swiftlint:disable:next function_body_length
     private static func fetchUsageOutput(
         provider: UsageProvider,
@@ -551,37 +592,17 @@ extension CodexBarCLI {
         case let .failure(error):
             // Only a default-account fetch without `--source` whose terminal failure is a credential-access one
             // after a locked keychain read falls back to the cache.
-            if command.sourceModeOverride == nil, !tokenContext.selection.usesOverride,
-               account == nil, codexVisibleAccount == nil, grokHome == nil,
-               let hit = command.usageCacheFallback?(provider, lockedKeychainObserved, error)
+            if let cached = Self.usageCacheFallbackOutput(
+                provider: provider,
+                status: status,
+                usesAccountOverride: tokenContext.selection.usesOverride || account != nil
+                    || codexVisibleAccount != nil || grokHome != nil,
+                lockedKeychainObserved: lockedKeychainObserved,
+                error: error,
+                effectiveSourceMode: effectiveSourceMode,
+                command: command)
             {
-                let usage = hit.entry.usage.scoped(to: provider)
-                let source = "codexbar-app" + command.sourceLabelSuffix
-                let appNote = "Cached by the Agent Bar app (the keychain was unavailable here). "
-                    + UsageFormatter.updatedString(from: usage.updatedAt)
-                Self.appendSuccessRenderOutput(
-                    UsageSuccessRenderInput(
-                        provider: provider,
-                        accountLabel: nil,
-                        cacheAccountKey: nil,
-                        version: nil,
-                        source: source,
-                        status: status,
-                        usage: usage,
-                        credits: nil,
-                        antigravityPlanInfo: nil,
-                        dashboard: nil,
-                        effectiveSourceMode: effectiveSourceMode,
-                        command: command,
-                        diagnostic: nil,
-                        notes: Self.usageTextNotes(
-                            provider: provider,
-                            sourceMode: effectiveSourceMode,
-                            resolvedSourceLabel: source,
-                            dataConfidence: usage.dataConfidence) + [appNote],
-                        ageSeconds: hit.ageSeconds),
-                    output: &output)
-                break
+                return cached
             }
             output.exitCode = Self.mapError(error)
             if command.format == .json {

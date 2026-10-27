@@ -365,7 +365,7 @@
 "Stores local Codex usage history (8 weeks) to personalize Pace predictions." = "تاریخچه استفاده Codex محلی (۸ هفته) را برای شخصی سازی پیش بینی های سرعت ذخیره می کند.";
 "Surprise me" = "سورپرایزم کن";
 "Switcher shows icons" = "سوئیچر آیکون ها را نشان می دهد";
-"Install the Agent Bar CLI as agentbar." = "Symlink Agent Bar CLI به /usr/local/bin و /opt/homebrew/bin به عنوان codexbar.";
+"Install the Agent Bar CLI as agentbar." = "Symlink Agent Bar CLI به /usr/local/bin و /opt/homebrew/bin به عنوان agentbar.";
 "System" = "سیستم";
 "Temporarily shows the loading animation after the next refresh." = "انیمیشن بارگذاری پس از تازه سازی بعدی به طور موقت نمایش داده می شود.";
 "terminal_app_subtitle" = "ترمینال مورد استفاده در عملکرد ترمینال باز";

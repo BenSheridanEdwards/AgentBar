@@ -365,7 +365,7 @@
 "Stores local Codex usage history (8 weeks) to personalize Pace predictions." = "Tempo tahminlerini kişiselleştirmek için yerel Codex kullanım geçmişini (8 hafta) depolar.";
 "Surprise me" = "Beni şaşırt";
 "Switcher shows icons" = "Seçicide simgeleri gösterir";
-"Install the Agent Bar CLI as agentbar." = "Agent Bar CLI'yi codexbar olarak /usr/local/bin ve /opt/homebrew/bin dizinlerine sembolik bağlayın.";
+"Install the Agent Bar CLI as agentbar." = "Agent Bar CLI'yi agentbar olarak /usr/local/bin ve /opt/homebrew/bin dizinlerine sembolik bağlayın.";
 "System" = "Sistem";
 "Temporarily shows the loading animation after the next refresh." = "Sonraki yenilemeden sonra yükleme animasyonunu geçici olarak gösterir.";
 "Tertiary (\\(label))" = "Üçüncül (\\(label))";

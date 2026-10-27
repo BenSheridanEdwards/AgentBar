@@ -380,7 +380,7 @@
 "Stores local Codex usage history (8 weeks) to personalize Pace predictions." = "ローカルの Codex 使用履歴（8 週間分）を保存して、ペース予測をパーソナライズします。";
 "Surprise me" = "サプライズ";
 "Switcher shows icons" = "切替バーにアイコンを表示";
-"Install the Agent Bar CLI as agentbar." = "Agent Bar CLI を codexbar として /usr/local/bin と /opt/homebrew/bin にシンボリックリンクします。";
+"Install the Agent Bar CLI as agentbar." = "Agent Bar CLI を agentbar として /usr/local/bin と /opt/homebrew/bin にシンボリックリンクします。";
 "System" = "システム";
 "Temporarily shows the loading animation after the next refresh." = "次回の更新後に読み込みアニメーションを一時的に表示します。";
 "terminal_app_subtitle" = "「ターミナルを開く」アクションで使用するターミナル";

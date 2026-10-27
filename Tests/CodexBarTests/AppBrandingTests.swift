@@ -94,7 +94,70 @@ struct AppBrandingTests {
         com.steipete.CodexBar.reset-credit-id.v1\0\(providerID)
         https://github.com/steipete/CodexBar
         https://github.com/steipete/CodexBar/blob/main/docs/keychain-prompts.md
-        Claude OAuth credentials expired and CodexBar cannot read them back
+        .\(url.lastPathComponent).codexbar-dashboard-\(UUID().uuidString)
+        .codexbar-session-id
+        .codexbar-staged-\(UUID().uuidString)
+        /.codexbar-unresolved-
+        /.codexbar-unresolved-\(dialect.rawValue)
+        Caskroom/codexbar/.metadata/INSTALL_RECEIPT.json
+        Homebrew/homebrew-cask/master/Casks/c/codexbar.rb
+        \(self.rawValue)/codexbar
+        ^(codexbar_[0-9a-f]{32}\.toml|\.codexbar_[0-9a-f]{32}\.toml\.tmp)$
+        __CODEXBAR_FAILURE_V2__:
+        __CODEXBAR_FAILURE_V2__:${kind}:${retryAfter}:${String(message)}
+        __CODEXBAR_FAILURE__:
+        __CODEXBAR_HTTP_STATUS__:
+        __CODEXBAR_PATH__
+        __codexbarNowMillis
+        __codexbarOptionalRequestTimeoutSeconds
+        __codexbarTransportError
+        __codexbarTypeScriptSource
+        __codexbar_\(cacheNamespace)_api
+        __codexbar_\(cacheNamespace)_dashboard
+        __codexbar_\(namespace)_api=\(Self.encodeCachedHeader(self.apiCookieHeader))
+        __codexbar_\(namespace)_dashboard=\(Self.encodeCachedHeader(self.dashboardCookieHeader))
+        __codexbar_invalidated__
+        __codexbar_unscoped__
+        codexbar-
+        codexbar-\(idPrefix)-\(UUID().uuidString)
+        codexbar-\(provider.rawValue)
+        codexbar-\(provider.rawValue)-probe.txt
+        codexbar-agy-scoped-
+        codexbar-agy-usage-
+        codexbar-buy-credits.log
+        codexbar-claude-report-memo
+        codexbar-cost-trace-tests-\(UUID().uuidString)
+        codexbar-credential-\(episode.uuidString)
+        codexbar-fallback:\(modelKey):\(cachedModel.normalizedID)
+        codexbar-gemini-curl-\(UUID().uuidString)
+        codexbar-homebrew-update-\(version)
+        codexbar-merged
+        codexbar-scoped
+        codexbar-session-tests-\(UUID().uuidString)
+        codexbar-synthetic-layout-proof
+        codexbar-tests-\(UUID().uuidString)
+        codexbar-update-available
+        codexbar-usage
+        codexbar.antigravity.oauth
+        codexbar.legacySecretsMigrationCompleted
+        codexbar:claude-oauth-cache-profile:v1\0\(path)
+        codexbar:claude-oauth-history-owner:v1\0\(secretKind)\0\(secret)
+        codexbarDebugBlinkNow
+        codexbarDebugReplayAllAnimations
+        codexbarLocalConfigFileDidChange
+        codexbarLog
+        codexbarProviderConfigDidChange
+        codexbarQuotaWarningDidPost
+        codexbarSessionLimitReset
+        codexbarUsageSnapshotsDidChange
+        codexbarWeeklyLimitReset
+        codexbar_\(identifier)
+        com.steipete.codexbar.deepseek-platform-balance.v1\0
+        com.steipete.codexbar.deepseek-profile-scope.v1\0\(accountScope)\0\(apiKey)
+        experimental_thread_store={type=\"in_memory\",id=\"codexbar-status\"}
+        https://codexbar.app
+        steipete/homebrew-tap/main/Casks/codexbar.rb
+        sucrase.transform(__codexbarTypeScriptSource, {transforms:['typescript']}).code
         """#.split(separator: "\n").map { String($0).trimmingCharacters(in: .whitespaces) })
         let files = try #require(FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil))
         for case let file as URL in files {
@@ -102,7 +165,8 @@ struct AppBrandingTests {
             guard resources || ["swift", "js", "ts"].contains(file.pathExtension) else { continue }
             let source = try String(contentsOf: file, encoding: .utf8)
             if resources {
-                #expect(!Self.hasRetiredName(source), "Retired name in resource: \(file.path)")
+                let retiredName = Self.hasRetiredName(source)
+                #expect(!retiredName, "Retired name in resource: \(file.path)")
                 continue
             }
             for literal in try Self.sourceLiterals(in: source, language: file.pathExtension)
@@ -112,7 +176,7 @@ struct AppBrandingTests {
                     allowed.contains(literal.value) || Self.isCompatibilityLiteral(
                         literal,
                         file: file.lastPathComponent),
-                    "Unreviewed legacy literal in \(file.lastPathComponent): \(literal.value)")
+                    "Unreviewed legacy literal in \(file.lastPathComponent): \(literal.value.prefix(180))")
             }
         }
     }
@@ -174,15 +238,42 @@ struct AppBrandingTests {
         #expect(!Self.isCompatibilityLiteral(marker, file: "Other.swift"))
     }
 
-    @Test(arguments: ["cswap", "claude-swap"])
-    func `retired adapter labels are never permitted as visible text`(name: String) throws {
+    @Test(arguments: ["cswap", "claude-swap", "codexbar", "Codexbar", "CODEXBAR", "CoDeXbAr"])
+    func `retired names are never permitted as visible text`(name: String) throws {
         let literal = try #require(Self.sourceLiterals(in: "Text(\"\(name)\")", language: "swift").first)
         #expect(Self.hasRetiredName(literal.value))
         #expect(!Self.isCompatibilityLiteral(literal, file: "Example.swift"))
     }
 
+    @Test
+    func `environment name exemptions do not hide visible legacy branding`() {
+        #expect(!Self.hasRetiredName("CODEXBAR_PLUGIN_ENGINE overrides this setting."))
+        #expect(!Self.hasRetiredName("CODEXBAR_PLUGIN_ENGINEがこの設定より優先されます。"))
+        #expect(!Self.hasRetiredName("Receive event metadata via CODEXBAR_* environment variables."))
+        #expect(Self.hasRetiredName("Run codexbar with CODEXBAR_PLUGIN_ENGINE."))
+        #expect(Self.hasRetiredName("Restart Codexbar; CODEXBAR_PLUGIN_ENGINE overrides this setting."))
+    }
+
+    @Test
+    func `embedded code exemptions still reject visible legacy labels`() {
+        let code = #"window.__codexbarDidScrollToCredits = true;"#
+        let internalLiteral = SourceLiteral(value: code, prefix: "", suffix: "")
+        let visibleLiteral = SourceLiteral(value: code + #" title = 'codexbar';"#, prefix: "", suffix: "")
+        #expect(Self.isCompatibilityLiteral(internalLiteral, file: "OpenAIDashboardReadinessScript.swift"))
+        #expect(!Self.isCompatibilityLiteral(visibleLiteral, file: "OpenAIDashboardReadinessScript.swift"))
+        let interpolation = SourceLiteral(
+            value: #"\(codexBarLocalizedInteger(count)) Codexbar"#,
+            prefix: "",
+            suffix: "")
+        #expect(!Self.isCompatibilityLiteral(interpolation, file: "Example.swift"))
+    }
+
     private static func hasRetiredName(_ value: String) -> Bool {
-        ["CodexBar", "cswap", "claude-swap"].contains(where: value.contains)
+        // Environment variable names are a public compatibility interface, not display branding.
+        let visible = value.replacingOccurrences(
+            of: #"(?<![A-Za-z0-9_])CODEXBAR_(?:[A-Z0-9_]+|\*)(?![A-Za-z0-9_])"#, with: "", options: .regularExpression)
+            .lowercased()
+        return ["codexbar", "cswap", "claude-swap"].contains(where: visible.contains)
     }
 
     private struct SourceLiteral {
@@ -219,7 +310,50 @@ struct AppBrandingTests {
         }
     }
 
+    private static func isEmbeddedCodeLiteral(_ literal: SourceLiteral, file: String) -> Bool {
+        // Swift interpolation symbols are code; any remaining retired text must still fail.
+        var visible = literal.value.replacingOccurrences(
+            of: #"\\\(codexBar(?:LocalizedInteger|LocalizationSignature)\("#,
+            with: "",
+            options: .regularExpression)
+        if [
+            "OpenAIDashboardReadinessScript.swift", "OpenAIDashboardScrapeScript.swift",
+            "OpenAIDashboardWebViewCache.swift", "OpenAISubscriptionMetadata.swift",
+            "OpenAICreditsPurchaseWindowController.swift",
+        ].contains(file) {
+            visible = visible.replacingOccurrences(
+                of: #"\b(?:__codexbar[A-Za-z0-9_]*|codexbarLog)\b"#,
+                with: "",
+                options: .regularExpression)
+        }
+        if file == "CLIServeWebUI+HTML.swift" {
+            for internalName in [
+                "codexbar.dashboardToken", "codexbar.lastSnapshot", "codexbar.dashboard.usageDisplay",
+                "host.codexBarVersion",
+            ] {
+                visible = visible.replacingOccurrences(of: internalName, with: "")
+            }
+        }
+        return visible != literal.value && !Self.hasRetiredName(visible)
+    }
+
+    private static func isLowercaseCompatibilityLiteral(_ literal: SourceLiteral, file: String) -> Bool {
+        guard literal.value == "codexbar" else { return false }
+        switch file {
+        case "ClaudeNativePresentation.swift": return literal.line.hasPrefix("if [")
+        case "UsageFetcher.swift": return literal.prefix.hasSuffix("clientName: ")
+        case "AntigravityStatusProbe.swift": return literal.prefix.hasSuffix(#""installationId": "#)
+        case "HomebrewUpdater.swift": return literal.prefix.hasSuffix("candidate.token == ")
+        case "InstallOrigin.swift":
+            return literal.prefix.hasSuffix("legacyCask.lastPathComponent == ")
+                || literal.prefix.hasSuffix("caskroom.appendingPathComponent(")
+        default: return false
+        }
+    }
+
     private static func isCompatibilityLiteral(_ literal: SourceLiteral, file: String) -> Bool {
+        if self.isEmbeddedCodeLiteral(literal, file: file)
+            || self.isLowercaseCompatibilityLiteral(literal, file: file) { return true }
         if ["cswap", "claude-swap"].contains(literal.value) {
             if file == "ClaudeNativePresentation.swift" { return literal.line.hasPrefix("if [") }
             return literal.value == "claude-swap" && [
@@ -231,6 +365,10 @@ struct AppBrandingTests {
             return file == "ClaudeSettingsStore.swift" && literal.line.hasPrefix("return ")
         }
         if file == "AgentBarRedaction.swift", literal.value.hasPrefix(#"\A(?:"#) { return true }
+        if literal.value == "Claude OAuth credentials expired and CodexBar cannot read them back" {
+            return file == "ClaudeUsageFetcher+DelegatedRefreshMessages.swift"
+                && literal.prefix.hasSuffix("description.hasPrefix(")
+        }
         if literal.value == "CodexBar Cursor.app local auth" {
             // HTTPCookie.comment marker for recognizing previously persisted Cursor sessions, not a Keychain label.
             return file == "CursorAppAuth.swift"

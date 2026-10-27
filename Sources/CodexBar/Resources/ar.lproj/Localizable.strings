@@ -365,7 +365,7 @@
 "Stores local Codex usage history (8 weeks) to personalize Pace predictions." = "يخزن تاريخ استخدام Codex محليا (8 أسابيع) لتخصيص توقعات Pac.";
 "Surprise me" = "فاجئني";
 "Switcher shows icons" = "المحول يعرض الأيقونات";
-"Install the Agent Bar CLI as agentbar." = "Symlink Agent Bar CLI إلى /usr/local/bin و /opt/homebrew/bin ك codexbar.";
+"Install the Agent Bar CLI as agentbar." = "Symlink Agent Bar CLI إلى /usr/local/bin و /opt/homebrew/bin ك agentbar.";
 "System" = "النظام";
 "Temporarily shows the loading animation after the next refresh." = "يعرض مؤقتا حركة التحميل بعد التحديث التالي.";
 "terminal_app_subtitle" = "الطرفية المستخدمة في إجراء الطرفية المفتوحة";

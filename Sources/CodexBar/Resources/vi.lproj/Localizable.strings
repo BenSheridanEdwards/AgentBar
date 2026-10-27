@@ -380,7 +380,7 @@
 "Stores local Codex usage history (8 weeks) to personalize Pace predictions." = "Stores Codex cục bộ Mức sử dụng (8 tuần) để cá nhân hóa dự đoán Pace.";
 "Surprise me" = "Làm tôi ngạc nhiên";
 "Switcher shows icons" = "Trình chuyển đổi hiển thị các biểu tượng";
-"Install the Agent Bar CLI as agentbar." = "Symlink Agent Bar CLI tới /usr/local/bin và /opt/homebrew/bin dưới dạng codexbar.";
+"Install the Agent Bar CLI as agentbar." = "Symlink Agent Bar CLI tới /usr/local/bin và /opt/homebrew/bin dưới dạng agentbar.";
 "System" = "Hệ thống";
 "Temporarily shows the loading animation after the next refresh." = "Tạm thời hiển thị hoạt ảnh đang tải sau lần làm mới tiếp theo.";
 "terminal_app_subtitle" = "Terminal dùng cho tác vụ Mở Terminal";
