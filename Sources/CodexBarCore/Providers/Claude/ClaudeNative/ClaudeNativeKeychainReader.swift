@@ -18,7 +18,8 @@ extension ClaudeNativeKeychainReader {
         return try Self(runner: Self.runSecurity, cooldownStore: .init(root: root)).read(
             username: NSUserName(),
             disabled: false,
-            manual: ProviderInteractionContext.current == .userInitiated)
+            manual: ProviderInteractionContext.current == .userInitiated,
+            loginEmail: try? ClaudeNativeLoginReader().readIdentity(environment: environment).email)
     }
 
     private static func runSecurity(_ request: ClaudeNativeSecurityRequest) throws -> Data {
@@ -48,7 +49,14 @@ extension ClaudeNativeKeychainReader {
             throw ClaudeNativeReadError.timedOut
         }
         guard process.terminationStatus == 0 else {
-            throw process.terminationStatus == 44 ? ClaudeNativeReadError.missing : ClaudeNativeReadError.denied
+            if process.terminationReason == .uncaughtSignal { throw ClaudeNativeReadError.timedOut }
+            // security returns errSecUserCanceled (-128, truncated to 128) for an explicit refusal.
+            // Other failures (locked/unavailable Keychain, launch failures) are not proof of user denial.
+            switch process.terminationStatus {
+            case 44: throw ClaudeNativeReadError.missing
+            case 128: throw ClaudeNativeReadError.denied
+            default: throw ClaudeNativeReadError.unreadable
+            }
         }
         let data = capture.finishSynchronously(timeout: 0.1)
         guard !data.isEmpty else { throw ClaudeNativeReadError.malformed }

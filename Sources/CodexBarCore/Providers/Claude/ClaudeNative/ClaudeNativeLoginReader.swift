@@ -134,11 +134,15 @@ public struct ClaudeNativeKeychainReader: Sendable {
     }
 
     public func read(
-        username: String, disabled: Bool, manual: Bool = false, now: Date = Date()) throws -> Data
+        username: String,
+        disabled: Bool,
+        manual: Bool = false,
+        now: Date = Date(),
+        loginEmail: String? = nil) throws -> Data
     {
         guard !disabled else { throw ClaudeNativeReadError.disabled }
         guard !username.isEmpty else { throw ClaudeNativeReadError.malformed }
-        try self.cooldownStore?.beginKeychainRead(manual: manual, now: now)
+        try self.cooldownStore?.beginKeychainRead(manual: manual, now: now, loginEmail: loginEmail)
         do {
             let data = try self.runner(ClaudeNativeSecurityRequest(
                 executable: "/usr/bin/security",
@@ -148,7 +152,7 @@ public struct ClaudeNativeKeychainReader: Sendable {
             return data
         } catch {
             try? self.cooldownStore?.finishKeychainRead(
-                failure: error as? ClaudeNativeReadError ?? .denied, startedAt: now)
+                failure: error as? ClaudeNativeReadError ?? .unreadable, startedAt: now)
             throw error
         }
     }
