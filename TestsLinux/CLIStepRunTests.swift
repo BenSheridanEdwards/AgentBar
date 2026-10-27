@@ -69,7 +69,10 @@ struct CLIStepRunTests {
         """
         let result = await fixture.run(
             script,
-            usage: { await readings.next() })
+            usage: {
+                _ = await fixture.waitForFile("group-ready")
+                return await readings.next()
+            })
         #expect(result.exitCode == 76)
         let handoff = try #require(result.handoffPath)
         let object = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: handoff)))
@@ -103,12 +106,60 @@ struct CLIStepRunTests {
         try await fixture.expectReleased()
     }
 
+    @Test(arguments: [false, true])
+    func `launch margin refuses before any child spends quota`(override: Bool) async throws {
+        let fixture = try StepFixture(remaining: 17)
+        defer { fixture.cleanup() }
+        let result = await fixture.run("touch \"$HOME/launched\"", override: override)
+        #expect(result.exitCode == 77)
+        #expect(result.stderr.contains("reset"))
+        #expect(!FileManager.default.fileExists(atPath: fixture.root.appendingPathComponent("launched").path))
+        try await fixture.expectReleased()
+    }
+
+    @Test(arguments: ["projected-floor", "exhausted", "credits"])
+    func `quota handoffs latch cooldown even above the floor`(reason: String) async throws {
+        let fixture = try StepFixture()
+        defer { fixture.cleanup() }
+        let result = await fixture.run("while :; do sleep 0.01; done", usage: {
+            .init(
+                remaining: reason == "credits" ? 80 : reason == "exhausted" ? 0 : 17,
+                spendingCredits: reason == "credits")
+        })
+        #expect(result.exitCode == 76)
+        let next = await fixture.run("touch \"$HOME/launched\"")
+        #expect(next.exitCode == 77)
+        #expect(!FileManager.default.fileExists(atPath: fixture.root.appendingPathComponent("launched").path))
+        try await fixture.expectReleased()
+        // Reopen the service to prove cooldown survives a launcher restart.
+        let reopened = try fixture.reopen()
+        let afterRestart = await reopened.run("touch \"$HOME/launched\"")
+        #expect(afterRestart.exitCode == 77)
+        try await reopened.expectReleased()
+    }
+
+    @Test
+    func `runs list skips a truncated last ledger line`() async throws {
+        let fixture = try StepFixture()
+        defer { fixture.cleanup() }
+        _ = await fixture.run("exit 3")
+        let handle = try FileHandle(forWritingTo: fixture.paths.runsLedger)
+        try handle.seekToEnd()
+        try handle.write(contentsOf: Data("{partial".utf8))
+        try handle.close()
+        let text = try await CodexBarCLI.runsListOutput(arguments: ["list", "--json"], paths: fixture.paths)
+        let rows = try AgentBarJSON.decoder().decode([StepRunRecord].self, from: Data(text.utf8))
+        #expect(rows.count == 1)
+        #expect(rows.first?.exitCode == 3)
+    }
+
     @Test
     func `spawn failure releases the claim and writes one ledger record`() async throws {
         let fixture = try StepFixture()
         defer { fixture.cleanup() }
         let result = await fixture.execute(command: ["/nonexistent-fixture-command"])
-        #expect(result.exitCode == 78)
+        #expect(result.exitCode == 127)
+        #expect(result.stderr.contains("not found") || result.stderr.contains("not executable"))
         try await fixture.expectReleased()
         #expect(try await FileStepRunStore(paths: fixture.paths).list(
             agent: nil,
@@ -116,18 +167,18 @@ struct CLIStepRunTests {
     }
 
     @Test
-    func `override runs through the floor and is audited`() async throws {
+    func `override still hands off at exhaustion`() async throws {
         let fixture = try StepFixture()
         defer { fixture.cleanup() }
         let result = await fixture.run(
             "sleep 0.12; exit 7",
             override: true,
             usage: { .init(remaining: 0) })
-        #expect(result.exitCode == 7)
-        #expect(result.handoffPath == nil)
+        #expect(result.exitCode == 76)
+        #expect(result.handoffPath != nil)
         #expect(try String(
             contentsOf: fixture.paths.audit,
-            encoding: .utf8).contains("floor-override"))
+            encoding: .utf8).contains("floor-handoff"))
         try await fixture.expectReleased()
     }
 
@@ -169,9 +220,11 @@ struct CLIStepRunTests {
     func `three unknown polls produce a handoff and release ownership`() async throws {
         let fixture = try StepFixture()
         defer { fixture.cleanup() }
+        let unknown = StepUnknownReadings()
         let result = await fixture.run(
             "while :; do sleep 0.01; done",
-            usage: { nil })
+            usage: { await unknown.next() })
+        #expect(await unknown.count == 3)
         #expect(result.exitCode == 76)
         let rows = try await FileStepRunStore(paths: fixture.paths).list(
             agent: nil,
@@ -195,7 +248,7 @@ struct CLIStepRunTests {
     }
 
     @Test
-    func `an existing agent is busy and its ownership is preserved`() async throws {
+    func `an already registered launcher agent can run and releases ownership`() async throws {
         let fixture = try StepFixture()
         defer { fixture.cleanup() }
         _ = try await fixture.runtime.service.register(.init(
@@ -205,10 +258,9 @@ struct CLIStepRunTests {
             executor: nil,
             id: "fixture-agent"))
         let result = await fixture.run("touch \"$HOME/launched\"")
-        #expect(result.exitCode == 75)
-        #expect(!FileManager.default.fileExists(atPath: fixture.root.appendingPathComponent("launched").path))
-        #expect(try await fixture.runtime.registry.list(includeStale: true).count == 1)
-        _ = try await fixture.runtime.service.unregister(.init(agentId: "fixture-agent"))
+        #expect(result.exitCode == 0)
+        #expect(FileManager.default.fileExists(atPath: fixture.root.appendingPathComponent("launched").path))
+        try await fixture.expectReleased()
     }
 
     @Test
@@ -250,6 +302,7 @@ struct CLIStepRunTests {
             ["--poll-seconds", "0"],
             ["--margin-percent", "nan"],
             ["--override-floor"],
+            ["--reason", "unused"],
             ["--provider", "grok"],
             ["--poll-seconds", "-1"],
         ] {
@@ -330,10 +383,14 @@ private struct StepFixture: Sendable {
     init(
         hasHome: Bool = true,
         remaining: Double = 80,
+        floor: Double = 15,
+        provider: AccountProvider = .codex,
+        live: Bool = true,
+        signalDuringSelection: Bool = false,
         clock: any AgentBarClock = SystemClock()) throws
     {
         self.root = FileManager.default.temporaryDirectory.appendingPathComponent("step-tests-\(UUID().uuidString)")
-        self.home = self.root.appendingPathComponent(".codex")
+        self.home = self.root.appendingPathComponent(provider == .claude ? ".claude" : ".codex")
         self.paths = AgentBarStatePaths(root: self.root.appendingPathComponent("state"))
         try FileManager.default.createDirectory(
             at: self.root,
@@ -346,12 +403,14 @@ private struct StepFixture: Sendable {
         }
         let mapping = AccountMapping(
             accountKey: AccountKey(rawValue: "codex-1")!,
-            provider: .codex,
+            provider: provider,
             label: "fixture",
             source: AccountSourceRef(
-                kind: .codexSystem,
+                kind: provider == .claude ? .claudeSwap : .codexSystem,
                 id: "live"))
-        let config = AgentBarConfig(accounts: [mapping])
+        var policy = AccountPolicy(switchFloorPercent: floor)
+        policy.roles[.executor] = RolePolicy(chain: .links([.allAccounts(of: provider)]))
+        let config = AgentBarConfig(accounts: [mapping], accountPolicy: policy)
         let configURL = self.root.appendingPathComponent("config.json")
         try AgentBarJSON.encoder().encode(config).write(to: configURL)
         try AgentBarConfigFile(url: configURL).update {
@@ -366,9 +425,29 @@ private struct StepFixture: Sendable {
             configURL: configURL,
             usage: StepFixtureUsage(
                 ref: mapping.ref,
-                remaining: remaining),
+                remaining: remaining,
+                signalDuringSelection: signalDuringSelection),
             clock: clock,
-            inUse: NoInUseProcesses())
+            inUse: NoInUseProcesses(),
+            liveAccounts: StepFixtureLiveAccounts(live: live))
+    }
+
+    private init(root: URL, home: URL, paths: AgentBarStatePaths, runtime: AgentBarCLIRuntime) {
+        self.root = root
+        self.home = home
+        self.paths = paths
+        self.runtime = runtime
+    }
+
+    func reopen() throws -> StepFixture {
+        let mapping = self.runtime.config.accounts[0]
+        return try StepFixture(root: self.root, home: self.home, paths: self.paths, runtime: .make(
+            paths: self.paths,
+            homes: AgentBarHomes(baseEnvironment: [:], userHome: self.root),
+            configURL: self.root.appendingPathComponent("config.json"),
+            usage: StepFixtureUsage(ref: mapping.ref, remaining: 80),
+            inUse: NoInUseProcesses(),
+            liveAccounts: StepFixtureLiveAccounts(live: true)))
     }
 
     func run(
@@ -385,6 +464,7 @@ private struct StepFixture: Sendable {
     func execute(
         command: [String],
         override: Bool = false,
+        terminal: Bool = false,
         usage: @escaping @Sendable () async -> StepUsageReading? = { .init(remaining: 80) }) async -> StepRunOutput
     {
         guard let request = try? StepRunRequest(arguments: [
@@ -402,12 +482,17 @@ private struct StepFixture: Sendable {
                 "PATH": "/usr/bin:/bin",
                 "CODEX_HOME": "/wrong-fixture-home",
                 "OPENAI_API_KEY": "synthetic",
+                "CLAUDE_CONFIG_DIR": "/wrong-fixture-home",
+                "ANTHROPIC_API_KEY": "synthetic",
+                "ANTHROPIC_AUTH_TOKEN": "synthetic",
+                "CLAUDE_CODE_OAUTH_TOKEN": "synthetic",
             ],
             cwd: self.root,
             tuning: .init(
                 interruptGrace: 0.05,
                 terminateGrace: 0.15,
-                heartbeatSeconds: 0.02),
+                heartbeatSeconds: 0.02,
+                stdinIsTerminal: { terminal }),
             usage: usage)
     }
 
@@ -430,8 +515,10 @@ private struct StepFixture: Sendable {
 private struct StepFixtureUsage: UsageSource {
     let ref: AccountRef
     let remaining: Double
+    var signalDuringSelection = false
     func observations() async throws -> [AccountUsageObservation] {
-        [.init(
+        if self.signalDuringSelection { CLITerminationSignalMonitor.simulateTerminationForTesting() }
+        return [.init(
             ref: self.ref,
             isActive: true,
             canSwitchTo: true,
@@ -451,4 +538,129 @@ private final class StepFixtureClock: AgentBarClock, @unchecked Sendable {
     private var date = Date()
     func now() -> Date { self.lock.withLock { self.date } }
     func advance() { self.lock.withLock { self.date = self.date.addingTimeInterval(2) } }
+}
+
+private struct StepFixtureLiveAccounts: LiveAccountSource {
+    let live: Bool
+    func liveAccounts(mappings: [AccountMapping]) async -> [AccountProvider: AccountKey] {
+        self.live ? Dictionary(uniqueKeysWithValues: mappings.map { ($0.provider, $0.accountKey) }) : [:]
+    }
+}
+
+extension CLIStepRunTests {
+    @Test
+    func `terminal stdin is refused before launch`() async throws {
+        let fixture = try StepFixture()
+        defer { fixture.cleanup() }
+        let result = await fixture.execute(command: ["/bin/sh", "-c", "touch \"$HOME/launched\""], terminal: true)
+        #expect(result.exitCode == 78)
+        #expect(result.stderr.contains("non-interactive"))
+        #expect(!FileManager.default.fileExists(atPath: fixture.root.appendingPathComponent("launched").path))
+        try await fixture.expectReleased()
+    }
+
+    @Test
+    func `interrupt during selection skips launching`() async throws {
+        let fixture = try StepFixture(signalDuringSelection: true)
+        defer { fixture.cleanup() }
+        let result = await fixture.run("touch \"$HOME/launched\"")
+        #expect(result.exitCode == 130)
+        #expect(result.stderr.contains("before launch"))
+        #expect(!FileManager.default.fileExists(atPath: fixture.root.appendingPathComponent("launched").path))
+        try await fixture.expectReleased()
+    }
+
+    @Test
+    func `lost claim stops the group and records the reason`() async throws {
+        let fixture = try StepFixture()
+        defer { fixture.cleanup() }
+        let task = Task { await fixture.run("touch \"$HOME/ready\"; while :; do sleep 0.01; done") }
+        #expect(await fixture.waitForFile("ready"))
+        try await fixture.runtime.leases.mutate { _ throws(SwitchRefusal) in ([], ()) }
+        let result = await task.value
+        #expect(result.exitCode == 143)
+        #expect(result.stderr.contains("Run claim lost"))
+        let rows = try await FileStepRunStore(paths: fixture.paths).list(agent: nil, limit: 1)
+        #expect(rows.first?.reason == "claim-lost")
+        #expect(try String(contentsOf: fixture.paths.audit, encoding: .utf8).contains("claim-lost"))
+        try await fixture.expectReleased()
+    }
+
+    @Test
+    func `first suppressed floor stop is audited once with the configured floor`() async throws {
+        let fixture = try StepFixture(floor: 35)
+        defer { fixture.cleanup() }
+        let result = await fixture.run("sleep 0.16; exit 7", override: true, usage: { .init(remaining: 36) })
+        #expect(result.exitCode == 7)
+        let audit = try String(contentsOf: fixture.paths.audit, encoding: .utf8).split(separator: "\n")
+            .map { try AgentBarJSON.decoder().decode(SwitchAuditRecord.self, from: Data($0.utf8)) }
+            .filter { $0.action == .floorOverride }
+        #expect(audit.count == 1)
+        #expect(audit.first?.policy.floor == 35)
+        #expect(audit.first?.policy.fromBinding == 36)
+        #expect(audit.first?.warnings.contains("projected-floor") == true)
+        let text = try await CodexBarCLI.runsListOutput(arguments: ["list", "--json"], paths: fixture.paths)
+        let rows = try #require(JSONSerialization.jsonObject(with: Data(text.utf8)) as? [[String: Any]])
+        #expect(rows.first?["suppressedReason"] as? String == "projected-floor")
+        try await fixture.expectReleased()
+    }
+
+    @Test(arguments: [false, true])
+    func `Claude refuses an unverified live account or a missing home`(missingHome: Bool) async throws {
+        let fixture = try StepFixture(hasHome: !missingHome, provider: .claude, live: missingHome)
+        defer { fixture.cleanup() }
+        let result = await fixture.run("touch \"$HOME/launched\"")
+        #expect(result.exitCode == 78)
+        #expect(!FileManager.default.fileExists(atPath: fixture.root.appendingPathComponent("launched").path))
+        try await fixture.expectReleased()
+    }
+
+    @Test
+    func `Claude live child receives only its verified home without inherited overrides`() async throws {
+        let fixture = try StepFixture(provider: .claude)
+        defer { fixture.cleanup() }
+        let result = await fixture.run("""
+        printf '%s|%s|%s|%s|%s|%s' "$HOME" "${CLAUDE_CONFIG_DIR-unset}" "${ANTHROPIC_API_KEY-unset}" \
+        "${ANTHROPIC_AUTH_TOKEN-unset}" "${CLAUDE_CODE_OAUTH_TOKEN-unset}" "$AGENTBAR_STEP_PROVIDER" > "$HOME/seen"
+        """)
+        #expect(result.exitCode == 0)
+        #expect(try String(contentsOf: fixture.root.appendingPathComponent("seen"), encoding: .utf8)
+            == fixture.root.path + "|unset|unset|unset|unset|claude")
+        try await fixture.expectReleased()
+    }
+}
+
+private actor StepUnknownReadings {
+    var count = 0
+    func next() -> StepUsageReading? { self.count += 1; return nil }
+}
+
+extension CLIStepRunTests {
+    @Test(arguments: ["subdir", "../sibling"])
+    func `rollout subdirectories match on path boundaries and falling credits are spending`(directory: String) throws {
+        let fixture = try StepFixture()
+        defer { fixture.cleanup() }
+        let sessions = fixture.home.appendingPathComponent("sessions")
+        try FileManager.default.createDirectory(at: sessions, withIntermediateDirectories: true)
+        let childCwd = fixture.root.appendingPathComponent(directory).standardizedFileURL.path
+        let metadata = try JSONSerialization.data(withJSONObject: ["type": "session_meta", "payload": [
+            "id": "fixture-session", "cwd": childCwd,
+        ]])
+        let events = [12, 11].enumerated().map { index, balance in
+            """
+            {"timestamp":"2026-10-27T10:00:0\(index + 1)Z","type":"event_msg","payload":{
+            "type":"token_count","rate_limits":{"primary":{"used_percent":20},
+            "credits":{"has_credits":true,"unlimited":false,"balance":"\(balance)"}}}}
+            """.replacingOccurrences(of: "\n", with: "")
+        }.joined(separator: "\n")
+        try (metadata + Data(("\n" + events + "\n").utf8)).write(to: sessions.appendingPathComponent("fixture.jsonl"))
+        let reading = CodexStepRolloutReader(home: fixture.home, cwd: fixture.root.path)
+            .latest(since: Date(timeIntervalSince1970: 1_793_088_000))
+        if directory == "subdir" {
+            #expect(reading?.creditBalance == 11)
+            #expect(reading?.spendingCredits == true)
+        } else {
+            #expect(reading == nil)
+        }
+    }
 }

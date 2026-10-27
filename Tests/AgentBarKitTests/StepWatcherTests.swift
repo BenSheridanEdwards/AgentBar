@@ -107,10 +107,10 @@ struct StepWatcherTests {
         _ = watcher.observe(reading, at: self.start.addingTimeInterval(60))
         reading = StepUsageReading(remaining: 28)
         reading.measuredAt = self.start.addingTimeInterval(120)
-        let drop = watcher.observe(reading, at: self.start.addingTimeInterval(180))
+        let drop = watcher.observe(reading, at: self.start.addingTimeInterval(240))
         #expect(abs(drop.burnRate - 22.0 / 120) < 0.00001)
         #expect(drop.shouldStop)
-        let cached = watcher.observe(reading, at: self.start.addingTimeInterval(240))
+        let cached = watcher.observe(reading, at: self.start.addingTimeInterval(300))
         #expect(cached.burnRate == drop.burnRate)
         #expect(cached.shouldStop)
     }

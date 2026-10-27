@@ -8,11 +8,18 @@ import Glibc
 import Musl
 #endif
 
+struct StepWatchSource: Sendable {
+    let read: @Sendable () async -> StepUsageReading?
+    let onOverride: @Sendable (StepWatchDecision, StepUsageReading?) async -> Void
+}
+
 struct StepWatchedRun: Sendable {
     let exitCode: Int32
     let reading: StepUsageReading?
     let initialRemaining: Double?
     let decision: StepWatchDecision
+    let suppressedReason: String?
+    let terminationReason: String?
 }
 
 extension CodexBarCLI {
@@ -21,7 +28,7 @@ extension CodexBarCLI {
         request: StepRunRequest,
         runtime: AgentBarCLIRuntime,
         tuning: StepRunTuning,
-        source: @escaping @Sendable () async -> StepUsageReading?) async -> StepWatchedRun
+        source: StepWatchSource) async -> StepWatchedRun
     {
         let heartbeat = Task {
             var next = tuning.now()
@@ -50,7 +57,7 @@ extension CodexBarCLI {
                                 ())
                         }
                     } catch {
-                        if !Task.isCancelled { child.forward(SIGTERM) }
+                        if !Task.isCancelled { child.forward(SIGTERM, reason: "claim-lost") }
                         return
                     }
                     next = tuning.now().addingTimeInterval(min(
@@ -64,16 +71,11 @@ extension CodexBarCLI {
             marginPercent: request.marginPercent,
             overrideFloor: request.overrideFloor,
             floorPercent: runtime.config.accountPolicy.floorPercent(for: request.provider ?? .codex) ?? 15)
-        var reading = await source()
+        var reading = await source.read()
         let initialRemaining = reading?.remaining
         var sessionID = reading?.sessionID
-        var decision = StepWatchDecision(
-            reason: nil,
-            burnRate: 0,
-            overridden: false)
-        if reading != nil { decision = watcher.observe(
-            reading,
-            at: tuning.now()) }
+        var decision = watcher.observe(reading, at: tuning.now())
+        var suppressedReason: String?
         var nextPoll = tuning.now().addingTimeInterval(request.pollSeconds)
         var stoppingAt: Date?
         var sentTerminate = false
@@ -81,6 +83,10 @@ extension CodexBarCLI {
         var childExit: Int32?
         while true {
             let now = tuning.now()
+            if decision.overridden, suppressedReason == nil {
+                suppressedReason = decision.reason
+                await source.onOverride(decision, reading)
+            }
             if Task.isCancelled, child.forwardedSignal == nil { child.forward(SIGINT) }
             if stoppingAt == nil, decision.shouldStop || child.forwardedSignal != nil {
                 stoppingAt = now
@@ -105,7 +111,7 @@ extension CodexBarCLI {
                 // Grandchild zombies can outlive the group leader until the OS reaps them.
                 if sentKill, childExit != nil { break }
             } else if now >= nextPoll {
-                reading = await source()
+                reading = await source.read()
                 sessionID = reading?.sessionID ?? sessionID
                 decision = watcher.observe(
                     reading,
@@ -117,7 +123,7 @@ extension CodexBarCLI {
         }
         heartbeat.cancel()
         await heartbeat.value
-        if !decision.shouldStop { reading = await source() }
+        if !decision.shouldStop { reading = await source.read() }
         if reading == nil, let sessionID {
             reading = StepUsageReading(remaining: nil)
             reading?.sessionID = sessionID
@@ -127,6 +133,8 @@ extension CodexBarCLI {
             exitCode: exitCode,
             reading: reading,
             initialRemaining: initialRemaining,
-            decision: decision)
+            decision: decision,
+            suppressedReason: suppressedReason,
+            terminationReason: child.terminationReason)
     }
 }

@@ -36,6 +36,7 @@ extension CodexBarCLI {
             burnRate: 0,
             overridden: false)
         do {
+            guard !tuning.stdinIsTerminal() else { throw StepLaunchFailure.interactiveInput }
             let selection = try await runtime.service.beginStep(
                 agent: AgentID(rawValue: request.agent)!,
                 role: request.role,
@@ -45,6 +46,11 @@ extension CodexBarCLI {
                 registered = true
                 record.account = account.accountKey.rawValue
                 record.provider = account.provider
+                record.remainingStart = selection.remaining
+                let floor = max(15, runtime.config.accountPolicy.floorPercent(for: account.provider) ?? 15)
+                guard let remaining = selection.remaining, remaining > floor + request.marginPercent else {
+                    throw StepLaunchFailure.insufficientHeadroom(selection.diagnostic)
+                }
                 let childEnvironment = try await self.stepEnvironment(
                     account: account,
                     request: request,
@@ -59,36 +65,55 @@ extension CodexBarCLI {
                         since: started,
                         pollSeconds: request.pollSeconds)
                 }
-                record.remainingStart = selection.remaining
-                if request.overrideFloor {
-                    await self.auditStep(
-                        .floorOverride,
-                        record: record,
-                        runtime: runtime,
-                        remaining: selection.remaining)
-                }
+                if let signal = child.forwardedSignal { throw StepLaunchFailure.interrupted(signal) }
+                if Task.isCancelled { throw StepLaunchFailure.interrupted(SIGINT) }
                 try child.start(
                     command: request.command,
                     environment: childEnvironment,
                     cwd: cwd)
                 var watchRequest = request
                 watchRequest.provider = account.provider
+                let overrideRecord = record
                 let watched = await self.watchStep(
                     child: child,
                     request: watchRequest,
                     runtime: runtime,
                     tuning: tuning,
-                    source: source)
+                    source: StepWatchSource(read: source, onOverride: { decision, reading in
+                        await self.auditStep(
+                            .floorOverride,
+                            record: overrideRecord,
+                            runtime: runtime,
+                            remaining: reading?.remaining,
+                            reason: decision.reason)
+                    }))
                 decision = watched.decision
                 lastReading = watched.reading
                 record.remainingStart = watched.initialRemaining ?? record.remainingStart
                 record.remainingEnd = lastReading?.remaining
                 output.exitCode = watched.exitCode
                 record.handoff = decision.shouldStop
-                record.reason = record.handoff ? decision.reason : nil
+                record.reason = record.handoff ? decision.reason : watched.terminationReason
+                record.suppressedReason = watched.suppressedReason
+                if watched.terminationReason == "claim-lost" { output.stderr = "Run claim lost" }
             } else {
                 output.exitCode = 77
                 output.stderr = "No eligible account.\n" + selection.diagnostic
+            }
+        } catch let failure as StepLaunchFailure {
+            switch failure {
+            case .interactiveInput:
+                output.stderr = "Run refused: non-interactive launcher steps only; "
+                    + "redirect stdin from a file or /dev/null."
+            case let .insufficientHeadroom(diagnostic):
+                output.exitCode = 77
+                output.stderr = "No eligible account with headroom above floor + margin.\n" + diagnostic
+            case let .interrupted(signal):
+                output.exitCode = 128 + signal
+                output.stderr = "Run interrupted before launch."
+            case .commandUnavailable:
+                output.exitCode = 127
+                output.stderr = "Run command not found / not executable."
             }
         } catch let refusal as SwitchRefusal {
             output.exitCode = [.lockBusy, .leaseCap, .leaseConflict].contains(refusal.code) ? 75 : 78
@@ -182,7 +207,8 @@ extension CodexBarCLI {
         _ action: SwitchAuditRecord.Action,
         record: StepRunRecord,
         runtime: AgentBarCLIRuntime,
-        remaining: Double?) async
+        remaining: Double?,
+        reason: String? = nil) async
     {
         guard let provider = record.provider else { return }
         await runtime.audit.append(SwitchAuditRecord(
@@ -201,9 +227,10 @@ extension CodexBarCLI {
             from: record.account.flatMap(AccountKey.init(rawValue:)),
             policy: .init(
                 fromBinding: remaining,
-                floor: 15,
+                floor: max(15, runtime.config.accountPolicy.floorPercent(for: provider) ?? 15),
                 override: record.overrideReason != nil),
-            result: .ok))
+            result: .ok,
+            warnings: reason.map { [$0] } ?? []))
     }
 
     private static func finishStep(
@@ -219,18 +246,30 @@ extension CodexBarCLI {
             if let reading, let account = record.account.flatMap(AccountKey.init(rawValue:)) {
                 await runtime.service.recordStepFloor(
                     account: account,
-                    reading: reading)
+                    reading: reading,
+                    handoffReason: record.handoff ? record.reason : nil)
             }
             if completion.registered {
                 do { _ = try await runtime.service.unregister(.init(agentId: record.agent)) } catch {
                     output.stderr += "\nAgent cleanup failed; the lease will expire."
                 }
             }
-            if record.handoff { await self.auditStep(
-                .floorHandoff,
-                record: record,
-                runtime: runtime,
-                remaining: record.remainingEnd) }
+            if record.handoff {
+                await self.auditStep(
+                    .floorHandoff,
+                    record: record,
+                    runtime: runtime,
+                    remaining: record.remainingEnd,
+                    reason: record.reason)
+            }
+            if record.reason == "claim-lost" {
+                await self.auditStep(
+                    .runStopped,
+                    record: record,
+                    runtime: runtime,
+                    remaining: record.remainingEnd,
+                    reason: record.reason)
+            }
             let handoff = record.handoff ? StepHandoff(
                 run: record,
                 remaining: record.remainingEnd,

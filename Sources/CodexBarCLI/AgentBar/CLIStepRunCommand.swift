@@ -65,6 +65,7 @@ struct StepRunRequest: Sendable {
             self.marginPercent = margin
         }
         self.reason = options["--reason"]
+        if self.reason != nil, !self.overrideFloor { throw AccountsCommandError.invalidArguments }
         if self.overrideFloor,
            self.reason?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false
         { throw AccountsCommandError.invalidArguments }
@@ -81,6 +82,7 @@ struct StepRunTuning: Sendable {
     var interruptGrace: Double = 30
     var terminateGrace: Double = 10
     var heartbeatSeconds: Double = 30
+    var stdinIsTerminal: @Sendable () -> Bool = { isatty(STDIN_FILENO) != 0 }
     var now: @Sendable () -> Date = { Date() }
     var sleep: @Sendable (Double) async -> Void = { seconds in
         await Task.detached { try? await Task.sleep(for: .seconds(seconds)) }.value

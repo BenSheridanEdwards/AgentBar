@@ -107,14 +107,17 @@ public struct FileStepRunStore: Sendable {
         guard let data = try PrivateFile
             .read(
                 at: self.paths.runsLedger,
-                maxBytes: Int.max - 1,
+                maxBytes: 16 * 1024 * 1024,
                 strictPermissions: true) else { return [] }
         let decoder = AgentBarJSON.decoder()
-        return try data.split(separator: 0x0A).reversed().map { try decoder.decode(
-            StepRunRecord.self,
-            from: Data($0)) }
-            .filter { agent == nil || $0.agent == agent }
-            .sorted { $0.start > $1.start }
-            .prefix(max(0, limit)).map(\.self)
+        return data.split(separator: 0x0A).enumerated().compactMap { index, line in
+            (try? decoder.decode(StepRunRecord.self, from: Data(line))).map { (index: index, record: $0) }
+        }
+        .filter { agent == nil || $0.record.agent == agent }
+        .sorted {
+            if $0.record.start != $1.record.start { return $0.record.start > $1.record.start }
+            return $0.index > $1.index
+        }
+        .prefix(max(0, limit)).map(\.record)
     }
 }

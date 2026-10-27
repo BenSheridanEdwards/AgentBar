@@ -35,7 +35,9 @@ extension CodexBarCLI {
 
         Description:
           Launch one step using the configured accounts recommend policy. No balance-driven mid-run rotation.
-          Use a distinct agent ID per step. Active IDs and busy claims/locks are refused.
+          Non-interactive steps only: terminal stdin is refused (78); redirect from a file or /dev/null.
+          Existing launcher registrations are accepted and released on completion; use distinct concurrent IDs.
+          Launch requires known remaining quota strictly above floor + margin, even with an override.
           Codex gets the same explicit absolute CODEX_HOME as accounts switch --format sh, even for the default
           account; inherited CODEX_HOME and OPENAI_API_KEY cannot select a different account.
           Claude runs only on the verified live machine slot; run never switches machine credentials.
@@ -46,13 +48,17 @@ extension CodexBarCLI {
           burn through the next poll reaches floor + margin, on credits/exhaustion, or after 3 unknown polls.
           Polling cannot guarantee zero overshoot between readings. Choose interval/margin for expected burn.
           Handoff sends INT, then TERM after 30 seconds, then KILL after 10 more seconds if needed.
-          At the floor the account stays on cooldown until reset. --override-floor disables only the stop;
-          a non-empty --reason is required and the override is audited and stored in run history.
+          Quota handoffs latch cooldown until reset, including projected crossings above the floor.
+          --override-floor suppresses only projected-floor stops, never credits, exhaustion or unknown usage.
+          --override-floor requires a non-empty --reason; --reason alone is invalid.
+          The first suppressed stop is audited with the configured floor;
+          run history stores both the user's reason and suppressedReason. Busy claims/locks are refused.
           A handoff writes runs/<run-id>/handoff.json under Agent Bar's state directory and prints its path.
           runs list reads the local runs.jsonl ledger, most recent first (default limit 20).
           History includes task text, duration, account, exit and start/end quota plus delta; treat it as private.
           Exit codes: child's own code; 64 invalid arguments; 75 busy; 76 floor handoff;
-          77 no eligible account (reset times printed); 78 refused (unsafe environment/state).
+          77 no eligible account (reset times printed); 78 refused (terminal stdin/unsafe environment/state);
+          127 command not found or not executable. Claim loss stops the group and records claim-lost.
         """
     }
 

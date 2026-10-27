@@ -64,6 +64,7 @@ public struct SwitchAuditRecord: Codable, Hashable, Sendable {
         case leaseRelease = "lease-release"
         case floorHandoff = "floor-handoff"
         case floorOverride = "floor-override"
+        case runStopped = "run-stopped"
     }
 
     public struct Policy: Codable, Hashable, Sendable {

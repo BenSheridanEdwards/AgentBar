@@ -5,6 +5,7 @@
 ### Added
 
 - CLI: balance account recommendations within provider tiers by default, with an 8-point stay margin, lease penalties, candidate scores and a `priority` opt-out (#27).
+- CLI: refuse supervised steps without floor-plus-margin headroom or with terminal stdin; keep credits/exhaustion as hard stops under overrides, persist quota-handoff cooldowns, audit suppressed stops, and tolerate partial run-history lines (#28).
 - CLI: add `agentbar run` with account-specific launch environments, in-session quota handoff, heartbeats and claims, plus private task duration/usage history through `runs list` (#28).
 
 - Plugins: support custom usage-window titles, shared reset text, and existing external usage/quota hooks for installed providers (#4722, #4723, #4724). Thanks @coygeek!

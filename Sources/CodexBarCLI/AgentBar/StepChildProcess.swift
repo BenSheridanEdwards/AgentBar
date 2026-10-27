@@ -7,12 +7,24 @@ import Glibc
 import Musl
 #endif
 
+enum StepLaunchFailure: Error {
+    case interactiveInput
+    case insufficientHeadroom(String)
+    case interrupted(Int32)
+    case commandUnavailable
+}
+
 /// A POSIX process group with inherited stdio. No Foundation app or UI lifecycle is involved.
 final class StepChildProcess: @unchecked Sendable {
     private let lock = NSLock()
     private var pid: pid_t = 0
     private var receivedSignal: Int32?
+    private var receivedReason: String?
     private var exitStatus: Int32?
+
+    var terminationReason: String? {
+        self.lock.withLock { self.receivedReason }
+    }
 
     var forwardedSignal: Int32? {
         self.lock.withLock { self.receivedSignal }
@@ -23,7 +35,7 @@ final class StepChildProcess: @unchecked Sendable {
         environment: [String: String],
         cwd: URL) throws
     {
-        guard let executable = command.first, !executable.isEmpty else { throw AccountsCommandError.invalidArguments }
+        guard let executable = command.first, !executable.isEmpty else { throw StepLaunchFailure.commandUnavailable }
         let candidates = executable.contains("/") ? [
             executable.hasPrefix("/") ? executable : cwd.appendingPathComponent(executable).path,
         ] : (environment["PATH"] ?? "/usr/bin:/bin").split(
@@ -35,14 +47,14 @@ final class StepChildProcess: @unchecked Sendable {
                 .path
         }
         guard let resolved = candidates.first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else {
-            throw AccountsCommandError.invalidArguments
+            throw StepLaunchFailure.commandUnavailable
         }
         #if canImport(Darwin)
         var attributes: posix_spawnattr_t?
         #else
         var attributes = posix_spawnattr_t()
         #endif
-        guard posix_spawnattr_init(&attributes) == 0 else { throw AccountsCommandError.invalidArguments }
+        guard posix_spawnattr_init(&attributes) == 0 else { throw StepLaunchFailure.commandUnavailable }
         defer { posix_spawnattr_destroy(&attributes) }
         var mask = sigset_t()
         sigemptyset(&mask)
@@ -66,6 +78,8 @@ final class StepChildProcess: @unchecked Sendable {
             }
         }
         try self.lock.withLock {
+            // Serialize this check with signal forwarding so a signal during selection cannot spawn a child.
+            if let receivedSignal { throw StepLaunchFailure.interrupted(receivedSignal) }
             let result = arguments.withUnsafeBufferPointer { args in
                 env.withUnsafeBufferPointer { vars in
                     posix_spawn(&self.pid, "/bin/sh", nil, &attributes, args.baseAddress!, vars.baseAddress!)
@@ -73,15 +87,17 @@ final class StepChildProcess: @unchecked Sendable {
             }
             guard result == 0 else {
                 self.pid = 0
-                throw AccountsCommandError.invalidArguments
+                throw StepLaunchFailure.commandUnavailable
             }
-            if let receivedSignal { _ = kill(-self.pid, receivedSignal) }
         }
     }
 
-    func forward(_ number: Int32) {
+    func forward(_ number: Int32, reason: String? = nil) {
         self.lock.withLock {
-            if self.receivedSignal == nil { self.receivedSignal = number }
+            if self.receivedSignal == nil {
+                self.receivedSignal = number
+                self.receivedReason = reason
+            }
             if self.pid > 0 { _ = kill(-self.pid, number) }
         }
     }

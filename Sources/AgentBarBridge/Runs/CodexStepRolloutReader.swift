@@ -49,7 +49,12 @@ public struct CodexStepRolloutReader: Sendable {
             let metadata = header.split(separator: 0x0A).compactMap { self.object(Data($0)) }.first {
                 $0["type"] as? String == "session_meta"
             }?["payload"] as? [String: Any]
-            if let cwd = self.cwd, metadata?["cwd"] as? String != cwd { return nil }
+            if let cwd = self.cwd {
+                guard let sessionCwd = metadata?["cwd"] as? String else { return nil }
+                let root = URL(fileURLWithPath: cwd).standardizedFileURL.path
+                let path = URL(fileURLWithPath: sessionCwd).standardizedFileURL.path
+                guard path == root || path.hasPrefix(root == "/" ? root : root + "/") else { return nil }
+            }
             let size = try handle.seekToEnd()
             let offset = size > 524_288 ? size - 524_288 : 0
             try handle.seek(toOffset: offset)
@@ -76,7 +81,9 @@ public struct CodexStepRolloutReader: Sendable {
                     ?? (credits?["balance"] as? String).flatMap(Double.init)
                 var reading = StepUsageReading(
                     remaining: binding?.0,
-                    spendingCredits: (credits?["used_credits"] as? Double ?? 0) > 0,
+                    spendingCredits: balance.flatMap { balance in
+                        latest?.creditBalance.map { balance < $0 }
+                    } ?? false,
                     creditBalance: balance)
                 reading.measuredAt = measuredAt
                 reading.resetsAt = binding?.1

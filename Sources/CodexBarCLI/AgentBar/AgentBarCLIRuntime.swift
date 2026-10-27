@@ -29,6 +29,7 @@ struct AgentBarCLIRuntime: Sendable {
         clock: any AgentBarClock = SystemClock(),
         registry: (any AgentRegistryStoring)? = nil,
         inUse: (any InUseSource)? = nil,
+        liveAccounts: (any LiveAccountSource)? = nil,
         callerPID: Int32 = ProcessInfo.processInfo.processIdentifier) throws -> Self
     {
         let file = AgentBarConfigFile(url: configURL)
@@ -76,7 +77,7 @@ struct AgentBarCLIRuntime: Sendable {
             audit: audit,
             latchStore: FileFloorLatchStore(fileURL: paths.latches),
             postChecks: FilePostCheckStore(fileURL: paths.postChecks),
-            liveAccounts: adapters,
+            liveAccounts: liveAccounts ?? adapters,
             inUse: processes)
         return Self(
             service: AgentBarService(config: loaded.config, issues: loaded.issues, dependencies: dependencies),

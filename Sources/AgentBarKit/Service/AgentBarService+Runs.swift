@@ -38,11 +38,6 @@ extension AgentBarService {
         task: String,
         provider: AccountProvider?) async throws -> StepRunSelection
     {
-        guard try await self.dependencies.registry.agent(agent) == nil else {
-            throw SwitchRefusal(
-                code: .lockBusy,
-                detail: "Agent ID is already registered; use a distinct step agent ID")
-        }
         let snapshot = try await self.refresh(caller: agent)
         let accounts = snapshot.accounts.filter {
             [.codex, .claude].contains($0.provider) && (provider == nil || $0.provider == provider)
@@ -53,9 +48,12 @@ extension AgentBarService {
             claims: snapshot.claims,
             latches: snapshot.latches,
             now: snapshot.now))
-        let resets = outcome.evaluation.accounts.map {
-            "\($0.accountKey?.rawValue ?? $0.view.ref.accountId): resets "
-                + ($0.eligibleAt.map { ISO8601DateFormatter().string(from: $0) } ?? "unknown")
+        let resets = outcome.evaluation.accounts.map { evaluation in
+            let reset = evaluation.eligibleAt ?? evaluation.bindingWindow.flatMap {
+                evaluation.view.window($0)?.resetsAt
+            }
+            return "\(evaluation.accountKey?.rawValue ?? evaluation.view.ref.accountId): resets "
+                + (reset.map { ISO8601DateFormatter().string(from: $0) } ?? "unknown")
         }.joined(separator: "\n")
         guard outcome.recommendation.action != .wait, let key = outcome.recommendation.accountKey,
               let mapping = snapshot.config.accounts.first(where: { $0.accountKey == key })
@@ -113,18 +111,21 @@ extension AgentBarService {
         return StepRunSelection(
             account: mapping,
             remaining: selected?.remainingPercentBinding,
-            diagnostic: "")
+            diagnostic: resets)
     }
 
-    /// Preserve an observed session floor until its reset, even if a subsequent cached snapshot has headroom.
+    /// Preserve quota handoffs until reset, even if the final reading or a cached snapshot has headroom.
     public func recordStepFloor(
         account: AccountKey,
-        reading: StepUsageReading) async
+        reading: StepUsageReading,
+        handoffReason: String? = nil) async
     {
-        guard let remaining = reading.remaining,
-              let mapping = self.config.accounts.first(where: { $0.accountKey == account }),
-              remaining <= max(15, self.config.accountPolicy.floorPercent(for: mapping.provider) ?? 15)
-        else { return }
+        guard let mapping = self.config.accounts.first(where: { $0.accountKey == account }) else { return }
+        let reachedFloor = reading.remaining.map {
+            $0 <= max(15, self.config.accountPolicy.floorPercent(for: mapping.provider) ?? 15)
+        } ?? false
+        let quotaHandoff = handoffReason.map { ["projected-floor", "exhausted", "credits"].contains($0) } ?? false
+        guard reachedFloor || quotaHandoff else { return }
         self.latches[account] = FloorLatch(
             accountKey: account,
             window: reading.window ?? .session,
