@@ -160,6 +160,7 @@ extension CodexBarCLI {
                     window: window,
                     config: config,
                     verbose: verbose,
+                    timeout: timeout,
                     deadline: deadline)
             }
         }
@@ -248,20 +249,21 @@ extension CodexBarCLI {
         window: GuardWindow,
         config: CodexBarConfig,
         verbose: Bool,
+        timeout: TimeInterval = 60,
         deadline: Date?) async -> GuardFetchOutcome
     {
         if provider == .claude {
-            let accounts = await self.nativeClaudeAccounts(config: config)
-            let account = accounts.first(where: \.isActive)
-            let outcome = self.nativeClaudeGuardOutcome(account, window: window, now: Date())
-            guard case .unavailable = outcome, !CodexCredentialFileAccess.isTestContext,
-                  let paths = try? AgentBarStatePaths.production() else { return outcome }
-            return await self.waitForNativeClaudeGuardOutcome(
-                account: account,
+            guard !CodexCredentialFileAccess.isTestContext,
+                  let paths = try? AgentBarStatePaths.production()
+            else {
+                let accounts = await self.nativeClaudeAccounts(config: config)
+                return self.nativeClaudeGuardOutcome(accounts.first(where: \.isActive), window: window, now: Date())
+            }
+            return await self.guardFetchOutcome(
                 window: window,
-                store: .init(root: paths.root),
                 deadline: deadline,
-                cachedAccounts: { await self.nativeClaudeAccounts(config: config, cached: true) })
+                storeRoot: paths.root,
+                accounts: { await self.nativeClaudeAccountsResult(config: config, cached: $0) })
         }
         let tokenContext: TokenAccountCLIContext
         do {
@@ -301,7 +303,7 @@ extension CodexBarCLI {
             runtime: .cli,
             sourceMode: effectiveSourceMode,
             includeCredits: false,
-            webTimeout: deadline.map { max(0, $0.timeIntervalSinceNow) } ?? 60,
+            webTimeout: timeout > 0 ? timeout : 60,
             webDebugDumpHTML: false,
             verbose: verbose,
             env: env,
@@ -328,6 +330,27 @@ extension CodexBarCLI {
         case .failure:
             return .unavailable(.fetchFailed)
         }
+    }
+
+    static func guardFetchOutcome(
+        window: GuardWindow,
+        deadline: Date?,
+        storeRoot: URL,
+        accounts: @Sendable (Bool) async -> ClaudeNativeAccountCollector.RefreshResult,
+        now: @Sendable () -> Date = { Date() },
+        sleep: @Sendable (TimeInterval) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }) async
+        -> GuardFetchOutcome
+    {
+        let result = await accounts(false)
+        return await self.waitForNativeClaudeGuardOutcome(
+            account: result.accounts.first(where: \.isActive),
+            madeReservation: result.madeReservation,
+            window: window,
+            store: .init(root: storeRoot),
+            deadline: deadline,
+            cachedAccounts: { await accounts(true).accounts },
+            now: now,
+            sleep: sleep)
     }
 
     // MARK: - Output
