@@ -40,6 +40,8 @@ public struct ClaudeNativeStoredState: Codable, Sendable {
     public var tokenFiles: [String: ClaudeTokenFileStoredProbe]?
     /// Email-scoped reservations cover profile and usage together across app/CLI processes.
     public var nativeAttempts: [String: Date]?
+    /// Completion times only; old stores without this field retain the stale-attempt safety floor.
+    public var nativeAttemptFinished: [String: Date]?
     var keychainCooldown: ClaudeNativeKeychainCooldown?
 }
 
@@ -86,11 +88,16 @@ public struct ClaudeNativeUsageStore: Sendable {
             let measurement = state.measurements[email]?.usage
             var last = [attempt, measurement?.updatedAt].compactMap(\.self).max()
             var requiredInterval = interval
-            if !manual, let measurement, !ClaudeNativeUsageFreshness.isFresh(measurement, now: now),
-               ClaudeNativeUsageFreshness.hasElapsedReset(measurement, now: now),
-               attempt.map({ $0 <= measurement.updatedAt }) ?? true
+            if !manual, let attempt, attempt > (measurement?.updatedAt ?? .distantPast) {
+                // An unfinished attempt holds the cadence until the 120-second stale-lock limit.
+                let finished = state.nativeAttemptFinished?[email].map { $0 >= attempt } ?? false
+                last = attempt
+                requiredInterval = finished || now.timeIntervalSince(attempt) >= 120 ? 120 : max(120, interval)
+            } else if !manual, let measurement,
+                      ClaudeNativeUsageFreshness.hasElapsedReset(measurement, now: now),
+                      attempt.map({ $0 <= measurement.updatedAt }) ?? true
             {
-                // The successful attempt's windows reset. A newer failed/in-flight attempt still holds the full gate.
+                // The successful attempt's windows reset; retain the per-email 60-second floor.
                 last = attempt ?? measurement.updatedAt
                 requiredInterval = 60
             }
@@ -99,6 +106,17 @@ public struct ClaudeNativeUsageStore: Sendable {
             attempts[email] = now
             state.nativeAttempts = attempts
             return true
+        }
+    }
+
+    public func finishNativeUsage(email: String, startedAt: Date, now: Date) throws {
+        let email = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        try self.update { state in
+            // A late completion must never finish another process's newer reservation.
+            guard state.nativeAttempts?[email] == startedAt else { return }
+            var finished = state.nativeAttemptFinished ?? [:]
+            finished[email] = now
+            state.nativeAttemptFinished = finished
         }
     }
 

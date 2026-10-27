@@ -199,9 +199,9 @@ extension ClaudeNativeRefreshGateTests {
 }
 
 extension ClaudeNativeRefreshGateTests {
-    @Test(arguments: [59.0, 60.0])
+    @Test(arguments: [59.0, 59.999, 60, 60.001])
     func `reset invalidation keeps the sixty second floor measured from the successful attempt`(
-        elapsed: TimeInterval) throws
+        elapsed: TimeInterval) async throws
     {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -221,7 +221,96 @@ extension ClaudeNativeRefreshGateTests {
                 updatedAt: now.addingTimeInterval(-10)),
             accountKey: nil)
         #expect(try !store.reserveNativeUsage(email: "fixture@gmail.com", manual: true, refreshInterval: 600, now: now))
+        let allowed = try await withThrowingTaskGroup(of: Bool.self) { group in
+            for _ in 0..<4 {
+                group.addTask {
+                    try ClaudeNativeUsageStore(root: root).reserveNativeUsage(
+                        email: "FIXTURE@gmail.com", manual: false, refreshInterval: 600, now: now)
+                }
+            }
+            var count = 0
+            for try await reserved in group where reserved {
+                count += 1
+            }
+            return count
+        }
+        #expect(allowed == (elapsed >= 60 ? 1 : 0))
+    }
+}
+
+extension ClaudeNativeRefreshGateTests {
+    @Test(arguments: [false, true], [119.999, 120, 120.001])
+    func `failed and abandoned attempts permit one retry at exactly two minutes across stores`(
+        finished: Bool, age: TimeInterval) async throws
+    {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = ClaudeNativeUsageStore(root: root)
+        let attempt = ClaudeNativeUsageServiceTests.now
         #expect(try store.reserveNativeUsage(
-            email: "fixture@gmail.com", manual: false, refreshInterval: 600, now: now) == (elapsed == 60))
+            email: "fixture@gmail.com",
+            manual: false,
+            refreshInterval: 600,
+            now: attempt))
+        if finished {
+            try store.finishNativeUsage(
+                email: "FIXTURE@gmail.com",
+                startedAt: attempt,
+                now: attempt.addingTimeInterval(1))
+        }
+        let allowed = try await withThrowingTaskGroup(of: Bool.self) { group in
+            for _ in 0..<4 {
+                group.addTask {
+                    try ClaudeNativeUsageStore(root: root).reserveNativeUsage(
+                        email: "FIXTURE@gmail.com",
+                        manual: false,
+                        refreshInterval: 600,
+                        now: attempt.addingTimeInterval(age))
+                }
+            }
+            var count = 0
+            for try await reserved in group where reserved {
+                count += 1
+            }
+            return count
+        }
+        #expect(allowed == (age >= 120 ? 1 : 0))
+    }
+
+    @Test func `completion records success and cannot finish a newer reservation`() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let now = ClaudeNativeUsageServiceTests.now
+        let store = ClaudeNativeUsageStore(root: root)
+        let calls = ClaudeNativeFixtureBox(0)
+        _ = await self.collector(root: root, clock: .init(now), calls: calls).refresh(probeSavedTokens: false)
+        #expect(try store.load().nativeAttemptFinished?["fixture@gmail.com"] == now)
+        let next = now.addingTimeInterval(600)
+        #expect(try store.reserveNativeUsage(
+            email: "fixture@gmail.com",
+            manual: false,
+            refreshInterval: 600,
+            now: next))
+        try store.finishNativeUsage(email: "fixture@gmail.com", startedAt: now, now: next.addingTimeInterval(1))
+        #expect(try store.load().nativeAttemptFinished?["fixture@gmail.com"] == now)
+    }
+
+    @Test func `Retry After precedes even an eligible failed attempt retry`() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let now = ClaudeNativeUsageServiceTests.now
+        let store = ClaudeNativeUsageStore(root: root)
+        #expect(try store.reserveNativeUsage(email: "fixture@gmail.com", manual: false, refreshInterval: 600, now: now))
+        try store.finishNativeUsage(email: "fixture@gmail.com", startedAt: now, now: now.addingTimeInterval(1))
+        let retryAt = now.addingTimeInterval(121)
+        try ClaudeUsageBackoffStore(root: root).record(accountID: "email:fixture@gmail.com", retryAt: retryAt, now: now)
+        let clock = ClaudeNativeFixtureBox(now.addingTimeInterval(120))
+        let calls = ClaudeNativeFixtureBox(0)
+        _ = await self.collector(root: root, clock: clock, calls: calls).refresh(probeSavedTokens: false)
+        #expect(calls.read() == 0)
+        #expect(try store.load().nativeAttempts?["fixture@gmail.com"] == now)
+        clock.update { $0 = retryAt }
+        _ = await self.collector(root: root, clock: clock, calls: calls).refresh(probeSavedTokens: false)
+        #expect(calls.read() == 1)
     }
 }

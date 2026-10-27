@@ -49,20 +49,49 @@ public struct ClaudeNativeAccountCollector: Sendable {
         }
     }
 
+    public struct RefreshResult: Sendable {
+        public let accounts: [ProviderAccountUsageSnapshot]
+        public let madeReservation: Bool
+
+        public init(accounts: [ProviderAccountUsageSnapshot], madeReservation: Bool = false) {
+            self.accounts = accounts
+            self.madeReservation = madeReservation
+        }
+    }
+
     public func refresh(
         manual: Bool = false,
         probeSavedTokens: Bool = true,
         refreshInterval: TimeInterval? = 600) async -> [ProviderAccountUsageSnapshot]
     {
+        await self.refreshWithReservation(
+            manual: manual, probeSavedTokens: probeSavedTokens, refreshInterval: refreshInterval).accounts
+    }
+
+    public func refreshWithReservation(
+        manual: Bool = false,
+        probeSavedTokens: Bool = false,
+        refreshInterval: TimeInterval? = 600) async -> RefreshResult
+    {
         // A manual-only timer pass discovers identity from disk and cannot access credentials or HTTP.
-        guard manual || refreshInterval != nil else { return self.cachedAccounts() }
-        let login = await self.nativeLogin(manual: manual, refreshInterval: refreshInterval)
+        guard manual || refreshInterval != nil else { return .init(accounts: self.cachedAccounts()) }
+        let (login, reservation) = await self.nativeLogin(manual: manual, refreshInterval: refreshInterval)
+        defer {
+            if let reservation {
+                // Best effort, after projection saves any measurement, including on failure/cancellation.
+                try? self.store.finishNativeUsage(
+                    email: reservation.email, startedAt: reservation.startedAt, now: self.now())
+            }
+        }
+        func projection(_ accounts: [ProviderAccountUsageSnapshot]) -> RefreshResult {
+            .init(accounts: accounts, madeReservation: reservation != nil)
+        }
         // An older response cannot learn a binding or publish usage after a terminal login changed.
         guard !Task.isCancelled,
               (try? self.reader.readIdentity(environment: self.environment)) == login.identity
-        else { return self.cachedAccounts() }
+        else { return projection(self.cachedAccounts()) }
         let rows = self.project(login, persist: true)
-        if !probeSavedTokens { return self.withCachedTokens(rows) }
+        if !probeSavedTokens { return projection(self.withCachedTokens(rows)) }
         var result: [ProviderAccountUsageSnapshot] = []
         for row in rows {
             guard let (mapping, url) = self.tokenSource(for: row) else { result.append(row); continue }
@@ -78,13 +107,20 @@ public struct ClaudeNativeAccountCollector: Sendable {
             }
             guard !Task.isCancelled,
                   (try? self.reader.readIdentity(environment: self.environment)) == login.identity
-            else { return self.cachedAccounts() }
+            else { return projection(self.cachedAccounts()) }
             result.append(self.applying(token, to: row, accountKey: mapping.accountKey.rawValue))
         }
-        return result
+        return .init(accounts: result, madeReservation: reservation != nil)
     }
 
-    private func nativeLogin(manual: Bool, refreshInterval: TimeInterval?) async -> ClaudeNativeLoginSnapshot {
+    private struct Reservation {
+        let email: String
+        let startedAt: Date
+    }
+
+    private func nativeLogin(
+        manual: Bool, refreshInterval: TimeInterval?) async -> (ClaudeNativeLoginSnapshot, Reservation?)
+    {
         var identity: ClaudeNativeIdentity?
         do {
             identity = try self.reader.readIdentity(environment: self.environment)
@@ -93,23 +129,24 @@ public struct ClaudeNativeAccountCollector: Sendable {
                 .first(where: \.isActive)?.snapshot
             let backoff = ClaudeUsageBackoffStore(root: self.store.fileURL.deletingLastPathComponent())
             if let retryAt = try backoff.retryAt(accountID: "email:" + owner.email, now: self.now()) {
-                return .init(identity: owner, state: .signedIn, retryAt: retryAt)
+                return (.init(identity: owner, state: .signedIn, retryAt: retryAt), nil)
             }
             if !manual, let cached, ClaudeNativeUsageFreshness.isFresh(cached, now: self.now()),
                self.now().timeIntervalSince(cached.updatedAt) < max(60, refreshInterval ?? 600)
             {
-                return .init(identity: owner, state: .signedIn, usage: cached)
+                return (.init(identity: owner, state: .signedIn, usage: cached), nil)
             }
             // Reserve before credentials/profile GET too. Failed/overlapping/new CLI processes share this gate.
+            let startedAt = self.now()
             guard try self.store.reserveNativeUsage(
-                email: owner.email, manual: manual, refreshInterval: refreshInterval, now: self.now())
-            else { return .init(identity: owner, state: .signedIn) }
-            return await self.refreshLogin()
+                email: owner.email, manual: manual, refreshInterval: refreshInterval, now: startedAt)
+            else { return (.init(identity: owner, state: .signedIn), nil) }
+            return await (self.refreshLogin(), Reservation(email: owner.email, startedAt: startedAt))
         } catch {
-            return .init(
+            return (.init(
                 identity: identity,
                 state: identity == nil ? .unavailable : .signedIn,
-                issue: error as? ClaudeNativeReadError ?? .usageUnavailable)
+                issue: error as? ClaudeNativeReadError ?? .usageUnavailable), nil)
         }
     }
 
