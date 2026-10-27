@@ -107,7 +107,7 @@ extension CodexBarCLI {
                 record.handoff = decision.shouldStop
                 record.reason = record.handoff ? decision.reason : watched.terminationReason
                 record.suppressedReason = watched.suppressedReason
-                if watched.terminationReason == "claim-lost" { output.stderr += "Run claim lost" }
+                if watched.terminationReason == "claim-lost" { output.stderr += "\nRun claim lost" }
             } else {
                 output.exitCode = 77
                 output.stderr = "No eligible account.\n" + selection.diagnostic

@@ -156,7 +156,8 @@ public enum FloorBreachDetector {
             } else {
                 false
             }
-            if snapshot.ref.provider == .codex, balanceFell || spendRose || snapshot.spendingCredits {
+            let startedSpending = snapshot.spendingCredits && prior?.spendingCredits != true
+            if snapshot.ref.provider == .codex, balanceFell || spendRose || startedSpending {
                 breaches.append(FloorBreach(
                     ref: snapshot.ref,
                     accountKey: snapshot.accountKey,

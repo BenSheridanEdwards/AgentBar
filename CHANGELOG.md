@@ -14,6 +14,7 @@
 
 ### Fixed
 
+- Alarm: avoid repeated credit breaches from unchanged monthly spend totals; continue detecting increased spend and falling balances (#28).
 - Alarm: avoid alarming on the first floor crossing, retain run children after bookkeeping failures, map reported Codex credit spend, and merge alarm cooldown writes under the shared lock (#28).
 - CLI: reject stale or expired handoff reset times, preserve run cooldown deadlines under balanced rotation, retry failed cooldown writes and report unsaved cooldowns in stderr, handoff, history and audit (#28).
 - Account policy: default to a 15% floor and keep cooldowns until reset (cap learned missing resets at one window, and warn when reset and duration are both unknown); preserve planner/reviewer fallback when only their chain is configured (#27).
