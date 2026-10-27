@@ -237,6 +237,59 @@ extension CLIAccountsCommandTests {
         }
 
         @Test
+        func `inherited managed home cannot replace system account usage or credential status`() async throws {
+            let fixture = try AccountsUsageFixture()
+            defer { fixture.remove() }
+            let routing = try AccountsCodexRoutingFixture(root: fixture.root)
+            // The system identity is distinct from every saved managed account.
+            try JSONEncoder().encode(ManagedCodexAccountSet(version: 3, accounts: [routing.second]))
+                .write(to: fixture.root.appendingPathComponent("managed-codex-accounts.json"))
+            let calls = AccountsCodexHomeCalls()
+            let source = CLIAgentBarUsageSource(
+                config: routing.config,
+                paths: AgentBarStatePaths(root: fixture.root),
+                homes: AgentBarHomes(baseEnvironment: [
+                    "PATH": fixture.root.path,
+                    "CODEX_HOME": routing.second.managedHomePath,
+                ], userHome: fixture.root),
+                configURL: fixture.root.appendingPathComponent("config.json"),
+                cached: false,
+                fetchUsage: { _, context in
+                    let home = context.env["CODEX_HOME"] ?? "missing-home"
+                    await calls.record(home)
+                    return ProviderFetchOutcome(result: .success(ProviderFetchResult(
+                        usage: AccountsUsageFixture.snapshot(used: home == routing.liveHome.path ? 100 : 39),
+                        credits: nil,
+                        dashboard: nil,
+                        sourceLabel: "fixture",
+                        strategyID: "fixture",
+                        strategyKind: .oauth)), attempts: [])
+                })
+            let observations = try await CodexCredentialFileAccess.withFixtureScope(.init(roots: [fixture.root])) {
+                try await source.observations()
+            }
+            let system = try #require(observations.first { $0.ref.source == .codexSystem })
+            #expect(system.credentialState == .ok)
+            #expect(system.canSwitchTo)
+            #expect(system.windows.first?.usedPercent == 100)
+            let mapping = try AccountMapping(
+                accountKey: #require(AccountKey(rawValue: "codex-1")),
+                provider: .codex,
+                label: "System",
+                source: AccountSourceRef(kind: .codexSystem, id: "live"))
+            let views = AccountInventoryBuilder.build(mappings: [mapping], observations: observations)
+            let evaluation = AccountPolicyEngine(policy: .default).evaluate(
+                PolicyInput(accounts: views, now: AccountsUsageFixture.measuredAt))
+            #expect(evaluation.evaluation(for: mapping.accountKey)?.reason == .exhausted)
+            let managed = try #require(observations.first { $0.ref.source == .codexManaged })
+            #expect(managed.windows.first?.usedPercent == 39)
+            #expect(await Set(calls.paths) == Set([routing.liveHome.path, routing.second.managedHomePath]))
+            for (url, original) in routing.authBytes {
+                #expect(try Data(contentsOf: url) == original)
+            }
+        }
+
+        @Test
         func `cached Grok tokens take precedence over an ambient system observation`() async throws {
             let fixture = try AccountsUsageFixture()
             defer { fixture.remove() }
@@ -390,7 +443,7 @@ private struct AccountsCodexRoutingFixture {
     let authBytes: [URL: Data]
 
     init(root: URL) throws {
-        self.liveHome = root.appendingPathComponent("live-codex-home", isDirectory: true)
+        self.liveHome = root.appendingPathComponent(".codex", isDirectory: true)
         self.first = try Self.managedAccount(root: root, ordinal: 1)
         self.second = try Self.managedAccount(root: root, ordinal: 2)
         var codex = ProviderConfig(id: .codex, enabled: true, source: .oauth)

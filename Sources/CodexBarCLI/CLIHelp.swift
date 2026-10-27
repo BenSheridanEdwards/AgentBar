@@ -65,8 +65,10 @@ extension CodexBarCLI {
           Stale or unknown usage cannot satisfy a floor. --override-floor requires a non-empty --reason.
           Codex --scope machine promotes credentials; existing app-server processes may need restarting.
           Claude switches require a GUI session and are refused over SSH. Grok has no machine scope.
-          A live Codex/Grok target returns unset commands and uses-default-home, with a machine-scoped lease.
-          --format sh emits only quoted environment commands after apply; diagnostics go to stderr.
+          A live target uses a machine-scoped lease. Codex always exports its explicit absolute home;
+          its system home is <user home>/.codex, independent of inherited CODEX_HOME (also for usage/status).
+          --format sh|json always includes target env, including no-ops/stay; diagnostics go to stderr.
+          Unresolvable env exits 69. Claude/OpenCode Go have no process env; use text for machine/handoff.
           Provider handoffs require the caller to launch the destination provider with the returned environment.
           Claude handoffs require the target to be the live cswap slot; an unknown live slot is refused too.
           Applied switches use a lock, fresh policy checks, leases and audit. --allow-in-use cannot override

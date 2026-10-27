@@ -48,7 +48,7 @@ struct AgentBarCLISwitchAdapters: AccountSwitcher, LiveAccountSource {
     func environment(for mapping: AccountMapping, scope: SwitchScope) throws -> SwitchEnvironment? {
         switch mapping.provider {
         case .codex:
-            let live = try CodexLiveAccountMatcher.liveHomeURL(homes: self.homes)
+            let live = CodexLiveAccountMatcher.liveHomeURL(homes: self.homes)
             let home: String
             if mapping.ref.source == .codexSystem || scope == .machine {
                 home = live.path

@@ -423,8 +423,10 @@ environment. A Codex machine promotion that changes auth returns `codex-app-serv
 the CLI does not restart the app-server daemon.
 
 When an agent-scoped Codex/Grok target is the live account, CLI output keeps `scope: agent` and explicitly
-exports the live home while unsetting the provider's token override. The shared API adapters retain their
-existing default-home representation.
+exports the live home while unsetting the provider's token override. HTTP/MCP agent-scoped Codex switches also
+return an explicit `CODEX_HOME`; Codex switches never unset it. The system Codex home is always
+`<user home>/.codex`, independent of any `CODEX_HOME` inherited by Agent Bar. Usage and status
+collection use that same system home, keeping the system and managed accounts separate.
 The lease uses `scope: machine` so that the live identity has one credential home rather than a refreshable copy.
 After policy and scope checks pass, a target equal to the resolved current account is a no-op:
 `applied: false`, without another lease.
@@ -436,7 +438,8 @@ export their absolute home; launchers never have to infer the default login from
 No-ops still avoid another switch or lease. Refusals leave shell stdout empty. If the environment cannot
 be resolved, the command exits 69 with an explanation on stderr. Providers such as Claude/claude-swap
 and OpenCode Go have no per-process environment; shell/JSON results report this and exit 69, so a
-launcher cannot mistake a machine switch or handoff for an isolated login. Text output remains available
+launcher cannot mistake a machine switch or handoff for an isolated login. Unsupported process environments
+are refused before applying a machine switch. Text output remains available
 for those operations. Warnings and handoff notices go to stderr. Preserve the exit status before evaluation:
 
 ```sh

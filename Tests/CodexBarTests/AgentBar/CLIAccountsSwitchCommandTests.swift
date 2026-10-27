@@ -229,7 +229,7 @@ struct CLIAccountsSwitchCommandTests {
     func `already on target emits the complete account environment`(format: String) async throws {
         let fixture = try SwitchCommandFixture()
         defer { fixture.tearDown() }
-        let runtime = try fixture.runtime()
+        let runtime = try fixture.runtime(inheritedHome: fixture.target.managedHomePath)
         _ = try await runtime.service.register(RegisterAgentRequest(
             name: "Worker",
             origin: "Fixture",
@@ -248,6 +248,41 @@ struct CLIAccountsSwitchCommandTests {
         } else {
             #expect(try Self.result(output).env?.CODEX_HOME == fixture.target.managedHomePath)
         }
+        #expect(try await fixture.leases().isEmpty)
+    }
+
+    @Test(arguments: ["codex-1", "codex-2"], ["sh", "json"])
+    func `inherited managed home cannot redirect either Codex target`(target: String, format: String) async throws {
+        let fixture = try SwitchCommandFixture()
+        defer { fixture.tearDown() }
+        let output = try await fixture.run(
+            ["--apply", "--format", format],
+            target: target,
+            current: target == "codex-1" ? "codex-2" : "codex-1",
+            usage: SwitchCommandUsage(mappings: fixture.mappings, remaining: 80, systemRemaining: 80),
+            inheritedHome: fixture.target.managedHomePath)
+        let expected = target == "codex-1" ? fixture.container.liveHomeURL.path : fixture.target.managedHomePath
+        #expect(output.exitCode == 0)
+        #expect(!output.stdout.contains("unset CODEX_HOME"))
+        if format == "sh" {
+            #expect(output.stdout.contains("export CODEX_HOME='\(expected)'"))
+        } else {
+            #expect(try Self.result(output).env?.CODEX_HOME == expected)
+            #expect(try Self.result(output).env?.unset.contains("CODEX_HOME") == false)
+        }
+    }
+
+    @Test(arguments: ["sh", "json"])
+    func `unresolvable Claude process env refuses before swapping`(format: String) async throws {
+        let fixture = try SwitchCommandFixture()
+        defer { fixture.tearDown() }
+        try fixture.installClaudeSwitcher()
+        let output = try await fixture.run(
+            ["--apply", "--format", format], target: "claude-2", current: "claude-1")
+        #expect(output.exitCode == 69)
+        #expect(output.stderr.contains("no per-process environment"))
+        #expect(!FileManager.default
+            .fileExists(atPath: fixture.container.rootURL.appendingPathComponent("switched").path))
         #expect(try await fixture.leases().isEmpty)
     }
 
@@ -345,15 +380,11 @@ struct CLIAccountsSwitchCommandTests {
         defer { fixture.tearDown() }
         try fixture.installClaudeSwitcher()
         let output = try await fixture.run(
-            ["--apply"], target: "claude-2", current: "claude-1")
-        let result = try Self.result(output)
+            ["--apply", "--format", "text"], target: "claude-2", current: "claude-1")
 
-        #expect(output.exitCode == 69)
-        #expect(output.stderr.contains("no per-process environment"))
-        #expect(result.applied)
-        #expect(result.scope == .machine)
-        #expect(result.env == nil)
-        #expect(!result.warnings.contains("switch-not-observed"))
+        #expect(output.exitCode == 0)
+        #expect(output.stdout.contains("Applied claude-2 (scope: machine)"))
+        #expect(!output.stdout.contains("switch-not-observed"))
         let argv = try String(
             contentsOf: fixture.container.rootURL.appendingPathComponent("switch-argv"), encoding: .utf8)
         #expect(argv == "--switch-to\n2\n--json\n")
@@ -451,7 +482,9 @@ private struct SwitchCommandFixture {
     let targetRemaining: Double
 
     init(targetRemaining: Double = 80, dryRunByDefault: Bool = true) throws {
-        let container = try CodexAccountPromotionTestContainer(suiteName: "agentbar-cli-switch-\(UUID().uuidString)")
+        let container = try CodexAccountPromotionTestContainer(
+            suiteName: "agentbar-cli-switch-\(UUID().uuidString)",
+            liveHomeName: ".codex")
         self.container = container
         self.targetRemaining = targetRemaining
         self.liveData = try container.writeLiveOAuthAuthFile(email: "original@example.com", accountID: "acct-original")
@@ -489,24 +522,26 @@ private struct SwitchCommandFixture {
         agent: String = "fixture-agent",
         target: String = "codex-2",
         current: String = "codex-1",
-        usage: (any UsageSource)? = nil) async throws -> AccountsSwitchOutput
+        usage: (any UsageSource)? = nil,
+        inheritedHome: String? = nil) async throws -> AccountsSwitchOutput
     {
         let request = try CLIAccountsSwitchCommandTests.request([
             "--agent", agent, "--target", target, "--current", current, "--json",
         ] + arguments)
-        let runtime = try self.runtime(usage: usage)
+        let runtime = try self.runtime(usage: usage, inheritedHome: inheritedHome)
         return await CodexBarCLI.accountsSwitchOutput(request: request, runtime: runtime)
     }
 
     func runtime(
         usage: (any UsageSource)? = nil,
-        clock: any AgentBarClock = SwitchCommandClock()) throws -> AgentBarCLIRuntime
+        clock: any AgentBarClock = SwitchCommandClock(),
+        inheritedHome: String? = nil) throws -> AgentBarCLIRuntime
     {
         try AgentBarCLIRuntime.make(
             paths: self.paths,
             homes: AgentBarHomes(baseEnvironment: [
                 "HOME": self.container.rootURL.path,
-                "CODEX_HOME": self.container.liveHomeURL.path,
+                "CODEX_HOME": inheritedHome ?? self.container.liveHomeURL.path,
                 "GROK_HOME": self.container.rootURL.appendingPathComponent("grok-home").path,
                 "PATH": "/usr/bin:/bin",
                 "OPENAI_API_KEY": "synthetic-key",

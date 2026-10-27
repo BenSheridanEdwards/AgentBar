@@ -53,25 +53,45 @@ extension CodexBarCLI {
         runtime: AgentBarCLIRuntime) async -> AccountsSwitchOutput
     {
         do {
+            if request.format != .text {
+                var previewRequest = request.request
+                previewRequest.apply = false
+                let preview = try await runtime.service.switchAccount(
+                    previewRequest, current: request.current, surface: .cli, auditsDryRun: false)
+                let environment = try await self.accountsSwitchEnvironment(result: preview, runtime: runtime)
+                if preview.refusal == nil, environment == nil {
+                    return try self.accountsSwitchResult(
+                        preview, environment: environment, format: request.format, pretty: request.pretty)
+                }
+            }
             let result = try await runtime.service.switchAccount(
                 request.request, current: request.current, surface: .cli, impliedHeartbeat: true)
-            var environment: SwitchEnvDTO?
-            if result.refusal == nil, request.format != .text {
-                do {
-                    guard let mapping = runtime.config.accounts.first(where: { $0.accountKey == result.to })
-                    else { throw SwitchEnvironmentResolutionError.unavailable }
-                    let scope: SwitchScope = result.applied && result.scope == .machine ? .machine : .agent
-                    if let env = try await runtime.switchAdapters.environment(for: mapping, scope: scope) {
-                        environment = SwitchEnvDTO(outcome: SwitchOutcome(env: env))
-                    }
-                } catch {
-                    throw SwitchEnvironmentResolutionError.unavailable
-                }
+            let environment: SwitchEnvDTO? = if request.format != .text {
+                try await self.accountsSwitchEnvironment(result: result, runtime: runtime)
+            } else {
+                nil
             }
             return try self.accountsSwitchResult(
                 result, environment: environment, format: request.format, pretty: request.pretty)
         } catch {
             return self.accountsSwitchError(error, format: request.format, pretty: request.pretty)
+        }
+    }
+
+    private static func accountsSwitchEnvironment(
+        result: SwitchResult,
+        runtime: AgentBarCLIRuntime) async throws -> SwitchEnvDTO?
+    {
+        guard result.refusal == nil else { return nil }
+        do {
+            guard let mapping = runtime.config.accounts.first(where: { $0.accountKey == result.to })
+            else { throw SwitchEnvironmentResolutionError.unavailable }
+            let scope: SwitchScope = result.applied && result.scope == .machine ? .machine : .agent
+            return try await runtime.switchAdapters.environment(for: mapping, scope: scope).map {
+                SwitchEnvDTO(outcome: SwitchOutcome(env: $0))
+            }
+        } catch {
+            throw SwitchEnvironmentResolutionError.unavailable
         }
     }
 
