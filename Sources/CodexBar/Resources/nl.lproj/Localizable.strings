@@ -1919,7 +1919,6 @@
 "Paste the Cookie header from a billing-page request." = "Plak de Cookie-header uit een factuurpaginaverzoek.";
 "Paste the Cookie header from a billing-page request. It must contain sessionid." = "Plak de Cookie-header uit een factuurpaginaverzoek. Het moet sessionid bevatten.";
 "Paste z.ai / GLM API key…" = "Plak z.ai / GLM API sleutel…";
-"Path to the cswap executable (github.com/realiti4/claude-swap)." = "Pad naar het uitvoerbare bestand cswap (github.com/realiti4/claude-swap).";
 "Path to the tcr executable (github.com/dhkts1/teamclaude-rs)." = "Pad naar het uitvoerbare bestand tcr (github.com/dhkts1/teamclaude-rs).";
 "Peak %@" = "Piek %@";
 "Percent left" = "Percentage resterend";
@@ -1927,7 +1926,6 @@
 "Pick another Codex account before refreshing OpenAI web data." = "Kies een ander Codex-account voordat u de OpenAI-webgegevens vernieuwt.";
 "Plan expires: %@" = "Abonnement verloopt: %@";
 "Portable preferences" = "Draagbare voorkeuren";
-"Prefer claude-swap over the ambient Claude account presentation." = "Geef de voorkeur aan claude-swap boven de omgevingspresentatie van de Claude-account.";
 "Preferences could not be transferred" = "Voorkeuren kunnen niet worden overgedragen";
 "Preferred for Go usage limits. Also reads OPENCODE_API_KEY." = "Voorkeur voor Go-gebruikslimieten. Leest ook OPENCODE_API_KEY.";
 "Prevent idle system sleep while a local agent process is running, even when idle. Uses battery power; does not prevent lid-close or display sleep." = "Voorkom de inactieve systeemslaap terwijl een lokaal agentproces actief is, zelfs als het inactief is. Gebruikt batterijvermogen; verhindert niet dat het deksel wordt gesloten of dat de display in slaap valt.";
@@ -1944,7 +1942,6 @@
 "Quota from the selected dev.meta.ai browser team" = "Quotum van het geselecteerde dev.meta.ai-browserteam";
 "Quota usage source" = "Quotum-gebruiksbron";
 "Ran out" = "Quotum is uitgeput";
-"Read accounts from claude-swap" = "Lees accounts van claude-swap";
 "Reduce monitoring requests" = "Verminder monitoringverzoeken";
 "Refresh Muse Code to load teams when the login omits quotas. Choose the web team's quota to display, then refresh." = "Vernieuw Muse Code om teams te laden wanneer de login Quotum weglaat. Kies de Quotum van het webteam om weer te geven en vernieuw vervolgens.";
 "Refresh budgets" = "Vernieuw budgetten";
@@ -1975,7 +1972,6 @@
 "Select the provider to display." = "Selecteer de provider die u wilt weergeven.";
 "Session (5-hour)" = "Sessie (5 uur)";
 "Session and weekly usage with credits and costs." = "Sessie en wekelijks gebruik met Kredieten en kosten.";
-"Set the cswap executable path below." = "Stel hieronder het pad naar het uitvoerbare bestand cswap in.";
 "Set the tcr executable path below." = "Stel hieronder het pad naar het uitvoerbare bestand tcr in.";
 "Settings unavailable." = "Instellingen niet beschikbaar.";
 "Show account card when only one account is available" = "Toon accountkaart als er slechts één account beschikbaar is";
@@ -1983,7 +1979,6 @@
 "Show workspace spend" = "Toon werkplekuitgaven";
 "Shows model-specific Claude quotas, such as Fable, in desktop widgets." = "Toont modelspecifieke Claude Quotum, zoals Fable, in bureaubladwidgets.";
 "Shows the hidden accounts" = "Toont de verborgen accounts";
-"Shows usage and lets you switch accounts through `cswap`. Credentials stay managed by claude-swap; Agent Bar never reads them." = "Toont het gebruik en laat u van account wisselen via `cswap`. Inloggegevens blijven beheerd door claude-swap; Agent Bar leest ze nooit.";
 "Shows usage from `tcr`; it does not switch accounts, because tcr picks the account for each request. Credentials stay managed by tcr; Agent Bar never reads them." = "Toont het gebruik uit `tcr`; wisselt niet van account, omdat tcr voor elk verzoek het account kiest. Inloggegevens blijven beheerd door tcr; Agent Bar leest ze nooit.";
 "Stay Awake" = "Blijf wakker";
 "Stored in the Agent Bar config file. Reads monthly budget and routed usage from /v1/usage." = "Opgeslagen in het Agent Bar-configuratiebestand. Leest het maandbudget en het gerouteerde gebruik van /v1/usage.";
@@ -2040,7 +2035,6 @@
 "budget spent" = "Quotum-budget is op";
 "cb_..." = "cb_...";
 "claude auth login exited with status %d." = "claude auth login afgesloten met status %d.";
-"claude-swap executable" = "claude-swap uitvoerbaar bestand";
 "connected" = "verbonden";
 "conserving" = "behoud van Quotum";
 "cpk-..." = "cpk-...";
@@ -2087,7 +2081,6 @@
 "x0mh0x" = "x0mh0x";
 "~%@ est" = "~%@ geschat";
 "~%@ tracked tokens (partial)" = "~%@ Vastgelegde tokens (GEDEELTELIJK)";
-"~/.local/bin/cswap" = "~/.local/bin/cswap";
 "/Applications/TcrBar.app/Contents/MacOS/tcr" = "/Applications/TcrBar.app/Contents/MacOS/tcr";
 "~/Library/Application Support/JetBrains/IntelliJIdea2024.3" = "~/Library/Application Support/JetBrains/IntelliJIdea2024.3";
 "00000000-0000-0000-0000-000000000000" = "00000000-0000-0000-0000-000000000000";
@@ -2753,3 +2746,5 @@
 "Usage from saved token" = "Usage from saved token";
 "Usage from saved token · as of %dm ago" = "Usage from saved token · as of %dm ago";
 "Claude Code usage is unavailable." = "Claude Code usage is unavailable.";
+
+"Based on an open-source project (MIT)" = "Based on an open-source project (MIT)";

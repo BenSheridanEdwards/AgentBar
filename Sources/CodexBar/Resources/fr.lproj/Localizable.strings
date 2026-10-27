@@ -1919,7 +1919,6 @@
 "Paste the Cookie header from a billing-page request." = "Collez l'en-tête Cookie d'une demande de page de facturation.";
 "Paste the Cookie header from a billing-page request. It must contain sessionid." = "Collez l'en-tête Cookie d'une demande de page de facturation. Il doit contenir sessionid.";
 "Paste z.ai / GLM API key…" = "Coller la clé z.ai / GLM API…";
-"Path to the cswap executable (github.com/realiti4/claude-swap)." = "Chemin d'accès à l'exécutable cswap (github.com/realiti4/claude-swap).";
 "Path to the tcr executable (github.com/dhkts1/teamclaude-rs)." = "Chemin d'accès à l'exécutable tcr (github.com/dhkts1/teamclaude-rs).";
 "Peak %@" = "Pic %@";
 "Percent left" = "Pourcentage restant";
@@ -1927,7 +1926,6 @@
 "Pick another Codex account before refreshing OpenAI web data." = "Choisissez un autre compte Codex avant d'actualiser les données Web OpenAI.";
 "Plan expires: %@" = "Expiration du forfait : %@";
 "Portable preferences" = "Préférences portables";
-"Prefer claude-swap over the ambient Claude account presentation." = "Préférez claude-swap à la présentation de compte ambiante Claude.";
 "Preferences could not be transferred" = "Les préférences n'ont pas pu être transférées";
 "Preferred for Go usage limits. Also reads OPENCODE_API_KEY." = "Préféré pour les limites d’utilisation de Go. Lit également OPENCODE_API_KEY.";
 "Prevent idle system sleep while a local agent process is running, even when idle. Uses battery power; does not prevent lid-close or display sleep." = "Empêchez la mise en veille du système inactif pendant l'exécution d'un processus d'agent local, même lorsqu'il est inactif. Utilise l'énergie de la batterie ; n'empêche pas la fermeture du couvercle ni l'affichage du mode veille.";
@@ -1944,7 +1942,6 @@
 "Quota from the selected dev.meta.ai browser team" = "Quota de l'équipe de navigateur dev.meta.ai sélectionnée";
 "Quota usage source" = "Source d'utilisation du quota";
 "Ran out" = "Quota épuisé";
-"Read accounts from claude-swap" = "Lire les comptes de claude-swap";
 "Reduce monitoring requests" = "Réduisez les demandes de surveillance";
 "Refresh Muse Code to load teams when the login omits quotas. Choose the web team's quota to display, then refresh." = "Actualisez Muse Code pour charger les équipes lorsque la connexion omet les quotas. Choisissez le quota de l'équipe web à afficher, puis actualisez.";
 "Refresh budgets" = "Actualiser les budgets";
@@ -1975,7 +1972,6 @@
 "Select the provider to display." = "Sélectionnez le fournisseur à afficher.";
 "Session (5-hour)" = "Séance (5 heures)";
 "Session and weekly usage with credits and costs." = "Session et utilisation hebdomadaire avec Crédits et coûts.";
-"Set the cswap executable path below." = "Définissez ci-dessous le chemin de l'exécutable cswap.";
 "Set the tcr executable path below." = "Définissez ci-dessous le chemin de l'exécutable tcr.";
 "Settings unavailable." = "Paramètres indisponibles.";
 "Show account card when only one account is available" = "Afficher la fiche de compte lorsqu'un seul compte est disponible";
@@ -1983,7 +1979,6 @@
 "Show workspace spend" = "Afficher les dépenses liées à l'espace de travail";
 "Shows model-specific Claude quotas, such as Fable, in desktop widgets." = "Affiche les quotas Claude spécifiques au modèle, tels que Fable, dans les widgets du bureau.";
 "Shows the hidden accounts" = "Affiche les comptes cachés";
-"Shows usage and lets you switch accounts through `cswap`. Credentials stay managed by claude-swap; Agent Bar never reads them." = "Affiche l'utilisation et vous permet de changer de compte via `cswap`. Les informations d'identification restent gérées par claude-swap ; Agent Bar ne les lit jamais.";
 "Shows usage from `tcr`; it does not switch accounts, because tcr picks the account for each request. Credentials stay managed by tcr; Agent Bar never reads them." = "Affiche l'utilisation depuis `tcr` ; ne change pas de compte, car tcr choisit le compte pour chaque requête. Les informations d'identification restent gérées par tcr ; Agent Bar ne les lit jamais.";
 "Stay Awake" = "Empêcher la mise en veille";
 "Stored in the Agent Bar config file. Reads monthly budget and routed usage from /v1/usage." = "Stocké dans le fichier de configuration Agent Bar. Lit le budget mensuel et l'utilisation acheminée à partir de /v1/usage.";
@@ -2040,7 +2035,6 @@
 "budget spent" = "budget de quota épuisé";
 "cb_..." = "cb_...";
 "claude auth login exited with status %d." = "claude auth login s'est terminé avec le statut %d.";
-"claude-swap executable" = "Exécutable claude-swap";
 "connected" = "connecté";
 "conserving" = "conservation des quotas";
 "cpk-..." = "cpk-...";
@@ -2087,7 +2081,6 @@
 "x0mh0x" = "x0mh0x";
 "~%@ est" = "~%@ estimé";
 "~%@ tracked tokens (partial)" = "~%@ Jetons enregistrés (PARTIEL)";
-"~/.local/bin/cswap" = "~/.local/bin/cswap";
 "/Applications/TcrBar.app/Contents/MacOS/tcr" = "/Applications/TcrBar.app/Contents/MacOS/tcr";
 "~/Library/Application Support/JetBrains/IntelliJIdea2024.3" = "~/Library/Application Support/JetBrains/IntelliJIdea2024.3";
 "00000000-0000-0000-0000-000000000000" = "00000000-0000-0000-0000-000000000000";
@@ -2755,3 +2748,5 @@
 "Usage from saved token" = "Usage from saved token";
 "Usage from saved token · as of %dm ago" = "Usage from saved token · as of %dm ago";
 "Claude Code usage is unavailable." = "Claude Code usage is unavailable.";
+
+"Based on an open-source project (MIT)" = "Based on an open-source project (MIT)";

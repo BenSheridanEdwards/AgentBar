@@ -46,7 +46,7 @@ struct AboutPane: View {
             Section {
                 AboutLinkRow(
                     icon: "chevron.left.slash.chevron.right",
-                    title: L("link_github"),
+                    title: L("Based on an open-source project (MIT)"),
                     url: "https://github.com/steipete/CodexBar")
                 AboutLinkRow(icon: "globe", title: L("link_website"), url: "https://codexbar.app")
                 AboutLinkRow(icon: "bird", title: L("link_twitter"), url: "https://twitter.com/steipete")
