@@ -32,4 +32,49 @@ if [[ -n "${CODEXBAR_TEST_SHARD_INDEX:-}" || -n "${CODEXBAR_TEST_SHARD_COUNT:-}"
   )
 fi
 
-exec python3 "${ROOT_DIR}/Scripts/ci_swift_test_by_suite.py" "${ARGS[@]}" "$@"
+WATCH_PID=""
+RUNNER_PID=""
+stop_runner() {
+  trap '' INT TERM
+  if [[ -n "${RUNNER_PID}" ]]; then
+    kill -INT "${RUNNER_PID}" 2>/dev/null || true
+    wait "${RUNNER_PID}" || true
+  fi
+  exit "$1"
+}
+stop_dock_watch() {
+  local status=$?
+  trap - EXIT
+  if [[ -n "${WATCH_PID}" ]]; then
+    kill -TERM "${WATCH_PID}" 2>/dev/null || true
+    wait "${WATCH_PID}" || status=1
+    python3 "${ROOT_DIR}/Scripts/dock_visibility_watch.py" --check "${WATCH_OUT}" || status=1
+    rm -f "${WATCH_OUT}"
+    rmdir "${WATCH_DIR}" 2>/dev/null || true
+  fi
+  exit "${status}"
+}
+trap stop_dock_watch EXIT
+trap 'stop_runner 130' INT
+trap 'stop_runner 143' TERM
+
+if [[ "$(uname -s)" == Darwin && "${AGENTBAR_ALLOW_DOCK_TEST_UI:-}" != 1 ]]; then
+  WATCH_DIR="$(mktemp -d -t agentbar-dock-watch)"
+  WATCH_OUT="${WATCH_DIR}/foreground.jsonl"
+  python3 "${ROOT_DIR}/Scripts/dock_visibility_watch.py" --root-pid "$$" --out "${WATCH_OUT}" &
+  WATCH_PID=$!
+  # Do not let a fast test become part of the watcher's initial Foreground baseline.
+  while [[ ! -f "${WATCH_OUT}" ]]; do
+    if ! kill -0 "${WATCH_PID}" 2>/dev/null; then
+      echo "Dock visibility watcher failed before capturing its baseline." >&2
+      exit 1
+    fi
+    sleep 0.05
+  done
+fi
+
+status=0
+python3 "${ROOT_DIR}/Scripts/ci_swift_test_by_suite.py" "${ARGS[@]}" "$@" &
+RUNNER_PID=$!
+wait "${RUNNER_PID}" || status=$?
+exit "${status}"

@@ -181,6 +181,10 @@ Control Center host removal or placement after process exit. This does not diagn
 
 ### Run Tests Only
 
+Test hosts substitute accessory activation policy for regular requests to stay out of the Dock.
+Set `AGENTBAR_ALLOW_DOCK_TEST_UI=1` when running native UI proofs that need regular activation or window
+behavior; this also disables the shell runner's Dock visibility watcher.
+
 The shell test runners and all Make test targets source `Scripts/test_environment.sh` before launching Swift.
 The Linux CI test step sources it too. It removes exported variables whose names contain `TOKEN`, `KEY`, `SECRET`,
 `PASSWORD`, `PASSWD`, `WEBHOOK`, `CREDENTIAL`, `COOKIE`, `PRIVATE`, or `_PAT`, ignoring case. Explicit non-secret

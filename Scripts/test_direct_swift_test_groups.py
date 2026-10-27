@@ -3,6 +3,7 @@ import json
 import io
 import os
 from pathlib import Path
+import signal
 import tempfile
 import threading
 from types import SimpleNamespace
@@ -14,6 +15,29 @@ from direct_swift_test_groups import InventoryMismatch, checked, pool_timeout, p
 
 
 class DirectSwiftTestGroupsTests(unittest.TestCase):
+    def test_run_command_ignores_both_signals_during_drain_and_restores_them(self):
+        signals = (signal.SIGINT, signal.SIGTERM)
+        previous = [signal.getsignal(sig) for sig in signals]
+        observed = []
+        def drain(_ownership, process):
+            observed.extend(signal.getsignal(sig) for sig in signals)
+            process.wait()
+        with patch.object(runner.TestProcessOwnership, "drain", autospec=True, side_effect=drain):
+            self.assertEqual(runner.run_command(["/usr/bin/true"], timeout=2), 0)
+        self.assertEqual(observed, [signal.SIG_IGN, signal.SIG_IGN])
+        self.assertEqual([signal.getsignal(sig) for sig in signals], previous)
+
+    def test_main_restores_interrupt_and_uses_interrupt_for_termination(self):
+        with patch.object(runner.signal, "signal") as install, \
+                patch.object(runner, "parse_args", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                runner.main()
+        self.assertEqual(install.call_args_list[0].args, (signal.SIGINT, signal.default_int_handler))
+        sig, handler = install.call_args_list[1].args
+        self.assertEqual(sig, signal.SIGTERM)
+        with self.assertRaises(KeyboardInterrupt):
+            handler(sig, None)
+
     def test_xctest_inventory_keeps_exact_method_identifiers(self):
         value = {"tests": [{"name": "All tests", "tests": [
             {"name": "CodexBarTests.ExampleTests", "tests": [{"name": "testFirst"}, {"name": "testSecond"}]}
