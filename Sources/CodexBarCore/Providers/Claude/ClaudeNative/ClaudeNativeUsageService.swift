@@ -102,7 +102,7 @@ public actor ClaudeNativeUsageService {
                     else {
                         if self.mismatchedGenerations.count > 16 { self.mismatchedGenerations.removeAll() }
                         self.mismatchedGenerations.insert(generation)
-                        return .init(identity: owner, state: .unavailable, issue: .changing)
+                        throw ClaudeNativeReadError.changing
                     }
                     try self.verifyCurrent(
                         Evidence(identity: owner, signature: signature),
@@ -139,9 +139,14 @@ public actor ClaudeNativeUsageService {
                     state: .signedIn,
                     usage: ClaudeOAuthFetchStrategy.snapshot(from: usage, dataConfidence: .exact),
                     attested: true)
-            } catch ClaudeNativeReadError.changing {
-                if attempt == 0 { continue }
-                return .init(identity: identity, state: .unavailable, issue: .changing)
+            } catch let failure as ClaudeNativeReadError where
+                failure == .changing || failure == .malformed || failure == .missing
+            {
+                if attempt == 0 {
+                    observedCredential = nil
+                    continue
+                }
+                return .init(identity: identity, state: .unavailable, issue: failure)
             } catch ClaudeOAuthFetchError.unauthorized {
                 if let observedGeneration {
                     if self.rejectedGenerations.count > 16 { self.rejectedGenerations.removeAll() }
@@ -219,7 +224,7 @@ public actor ClaudeNativeUsageService {
         environment: [String: String]) throws
     {
         try Task.checkCancellation()
-        // One credential read per pass. Profile attestation binds that token to the observed account;
+        // One credential read per stable attempt. Profile attestation binds that token to the observed account;
         // identity/file-generation checks reject owner changes without re-running security after each GET.
         // Same-account Keychain rotation is observed on the next pass; it cannot attach usage to another email.
         guard try reader.readIdentity(environment: environment) == evidence.identity,
