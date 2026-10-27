@@ -3,7 +3,7 @@ import Foundation
 public enum IneligibilityReason: String, Codable, CaseIterable, Sendable {
     case atFloor = "at-floor"
     case usageUnknown = "usage-unknown"
-    case claimed, credential, exhausted, hysteresis
+    case claimed, credential, exhausted, credits, hysteresis
     case accountDisabled = "account-disabled"
     case accountExpired = "account-expired"
     case accountExhausted = "account-exhausted"

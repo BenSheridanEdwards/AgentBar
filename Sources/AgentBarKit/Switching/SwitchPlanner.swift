@@ -230,7 +230,7 @@ public enum SwitchPlanner {
             SwitchRefusal(code: .accountExpired, detail: "Target account is expired")
         case .accountExhausted:
             SwitchRefusal(code: .accountExhausted, detail: "Target account is marked exhausted")
-        case .atFloor, .usageUnknown, .claimed, .credential, .exhausted, .hysteresis, nil:
+        case .atFloor, .usageUnknown, .claimed, .credential, .exhausted, .credits, .hysteresis, nil:
             nil
         }
     }

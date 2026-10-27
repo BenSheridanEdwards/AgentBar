@@ -1180,7 +1180,7 @@ components:
             allowedNow: { type: boolean }
             reason:
               type: [string, 'null']
-              description: 'Why allowedNow is false: at-floor, usage-unknown, claimed, credential, exhausted, hysteresis, account-disabled, account-expired, account-exhausted'
+              description: 'Why allowedNow is false: at-floor, usage-unknown, claimed, credential, exhausted, credits, hysteresis, account-disabled, account-expired, account-exhausted'
             unrestricted: { type: boolean }
             requiresApproval: { type: boolean }
             claims: { type: integer, minimum: 0 }
@@ -1247,7 +1247,7 @@ components:
           type: [string, 'null']
           description: |
             Why this hop is not usable now. Null when `allowedNow` is true. Manual restrictions use
-            `account-disabled`, `account-expired`, and `account-exhausted`.
+            `account-disabled`, `account-expired`, and `account-exhausted`; `credits` means Codex is spending paid credits and is cooling down until reset.
     ChainDocument:
       type: object
       required: [schemaVersion, machine]

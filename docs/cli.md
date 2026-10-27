@@ -391,6 +391,14 @@ keeps it out of automatic recommendations until the blocking window resets. Reco
 floor + hysteresis does not release it. When a fresh reading supplies a previously unknown reset,
 the latch learns it and releases at that reset. Without a reset time, cooldown expires after one recorded
 window duration from when it was latched; missing or stale usage still cannot make an account eligible.
+Codex also becomes exhausted when its paid-credit balance falls between fresh observations of the same
+account before the binding window resets, even if reported quota still looks healthy. A positive or unchanged
+balance alone does not trigger this rule; unknown, stale or repeated credit observations do not establish
+spending. The existing Codex fetch supplies this signal without extra network or authentication reads.
+The cooldown lasts until reset, including if the balance later stops falling. `accounts status` and
+`accounts recommend` JSON use the additive ineligibility reason `credits`; text says `spending credits`.
+The first observation after reset establishes a new baseline. Claude and OpenCode Go policy is unchanged.
+
 The shipped executor/subagent provider order is **Codex → all mapped Grok accounts → OpenCode Go**. OpenCode Go is a paid subscription with no floor or claim cap and
 is last in the default chain. Exhausted accounts are skipped by automatic recommendations, but an explicit
 OpenCode Go handoff remains allowed with `opencodego-exhausted`; credentials still need to be usable.

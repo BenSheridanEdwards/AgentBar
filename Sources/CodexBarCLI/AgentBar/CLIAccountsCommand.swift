@@ -122,11 +122,15 @@ extension CodexBarCLI {
         self.platformExit(result.exitCode)
     }
 
+    private static func accountReasonText(_ reason: IneligibilityReason?) -> String {
+        reason == .credits ? "spending credits" : reason?.rawValue ?? "unavailable"
+    }
+
     private static func chainLine(_ entries: [ChainEntry]) -> String {
         entries.map { entry in
             let key = entry.accountKey.rawValue
             guard entry.allowedNow else {
-                return "\(key) (skipped: \(entry.reason?.rawValue ?? "unavailable"))"
+                return "\(key) (skipped: \(self.accountReasonText(entry.reason)))"
             }
             return key
         }.joined(separator: " → ")
@@ -155,7 +159,7 @@ extension CodexBarCLI {
             return try self.accountOutput(document, output: output) {
                 let rows = document.accounts.map { account in
                     let remaining = account.remainingPercentBinding.map { "\($0)%" } ?? "unknown"
-                    let decision = account.allowedNow ? "allowed" : account.reason?.rawValue ?? "unavailable"
+                    let decision = account.allowedNow ? "allowed" : self.accountReasonText(account.reason)
                     let base = "\(account.accountKey?.rawValue ?? account.accountId): \(remaining) remaining; "
                         + decision
                     return base + self.annotationSuffix(
@@ -183,7 +187,7 @@ extension CodexBarCLI {
                     let score = entry.score.map { String(format: "%g", locale: Locale(identifier: "en_US_POSIX"), $0) }
                         ?? "—"
                     let state = entry.allowedNow ? "eligible" : entry.reason == .hysteresis
-                        ? "cooldown" : entry.reason?.rawValue ?? "unavailable"
+                        ? "cooldown" : self.accountReasonText(entry.reason)
                     return "\(entry.rank)  \(entry.accountKey.rawValue)  \(score)  \(state)"
                 }
                 return ([

@@ -84,13 +84,18 @@ public struct AccountPolicyEngine: Sendable {
         let fresh = self.usageFresh(view, now: input.now)
         let remaining = fresh ? binding?.remaining : nil
         let atFloor = floor.flatMap { floor in remaining.map { $0 <= floor } } ?? false
-        let exhausted = remaining.map { $0 <= 0 } ?? false
         let latch = view.accountKey.flatMap { input.latches[$0] }
+        let spendingCredits = latch?.spendingCredits == true
+        let planLimitReached = self.creditMeasurement(for: view, now: input.now) != nil
+            && view.credits?.planLimitReached == true
+        let exhausted = (remaining.map { $0 <= 0 } ?? false) || spendingCredits || planLimitReached
         let latched = floor != nil && latch != nil && !atFloor
         let claims = max(0, view.accountKey.flatMap { input.claims.counts[$0] } ?? 0)
         let callerHolds = view.accountKey.map { input.claims.heldByCaller.contains($0) } ?? false
         let claimsOthers = max(0, claims - (callerHolds ? 1 : 0))
-        let quotaEligibleAt: Date? = if atFloor, let floor {
+        let quotaEligibleAt: Date? = if spendingCredits || planLimitReached {
+            latch?.releaseAt ?? binding.flatMap { view.window($0.kind)?.resetsAt }
+        } else if atFloor, let floor {
             self.eligibleAt(for: view, threshold: floor, now: input.now)
         } else if exhausted {
             self.eligibleAt(for: view, threshold: 0, now: input.now)
@@ -102,12 +107,13 @@ public struct AccountPolicyEngine: Sendable {
         // Manual restrictions have no predicted recovery. Measured exhaustion stays on `exhausted`.
         let annotation = self.annotationReason(for: view, now: input.now)
         let eligibleAt = annotation == nil ? quotaEligibleAt : nil
-        let reason = annotation ?? self.ineligibilityReason(
+        let quotaReason = self.ineligibilityReason(
             view: view,
-            remaining: remaining,
+            remaining: exhausted ? 0 : remaining,
             atFloor: atFloor,
             latched: latched,
             claimsOthers: claimsOthers)
+        let reason = annotation ?? (spendingCredits && quotaReason != .credential ? .credits : quotaReason)
         var warnings: [PolicyWarning] = []
         if floor != nil, let latch, latch.releaseAt == nil, (latch.windowMinutes ?? 0) <= 0 {
             warnings.append(.cooldownResetUnknown)

@@ -205,6 +205,6 @@ private func annotationTrigger(_ reason: IneligibilityReason?) -> ReasonCode? {
     case .accountDisabled: .currentAccountDisabled
     case .accountExpired: .currentAccountExpired
     case .accountExhausted: .currentAccountExhausted
-    case .atFloor, .usageUnknown, .claimed, .credential, .exhausted, .hysteresis, nil: nil
+    case .atFloor, .usageUnknown, .claimed, .credential, .exhausted, .credits, .hysteresis, nil: nil
     }
 }

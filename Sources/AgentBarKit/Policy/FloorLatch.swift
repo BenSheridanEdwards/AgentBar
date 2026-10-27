@@ -7,19 +7,22 @@ public struct FloorLatch: Codable, Hashable, Sendable {
     public let latchedAt: Date
     /// Retained for unknown-reset cooldowns, even if later snapshots omit the window.
     public let windowMinutes: Int?
+    public let spendingCredits: Bool?
 
     public init(
         accountKey: AccountKey,
         window: QuotaWindowKind,
         releaseAt: Date?,
         latchedAt: Date,
-        windowMinutes: Int? = nil)
+        windowMinutes: Int? = nil,
+        spendingCredits: Bool? = nil)
     {
         self.accountKey = accountKey
         self.window = window
         self.releaseAt = releaseAt
         self.latchedAt = latchedAt
         self.windowMinutes = windowMinutes
+        self.spendingCredits = spendingCredits
     }
 }
 
@@ -32,13 +35,17 @@ extension AccountPolicyEngine {
     {
         var result: [AccountKey: FloorLatch] = [:]
         for view in accounts {
-            guard let key = view.accountKey, let floor = self.policy.floorPercent(for: view.provider) else { continue }
+            guard let key = view.accountKey else { continue }
+            let floor = self.policy.floorPercent(for: view.provider)
             let binding = self.usageFresh(view, now: now) ? self.binding(for: view, now: now) : nil
-            if let latch = previous[key], let retained = self.retainedLatch(latch, view: view, now: now) {
+            if let latch = previous[key],
+               floor != nil || (view.provider == .codex && latch.spendingCredits == true),
+               let retained = self.retainedLatch(latch, view: view, now: now)
+            {
                 result[key] = retained
                 continue
             }
-            if let binding, binding.remaining <= floor {
+            if let binding, let floor, binding.remaining <= floor {
                 result[key] = FloorLatch(
                     accountKey: key,
                     window: binding.kind,
@@ -72,6 +79,7 @@ extension AccountPolicyEngine {
             window: latch.window,
             releaseAt: releaseAt,
             latchedAt: latch.latchedAt,
-            windowMinutes: minutes)
+            windowMinutes: minutes,
+            spendingCredits: latch.spendingCredits)
     }
 }

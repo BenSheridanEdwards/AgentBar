@@ -10,7 +10,7 @@ public actor AgentBarService {
     private var latestLatchRefresh = 0
     private var latchLoad: Task<[AccountKey: FloorLatch], Never>?
     private var latchesLoaded = false
-    private var latchSave: Task<Void, Never>?
+    private var latchSave: Task<[AccountKey: FloorLatch], Never>?
     var eventContinuations: [UUID: AsyncStream<SwitchEvent>.Continuation] = [:]
 
     public init(
@@ -179,30 +179,30 @@ public actor AgentBarService {
         let claims = await self.dependencies.claims.claims(now: now, caller: caller)
         let accounts = AccountInventoryBuilder.build(mappings: self.config.accounts, observations: observations)
         let engine = AccountPolicyEngine(policy: self.config.accountPolicy, options: self.dependencies.engineOptions)
-        let updatedLatches = engine.updatedLatches(previous: self.latches, accounts: accounts, now: now)
-        // A slow earlier request may return its own snapshot, but cannot overwrite newer latch observations.
+        let previous = self.latches
+        var updatedLatches = engine.updatedLatches(previous: previous, accounts: accounts, now: now)
+        let config = self.config
+        // A slow earlier request cannot overwrite newer observations or their balance history.
         if sequence > self.latestLatchRefresh {
             self.latches = updatedLatches
             self.latestLatchRefresh = sequence
+            let previousSave = self.latchSave
+            let store = self.dependencies.latchStore
+            let save = Task {
+                _ = await previousSave?.value
+                return await store.update(previous: previous, accounts: accounts, engine: engine, now: now)
+            }
+            self.latchSave = save
+            updatedLatches = await save.value
+            if sequence == self.latestLatchRefresh { self.latches = updatedLatches }
         }
-        // Capture config and latches before persistence awaits, so a response cannot mix policy revisions.
         let snapshot = Snapshot(
-            config: self.config,
+            config: config,
             accounts: accounts,
             claims: claims,
             latches: updatedLatches,
             now: now,
             engine: engine)
-        if sequence == self.latestLatchRefresh {
-            let previousSave = self.latchSave
-            let store = self.dependencies.latchStore
-            let save = Task {
-                await previousSave?.value
-                await store.save(updatedLatches)
-            }
-            self.latchSave = save
-            await save.value
-        }
         let warnings = await self.refreshPostChecks(config: snapshot.config, now: now)
         return snapshot.withWarnings(warnings)
     }

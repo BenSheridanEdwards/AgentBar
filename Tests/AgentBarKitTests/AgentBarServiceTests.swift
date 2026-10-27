@@ -871,6 +871,17 @@ private actor AgentRegistryLatchRecorder: FloorLatchStoring {
         self.saves.append(latches)
         self.latches = latches
     }
+
+    func update(
+        previous: [AccountKey: FloorLatch],
+        accounts: [AccountUsageView],
+        engine: AccountPolicyEngine,
+        now: Date) -> [AccountKey: FloorLatch]
+    {
+        let latches = engine.updatedLatches(previous: previous, accounts: accounts, now: now)
+        self.save(latches)
+        return latches
+    }
 }
 
 private actor SuspendedAgentUsageSource: UsageSource {

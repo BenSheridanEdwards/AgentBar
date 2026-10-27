@@ -7,6 +7,26 @@ import Testing
 @testable import CodexBarCLI
 
 struct CLIAccountsCommandTests {
+    @Test(arguments: ["status", "recommend"])
+    func `account commands expose spending credits in JSON and text`(_ command: String) async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let usage = CreditsCommandUsage(now: fixture.now)
+        let runtime = try fixture.runtime(usage: usage)
+        _ = try await runtime.service.usage()
+        await usage.spend()
+        let args = [command] + (command == "recommend" ? ["--current", "codex-1"] : [])
+        let request = try Self.request(args)
+        let json = try await CodexBarCLI.accountsOutput(
+            request: request,
+            runtime: runtime,
+            output: CLIOutputPreferences(format: .json, jsonOnly: false, pretty: false))
+        #expect(json.contains("\"reason\":\"credits\""))
+        let text = try await CodexBarCLI.accountsOutput(
+            request: request, runtime: runtime, output: CLIOutputPreferences.from(argv: []))
+        #expect(text.contains("spending credits"))
+    }
+
     @Test(arguments: [false, true])
     func `account management JSON errors redact identity in the legacy payload envelope`(pretty: Bool) throws {
         let message = "fixture.person@example.test at /Users/fixture-user/project with Bearer fixture-secret"
@@ -416,12 +436,12 @@ private struct Fixture {
         return Data(output.utf8)
     }
 
-    func runtime(clock: (any AgentBarClock)? = nil) throws -> AgentBarCLIRuntime {
+    func runtime(clock: (any AgentBarClock)? = nil, usage: (any UsageSource)? = nil) throws -> AgentBarCLIRuntime {
         try AgentBarCLIRuntime.make(
             paths: self.paths,
             homes: AgentBarHomes(baseEnvironment: ["HOME": self.root.path], userHome: self.root),
             configURL: self.configURL,
-            usage: FixtureUsage(rows: self.observations),
+            usage: usage ?? FixtureUsage(rows: self.observations),
             clock: clock ?? FixtureClock(date: self.now),
             inUse: NoInUseProcesses())
     }
@@ -463,4 +483,33 @@ private struct FixtureUsage: UsageSource {
 private struct FixtureClock: AgentBarClock {
     let date: Date
     func now() -> Date { self.date }
+}
+
+private actor CreditsCommandUsage: UsageSource {
+    let now: Date
+    var spent = false
+
+    init(now: Date) { self.now = now }
+    func spend() { self.spent = true }
+
+    func observations() throws -> [AccountUsageObservation] {
+        let base = AccountUsageObservation(
+            ref: AccountRef(
+                provider: .codex,
+                source: .codexManaged,
+                opaqueID: "00000000-0000-4000-8000-000000000001"),
+            canSwitchTo: true,
+            credentialState: .ok,
+            windows: [WindowSample(
+                kind: .session,
+                usedPercent: 20,
+                resetsAt: self.now.addingTimeInterval(3600),
+                windowMinutes: 300)],
+            measuredAt: self.now.addingTimeInterval(self.spent ? 1 : 0))
+        var json = try #require(JSONSerialization.jsonObject(with: AgentBarJSON.encoder().encode(base))
+            as? [String: Any])
+        json["credits"] = ["balance": self.spent ? 90 : 100]
+        return try [AgentBarJSON.decoder().decode(
+            AccountUsageObservation.self, from: JSONSerialization.data(withJSONObject: json))]
+    }
 }
