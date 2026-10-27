@@ -56,12 +56,14 @@ public enum SwitchAuditResult: Hashable, Sendable, Codable {
     }
 }
 
-/// Deliberately excludes environment values, labels, refusal details, and free-form override reasons.
+/// Excludes raw environments, labels, refusal details, and free-form override reasons.
+/// Floor breach evidence contains quota figures and suspect PIDs/rollout locations, never credentials.
 public struct SwitchAuditRecord: Codable, Hashable, Sendable {
     public enum Action: String, Codable, Sendable {
         case `switch`
         case postCheck = "post-check"
         case leaseRelease = "lease-release"
+        case floorBreach = "floor-breach"
         case floorHandoff = "floor-handoff"
         case floorOverride = "floor-override"
         case runStopped = "run-stopped"
@@ -94,6 +96,7 @@ public struct SwitchAuditRecord: Codable, Hashable, Sendable {
         }
     }
 
+    public let breach: FloorBreach?
     public let ts: Date
     public let machine: MachineID
     public let actor: SwitchAuditActor
@@ -128,8 +131,10 @@ public struct SwitchAuditRecord: Codable, Hashable, Sendable {
         lease: LeaseID? = nil,
         inUse: InUse = .init(blocking: false),
         result: SwitchAuditResult,
-        warnings: [String] = [])
+        warnings: [String] = [],
+        breach: FloorBreach? = nil)
     {
+        self.breach = breach
         self.ts = ts
         self.machine = machine
         self.actor = actor
@@ -150,11 +155,12 @@ public struct SwitchAuditRecord: Codable, Hashable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case ts, machine, actor, surface, action, scope, scopeSource, applied, provider, from, to
-        case policy, lease, inUse, result, warnings
+        case policy, lease, inUse, result, warnings, breach
     }
 
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encodeIfPresent(self.breach, forKey: .breach)
         try container.encode(self.ts, forKey: .ts)
         try container.encode(self.machine, forKey: .machine)
         try container.encode(self.actor, forKey: .actor)

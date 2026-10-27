@@ -50,6 +50,11 @@ public struct AccountWindowView: Codable, Hashable, Sendable {
 }
 
 public struct AccountUsageObservation: Codable, Sendable {
+    public let creditMeasuredAt: Date?
+    public let creditBalance: Double?
+    public let creditUsed: Double?
+    public let creditResetsAt: Date?
+    public let spendingCredits: Bool?
     public let ref: AccountRef
     public let isActive: Bool
     public let isDisplaySelected: Bool
@@ -71,8 +76,18 @@ public struct AccountUsageObservation: Codable, Sendable {
         dataConfidence: UsageConfidence? = nil,
         measuredAt: Date? = nil,
         measuredBy: MachineID? = nil,
-        error: String? = nil)
+        error: String? = nil,
+        creditBalance: Double? = nil,
+        creditUsed: Double? = nil,
+        creditResetsAt: Date? = nil,
+        spendingCredits: Bool? = nil,
+        creditMeasuredAt: Date? = nil)
     {
+        self.creditMeasuredAt = creditMeasuredAt
+        self.creditBalance = creditBalance
+        self.creditUsed = creditUsed
+        self.creditResetsAt = creditResetsAt
+        self.spendingCredits = spendingCredits
         self.ref = ref
         self.isActive = isActive
         self.isDisplaySelected = isDisplaySelected

@@ -254,6 +254,8 @@ struct ConfigParser {
                 balance, "leasePenaltyPercent", path: "\(path).balance", default: 2)
         }
         result.switchFloorPercent = self.value(object, "switchFloorPercent", path: path, default: 15)
+        result.observedHomes = self.value(object, "observedHomes", path: path, default: [])
+        result.enforceOnBreach = self.value(object, "enforceOnBreach", path: path, default: false)
         result.hysteresisPercent = self.value(object, "hysteresisPercent", path: path, default: 5)
         result.maxUsageAgeSeconds = self.value(object, "maxUsageAgeSeconds", path: path, default: 600)
         if let windows = object["bindingWindows"] {
@@ -502,6 +504,8 @@ extension AccountPolicy {
         var container = encoder.container(keyedBy: ConfigKey.self)
         try container.encode(self.selection, forKey: .init("selection"))
         try container.encode(self.balance, forKey: .init("balance"))
+        try container.encode(self.observedHomes, forKey: .init("observedHomes"))
+        try container.encode(self.enforceOnBreach, forKey: .init("enforceOnBreach"))
         try container.encode(self.switchFloorPercent, forKey: .init("switchFloorPercent"))
         try container.encode(self.hysteresisPercent, forKey: .init("hysteresisPercent"))
         try container.encode(self.maxUsageAgeSeconds, forKey: .init("maxUsageAgeSeconds"))

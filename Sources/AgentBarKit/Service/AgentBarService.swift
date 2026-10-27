@@ -207,8 +207,18 @@ public actor AgentBarService {
             latches: updatedLatches,
             now: now,
             engine: engine)
+        var alarmWarnings: [PolicyWarning] = []
+        do {
+            _ = try await self.dependencies.floorAlarm.check(
+                snapshots: FloorUsageSnapshot.from(observations: observations, mappings: snapshot.config.accounts),
+                config: snapshot.config,
+                latches: updatedLatches,
+                now: now)
+        } catch {
+            alarmWarnings = [PolicyWarning("floor-alarm-unavailable")]
+        }
         let warnings = await self.refreshPostChecks(config: snapshot.config, now: now)
-        return snapshot.withWarnings(warnings)
+        return snapshot.withWarnings(alarmWarnings + warnings)
     }
 
     func persistLatch(_ latch: FloorLatch) async -> Bool {

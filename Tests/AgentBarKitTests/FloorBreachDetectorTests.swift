@@ -1,0 +1,205 @@
+import AgentBarKit
+import Foundation
+import Testing
+
+struct FloorBreachDetectorTests {
+    private let key = AccountKey(rawValue: "codex-1")!
+    private let now = Date(timeIntervalSince1970: 10000)
+
+    private func snapshot(
+        _ used: Double?,
+        reset: Double = 20000,
+        balance: Double? = nil,
+        spending: Bool = false,
+        provider: AccountProvider = .codex) -> FloorUsageSnapshot
+    {
+        FloorUsageSnapshot(
+            ref: AccountRef(
+                provider: provider,
+                source: provider == .codex ? .codexSystem : .claudeSwap,
+                opaqueID: "live"),
+            accountKey: self.key,
+            windows: [WindowSample(
+                kind: .session,
+                usedPercent: used,
+                resetsAt: Date(timeIntervalSince1970: reset),
+                windowMinutes: 300)],
+            creditBalance: balance,
+            spendingCredits: spending,
+            measuredAt: self.now)
+    }
+
+    @Test func `below floor rising usage reports account window measurements and time`() {
+        let result = FloorBreachDetector.detect(
+            previous: [self.snapshot(80)],
+            current: [self.snapshot(81)],
+            policy: .default,
+            latches: [:],
+            now: self.now)
+        #expect(result.count == 1)
+        #expect(result.first?.accountKey == self.key)
+        #expect(result.first?.window == .session)
+        #expect(result.first?.before == 80)
+        #expect(result.first?.after == 81)
+        #expect(result.first?.time == self.now)
+    }
+
+    @Test func `an exhausted binding window alarms use in another window`() {
+        let ref = AccountRef(provider: .codex, source: .codexSystem, opaqueID: "live")
+        func sample(_ session: Double) -> FloorUsageSnapshot {
+            FloorUsageSnapshot(
+                ref: ref,
+                accountKey: self.key,
+                windows: [
+                    WindowSample(
+                        kind: .session,
+                        usedPercent: session,
+                        resetsAt: self.now.addingTimeInterval(600),
+                        windowMinutes: 300),
+                    WindowSample(
+                        kind: .weekly,
+                        usedPercent: 90,
+                        resetsAt: self.now.addingTimeInterval(6000),
+                        windowMinutes: 10080),
+                ],
+                measuredAt: self.now)
+        }
+        #expect(FloorBreachDetector.detect(
+            previous: [sample(10)],
+            current: [sample(11)],
+            policy: .default,
+            latches: [:],
+            now: self.now).first?.window == .session)
+    }
+
+    @Test func `above floor rising usage is clean`() {
+        #expect(FloorBreachDetector.detect(
+            previous: [self.snapshot(10)],
+            current: [self.snapshot(20)],
+            policy: .default,
+            latches: [:],
+            now: self.now)
+            .isEmpty)
+    }
+
+    @Test func `crossing the floor and usage past one hundred both alarm`() {
+        for (before, after) in [(74.0, 75.0), (100, 101)] {
+            #expect(FloorBreachDetector.detect(
+                previous: [self.snapshot(before)],
+                current: [self.snapshot(after)],
+                policy: .default,
+                latches: [:],
+                now: self.now).count == 1)
+        }
+    }
+
+    @Test func `changed reset ignores a rise`() {
+        #expect(FloorBreachDetector.detect(
+            previous: [self.snapshot(80)],
+            current: [self.snapshot(90, reset: 30000)],
+            policy: .default,
+            latches: [:],
+            now: self.now).isEmpty)
+    }
+
+    @Test func `cooldown catches rising Claude use despite headroom`() {
+        let latch = FloorLatch(
+            accountKey: self.key,
+            window: .session,
+            releaseAt: self.now.addingTimeInterval(600),
+            latchedAt: self.now.addingTimeInterval(-60),
+            requiresReset: true)
+        #expect(FloorBreachDetector.detect(
+            previous: [self.snapshot(10, provider: .claude)],
+            current: [self.snapshot(11, provider: .claude)],
+            policy: .default,
+            latches: [self.key: latch],
+            now: self.now).count == 1)
+    }
+
+    @Test func `falling credit balance alarms even with quota headroom`() {
+        let result = FloorBreachDetector.detect(
+            previous: [self.snapshot(10, balance: 100)],
+            current: [self.snapshot(10, balance: 90)],
+            policy: .default,
+            latches: [:],
+            now: self.now)
+        #expect(result.first?.window == .credits)
+        #expect(result.first?.creditsBefore == 100)
+        #expect(result.first?.creditsAfter == 90)
+    }
+
+    @Test func `reported credit spending alarms and unknown snapshots are harmless`() {
+        #expect(FloorBreachDetector.detect(
+            previous: [],
+            current: [self.snapshot(nil, spending: true)],
+            policy: .default,
+            latches: [:],
+            now: self.now).count == 1)
+        #expect(FloorBreachDetector.detect(
+            previous: [self.snapshot(90)],
+            current: [self.snapshot(nil)],
+            policy: .default,
+            latches: [:],
+            now: self.now).isEmpty)
+        #expect(FloorBreachDetector.detect(previous: [], current: [], policy: .default, latches: [:], now: self.now)
+            .isEmpty)
+    }
+
+    @Test func `alarm config defaults to observation only and round trips extra homes`() throws {
+        #expect(!AccountPolicy.default.enforceOnBreach)
+        #expect(AccountPolicy.default.observedHomes.isEmpty)
+        let data = Data(#"{"observedHomes":[{"path":"~/fixture/codex","accountKey":"codex-1"}],"enforceOnBreach":true}"#
+            .utf8)
+        let policy = try JSONDecoder().decode(AccountPolicy.self, from: data)
+        #expect(policy.enforceOnBreach)
+        #expect(policy.observedHomes.first?.accountKey == self.key)
+        let restored = try JSONDecoder().decode(AccountPolicy.self, from: JSONEncoder().encode(policy))
+        #expect(restored.observedHomes == policy.observedHomes)
+        #expect(restored.enforceOnBreach)
+    }
+}
+
+struct FloorBreachRefreshTests {
+    @Test func `account requests feed raw measurements and cooldowns to the injected alarm`() async throws {
+        let config = Fixtures.standardConfig
+        let mapping = config.accounts[0]
+        let observation = AccountUsageObservation(
+            ref: mapping.ref,
+            windows: [WindowSample(
+                kind: .session,
+                usedPercent: 101,
+                resetsAt: Fixtures.now.addingTimeInterval(600),
+                windowMinutes: 300)],
+            measuredAt: Fixtures.now)
+        let recorder = RefreshAlarmRecorder()
+        let clock = ManualClock()
+        let service = AgentBarService(config: config, dependencies: AgentBarServiceDependencies(
+            usage: StubUsageSource([observation]),
+            registry: InMemoryAgentRegistryStore(
+                machine: config.machine.id,
+                policy: config.accountPolicy.agents,
+                clock: clock),
+            clock: clock,
+            floorAlarm: recorder))
+        _ = try await service.accounts()
+        #expect(await recorder.snapshots.first?.windows.first?.usedPercent == 101)
+        #expect(await recorder.snapshots.first?.accountKey == mapping.accountKey)
+        #expect(await recorder.latches[mapping.accountKey] != nil)
+    }
+}
+
+private actor RefreshAlarmRecorder: FloorBreachChecking {
+    var snapshots: [FloorUsageSnapshot] = []
+    var latches: [AccountKey: FloorLatch] = [:]
+    func check(
+        snapshots: [FloorUsageSnapshot],
+        config _: AgentBarConfig,
+        latches: [AccountKey: FloorLatch],
+        now _: Date) -> [FloorBreach]
+    {
+        self.snapshots = snapshots
+        self.latches = latches
+        return []
+    }
+}

@@ -16,6 +16,7 @@ public struct NoClaims: ClaimSource {
 
 /// Adapters are injected; the core never discovers accounts, reads credentials or performs real switches.
 public struct AgentBarServiceDependencies: Sendable {
+    public var floorAlarm: any FloorBreachChecking
     public var usage: any UsageSource
     public var registry: any AgentRegistryStoring
     public var claims: any ClaimSource
@@ -47,8 +48,10 @@ public struct AgentBarServiceDependencies: Sendable {
         postChecks: any PostCheckStoring = InMemoryPostCheckStore(),
         liveAccounts: any LiveAccountSource = NoLiveAccounts(),
         inUse: any InUseSource = NoInUseProcesses(),
-        idGenerator: any LeaseIDGenerating = RandomLeaseIDGenerator())
+        idGenerator: any LeaseIDGenerating = RandomLeaseIDGenerator(),
+        floorAlarm: any FloorBreachChecking = NoFloorBreachCheck())
     {
+        self.floorAlarm = floorAlarm
         self.usage = usage
         self.registry = registry
         self.claims = claims ?? LeaseStoreClaimSource(store: leases)

@@ -192,9 +192,21 @@ public struct BalancePolicy: Codable, Hashable, Sendable {
     }
 }
 
+public struct ObservedAccountHome: Codable, Hashable, Sendable {
+    public var path: String
+    public var accountKey: AccountKey
+
+    public init(path: String, accountKey: AccountKey) {
+        self.path = path
+        self.accountKey = accountKey
+    }
+}
+
 public struct AccountPolicy: Codable, Hashable, Sendable {
     public var selection: AccountSelection
     public var balance: BalancePolicy
+    public var observedHomes: [ObservedAccountHome]
+    public var enforceOnBreach: Bool
     public var switchFloorPercent: Double
     public var hysteresisPercent: Double
     public var maxUsageAgeSeconds: Int
@@ -222,10 +234,14 @@ public struct AccountPolicy: Codable, Hashable, Sendable {
         switching: SwitchingPolicy = SwitchingPolicy(),
         agents: AgentsPolicy = AgentsPolicy(),
         leases: LeasesPolicy = LeasesPolicy(),
-        audit: AuditPolicy = AuditPolicy())
+        audit: AuditPolicy = AuditPolicy(),
+        observedHomes: [ObservedAccountHome] = [],
+        enforceOnBreach: Bool = false)
     {
         self.selection = selection
         self.balance = balance
+        self.observedHomes = observedHomes
+        self.enforceOnBreach = enforceOnBreach
         self.switchFloorPercent = switchFloorPercent
         self.hysteresisPercent = hysteresisPercent
         self.maxUsageAgeSeconds = maxUsageAgeSeconds
