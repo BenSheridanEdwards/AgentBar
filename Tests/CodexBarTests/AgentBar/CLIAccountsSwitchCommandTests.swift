@@ -374,26 +374,22 @@ struct CLIAccountsSwitchCommandTests {
     }
 
     @Test
-    func `configured fake cswap switches only the injected HOME and records a post check`() async throws {
+    func `legacy configured adapter cannot switch a native Claude login`() async throws {
         let fixture = try SwitchCommandFixture()
         defer { fixture.tearDown() }
         try fixture.installClaudeSwitcher()
         let output = try await fixture.run(
-            ["--apply", "--format", "text"], target: "claude-2", current: "claude-1")
-
-        #expect(output.exitCode == 0)
-        #expect(output.stdout.contains("Applied claude-2 (scope: machine)"))
-        #expect(!output.stdout.contains("switch-not-observed"))
-        let argv = try String(
-            contentsOf: fixture.container.rootURL.appendingPathComponent("switch-argv"), encoding: .utf8)
-        #expect(argv == "--switch-to\n2\n--json\n")
-        let home = try String(
-            contentsOf: fixture.container.rootURL.appendingPathComponent("observed-home"), encoding: .utf8)
-        #expect(home == fixture.container.rootURL.path)
-        let checks = await FilePostCheckStore(fileURL: fixture.paths.postChecks).load()
-        #expect(checks.count == 1)
-        #expect(checks.first?.previous?.rawValue == "claude-1")
-        #expect(checks.first?.expected.rawValue == "claude-2")
+            ["--apply"], target: "claude-2", current: "claude-1")
+        let result = try Self.result(output)
+        #expect(output.exitCode == 69)
+        #expect(!result.applied)
+        #expect(result.refusal?.code == .manualLoginRequired)
+        #expect(result.env == nil)
+        for file in ["switch-argv", "observed-home"] {
+            #expect(!FileManager.default
+                .fileExists(atPath: fixture.container.rootURL.appendingPathComponent(file).path))
+        }
+        #expect(await FilePostCheckStore(fileURL: fixture.paths.postChecks).load().isEmpty)
         #expect(try fixture.container.liveAuthData() == fixture.liveData)
     }
 

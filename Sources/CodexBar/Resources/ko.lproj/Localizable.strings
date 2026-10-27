@@ -1888,7 +1888,6 @@
 "Paste the Cookie header from a billing-page request." = "청구 페이지 요청에서 Cookie 헤더를 붙여넣습니다.";
 "Paste the Cookie header from a billing-page request. It must contain sessionid." = "청구 페이지 요청에서 Cookie 헤더를 붙여넣습니다. sessionid를 포함해야 합니다.";
 "Paste z.ai / GLM API key…" = "z.ai / GLM API 키 붙여넣기…";
-"Path to the cswap executable (github.com/realiti4/claude-swap)." = "cswap 실행 파일의 경로(github.com/realiti4/claude-swap)";
 "Path to the tcr executable (github.com/dhkts1/teamclaude-rs)." = "tcr 실행 파일의 경로(github.com/dhkts1/teamclaude-rs)";
 "Peak %@" = "피크 %@";
 "Percent left" = "남은 비율";
@@ -1896,7 +1895,6 @@
 "Pick another Codex account before refreshing OpenAI web data." = "OpenAI 웹 데이터를 새로 고치기 전에 다른 Codex 계정을 선택하세요.";
 "Plan expires: %@" = "요금제 만료: %@";
 "Portable preferences" = "휴대용 환경 설정";
-"Prefer claude-swap over the ambient Claude account presentation." = "주변 Claude 계정 프레젠테이션보다 claude-swap를 선호합니다.";
 "Preferences could not be transferred" = "환경설정을 이전할 수 없습니다.";
 "Preferred for Go usage limits. Also reads OPENCODE_API_KEY." = "Go 사용 제한에 선호됩니다. OPENCODE_API_KEY도 읽습니다.";
 "Prevent idle system sleep while a local agent process is running, even when idle. Uses battery power; does not prevent lid-close or display sleep." = "유휴 상태라도 로컬 에이전트 프로세스가 실행되는 동안 유휴 시스템 절전을 방지합니다. 배터리 전원을 사용합니다. 뚜껑이 닫히거나 수면을 표시하는 것을 방지하지 않습니다.";
@@ -1913,7 +1911,6 @@
 "Quota from the selected dev.meta.ai browser team" = "선택된 dev.meta.ai 브라우저 팀의 할당량";
 "Quota usage source" = "할당량 사용 소스";
 "Ran out" = "할당량 고갈";
-"Read accounts from claude-swap" = "claude-swap에서 계정 읽기";
 "Reduce monitoring requests" = "모니터링 요청 감소";
 "Refresh Muse Code to load teams when the login omits quotas. Choose the web team's quota to display, then refresh." = "로그인에 할당량가 생략된 경우 팀을 로드하려면 Muse Code를 새로 고치세요. 표시할 웹팀의 할당량를 선택하고 새로 고침하세요.";
 "Refresh budgets" = "예산 새로고침";
@@ -1944,7 +1941,6 @@
 "Select the provider to display." = "표시할 공급자를 선택하세요.";
 "Session (5-hour)" = "세션(5시간)";
 "Session and weekly usage with credits and costs." = "크레딧를 사용한 세션 및 주간 사용량과 비용.";
-"Set the cswap executable path below." = "아래에 cswap 실행 파일 경로를 설정하세요.";
 "Set the tcr executable path below." = "아래에 tcr 실행 파일 경로를 설정하세요.";
 "Settings unavailable." = "설정을 사용할 수 없습니다.";
 "Show account card when only one account is available" = "하나의 계정만 사용할 수 있는 경우 계정 카드 표시";
@@ -1952,7 +1948,6 @@
 "Show workspace spend" = "작업공간 지출 표시";
 "Shows model-specific Claude quotas, such as Fable, in desktop widgets." = "데스크톱 위젯에 모델별 Claude 할당량(예: Fable)를 표시합니다.";
 "Shows the hidden accounts" = "숨겨진 계정을 표시합니다";
-"Shows usage and lets you switch accounts through `cswap`. Credentials stay managed by claude-swap; Agent Bar never reads them." = "사용량을 표시하고 `cswap`를 통해 계정을 전환할 수 있습니다. 자격 증명은 claude-swap에 의해 관리됩니다. Agent Bar는 절대 읽지 않습니다.";
 "Shows usage from `tcr`; it does not switch accounts, because tcr picks the account for each request. Credentials stay managed by tcr; Agent Bar never reads them." = "`tcr`의 사용량을 표시합니다. tcr가 요청마다 계정을 선택하므로 계정을 전환하지 않습니다. 자격 증명은 tcr에 의해 관리됩니다. Agent Bar는 절대 읽지 않습니다.";
 "Stay Awake" = "깨어 있으라";
 "Stored in the Agent Bar config file. Reads monthly budget and routed usage from /v1/usage." = "Agent Bar 구성 파일에 저장됩니다. /v1/usage에서 월별 예산 및 라우팅된 사용량을 읽습니다.";
@@ -2009,7 +2004,6 @@
 "budget spent" = "할당량 예산이 고갈되었습니다";
 "cb_..." = "cb_...";
 "claude auth login exited with status %d." = "claude auth login가 %d 상태로 종료되었습니다.";
-"claude-swap executable" = "claude-swap 실행 파일";
 "connected" = "연결됨";
 "conserving" = "할당량 보존";
 "cpk-..." = "cpk-...";
@@ -2056,7 +2050,6 @@
 "x0mh0x" = "x0mh0x";
 "~%@ est" = "~%@ 추정";
 "~%@ tracked tokens (partial)" = "~%@ 기록된 토큰 (부분)";
-"~/.local/bin/cswap" = "~/.local/bin/cswap";
 "/Applications/TcrBar.app/Contents/MacOS/tcr" = "/Applications/TcrBar.app/Contents/MacOS/tcr";
 "~/Library/Application Support/JetBrains/IntelliJIdea2024.3" = "~/Library/Application Support/JetBrains/IntelliJIdea2024.3";
 "00000000-0000-0000-0000-000000000000" = "00000000-0000-0000-0000-000000000000";
@@ -2724,3 +2717,5 @@
 "Usage from saved token" = "Usage from saved token";
 "Usage from saved token · as of %dm ago" = "Usage from saved token · as of %dm ago";
 "Claude Code usage is unavailable." = "Claude Code usage is unavailable.";
+
+"Based on an open-source project (MIT)" = "Based on an open-source project (MIT)";

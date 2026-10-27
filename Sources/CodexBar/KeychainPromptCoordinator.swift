@@ -94,7 +94,7 @@ enum KeychainPromptCoordinator {
         guard Self.isUnbundledCodexBarExecutable(executablePath) else { return }
         KeychainAccessGate.forceDisabledForProcess(reason: "unbundled-executable")
         Self.log.warning(
-            "Unbundled CodexBar executable detected; disabling keychain access to avoid repeated prompts",
+            "Unbundled Agent Bar executable detected; disabling keychain access to avoid repeated prompts",
             metadata: ["doc": "docs/DEVELOPMENT_SETUP.md"])
     }
 

@@ -1924,7 +1924,6 @@
 "Paste the Cookie header from a billing-page request." = "Tempelkan header Cookie dari permintaan halaman penagihan.";
 "Paste the Cookie header from a billing-page request. It must contain sessionid." = "Tempelkan header Cookie dari permintaan halaman penagihan. Itu harus berisi sessionid.";
 "Paste z.ai / GLM API key…" = "Tempel kunci z.ai / GLM API…";
-"Path to the cswap executable (github.com/realiti4/claude-swap)." = "Jalur ke cswap yang dapat dieksekusi (github.com/realiti4/claude-swap).";
 "Path to the tcr executable (github.com/dhkts1/teamclaude-rs)." = "Jalur ke tcr yang dapat dieksekusi (github.com/dhkts1/teamclaude-rs).";
 "Peak %@" = "Puncak %@";
 "Percent left" = "Persentase tersisa";
@@ -1932,7 +1931,6 @@
 "Pick another Codex account before refreshing OpenAI web data." = "Pilih akun Codex lain sebelum menyegarkan data web OpenAI.";
 "Plan expires: %@" = "Paket kedaluwarsa: %@";
 "Portable preferences" = "Preferensi portabel";
-"Prefer claude-swap over the ambient Claude account presentation." = "Lebih memilih claude-swap daripada presentasi akun Claude ambien.";
 "Preferences could not be transferred" = "Preferensi tidak dapat ditransfer";
 "Preferred for Go usage limits. Also reads OPENCODE_API_KEY." = "Lebih disukai untuk batas penggunaan Go. Baca juga OPENCODE_API_KEY.";
 "Prevent idle system sleep while a local agent process is running, even when idle. Uses battery power; does not prevent lid-close or display sleep." = "Cegah tidur sistem idle saat proses agen lokal sedang berjalan, bahkan saat idle. Menggunakan daya baterai; tidak mencegah tutup-tutup atau tampilan tidur.";
@@ -1949,7 +1947,6 @@
 "Quota from the selected dev.meta.ai browser team" = "Kuota dari tim browser dev.meta.ai yang dipilih";
 "Quota usage source" = "Sumber penggunaan Kuota";
 "Ran out" = "Kuota habis";
-"Read accounts from claude-swap" = "Baca akun dari claude-swap";
 "Reduce monitoring requests" = "Kurangi permintaan pemantauan";
 "Refresh Muse Code to load teams when the login omits quotas. Choose the web team's quota to display, then refresh." = "Segarkan Muse Code untuk memuat tim ketika login menghilangkan Kuota. Pilih Kuota tim web untuk ditampilkan, lalu segarkan.";
 "Refresh budgets" = "Menyegarkan anggaran";
@@ -1980,7 +1977,6 @@
 "Select the provider to display." = "Pilih penyedia yang akan ditampilkan.";
 "Session (5-hour)" = "Sesi (5 jam)";
 "Session and weekly usage with credits and costs." = "Sesi dan penggunaan mingguan dengan Kredit dan biaya.";
-"Set the cswap executable path below." = "Atur jalur cswap yang dapat dieksekusi di bawah.";
 "Set the tcr executable path below." = "Atur jalur tcr yang dapat dieksekusi di bawah.";
 "Settings unavailable." = "Pengaturan tidak tersedia.";
 "Show account card when only one account is available" = "Tunjukkan kartu akun ketika hanya satu akun yang tersedia";
@@ -1988,7 +1984,6 @@
 "Show workspace spend" = "Tampilkan pembelanjaan ruang kerja";
 "Shows model-specific Claude quotas, such as Fable, in desktop widgets." = "Menampilkan Claude Kuota khusus model, seperti Fable, di widget desktop.";
 "Shows the hidden accounts" = "Menampilkan akun yang tersembunyi";
-"Shows usage and lets you switch accounts through `cswap`. Credentials stay managed by claude-swap; Agent Bar never reads them." = "Menunjukkan penggunaan dan memungkinkan Anda berpindah akun melalui `cswap`. Kredensial tetap dikelola oleh claude-swap; Agent Bar tidak pernah membacanya.";
 "Shows usage from `tcr`; it does not switch accounts, because tcr picks the account for each request. Credentials stay managed by tcr; Agent Bar never reads them." = "Menunjukkan penggunaan dari `tcr`; tidak berpindah akun, karena tcr memilih akun untuk setiap permintaan. Kredensial tetap dikelola oleh tcr; Agent Bar tidak pernah membacanya.";
 "Stay Awake" = "Tetap terjaga";
 "Stored in the Agent Bar config file. Reads monthly budget and routed usage from /v1/usage." = "Disimpan dalam file konfigurasi Agent Bar. Membaca anggaran bulanan dan penggunaan yang dialihkan dari /v1/usage.";
@@ -2045,7 +2040,6 @@
 "budget spent" = "Anggaran Kuota habis";
 "cb_..." = "cb_...";
 "claude auth login exited with status %d." = "claude auth login keluar dengan status %d.";
-"claude-swap executable" = "claude-swap dapat dieksekusi";
 "connected" = "terhubung";
 "conserving" = "melestarikan Kuota";
 "cpk-..." = "cpk-...";
@@ -2092,7 +2086,6 @@
 "x0mh0x" = "x0mh0x";
 "~%@ est" = "~%@ diperkirakan";
 "~%@ tracked tokens (partial)" = "~%@ Token tercatat (SEBAGIAN)";
-"~/.local/bin/cswap" = "~/.local/bin/cswap";
 "/Applications/TcrBar.app/Contents/MacOS/tcr" = "/Applications/TcrBar.app/Contents/MacOS/tcr";
 "~/Library/Application Support/JetBrains/IntelliJIdea2024.3" = "~/Library/Application Support/JetBrains/IntelliJIdea2024.3";
 "00000000-0000-0000-0000-000000000000" = "00000000-0000-0000-0000-000000000000";
@@ -2758,3 +2751,5 @@
 "Usage from saved token" = "Usage from saved token";
 "Usage from saved token · as of %dm ago" = "Usage from saved token · as of %dm ago";
 "Claude Code usage is unavailable." = "Claude Code usage is unavailable.";
+
+"Based on an open-source project (MIT)" = "Based on an open-source project (MIT)";
