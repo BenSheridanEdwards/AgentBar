@@ -236,6 +236,74 @@ struct FloorLatchTests {
     }
 
     @Test
+    func `fresh reading after unknown reset cap releases cooldown instead of learning the next reset`() {
+        let engine = AccountPolicyEngine(policy: .default)
+        let account = key("codex-1")
+        let previous = [account: FloorLatch(
+            accountKey: account,
+            window: .session,
+            releaseAt: nil,
+            latchedAt: Fixtures.now,
+            windowMinutes: 300)]
+        let now = Fixtures.now.addingTimeInterval(360 * 60)
+        let recovered = Fixtures.view(
+            "codex-1",
+            windows: [Fixtures.sample(.session, 100, resetsAt: Fixtures.now.addingTimeInterval(600 * 60))],
+            measuredAt: now)
+        #expect(engine.updatedLatches(previous: previous, accounts: [recovered], now: now).isEmpty)
+    }
+
+    @Test
+    func `fresh learned reset cannot extend an unknown reset cooldown beyond one window`() throws {
+        let engine = AccountPolicyEngine(policy: .default)
+        let account = key("codex-1")
+        let previous = [account: FloorLatch(
+            accountKey: account,
+            window: .session,
+            releaseAt: nil,
+            latchedAt: Fixtures.now,
+            windowMinutes: 300)]
+        let now = Fixtures.now.addingTimeInterval(60)
+        let recovered = Fixtures.view(
+            "codex-1",
+            windows: [Fixtures.sample(.session, 90, resetsAt: Fixtures.now.addingTimeInterval(600 * 60))],
+            measuredAt: now)
+        let learned = engine.updatedLatches(previous: previous, accounts: [recovered], now: now)
+        let cap = Fixtures.now.addingTimeInterval(300 * 60)
+        #expect(try #require(learned[account]).releaseAt == cap)
+        #expect(engine.updatedLatches(previous: learned, accounts: [recovered], now: cap).isEmpty)
+    }
+
+    @Test(arguments: [nil, 0, -1, 300] as [Int?])
+    func `cooldown with no reset warns only when its duration is unusable`(_ minutes: Int?) throws {
+        let engine = AccountPolicyEngine(policy: .default)
+        let account = key("codex-1")
+        let latch = FloorLatch(
+            accountKey: account, window: .session, releaseAt: nil, latchedAt: Fixtures.now, windowMinutes: minutes)
+        let recovered = Fixtures.view("codex-1", windows: [
+            WindowSample(kind: .session, usedPercent: 10, resetsAt: nil, windowMinutes: minutes),
+        ])
+        let outcome = engine.recommend(PolicyInput(
+            accounts: [recovered], latches: [account: latch], now: Fixtures.now))
+        let evaluated = try #require(outcome.evaluation.evaluation(for: account))
+        #expect(!evaluated.allowedNow)
+        #expect(evaluated.warnings.map(\.rawValue).contains("cooldown-reset-unknown") == ((minutes ?? 0) <= 0))
+        #expect(outcome.warnings.map(\.rawValue).contains("cooldown-reset-unknown") == ((minutes ?? 0) <= 0))
+    }
+
+    @Test
+    func `cooldown with a known reset needs no unknown reset warning`() throws {
+        let engine = AccountPolicyEngine(policy: .default)
+        let account = key("codex-1")
+        let recovered = Fixtures.view("codex-1", windows: [Fixtures.sample(.session, 90)])
+        let evaluation = engine.evaluate(PolicyInput(
+            accounts: [recovered], latches: [account: Self.latch], now: Fixtures.now))
+        let evaluated = try #require(evaluation.evaluation(for: account))
+        #expect(!evaluated.allowedNow)
+        #expect(!evaluated.warnings.map(\.rawValue).contains("cooldown-reset-unknown"))
+    }
+
+    @Test
     func `unmapped and absent accounts cannot leave orphan latches`() {
         let unnamed = AccountUsageView(
             ref: AccountRef(provider: .codex, source: .codexSystem, opaqueID: "unmapped"),

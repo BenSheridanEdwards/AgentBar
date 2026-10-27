@@ -12,6 +12,8 @@ public enum IneligibilityReason: String, Codable, CaseIterable, Sendable {
 public struct PolicyWarning: RawRepresentable, Hashable, Codable, Sendable {
     public let rawValue: String
 
+    public static let cooldownResetUnknown = Self("cooldown-reset-unknown")
+
     public init(rawValue: String) {
         self.rawValue = rawValue
     }

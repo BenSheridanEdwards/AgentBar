@@ -7,6 +7,11 @@ extension AccountPolicyEngine {
         let recommendation = self.selectRecommendation(input, evaluation: evaluation, current: current)
         let target = recommendation.accountKey.flatMap { evaluation.evaluation(for: $0) }
         var warnings = (current?.warnings ?? []) + (target?.warnings ?? [])
+        if evaluation.accounts.contains(where: {
+            $0.preferenceRank != nil && $0.warnings.contains(.cooldownResetUnknown)
+        }) {
+            warnings.append(.cooldownResetUnknown)
+        }
         if input.current != nil, current == nil {
             warnings.append(PolicyWarning(rawValue: "unknown-current"))
         }

@@ -63,7 +63,8 @@ extension CodexBarCLI {
           (GROK_HOME). OpenCode Go is a paid, unrestricted final handoff with no floor or environment change.
           The default floor is 15% of the tighter session/weekly window (Grok uses credits).
           Floor cooldowns last until the blocking window resets, even if reported headroom recovers.
-          Unknown resets are learned from fresh readings; otherwise cooldown expires after one recorded window.
+          Unknown resets are learned from fresh readings, capped at one recorded window after cooldown began.
+          With no reset or usable window duration, cooldown remains and warns cooldown-reset-unknown.
           The recommend table shows cooldown; JSON keeps the legacy hysteresis reason.
           accountPolicy.selection defaults to balanced: choose the highest score in the first eligible provider tier.
           Score = binding remaining - floor - 2 points per other active claim (OpenCode Go scores with floor 0).

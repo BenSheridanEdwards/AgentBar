@@ -53,14 +53,19 @@ extension AccountPolicyEngine {
     private func retainedLatch(_ latch: FloorLatch, view: AccountUsageView, now: Date) -> FloorLatch? {
         let window = view.window(latch.window)
         let fresh = self.usageFresh(view, now: now)
-        let releaseAt = latch.releaseAt ?? (fresh ? window?.resetsAt : nil)
         let minutes = latch.windowMinutes ?? (latch.releaseAt == nil && fresh ? window?.windowMinutes : nil)
+        var releaseAt = latch.releaseAt
+        if releaseAt == nil {
+            let cap = minutes.flatMap { $0 > 0 ? latch.latchedAt.addingTimeInterval(Double($0) * 60) : nil }
+            // Check expiry before learning: a later reading may already describe the next window.
+            if let cap, now >= cap { return nil }
+            if fresh, let reset = window?.resetsAt {
+                releaseAt = cap.map { min(reset, $0) } ?? reset
+            }
+        }
         if let releaseAt {
-            if now >= releaseAt || (window?.resetsAt.map { $0 > releaseAt } ?? false) { return nil }
-        } else if let minutes, minutes > 0,
-                  now >= latch.latchedAt.addingTimeInterval(Double(minutes) * 60)
-        {
-            return nil
+            let rolledOver = latch.releaseAt != nil && (window?.resetsAt.map { $0 > releaseAt } ?? false)
+            if now >= releaseAt || rolledOver { return nil }
         }
         return FloorLatch(
             accountKey: latch.accountKey,

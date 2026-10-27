@@ -109,6 +109,9 @@ public struct AccountPolicyEngine: Sendable {
             latched: latched,
             claimsOthers: claimsOthers)
         var warnings: [PolicyWarning] = []
+        if floor != nil, let latch, latch.releaseAt == nil, (latch.windowMinutes ?? 0) <= 0 {
+            warnings.append(.cooldownResetUnknown)
+        }
         if let warn = provider.warnPercent {
             if let remaining, remaining <= warn { warnings.append(.low(view.provider)) }
             if exhausted { warnings.append(.exhausted(view.provider)) }

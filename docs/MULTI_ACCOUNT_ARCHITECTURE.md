@@ -605,8 +605,10 @@ Estimated usage remains unusable for floored providers.
 
 **Cooldown until reset.** An account at the floor remains latched until `releaseAt` is reached or its latched
 window's `resetsAt` moves past `releaseAt`. Increased headroom never clears the latch. A fresh reading can
-supply a previously unknown reset time, which the latch then uses. Without a known reset, cooldown expires
-one recorded window duration after `latchedAt`. Missing or stale usage remains ineligible after that expiry.
+supply a previously unknown reset time, capped at one recorded window duration after `latchedAt`. A reading
+after that cap releases the old cooldown rather than learning the next window's reset. Without a known reset,
+cooldown expires at that cap. If neither a reset nor a positive window duration is available, the cooldown
+remains and recommendations report `cooldown-reset-unknown`. Missing or stale usage remains ineligible after expiry.
 `hysteresisPercent` remains accepted for config compatibility but no longer releases latches.
 The CLI persists latches in `floor-latches.json`, so separate invocations retain cooldowns. Applied switches
 refresh usage and re-plan under the switch lock before claiming a lease or invoking an adapter. Live usage is the
