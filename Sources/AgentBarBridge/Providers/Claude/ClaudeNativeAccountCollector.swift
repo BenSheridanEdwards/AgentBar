@@ -70,17 +70,21 @@ public struct ClaudeNativeAccountCollector: Sendable {
 
     public func refreshWithReservation(
         manual: Bool = false,
-        probeSavedTokens: Bool = false,
+        probeSavedTokens: Bool = true,
         refreshInterval: TimeInterval? = 600) async -> RefreshResult
     {
         // A manual-only timer pass discovers identity from disk and cannot access credentials or HTTP.
         guard manual || refreshInterval != nil else { return .init(accounts: self.cachedAccounts()) }
         let (login, reservation) = await self.nativeLogin(manual: manual, refreshInterval: refreshInterval)
+        var retryable = false
         defer {
             if let reservation {
                 // Best effort, after projection saves any measurement, including on failure/cancellation.
                 try? self.store.finishNativeUsage(
-                    email: reservation.email, startedAt: reservation.startedAt, now: self.now())
+                    email: reservation.email,
+                    startedAt: reservation.startedAt,
+                    retryable: retryable,
+                    now: self.now())
             }
         }
         func projection(_ accounts: [ProviderAccountUsageSnapshot]) -> RefreshResult {
@@ -90,6 +94,7 @@ public struct ClaudeNativeAccountCollector: Sendable {
         guard !Task.isCancelled,
               (try? self.reader.readIdentity(environment: self.environment)) == login.identity
         else { return projection(self.cachedAccounts()) }
+        retryable = login.isTransientFailure
         let rows = self.project(login, persist: true)
         if !probeSavedTokens { return projection(self.withCachedTokens(rows)) }
         var result: [ProviderAccountUsageSnapshot] = []
@@ -107,7 +112,10 @@ public struct ClaudeNativeAccountCollector: Sendable {
             }
             guard !Task.isCancelled,
                   (try? self.reader.readIdentity(environment: self.environment)) == login.identity
-            else { return projection(self.cachedAccounts()) }
+            else {
+                retryable = false
+                return projection(self.cachedAccounts())
+            }
             result.append(self.applying(token, to: row, accountKey: mapping.accountKey.rawValue))
         }
         return .init(accounts: result, madeReservation: reservation != nil)

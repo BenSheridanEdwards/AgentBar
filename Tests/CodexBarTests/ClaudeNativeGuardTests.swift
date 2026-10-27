@@ -186,7 +186,7 @@ extension ClaudeNativeGuardTests {
         #expect(fixture.credentials.read() == 1)
     }
 
-    @Test func `own reservation never waits even when completion persistence is unavailable`() async throws {
+    @Test func `own reservation never waits even when its attempt is unfinished`() async throws {
         let fixture = try ClaudeNativeGuardFixture(attemptAge: 5)
         defer { fixture.clean() }
         _ = await fixture.wait(
