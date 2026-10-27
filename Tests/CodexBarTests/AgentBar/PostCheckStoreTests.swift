@@ -66,7 +66,7 @@ struct PostCheckStoreTests {
         let results = await withTaskGroup(of: Int.self, returning: [Int].self) { group in
             for index in 0..<8 {
                 group.addTask {
-                    // Eight writers serialize on one lock; a loaded CI host can exceed the 500 ms default.
+                    // Eight writers serialize on one lock; a loaded CI host can exceed the production default.
                     await FilePostCheckStore(fileURL: fixture.url, lockTimeout: .seconds(30)).mutate { checks in
                         (checks + [Self.check(id: "check-\(index)")], checks.count + 1)
                     }
