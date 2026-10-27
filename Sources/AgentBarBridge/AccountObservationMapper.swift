@@ -63,6 +63,10 @@ public enum AccountObservationMapper {
                 $0.currencyCode == CodexExtraUsageCost.currencyCode ? $0.used : nil
             } : nil,
             creditResetsAt: provider == .codex ? snapshot?.providerCost?.resetsAt : nil,
+            spendingCredits: provider == .codex ? snapshot?.providerCost.flatMap { cost in
+                guard cost.currencyCode == CodexExtraUsageCost.currencyCode else { return nil }
+                return cost.used.isFinite && cost.used > 0
+            } : nil,
             creditMeasuredAt: provider == .codex ? snapshot?.providerCost.flatMap { cost in
                 guard cost.currencyCode == CodexExtraUsageCost.currencyCode else { return nil }
                 return max(cost.updatedAt, cost.balanceUpdatedAt ?? cost.updatedAt)

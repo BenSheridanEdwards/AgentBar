@@ -84,19 +84,28 @@ struct FloorBreachDetectorTests {
 
     @Test func `crossing the floor is clean even when this refresh just latched cooldown`() {
         let latch = FloorLatch(
-            accountKey: self.key, window: .session,
-            releaseAt: self.now.addingTimeInterval(600), latchedAt: self.now, requiresReset: true)
+            accountKey: self.key,
+            window: .session,
+            releaseAt: self.now.addingTimeInterval(600),
+            latchedAt: self.now,
+            requiresReset: true)
         for latches in [[:], [self.key: latch]] {
             #expect(FloorBreachDetector.detect(
-                previous: [self.snapshot(74)], current: [self.snapshot(75)],
-                policy: AccountPolicy(switchFloorPercent: 25), latches: latches, now: self.now).isEmpty)
+                previous: [self.snapshot(74)],
+                current: [self.snapshot(75)],
+                policy: AccountPolicy(switchFloorPercent: 25),
+                latches: latches,
+                now: self.now).isEmpty)
         }
     }
 
     @Test func `usage past one hundred alarms`() {
         #expect(FloorBreachDetector.detect(
-            previous: [self.snapshot(100)], current: [self.snapshot(101)],
-            policy: AccountPolicy(switchFloorPercent: 25), latches: [:], now: self.now).count == 1)
+            previous: [self.snapshot(100)],
+            current: [self.snapshot(101)],
+            policy: AccountPolicy(switchFloorPercent: 25),
+            latches: [:],
+            now: self.now).count == 1)
     }
 
     @Test func `errored observations never become alarm snapshots`() {
@@ -107,7 +116,9 @@ struct FloorBreachDetectorTests {
             error: "usage-unavailable",
             creditBalance: 10,
             spendingCredits: true)
-        #expect(FloorUsageSnapshot.from(observations: [observation], mappings: []).isEmpty)
+        #expect(FloorUsageSnapshot.from(
+            observations: [observation],
+            mappings: []).isEmpty)
     }
 
     @Test func `changed reset ignores a rise`() {
@@ -159,7 +170,12 @@ struct FloorBreachDetectorTests {
             policy: AccountPolicy(switchFloorPercent: 25),
             latches: [:],
             now: self.now).isEmpty)
-        #expect(FloorBreachDetector.detect(previous: [], current: [], policy: AccountPolicy(switchFloorPercent: 25), latches: [:], now: self.now)
+        #expect(FloorBreachDetector.detect(
+            previous: [],
+            current: [],
+            policy: AccountPolicy(switchFloorPercent: 25),
+            latches: [:],
+            now: self.now)
             .isEmpty)
     }
 

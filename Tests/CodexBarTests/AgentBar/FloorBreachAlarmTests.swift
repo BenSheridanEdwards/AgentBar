@@ -206,15 +206,26 @@ struct FloorBreachAlarmTests {
 
     @Test func `mapped Codex credit spend reports a credits breach without a prior balance`() throws {
         let usage = UsageSnapshot(
-            primary: nil, secondary: nil,
+            primary: nil,
+            secondary: nil,
             providerCost: ProviderCostSnapshot(
-                used: 5, limit: 100, currencyCode: "Credits",
-                resetsAt: self.now.addingTimeInterval(600), updatedAt: self.now),
+                used: 5,
+                limit: 100,
+                currencyCode: "Credits",
+                resetsAt: self.now.addingTimeInterval(600),
+                updatedAt: self.now),
             updatedAt: self.now)
-        let observation = try #require(AccountObservationMapper.map(provider: .codex, snapshot: usage))
+        let observation = try #require(AccountObservationMapper.map(
+            provider: .codex,
+            snapshot: usage))
         let breaches = FloorBreachDetector.detect(
-            previous: [], current: FloorUsageSnapshot.from(observations: [observation], mappings: []),
-            policy: self.config.accountPolicy, latches: [:], now: self.now)
+            previous: [],
+            current: FloorUsageSnapshot.from(
+                observations: [observation],
+                mappings: []),
+            policy: self.config.accountPolicy,
+            latches: [:],
+            now: self.now)
         #expect(breaches.first?.window == .credits)
         #expect(breaches.first?.after == 5)
     }
@@ -312,7 +323,8 @@ struct FloorBreachAlarmTests {
             windows: [],
             spendingCredits: true,
             measuredAt: instant)
-        #expect(try await monitor.check(snapshots: [snapshot], config: self.config, latches: [:], now: instant).count == 1)
+        #expect(try await monitor.check(snapshots: [snapshot], config: self.config, latches: [:], now: instant)
+            .count == 1)
         #expect(try await monitor.check(snapshots: [snapshot], config: self.config, latches: [:], now: instant).isEmpty)
     }
 

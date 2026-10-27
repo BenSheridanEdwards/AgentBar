@@ -16,9 +16,9 @@ extension CodexBarCLI {
         environment: [String: String],
         cwd: URL,
         tuning: StepRunTuning = .init(),
+        child: any StepRunningChild = StepChildProcess(),
         usage: (@Sendable () async -> StepUsageReading?)? = nil) async -> StepRunOutput
     {
-        let child = StepChildProcess()
         let monitor = CLITerminationSignalMonitor { child.forward($0) }
         defer { monitor.cancel() }
         var record = StepRunRecord(
@@ -80,8 +80,7 @@ extension CodexBarCLI {
                         accountKey: account.accountKey,
                         provider: account.provider))
                 } catch {
-                    // The watcher still owns child cleanup if publication failed.
-                    child.forward(SIGTERM)
+                    output.stderr += "Agent Bar warning: active-run-record-unavailable\n"
                 }
                 var watchRequest = request
                 watchRequest.provider = account.provider
@@ -108,7 +107,7 @@ extension CodexBarCLI {
                 record.handoff = decision.shouldStop
                 record.reason = record.handoff ? decision.reason : watched.terminationReason
                 record.suppressedReason = watched.suppressedReason
-                if watched.terminationReason == "claim-lost" { output.stderr = "Run claim lost" }
+                if watched.terminationReason == "claim-lost" { output.stderr += "Run claim lost" }
             } else {
                 output.exitCode = 77
                 output.stderr = "No eligible account.\n" + selection.diagnostic

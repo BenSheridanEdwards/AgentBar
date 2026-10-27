@@ -36,7 +36,9 @@ struct CLIStepRunTests {
         defer { fixture.cleanup() }
         try FileManager.default.createDirectory(at: fixture.paths.root, withIntermediateDirectories: true)
         try Data("blocked".utf8).write(to: fixture.paths.runs)
-        let result = await fixture.run("sleep 0.1; exit 23")
+        let child = AlarmStepChild()
+        let result = await fixture.run("fixture child", child: child)
+        #expect(child.signals.isEmpty)
         #expect(result.exitCode == 23)
         #expect(result.stderr.contains("Agent Bar warning: active-run-record-unavailable"))
         try await fixture.expectReleased()
@@ -46,23 +48,23 @@ struct CLIStepRunTests {
     func `run publishes its nonce and active pid until the child exits`() async throws {
         let fixture = try StepFixture()
         defer { fixture.cleanup() }
-        let result = await fixture.run(
-            "printf '%s' \"$AGENTBAR_RUN_ID\" > \"$HOME/run-id\"; sleep 0.15; exit 23",
-            usage: {
-                let store = FileStepRunStore(paths: fixture.paths)
-                let active = try? store.active()
-                #expect(active?.count == 1)
-                #expect(active?.first?.pid ?? 0 > 1)
-                #expect(active?.first?.accountKey.rawValue == "codex-1")
-                return .init(remaining: 80)
-            })
+        let child = AlarmStepChild()
+        let result = await fixture.run("fixture child", child: child, usage: {
+            let active = try? FileStepRunStore(paths: fixture.paths).active()
+            #expect(active?.count == 1)
+            #expect(active?.first?.pid == child.processID)
+            #expect(active?.first?.id == child.environment["AGENTBAR_RUN_ID"])
+            #expect(active?.first?.accountKey.rawValue == "codex-1")
+            return .init(remaining: 80)
+        })
         #expect(result.exitCode == 23)
-        let nonce = try String(contentsOf: fixture.root.appendingPathComponent("run-id"), encoding: .utf8)
+        let nonce = try #require(child.environment["AGENTBAR_RUN_ID"])
+        #expect(UUID(uuidString: nonce) != nil)
         let records = try await FileStepRunStore(paths: fixture.paths).list(agent: nil, limit: 1)
         #expect(records.first?.id == nonce)
         #expect(try FileStepRunStore(paths: fixture.paths).active().isEmpty)
         #expect(!FileManager.default.fileExists(atPath: fixture.paths.runs
-            .appendingPathComponent(nonce).appendingPathComponent("active.json").path))
+                .appendingPathComponent(nonce).appendingPathComponent("active.json").path))
     }
 
     @Test
@@ -508,11 +510,13 @@ private struct StepFixture: Sendable {
     func run(
         _ script: String,
         override: Bool = false,
+        child: any StepRunningChild = StepChildProcess(),
         usage: @escaping @Sendable () async -> StepUsageReading? = { .init(remaining: 80) }) async -> StepRunOutput
     {
         await self.execute(
             command: ["/bin/sh", "-c", script],
             override: override,
+            child: child,
             usage: usage)
     }
 
@@ -520,6 +524,7 @@ private struct StepFixture: Sendable {
         command: [String],
         override: Bool = false,
         terminal: Bool = false,
+        child: any StepRunningChild = StepChildProcess(),
         usage: @escaping @Sendable () async -> StepUsageReading? = { .init(remaining: 80) }) async -> StepRunOutput
     {
         guard let request = try? StepRunRequest(arguments: [
@@ -548,6 +553,7 @@ private struct StepFixture: Sendable {
                 terminateGrace: 0.15,
                 heartbeatSeconds: 0.02,
                 stdinIsTerminal: { terminal }),
+            child: child,
             usage: usage)
     }
 
@@ -891,4 +897,42 @@ extension CLIStepRunTests {
         #expect(await store.load().isEmpty)
         try await fixture.expectReleased()
     }
+}
+
+/// A completed synthetic child. No PID lookup, process launch or signal is performed.
+private final class AlarmStepChild: StepRunningChild, @unchecked Sendable {
+    private let lock = NSLock()
+    private var capturedEnvironment: [String: String] = [:]
+    private var received: [Int32] = []
+    let processID: Int32 = 4199
+    var environment: [String: String] {
+        self.lock.withLock { self.capturedEnvironment }
+    }
+
+    var signals: [Int32] {
+        self.lock.withLock { self.received }
+    }
+
+    var forwardedSignal: Int32? {
+        self.signals.first
+    }
+
+    var terminationReason: String? {
+        nil
+    }
+
+    var groupExists: Bool {
+        false
+    }
+
+    func start(command: [String], environment: [String: String], cwd: URL) {
+        self.lock.withLock { self.capturedEnvironment = environment }
+    }
+
+    func forward(_ number: Int32, reason: String?) {
+        self.lock.withLock { self.received.append(number) }
+    }
+
+    func send(_ number: Int32) { self.forward(number, reason: nil) }
+    func pollExit() -> Int32? { self.forwardedSignal.map { 128 + $0 } ?? 23 }
 }

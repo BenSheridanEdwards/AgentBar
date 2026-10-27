@@ -24,7 +24,7 @@ struct StepWatchedRun: Sendable {
 
 extension CodexBarCLI {
     static func watchStep(
-        child: StepChildProcess,
+        child: any StepRunningChild,
         request: StepRunRequest,
         runtime: AgentBarCLIRuntime,
         tuning: StepRunTuning,

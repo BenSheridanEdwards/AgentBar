@@ -14,8 +14,24 @@ enum StepLaunchFailure: Error {
     case commandUnavailable
 }
 
+/// Injected children let launcher tests exercise record publication without starting processes.
+protocol StepRunningChild: Sendable {
+    var processID: Int32 { get }
+    var forwardedSignal: Int32? { get }
+    var terminationReason: String? { get }
+    var groupExists: Bool { get }
+    func start(command: [String], environment: [String: String], cwd: URL) throws
+    func forward(_ number: Int32, reason: String?)
+    func send(_ number: Int32)
+    func pollExit() -> Int32?
+}
+
+extension StepRunningChild {
+    func forward(_ number: Int32) { self.forward(number, reason: nil) }
+}
+
 /// A POSIX process group with inherited stdio. No Foundation app or UI lifecycle is involved.
-final class StepChildProcess: @unchecked Sendable {
+final class StepChildProcess: StepRunningChild, @unchecked Sendable {
     private let lock = NSLock()
     private var pid: pid_t = 0
     private var receivedSignal: Int32?

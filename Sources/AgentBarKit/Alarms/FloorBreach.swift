@@ -116,14 +116,18 @@ public enum FloorBreachDetector {
             let prior = previous[snapshot.ref]
             var breaches: [FloorBreach] = []
             let latch = snapshot.accountKey.flatMap { latches[$0] }
-            let cooling = latch.map { $0.releaseAt == nil || $0.releaseAt! > now } ?? false
+            // A latch created by this measurement is a normal floor crossing, not continued use.
+            let cooling = latch.map {
+                $0.latchedAt < snapshot.measuredAt && ($0.releaseAt == nil || $0.releaseAt! > now)
+            } ?? false
             let floor = policy.floorPercent(for: snapshot.ref.provider)
             let atFloor = floor.map { floor in
-                snapshot.windows.contains { window in
+                prior?.windows.contains { window in
                     policy.bindingWindows(for: snapshot.ref.provider).contains(window.kind)
+                        && snapshot.windows.contains { $0.kind == window.kind && $0.resetsAt == window.resetsAt }
                         && !window.isSyntheticPlaceholder
                         && window.usedPercent.map { $0.isFinite && $0 >= 100 - floor } == true
-                }
+                } == true
             } ?? false
             for window in snapshot.windows {
                 guard !window.isSyntheticPlaceholder, let after = window.usedPercent, after.isFinite,
