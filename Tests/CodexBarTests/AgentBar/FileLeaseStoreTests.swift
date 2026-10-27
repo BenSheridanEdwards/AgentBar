@@ -59,27 +59,20 @@ struct FileLeaseStoreTests {
     }
 
     @Test
-    func `lease cap refusal preserves the entire file and revision`() async throws {
+    func `five claims are persisted without a capacity refusal`() async throws {
         let root = Self.root()
         defer { try? FileManager.default.removeItem(at: root) }
         let file = root.appendingPathComponent("leases.json")
         let store = FileLeaseStore(fileURL: file, clock: LeaseStoreClock())
-        for index in 1...2 {
+        for index in 1...5 {
             _ = try await Self.claim(index, in: store)
         }
-        let before = try Data(contentsOf: file)
-        do {
-            _ = try await Self.claim(3, in: store)
-            Issue.record("Expected the third claim to be refused")
-        } catch {
-            #expect(error.code == .leaseCap)
-        }
-        #expect(try Data(contentsOf: file) == before)
-        #expect(try Self.document(at: file).revision == 2)
+        #expect(try Self.document(at: file).leases.count == 5)
+        #expect(try Self.document(at: file).revision == 5)
     }
 
     @Test
-    func `expired claims do not consume the cap and new claims use the policy lifetime`() async throws {
+    func `expired claims are pruned and new claims use the policy lifetime`() async throws {
         let root = Self.root()
         defer { try? FileManager.default.removeItem(at: root) }
         let file = root.appendingPathComponent("leases.json")
@@ -217,7 +210,6 @@ struct FileLeaseStoreTests {
         return try await store.mutate { leases throws(SwitchRefusal) in
             var policy = AccountPolicy.default
             policy.leases.ttlSeconds = 120
-            policy.leases.maxClaimsPerAccount = 2
             let result = try LeaseLedger.claim(
                 LeaseClaim(
                     accountKey: fixture.accountKey,

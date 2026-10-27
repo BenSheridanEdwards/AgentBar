@@ -107,8 +107,7 @@ public struct AccountPolicyEngine: Sendable {
             view: view,
             remaining: remaining,
             atFloor: atFloor,
-            latched: latched,
-            claimsOthers: claimsOthers)
+            latched: latched)
         var warnings: [PolicyWarning] = []
         if let warn = provider.warnPercent {
             if let remaining, remaining <= warn { warnings.append(.low(view.provider)) }
@@ -158,8 +157,7 @@ public struct AccountPolicyEngine: Sendable {
         view: AccountUsageView,
         remaining: Double?,
         atFloor: Bool,
-        latched: Bool,
-        claimsOthers: Int) -> IneligibilityReason?
+        latched: Bool) -> IneligibilityReason?
     {
         let unrestricted = self.policy.providerPolicy(view.provider).unrestricted
         let exhausted = remaining.map { $0 <= 0 } ?? false
@@ -171,7 +169,6 @@ public struct AccountPolicyEngine: Sendable {
         if exhausted { return .exhausted }
         if atFloor { return .atFloor }
         if latched { return .hysteresis }
-        if !unrestricted, claimsOthers >= self.policy.leases.maxClaimsPerAccount { return .claimed }
         return nil
     }
 }

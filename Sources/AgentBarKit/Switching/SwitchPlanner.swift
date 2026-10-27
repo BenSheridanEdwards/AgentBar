@@ -231,9 +231,6 @@ public enum SwitchPlanner {
                 }
                 warnings.append(PolicyWarning("floor-override"))
             }
-            guard target.claimsOthers < policy.leases.maxClaimsPerAccount else {
-                throw SwitchRefusal(code: .leaseCap, detail: "Target account has reached its claim limit")
-            }
         }
         if target.reason == .hysteresis { warnings.append(PolicyWarning("hysteresis")) }
         if intent.apply, target.requiresApproval {

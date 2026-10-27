@@ -180,14 +180,6 @@ private final class ClaudeNativeMutableSwitchClock: AgentBarClock, @unchecked Se
     func advance() { self.value.update { $0 = $0.addingTimeInterval(1) } }
 }
 
-private struct ClaudeNativeClaimedCodex: ClaimSource {
-    func claims(now: Date, caller: AgentID?) -> ClaimSnapshot {
-        .init(
-            counts: [AccountKey(rawValue: "codex-1")!: AccountPolicy.default.leases.maxClaimsPerAccount],
-            heldByCaller: [])
-    }
-}
-
 extension ClaudeNativeSwitchTests {
     @Test(arguments: [false, true])
     func `recommendation changes cannot run maintenance before a Claude refusal`(usageChanges: Bool) async throws {
@@ -213,12 +205,11 @@ extension ClaudeNativeSwitchTests {
             expiresAt: clock.now().addingTimeInterval(-1))
         let checks = InMemoryPostCheckStore(checks: [check])
         let usage: any UsageSource = usageChanges ? ClaudeNativeMovingSwitchUsage(mappings: mappings)
-            : ClaudeNativeSwitchUsage(mappings: mappings)
-        let claims: any ClaimSource = usageChanges ? NoClaims() : ClaudeNativeClaimedCodex()
+            : ClaudeNativeSwitchUsage(mappings: mappings.filter { $0.provider == .claude })
         let service = AgentBarService(config: .init(accounts: mappings, accountPolicy: policy), dependencies: .init(
             usage: usage,
             registry: registry,
-            claims: claims,
+            claims: NoClaims(),
             clock: clock,
             leases: leases,
             audit: audit,

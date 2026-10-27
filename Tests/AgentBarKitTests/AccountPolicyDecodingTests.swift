@@ -422,11 +422,10 @@ struct AccountPolicyDecodingTests {
     }
 
     @Test(arguments: ["0", "-1", "1.5", "true", #""600""#, "null", "[]", "9223372036854775808"])
-    func `invalid freshness durations and lease limits fall back without throwing`(value: String) throws {
+    func `invalid freshness durations fall back while retired lease limits are ignored`(value: String) throws {
         let loaded = try self.policy(#""maxUsageAgeSeconds":\#(value),"leases":{"maxClaimsPerAccount":\#(value)}"#)
         #expect(loaded.config.accountPolicy.maxUsageAgeSeconds == 600)
-        #expect(loaded.config.accountPolicy.leases.maxClaimsPerAccount == 1000)
-        #expect(loaded.issues.contains { $0.path == "accountPolicy.leases.maxClaimsPerAccount" })
+        #expect(!loaded.issues.contains { $0.path == "accountPolicy.leases.maxClaimsPerAccount" })
         #expect(loaded.issues.contains { $0.path == "accountPolicy.maxUsageAgeSeconds" })
     }
 
@@ -434,11 +433,9 @@ struct AccountPolicyDecodingTests {
     func `large valid integer settings retain their exact values`(value: Int) throws {
         let loaded = try self.policy(#""maxUsageAgeSeconds":\#(value),"leases":{"maxClaimsPerAccount":\#(value)}"#)
         #expect(loaded.config.accountPolicy.maxUsageAgeSeconds == value)
-        #expect(loaded.config.accountPolicy.leases.maxClaimsPerAccount == value)
         let data = try AgentBarJSON.encoder().encode(loaded.config)
         let reloaded = try AgentBarConfigLoader.decode(data)
         #expect(reloaded.config.accountPolicy.maxUsageAgeSeconds == value)
-        #expect(reloaded.config.accountPolicy.leases.maxClaimsPerAccount == value)
     }
 
     @Test(arguments: ["1e400", "-1e400"])

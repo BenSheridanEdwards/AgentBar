@@ -229,7 +229,7 @@ See [Work provider exclusions](configuration.md#work-provider-exclusions) for co
 | P6 | **Sub-agents** have their own chain. OpenCode Go ranks **last but always allowed** (no approval, no floor). **DECIDED** (a), Ben, 2026-10-23 16:01 BST. **Default: last but always allowed.** Ranking it first remains supported through config. | `roles.subagent.chain` (stored default: codex-1 → codex-2 → grok-1 (Proton) → opencodego) |
 | P7 | **Exhaustion.** If nothing in a role's chain (and, with `onExhausted: "fallback"`, its fallback chain) is usable, `recommend` returns `action: "wait"` with `waitUntil`, the earliest time an account becomes eligible. | n/a |
 | P8 | **Agent registry with heartbeat and TTL**, shown in the menu bar on both Macs. | `agents.ttlSeconds: 600` |
-| P9 | **Leases.** The default is 1000 live claims per floored account across both Macs (no practical cap; configurable); claims expire. OpenCode Go has no cap. | `leases.maxClaimsPerAccount: 1000`, `leases.ttlSeconds: 600` |
+| P9 | **Leases.** Concurrent claims are unlimited; claims expire. Legacy `leases.maxClaimsPerAccount` is deprecated and ignored. | `leases.ttlSeconds: 600` |
 | P10 | **Switch scope.** Every switch carries `scope: agent` (the agent's own `CODEX_HOME`) or `scope: machine` (rewrite `~/.codex`, the Mac's active account). The machine-wide active account always exists and the menu bar always switches it. When an agent omits `scope`, the provider default applies. **DECIDED** (c), Ben, 2026-10-23 16:01 BST: **Codex defaults to `agent`**, its own `CODEX_HOME`; machine-wide remains a config option. Claude defaults to `machine` (the only scope claude-swap supports today). | `switching.defaultScope: {codex: "agent", claude: "machine", grok: "agent"}` |
 | P11 | **Name and port at cutover** (**DECIDED**, Ben, 2026-10-23). Before cutover: `agentbar`, port 8765, side by side with upstream. At cutover: Agent Bar takes over `codexbar` (alias to its own CLI) and upstream's port 8080. Bundle ID, Keychain prefix, and config dir stay Agent Bar's. Gated on Ben's explicit approval; rollback kept. | `serve.port` (8765 → 8080 at cutover) |
 
@@ -622,7 +622,7 @@ default; `--cached` uses saved observations only, and stale or missing data stil
 | Field | Rule |
 | --- | --- |
 | `preferenceRank` | 1-based position in the caller role's expanded chain; `null` if not in the chain |
-| `allowedNow` | Always false for `policy.excludedProviders` and manual restrictions. Otherwise OpenCode Go (unrestricted): always `true` unless `exhausted`. Floored: `credentialState == ok && remainingBinding known && !atOrBelowFloor && hysteresis satisfied && claims < maxClaimsPerAccount` |
+| `allowedNow` | Always false for `policy.excludedProviders` and manual restrictions. Otherwise OpenCode Go (unrestricted): always `true` unless `exhausted`. Floored: `credentialState == ok && remainingBinding known && !atOrBelowFloor && hysteresis satisfied` |
 | `shouldSwitch` | The caller is on this account and it is `atOrBelowFloor` or `exhausted` |
 | `unrestricted`, `requiresApproval` | From provider policy (OpenCode Go: `true`, `false`) |
 | `eligibleAt` | Null for excluded providers and manual restrictions. Otherwise, for an account at or below the floor: the latest `resetsAt` among its windows at or below the floor |
@@ -1033,21 +1033,16 @@ One lease type covers both needs (single-writer homes on one Mac, and capacity c
 - Pruning at `2 × ttl`, rather than initial staleness, triggers local lease cleanup. The registry lock is released
   before acquiring the switch lock for cleanup. If cleanup cannot acquire its locks, pruning stays committed,
   `lease-release-deferred` is reported, and unrenewed leases expire by their own TTL.
-- **Cap:** at most `maxClaimsPerAccount` live claims per floored account across both Macs. The default is 1000
-  (no practical cap; configurable). OpenCode Go has no cap. At the cap, the account is `allowedNow: false` for new
-  claimants, with `reason: "claimed"`.
-- **Races:** both Macs may grant a claim before they see each other's. On the next sync, if the cap is exceeded, the
-  earliest `claimedAt` wins (ties: lower machine id, then lower lease ID). The losing agent gets
-  `leaseConflict: true` on its next heartbeat or guard and re-recommends at its next boundary. Nobody is interrupted
-  mid-step.
+- **Concurrent claims:** unlimited on every account. The legacy `maxClaimsPerAccount` key is deprecated and
+  ignored on decode, including low values such as 1 or 2, and is omitted from encoded policy.
+- **Races:** simultaneous claims on either Mac are valid; sharing an account does not create lease conflicts.
 - **Single writer on one Mac (D3):** an agent-scoped request for the live Codex or Grok account is applied with
   `uses-default-home` and `env.unset` containing `CODEX_HOME` or `GROK_HOME` (plus the provider's token override).
   The result still reports the requested agent scope; the stored lease uses `scope: machine`. No credential copy
   is made. A machine-scoped promote to X is refused while any live agent-scoped lease targets X, even with
   `allowInUse`.
 
-ws/switching persists local leases in `leases.json`. The conflict rule and service conflict flag are implemented,
-but peer replication and enforcement across both Macs require ws/sync.
+ws/switching persists local leases in `leases.json`. Peer replication across both Macs requires ws/sync.
 
 ### In-use detection
 
@@ -1070,7 +1065,7 @@ the entire usage response.
 | Registered agent other than the caller has `current`, planner or executor account on the live account (or same provider when live identity is unknown) | refused (`live-account-in-use`, 75) unless `allowInUse` | allowed |
 | Another agent holds an unexpired local lease at any scope on the live account, or on this provider when the live identity is unknown | refused (`live-account-in-use`, 75) unless `allowInUse` | allowed |
 | Unclaimed provider process detected | refused unless `allowInUse` | allowed |
-| Target holds a live agent-scoped lease | refused, including with `allowInUse` | allowed (subject to the claim cap) |
+| Target holds a live agent-scoped lease | refused, including with `allowInUse` | allowed without a claim cap |
 
 `allowInUse` never kills or restarts a process in the CLI switching flow.
 
@@ -1393,7 +1388,7 @@ agentbar guard --policy --agent "$AGENT_ID" --role executor --json \
 | Command | 0 | 1 | 64 | 69 | 75 |
 | --- | --- | --- | --- | --- | --- |
 | `accounts recommend` / `status` | Computed (including `wait`) | n/a | Bad args | Usage/state unavailable (including registry errors) | n/a |
-| `accounts switch` | Planned or applied | Policy refusal or `gui-session-required` | Bad args / `unknown-target` | `switcher-unavailable`, `adapter-failed`, `registry-unavailable` or usage unavailable | `registry-busy`, `lock-busy`, `live-account-in-use`, `handoff-target-not-live`, `lease-cap` or `lease-conflict` |
+| `accounts switch` | Planned or applied | Policy refusal or `gui-session-required` | Bad args / `unknown-target` | `switcher-unavailable`, `adapter-failed`, `registry-unavailable` or usage unavailable | `registry-busy`, `lock-busy`, `live-account-in-use`, `handoff-target-not-live` or `lease-conflict` |
 | `agents *` | OK | `unknown-agent` | Bad args / `invalid-request` (validation, mismatch, too-large) | `registry-unavailable` | `registry-busy` or `registry-full` |
 | `tokens create\|list\|revoke` | OK | `token-exists` or `unknown-token` | Bad args | `store-unavailable` | `store-busy` or `token-limit` |
 | `guard --policy` | ok | switch or wait needed | Bad args | Usage unavailable | n/a |
@@ -1463,7 +1458,7 @@ has no body. See the OpenAPI operation responses for the full status and schema 
   "machine": "mini",
   "role": "executor",
   "roleDefaulted": false,
-  "policy": { "switchFloorPercent": 25, "hysteresisPercent": 5, "maxUsageAgeSeconds": 600, "maxClaimsPerAccount": 1000 },
+  "policy": { "switchFloorPercent": 25, "hysteresisPercent": 5, "maxUsageAgeSeconds": 600 },
   "accounts": [
     {
       "accountKey": "codex-1", "accountId": "codex-managed:6f0c2a1e-0000-4000-8000-000000000001",
@@ -1924,7 +1919,7 @@ plain JSON; the `//` comments below are annotations for this document only. See 
       "postCheckSeconds": 600
     },
     "agents": { "ttlSeconds": 600, "maxAgents": 64 },
-    "leases": { "ttlSeconds": 600, "maxClaimsPerAccount": 1000 },
+    "leases": { "ttlSeconds": 600 },
     "audit": { "enabled": true, "logDryRuns": false, "maxBytes": 1048576, "keepFiles": 3 }
   },
   // --port overrides this; 8080 is reserved for the approved cutover. bind/webUI config keys are ignored.
@@ -2289,7 +2284,7 @@ default: `"agent"`, its own `CODEX_HOME`.** Machine-wide remains supported. See 
 | Q8 | Agent TTL 600 s, heartbeat 120 s, lease TTL 600 s: right for the longest tool runs? | Yes |
 | Q10 | Enable `requiresApproval` for any provider (e.g. Claude, to protect planner capacity)? Who approves? | Off everywhere |
 | Q11 | Propose the provider-neutral account projection upstream as an issue? | Keep Agent Bar private; at most an upstream issue for the projection idea if Ben wants it |
-| Q12 | Default `maxClaimsPerAccount` across both Macs? | 1000 (no practical cap; configurable) |
+| Q12 | Concurrent claim limit across both Macs? | None; legacy `maxClaimsPerAccount` is deprecated and ignored |
 | Q13 | Allow a custom `chatgpt_base_url` behind an explicit config flag? | No |
 | Q14 | Keep the browser dashboard with an in-memory token? | Decided: off by default; `--web-ui` enables static assets requiring a `read` bearer token, as do data fetches. Plain browser access awaits a session mechanism from Preferences in a later release; tokens never go in URLs. |
 | Q15 | Agent Bar's own update channel (own Sparkle feed and key) after cutover? Must not reuse upstream's `codexbar` cask name, which the cutover alias now occupies. | Later; manual installs until then |
