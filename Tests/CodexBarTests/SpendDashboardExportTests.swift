@@ -7,11 +7,11 @@ import Testing
 struct SpendDashboardExportTests {
     @Test
     func `export filename uses the selected window`() {
-        #expect(SpendDashboardJSONExporter.defaultFilename(days: 7) == "codexbar-spend-last-7-days.json")
-        #expect(SpendDashboardJSONExporter.defaultFilename(days: 30) == "codexbar-spend-last-30-days.json")
+        #expect(SpendDashboardJSONExporter.defaultFilename(days: 7) == "agentbar-spend-last-7-days.json")
+        #expect(SpendDashboardJSONExporter.defaultFilename(days: 30) == "agentbar-spend-last-30-days.json")
         #expect(
             SpendDashboardJSONExporter.defaultFilename(days: SpendDashboardSource.scanDays)
-                == "codexbar-spend-all-time.json")
+                == "agentbar-spend-all-time.json")
     }
 
     @Test
@@ -137,12 +137,12 @@ struct SpendDashboardExportTests {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
 
-        let savedURL = root.appendingPathComponent("codexbar-spend-last-7-days.json")
+        let savedURL = root.appendingPathComponent("agentbar-spend-last-7-days.json")
         let saved = SpendDashboardJSONExporter.save(
             model: model,
             hiddenSourceIDs: ["cursor"],
             chooseDestination: { filename in
-                #expect(filename == "codexbar-spend-last-7-days.json")
+                #expect(filename == "agentbar-spend-last-7-days.json")
                 return savedURL
             })
         #expect(saved)

@@ -1282,9 +1282,9 @@ enum SpendDashboardJSONExporter {
 
     static func defaultFilename(days: Int) -> String {
         if days >= SpendDashboardSource.scanDays {
-            return "codexbar-spend-all-time.json"
+            return "agentbar-spend-all-time.json"
         }
-        return "codexbar-spend-last-\(days)-days.json"
+        return "agentbar-spend-last-\(days)-days.json"
     }
 
     static func write(_ data: Data, to url: URL) throws {

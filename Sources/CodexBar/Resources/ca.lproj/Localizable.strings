@@ -370,7 +370,7 @@
 "Stores local Codex usage history (8 weeks) to personalize Pace predictions." = "Desa l'historial d'ús local de Codex (8 setmanes) per personalitzar les prediccions de Ritme.";
 "Surprise me" = "Sorprèn-me";
 "Switcher shows icons" = "El selector mostra icones";
-"Install the Agent Bar CLI as agentbar." = "Creeu un enllaç simbòlic de Agent Bar CLI a /usr/local/bin i /opt/homebrew/bin com a codexbar.";
+"Install the Agent Bar CLI as agentbar." = "Creeu un enllaç simbòlic de Agent Bar CLI a /usr/local/bin i /opt/homebrew/bin com a agentbar.";
 "System" = "Sistema";
 "Temporarily shows the loading animation after the next refresh." = "Mostra temporalment l'animació de càrrega després de la pròxima actualització.";
 "Tertiary (\\(label))" = "Terciari (\\(label))";
