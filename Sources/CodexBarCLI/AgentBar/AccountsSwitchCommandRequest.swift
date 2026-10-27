@@ -67,7 +67,9 @@ struct AccountsSwitchCommandRequest: Sendable {
 
 struct AccountsSwitchOptions: CommanderParsable {
     @OptionGroup var logging: CLILoggingOptions
-    @Option(name: .long("format"), help: "Output format: text | json | sh") var format: String?
+    @Option(
+        name: .long("format"),
+        help: "Output format: text | json | sh (json/sh resolve the target env even for no-ops)") var format: String?
     @Flag(name: .long("json"), help: "Emit the shared switch result as JSON") var jsonShortcut: Bool = false
     @Flag(name: .long("json-only"), help: "Emit JSON only") var jsonOnly: Bool = false
     @Flag(name: .long("pretty"), help: "Pretty-print JSON output") var pretty: Bool = false

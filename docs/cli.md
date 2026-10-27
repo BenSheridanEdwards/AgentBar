@@ -416,15 +416,22 @@ The CLI does not launch the destination agent or alter its parent shell. Existin
 environment. A Codex machine promotion that changes auth returns `codex-app-server-restart-recommended`;
 the CLI does not restart the app-server daemon.
 
-When an agent-scoped Codex/Grok target is the live account, the result keeps `scope: agent` but returns
-`env.unset` for `CODEX_HOME`/`GROK_HOME` and the provider's token override, plus `uses-default-home`.
+When an agent-scoped Codex/Grok target is the live account, CLI output keeps `scope: agent` and explicitly
+exports the live home while unsetting the provider's token override. The shared API adapters retain their
+existing default-home representation.
 The lease uses `scope: machine` so that the live identity has one credential home rather than a refreshable copy.
 After policy and scope checks pass, a target equal to the resolved current account is a no-op:
 `applied: false`, without another lease.
 
-`--format sh` emits only quoted `export CODEX_HOME=…`, `export GROK_HOME=…` and allowlisted `unset` commands
-for a successful applied result with an environment. Dry runs, no-ops and refusals leave stdout empty;
-warnings, handoff notices and explanations go to stderr. Preserve the command's exit status before evaluation:
+`--format sh` emits quoted `export CODEX_HOME=…`, `export GROK_HOME=…` and allowlisted `unset` commands
+for every permitted target, including dry runs, already-on-target no-ops and `stay` recommendations.
+CLI JSON preserves the same complete `env` even when `applied` is false. System/live targets explicitly
+export their absolute home; launchers never have to infer the default login from an omitted variable.
+No-ops still avoid another switch or lease. Refusals leave shell stdout empty. If the environment cannot
+be resolved, the command exits 69 with an explanation on stderr. Providers such as Claude/claude-swap
+and OpenCode Go have no per-process environment; shell/JSON results report this and exit 69, so a
+launcher cannot mistake a machine switch or handoff for an isolated login. Text output remains available
+for those operations. Warnings and handoff notices go to stderr. Preserve the exit status before evaluation:
 
 ```sh
 if switch_env=$(agentbar accounts switch --agent worker-1 --target codex-2 --scope agent --apply --format sh); then
