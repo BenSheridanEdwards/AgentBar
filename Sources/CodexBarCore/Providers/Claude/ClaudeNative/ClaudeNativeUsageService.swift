@@ -179,7 +179,7 @@ public actor ClaudeNativeUsageService {
             return failure == .usageUnavailable
         case let failure as ClaudeOAuthFetchError:
             switch failure {
-            case .networkError: return true
+            case let .networkError(underlying): return underlying is URLError
             case let .serverError(status, _): return (500...599).contains(status)
             default: return false
             }

@@ -7,6 +7,7 @@ struct ClaudeNativeRetryTests {
     enum Failure: CaseIterable, Sendable {
         case unauthorized, expired, missing, denied, keychainTimeout, changing, mismatch
         case network, requestTimeout, server, unavailable, forbidden
+        case invalidUsage, wrappedStorage, storage
 
         var transient: Bool {
             switch self {
@@ -33,6 +34,14 @@ struct ClaudeNativeRetryTests {
                     }
                 },
                 transport: ProviderHTTPTransportHandler { request in
+                    if self == .invalidUsage, request.url?.path == "/api/oauth/usage" {
+                        return (Data("[".utf8), HTTPURLResponse(
+                            url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+                    }
+                    if self == .wrappedStorage {
+                        throw ClaudeOAuthFetchError.networkError(CocoaError(.fileWriteNoPermission))
+                    }
+                    if self == .storage { throw CocoaError(.fileWriteNoPermission) }
                     if self == .network { throw URLError(.notConnectedToInternet) }
                     if self == .requestTimeout { throw URLError(.timedOut) }
                     let status = self == .unauthorized ? 401 : self == .forbidden ? 403 : self == .server ? 500 : 200
@@ -136,5 +145,39 @@ extension ClaudeNativeRetryTests {
         #expect(try ClaudeNativeUsageStore(root: root).reserveNativeUsage(
             email: "fixture@gmail.com", manual: false, refreshInterval: 600, now: start.addingTimeInterval(age))
             == (age >= 120))
+    }
+}
+
+extension ClaudeNativeRetryTests {
+    @Test func `an undecodable usage 200 is an invalid response rather than a network failure`() async {
+        do {
+            _ = try await ClaudeOAuthUsageFetcher.fetchUsage(
+                accessToken: "fixture-invalid-response",
+                detectClaudeVersion: false,
+                transport: ProviderHTTPTransportHandler { request in
+                    (Data("[".utf8), HTTPURLResponse(
+                        url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+                }, backoffStore: nil)
+            Issue.record("Invalid JSON must fail")
+        } catch ClaudeOAuthFetchError.invalidResponse {
+            // Expected non-transient classification.
+        } catch {
+            Issue.record("Expected invalidResponse for undecodable usage")
+        }
+    }
+
+    @Test func `local failures are not relabeled as network errors`() async {
+        do {
+            _ = try await ClaudeOAuthUsageFetcher.fetchUsage(
+                accessToken: "fixture-local-failure",
+                detectClaudeVersion: false,
+                transport: ProviderHTTPTransportHandler { _ in throw CocoaError(.fileWriteNoPermission) },
+                backoffStore: nil)
+            Issue.record("Local failure must surface")
+        } catch is CocoaError {
+            // Only URLError belongs in the network failure class.
+        } catch {
+            Issue.record("Expected the original local error")
+        }
     }
 }
