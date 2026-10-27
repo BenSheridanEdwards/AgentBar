@@ -5,12 +5,13 @@ public actor AgentBarService {
     var config: AgentBarConfig
     public private(set) var configIssues: [PolicyIssue]
     let dependencies: AgentBarServiceDependencies
-    var latches: [AccountKey: FloorLatch] = [:]
+    private(set) var latches: [AccountKey: FloorLatch] = [:]
     private var refreshSequence = 0
     private var latestLatchRefresh = 0
     private var latchLoad: Task<[AccountKey: FloorLatch], Never>?
     private var latchesLoaded = false
-    private var latchSave: Task<Void, Never>?
+    private var latchSave: Task<[AccountKey: FloorLatch], Never>?
+    private var latchRevision = 0
     var eventContinuations: [UUID: AsyncStream<SwitchEvent>.Continuation] = [:]
 
     public init(
@@ -31,6 +32,7 @@ public actor AgentBarService {
 
     public func replaceConfig(_ loaded: AgentBarConfigLoader.Loaded) {
         let previous = self.config
+        let previousLatches = self.latches
         // A role or scope change must not forget that an unchanged account is recovering from its floor.
         self.latches = self.latches.filter { key, _ in
             guard let old = previous.accounts.first(where: { $0.accountKey == key }),
@@ -44,6 +46,13 @@ public actor AgentBarService {
         }
         self.config = loaded.config
         self.configIssues = loaded.issues
+        let removed = previousLatches.filter { self.latches[$0.key] == nil }
+        if !removed.isEmpty {
+            // Only remove the exact cooldown this configuration invalidated, not a concurrent handoff.
+            _ = self.enqueueLatchUpdate { stored in
+                stored.filter { removed[$0.key] != $0.value }
+            }
+        }
     }
 
     public func accounts(provider: AccountProvider? = nil) async throws(AgentBarServiceError) -> AccountsDocument {
@@ -178,33 +187,56 @@ public actor AgentBarService {
         let now = self.dependencies.clock.now()
         let claims = await self.dependencies.claims.claims(now: now, caller: caller)
         let accounts = AccountInventoryBuilder.build(mappings: self.config.accounts, observations: observations)
-        let engine = AccountPolicyEngine(policy: self.config.accountPolicy, options: self.dependencies.engineOptions)
-        let updatedLatches = engine.updatedLatches(previous: self.latches, accounts: accounts, now: now)
+        let config = self.config
+        let engine = AccountPolicyEngine(policy: config.accountPolicy, options: self.dependencies.engineOptions)
+        let updatedLatches: [AccountKey: FloorLatch]
         // A slow earlier request may return its own snapshot, but cannot overwrite newer latch observations.
         if sequence > self.latestLatchRefresh {
-            self.latches = updatedLatches
             self.latestLatchRefresh = sequence
+            let save = self.enqueueLatchUpdate { stored in
+                engine.updatedLatches(previous: stored, accounts: accounts, now: now)
+            }
+            updatedLatches = await save.value
+        } else {
+            updatedLatches = engine.updatedLatches(previous: self.latches, accounts: accounts, now: now)
         }
-        // Capture config and latches before persistence awaits, so a response cannot mix policy revisions.
         let snapshot = Snapshot(
-            config: self.config,
+            config: config,
             accounts: accounts,
             claims: claims,
             latches: updatedLatches,
             now: now,
             engine: engine)
-        if sequence == self.latestLatchRefresh {
-            let previousSave = self.latchSave
-            let store = self.dependencies.latchStore
-            let save = Task {
-                await previousSave?.value
-                await store.save(updatedLatches)
-            }
-            self.latchSave = save
-            await save.value
-        }
         let warnings = await self.refreshPostChecks(config: snapshot.config, now: now)
         return snapshot.withWarnings(warnings)
+    }
+
+    func persistLatch(_ latch: FloorLatch) async {
+        _ = await self.enqueueLatchUpdate { stored in
+            var updated = stored
+            if let current = stored[latch.accountKey], current.latchedAt > latch.latchedAt { return stored }
+            updated[latch.accountKey] = latch
+            return updated
+        }.value
+    }
+
+    /// All service writes share this queue; the store serializes mutations across processes as well.
+    private func enqueueLatchUpdate(
+        _ update: @escaping @Sendable ([AccountKey: FloorLatch]) -> [AccountKey: FloorLatch])
+        -> Task<[AccountKey: FloorLatch], Never>
+    {
+        let previousSave = self.latchSave
+        let store = self.dependencies.latchStore
+        self.latchRevision += 1
+        let revision = self.latchRevision
+        let save = Task {
+            _ = await previousSave?.value
+            let updated = await store.mutate(update)
+            if revision == self.latchRevision { self.latches = updated }
+            return updated
+        }
+        self.latchSave = save
+        return save
     }
 
     static func agentID(_ raw: String) throws(AgentBarServiceError) -> AgentID {

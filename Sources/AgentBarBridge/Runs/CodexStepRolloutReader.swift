@@ -72,7 +72,11 @@ public struct CodexStepRolloutReader: Sendable {
                 let windows = ["primary", "secondary"].compactMap { key -> (Double, Date?, QuotaWindowKind)? in
                     guard let window = limits[key] as? [String: Any],
                           let used = window["used_percent"] as? Double, used.isFinite else { return nil }
-                    let reset = (window["resets_at"] as? Double).map(Date.init(timeIntervalSince1970:))
+                    let reset = (window["resets_at"] as? Double).flatMap {
+                        $0.isFinite ? Date(timeIntervalSince1970: $0) : nil
+                    } ?? (window["resets_in_seconds"] as? Double).flatMap {
+                        $0.isFinite && $0 >= 0 ? measuredAt.addingTimeInterval($0) : nil
+                    }
                     return (100 - used, reset, key == "primary" ? .session : .weekly)
                 }
                 let binding = windows.min { $0.0 < $1.0 }

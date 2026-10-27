@@ -2,7 +2,7 @@ import AgentBarKit
 import CodexBarCore
 import Foundation
 
-/// A last-writer-wins snapshot. Failed reads are advisory; they never expose partial state.
+/// Process-shared cooldown state. Mutations reload and write under one adjacent file lock.
 public struct FileFloorLatchStore: FloorLatchStoring {
     private struct Document: Codable {
         let schemaVersion: Int
@@ -25,6 +25,10 @@ public struct FileFloorLatchStore: FloorLatchStoring {
     }
 
     public func load() async -> [AccountKey: FloorLatch] {
+        self.loadSnapshot()
+    }
+
+    private func loadSnapshot() -> [AccountKey: FloorLatch] {
         do {
             guard let data = try PrivateFile.read(at: self.fileURL) else { return [:] }
             let document = try AgentBarJSON.decoder().decode(Document.self, from: data)
@@ -38,8 +42,15 @@ public struct FileFloorLatchStore: FloorLatchStoring {
     }
 
     public func save(_ latches: [AccountKey: FloorLatch]) async {
+        _ = await self.mutate { _ in latches }
+    }
+
+    public func mutate(
+        _ body: @Sendable ([AccountKey: FloorLatch]) -> [AccountKey: FloorLatch]) async -> [AccountKey: FloorLatch]
+    {
         do {
-            try await self.lock.withSwitchLock(timeout: .milliseconds(500)) { () throws(SwitchRefusal) in
+            return try await self.lock.withSwitchLock(timeout: .milliseconds(500)) { () throws(SwitchRefusal) in
+                let latches = body(self.loadSnapshot())
                 do {
                     let document = Document(
                         schemaVersion: 1,
@@ -48,9 +59,11 @@ public struct FileFloorLatchStore: FloorLatchStoring {
                 } catch {
                     self.diagnostic("floor-latch-store-unavailable")
                 }
+                return latches
             }
         } catch {
             self.diagnostic("floor-latch-store-unavailable")
+            return body(self.loadSnapshot())
         }
     }
 }

@@ -871,6 +871,13 @@ private actor AgentRegistryLatchRecorder: FloorLatchStoring {
         self.saves.append(latches)
         self.latches = latches
     }
+
+    func mutate(
+        _ body: @Sendable ([AccountKey: FloorLatch]) -> [AccountKey: FloorLatch]) -> [AccountKey: FloorLatch]
+    {
+        self.save(body(self.latches))
+        return self.latches
+    }
 }
 
 private actor SuspendedAgentUsageSource: UsageSource {

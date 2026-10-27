@@ -385,6 +385,7 @@ private struct StepFixture: Sendable {
         remaining: Double = 80,
         floor: Double = 15,
         provider: AccountProvider = .codex,
+        claudeFallback: Bool = false,
         live: Bool = true,
         signalDuringSelection: Bool = false,
         clock: any AgentBarClock = SystemClock()) throws
@@ -410,7 +411,18 @@ private struct StepFixture: Sendable {
                 id: "live"))
         var policy = AccountPolicy(switchFloorPercent: floor)
         policy.roles[.executor] = RolePolicy(chain: .links([.allAccounts(of: provider)]))
-        let config = AgentBarConfig(accounts: [mapping], accountPolicy: policy)
+        var mappings = [mapping]
+        if claudeFallback {
+            try FileManager.default.createDirectory(
+                at: self.root.appendingPathComponent(".claude"), withIntermediateDirectories: true)
+            mappings.append(AccountMapping(
+                accountKey: AccountKey(rawValue: "claude-1")!,
+                provider: .claude,
+                label: "fixture Claude",
+                source: AccountSourceRef(kind: .claudeSwap, id: "live")))
+            policy.roles[.executor] = RolePolicy(chain: .links([.allAccounts(of: .codex), .allAccounts(of: .claude)]))
+        }
+        let config = AgentBarConfig(accounts: mappings, accountPolicy: policy)
         let configURL = self.root.appendingPathComponent("config.json")
         try AgentBarJSON.encoder().encode(config).write(to: configURL)
         try AgentBarConfigFile(url: configURL).update {
@@ -426,7 +438,8 @@ private struct StepFixture: Sendable {
             usage: StepFixtureUsage(
                 ref: mapping.ref,
                 remaining: remaining,
-                signalDuringSelection: signalDuringSelection),
+                signalDuringSelection: signalDuringSelection,
+                fallbackRef: mappings.dropFirst().first?.ref),
             clock: clock,
             inUse: NoInUseProcesses(),
             liveAccounts: StepFixtureLiveAccounts(live: live))
@@ -445,7 +458,8 @@ private struct StepFixture: Sendable {
             paths: self.paths,
             homes: AgentBarHomes(baseEnvironment: [:], userHome: self.root),
             configURL: self.root.appendingPathComponent("config.json"),
-            usage: StepFixtureUsage(ref: mapping.ref, remaining: 80),
+            usage: StepFixtureUsage(
+                ref: mapping.ref, remaining: 80, fallbackRef: self.runtime.config.accounts.dropFirst().first?.ref),
             inUse: NoInUseProcesses(),
             liveAccounts: StepFixtureLiveAccounts(live: true)))
     }
@@ -516,20 +530,22 @@ private struct StepFixtureUsage: UsageSource {
     let ref: AccountRef
     let remaining: Double
     var signalDuringSelection = false
+    var fallbackRef: AccountRef?
     func observations() async throws -> [AccountUsageObservation] {
         if self.signalDuringSelection { CLITerminationSignalMonitor.simulateTerminationForTesting() }
-        return [.init(
-            ref: self.ref,
+        let refs = [self.ref] + (self.fallbackRef.map { [$0] } ?? [])
+        return refs.map { ref in .init(
+            ref: ref,
             isActive: true,
             canSwitchTo: true,
             credentialState: .ok,
             windows: [.init(
                 kind: .session,
-                usedPercent: 100 - self.remaining,
+                usedPercent: 100 - (ref == self.ref ? self.remaining : 90),
                 resetsAt: Date().addingTimeInterval(3600),
                 windowMinutes: 300)],
             dataConfidence: .exact,
-            measuredAt: Date())]
+            measuredAt: Date()) }
     }
 }
 
@@ -548,6 +564,100 @@ private struct StepFixtureLiveAccounts: LiveAccountSource {
 }
 
 extension CLIStepRunTests {
+    @Test
+    func `separate services preserve both accounts when recording quota handoffs`() async throws {
+        let fixture = try StepFixture(claudeFallback: true)
+        defer { fixture.cleanup() }
+        let other = try fixture.reopen()
+        _ = try await fixture.runtime.service.usage()
+        _ = try await other.runtime.service.usage()
+        let codex = try #require(AccountKey(rawValue: "codex-1"))
+        let claude = try #require(AccountKey(rawValue: "claude-1"))
+        var reading = StepUsageReading(remaining: 17)
+        reading.resetsAt = Date().addingTimeInterval(3600)
+        await fixture.runtime.service.recordStepFloor(
+            account: codex,
+            reading: reading,
+            handoffReason: "projected-floor")
+        await other.runtime.service.recordStepFloor(account: claude, reading: reading, handoffReason: "projected-floor")
+        let latches = await FileFloorLatchStore(fileURL: fixture.paths.latches).load()
+        #expect(Set(latches.keys) == [codex, claude])
+        _ = try await fixture.runtime.service.usage()
+        _ = try await other.runtime.service.usage()
+        #expect(await FileFloorLatchStore(fileURL: fixture.paths.latches).load() == latches)
+    }
+
+    @Test(arguments: [false, true])
+    func `rollout relative resets use the event timestamp for either binding window`(weekly: Bool) throws {
+        let fixture = try StepFixture()
+        defer { fixture.cleanup() }
+        let sessions = fixture.home.appendingPathComponent("sessions")
+        try FileManager.default.createDirectory(at: sessions, withIntermediateDirectories: true)
+        let metadata = #"{"type":"session_meta","payload":{"id":"relative-reset"}}"#
+        let event = """
+        {"timestamp":"2026-10-27T10:00:01Z","type":"event_msg","payload":{"type":"token_count","rate_limits":{
+        "primary":{"used_percent":\(weekly ? 20 : 82),"resets_in_seconds":60},
+        "secondary":{"used_percent":\(weekly ? 82 : 20),"resets_in_seconds":3600}}}}
+        """.replacingOccurrences(of: "\n", with: "")
+        try Data((metadata + "\n" + event + "\n").utf8).write(to: sessions.appendingPathComponent("fixture.jsonl"))
+        let since = try #require(ISO8601DateFormatter().date(from: "2026-10-27T10:00:00Z"))
+        let reading = try #require(CodexStepRolloutReader(home: fixture.home).latest(since: since))
+        #expect(reading.resetsAt == since.addingTimeInterval(1 + (weekly ? 3600 : 60)))
+        #expect(reading.window == (weekly ? .weekly : .session))
+    }
+
+    @Test
+    func `launch margin skips Codex and runs on the next live Claude account`() async throws {
+        let fixture = try StepFixture(remaining: 17, claudeFallback: true)
+        defer { fixture.cleanup() }
+        let result = await fixture
+            .run("printf '%s|%s' \"$AGENTBAR_STEP_PROVIDER\" \"$AGENTBAR_STEP_ACCOUNT\" > \"$HOME/seen\"")
+        #expect(result.exitCode == 0)
+        #expect(try String(contentsOf: fixture.root.appendingPathComponent("seen"), encoding: .utf8) ==
+            "claude|claude-1")
+        try await fixture.expectReleased()
+    }
+
+    @Test
+    func `handoff without a rollout reset uses the current account window reset`() async throws {
+        let fixture = try StepFixture()
+        defer { fixture.cleanup() }
+        _ = try await fixture.runtime.service.usage()
+        let account = try #require(AccountKey(rawValue: "codex-1"))
+        await fixture.runtime.service.recordStepFloor(
+            account: account, reading: .init(remaining: 17), handoffReason: "projected-floor")
+        let latches = await FileFloorLatchStore(fileURL: fixture.paths.latches).load()
+        #expect(latches[account]?.releaseAt != nil)
+    }
+
+    @Test
+    func `another service refresh cannot erase a projected floor cooldown`() async throws {
+        let fixture = try StepFixture()
+        defer { fixture.cleanup() }
+        let other = try fixture.reopen()
+        _ = try await fixture.runtime.service.usage()
+        _ = try await other.runtime.service.usage()
+        let account = try #require(AccountKey(rawValue: "codex-1"))
+        var reading = StepUsageReading(remaining: 17)
+        reading.resetsAt = Date().addingTimeInterval(3600)
+        await other.runtime.service.recordStepFloor(
+            account: account,
+            reading: reading,
+            handoffReason: "projected-floor")
+        let store = FileFloorLatchStore(fileURL: fixture.paths.latches)
+        let saved = await store.load()
+        #expect(saved[account]?.releaseAt != nil)
+
+        _ = try await fixture.runtime.service.usage()
+        let latches = await store.load()
+        #expect(latches[account]?.requiresReset == true)
+        #expect(latches == saved)
+        let result = await fixture.run("touch \"$HOME/launched\"")
+        #expect(result.exitCode == 77)
+        #expect(!FileManager.default.fileExists(atPath: fixture.root.appendingPathComponent("launched").path))
+        try await fixture.expectReleased()
+    }
+
     @Test
     func `terminal stdin is refused before launch`() async throws {
         let fixture = try StepFixture()

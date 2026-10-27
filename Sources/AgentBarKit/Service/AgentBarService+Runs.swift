@@ -13,7 +13,8 @@ extension AgentBarService {
         agent: AgentID,
         role: AgentRole,
         task: String,
-        provider: AccountProvider?) async throws -> StepRunSelection
+        provider: AccountProvider?,
+        marginPercent: Double = 3) async throws -> StepRunSelection
     {
         try await self.dependencies.locks.withSwitchLock(
             timeout: .milliseconds(self.config.accountPolicy.switching.lockTimeoutMilliseconds))
@@ -23,7 +24,8 @@ extension AgentBarService {
                     agent: agent,
                     role: role,
                     task: task,
-                    provider: provider)
+                    provider: provider,
+                    marginPercent: marginPercent)
             } catch let error as SwitchRefusal { throw error } catch {
                 throw SwitchRefusal(
                     code: .adapterFailed,
@@ -36,19 +38,27 @@ extension AgentBarService {
         agent: AgentID,
         role: AgentRole,
         task: String,
-        provider: AccountProvider?) async throws -> StepRunSelection
+        provider: AccountProvider?,
+        marginPercent: Double) async throws -> StepRunSelection
     {
         let snapshot = try await self.refresh(caller: agent)
-        let accounts = snapshot.accounts.filter {
+        let candidates = snapshot.accounts.filter {
             [.codex, .claude].contains($0.provider) && (provider == nil || $0.provider == provider)
         }
+        let evaluation = snapshot.engine.evaluate(PolicyInput(
+            role: role, accounts: candidates, claims: snapshot.claims, latches: snapshot.latches, now: snapshot.now))
+        let accounts = evaluation.accounts.filter {
+            guard let remaining = $0.remainingPercentBinding else { return false }
+            let floor = max(15, snapshot.config.accountPolicy.floorPercent(for: $0.provider) ?? 15)
+            return remaining > floor + marginPercent
+        }.map(\.view)
         let outcome = snapshot.engine.recommend(PolicyInput(
             role: role,
             accounts: accounts,
             claims: snapshot.claims,
             latches: snapshot.latches,
             now: snapshot.now))
-        let resets = outcome.evaluation.accounts.map { evaluation in
+        let resets = evaluation.accounts.map { evaluation in
             let reset = evaluation.eligibleAt ?? evaluation.bindingWindow.flatMap {
                 evaluation.view.window($0)?.resetsAt
             }
@@ -121,17 +131,24 @@ extension AgentBarService {
         handoffReason: String? = nil) async
     {
         guard let mapping = self.config.accounts.first(where: { $0.accountKey == account }) else { return }
-        let reachedFloor = reading.remaining.map {
-            $0 <= max(15, self.config.accountPolicy.floorPercent(for: mapping.provider) ?? 15)
-        } ?? false
+        let floor = max(15, self.config.accountPolicy.floorPercent(for: mapping.provider) ?? 15)
+        let reachedFloor = reading.remaining.map { $0 <= floor } ?? false
         let quotaHandoff = handoffReason.map { ["projected-floor", "exhausted", "credits"].contains($0) } ?? false
         guard reachedFloor || quotaHandoff else { return }
-        self.latches[account] = FloorLatch(
+        var window = reading.window ?? .session
+        var releaseAt = reading.resetsAt
+        if releaseAt == nil, let snapshot = try? await self.refresh(),
+           let view = snapshot.accounts.first(where: { $0.accountKey == account })
+        {
+            window = reading.window ?? snapshot.engine.binding(for: view, now: snapshot.now)?.kind ?? .session
+            releaseAt = view.window(window)?.resetsAt
+                ?? snapshot.engine.eligibleAt(for: view, threshold: floor, now: snapshot.now)
+        }
+        await self.persistLatch(FloorLatch(
             accountKey: account,
-            window: reading.window ?? .session,
-            releaseAt: reading.resetsAt,
+            window: window,
+            releaseAt: releaseAt,
             latchedAt: self.dependencies.clock.now(),
-            requiresReset: true)
-        await self.dependencies.latchStore.save(self.latches)
+            requiresReset: true))
     }
 }

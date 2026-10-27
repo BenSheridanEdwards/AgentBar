@@ -41,7 +41,8 @@ extension CodexBarCLI {
                 agent: AgentID(rawValue: request.agent)!,
                 role: request.role,
                 task: request.task,
-                provider: request.provider)
+                provider: request.provider,
+                marginPercent: request.marginPercent)
             if let account = selection.account {
                 registered = true
                 record.account = account.accountKey.rawValue

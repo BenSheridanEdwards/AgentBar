@@ -127,8 +127,11 @@ struct StepWatcherTests {
             requiresReset: true)
         let view = Fixtures.view("codex-1", windows: [Fixtures.sample(.session, 90, resetsAt: reset)])
         let engine = AccountPolicyEngine(policy: .default)
-        #expect(engine.updatedLatches(previous: [account: latch], accounts: [view], now: Fixtures.now)[account] != nil)
-        #expect(engine.updatedLatches(previous: [account: latch], accounts: [view], now: reset).isEmpty)
+        let observed = engine.updatedLatches(previous: [account: latch], accounts: [view], now: Fixtures.now)
+        #expect(observed[account]?.releaseAt == reset)
+        let refreshed = Fixtures.view("codex-1", windows: [Fixtures.sample(
+            .session, 90, resetsAt: reset.addingTimeInterval(3600))])
+        #expect(engine.updatedLatches(previous: observed, accounts: [refreshed], now: reset).isEmpty)
     }
 
     @Test
@@ -148,8 +151,8 @@ struct StepWatcherTests {
             at: self.start.addingTimeInterval(60)).reason == "credits")
     }
 
-    @Test
-    func `a run floor cooldown waits for reset even if a cached reading has headroom`() {
+    @Test(arguments: [0.0, 60.0])
+    func `a run floor cooldown waits for reset even if a cached reading has headroom`(resetShift: TimeInterval) {
         let account = key("codex-1")
         let reset = Fixtures.now.addingTimeInterval(3600)
         let latch = FloorLatch(
@@ -163,7 +166,7 @@ struct StepWatcherTests {
             windows: [Fixtures.sample(
                 .session,
                 90,
-                resetsAt: reset)])
+                resetsAt: reset.addingTimeInterval(resetShift))])
         let engine = AccountPolicyEngine(policy: .default)
         #expect(engine.updatedLatches(
             previous: [account: latch],
