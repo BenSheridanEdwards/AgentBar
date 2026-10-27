@@ -60,7 +60,7 @@ struct AccountEvaluationTests {
         Scenario(name: "E13 expired floored", credential: .expired, reason: .credential),
         Scenario(name: "E13 expired OpenCode", account: "opencodego", credential: .expired, reason: .credential),
         Scenario(name: "E14 OpenCode credentials unknown", account: "opencodego", credential: .unknown),
-        Scenario(name: "E15 claims at cap", claims: 2, reason: .claimed),
+        Scenario(name: "E15 peer claims do not limit accounts", claims: 2),
         Scenario(name: "E15 caller claim subtracted", claims: 2, callerHoldsClaim: true),
         Scenario(name: "E15 OpenCode ignores claims", account: "opencodego", claims: 5),
         Scenario(name: "E18 hysteresis", remaining: 28, latched: true, reason: .hysteresis),
@@ -120,7 +120,6 @@ struct AccountEvaluationTests {
             measuredAt: scenario.age.map { Fixtures.now.addingTimeInterval(-$0) })
         var policy = AccountPolicy.default
         policy.excludedProviders = scenario.excludedProviders
-        policy.leases.maxClaimsPerAccount = 2
         var providerPolicy = policy.providerPolicy(view.provider)
         if let floor = scenario.floor { providerPolicy.floor = floor }
         if let unrestricted = scenario.unrestricted { providerPolicy.unrestricted = unrestricted }
@@ -160,8 +159,7 @@ struct AccountEvaluationTests {
         let account = key("codex-1")
         let view = Fixtures.view("codex-1", credentialState: state, windows: [Fixtures.sample(.session, 0)])
         let latch = FloorLatch(accountKey: account, window: .session, releaseAt: nil, latchedAt: Fixtures.now)
-        var policy = AccountPolicy.default
-        policy.leases.maxClaimsPerAccount = 2
+        let policy = AccountPolicy.default
         let result = AccountPolicyEngine(policy: policy).evaluate(PolicyInput(
             accounts: [view],
             claims: ClaimSnapshot(counts: [account: 9]),

@@ -50,6 +50,10 @@ struct RecommendationTests {
         case .claimedCurrent:
             input.accounts = self.replacing(self.healthy("codex-1"))
             input.claims = ClaimSnapshot(counts: [key("codex-1"): 2], heldByCaller: [])
+            expected.action = .stay
+            expected.target = "codex-1"
+            expected.urgency = .none
+            expected.reason = .currentPreferred
         case .offChain:
             input.accounts = self.replacing(self.healthy("claude-1"), in: self.replacing(self.healthy("codex-1")))
             input.current = key("claude-1")
@@ -93,8 +97,7 @@ struct RecommendationTests {
             expected.urgency = .none
             expected.reason = .currentPreferred
         }
-        var policy = AccountPolicy.default
-        policy.leases.maxClaimsPerAccount = 2
+        let policy = AccountPolicy.default
         let outcome = self.engine(policy: policy).recommend(input)
         let recommendation = outcome.recommendation
         #expect(recommendation.action == expected.action)

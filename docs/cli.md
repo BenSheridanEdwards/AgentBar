@@ -387,7 +387,7 @@ Planners and reviewers use Claude 1 → Claude 2, then fall back to that chain. 
 other Grok accounts stay off chain. `policy.excludedProviders` defaults to `[]`; set it to `["grok"]` to opt out.
 With `grok-1` mapped, OpenCode Go has `preferenceRank: 4`; excluded rows keep their ranks.
 OpenCode Go is a paid subscription with no floor
-or claim cap and is last in the default chain. Exhausted accounts are skipped by automatic recommendations,
+and is last in the default chain. Exhausted accounts are skipped by automatic recommendations,
 but an explicit OpenCode Go handoff remains allowed with `opencodego-exhausted`; credentials still need to be
 usable.
 
@@ -407,7 +407,7 @@ supply the current account for an unregistered caller. `--role` selects a chain 
 when no role is known. `--provider` requires the target to belong to that provider. Switching is a dry run by
 default; `--apply` executes it. If `accountPolicy.switching.dryRunByDefault` is set to `false`, omitting
 `--apply` also executes the switch. `--override-floor` needs a non-empty `--reason` (up to 200 characters);
-it bypasses the floor, not missing/stale usage, credential checks, locks or claim caps.
+it bypasses the floor, not missing/stale usage, credential checks or locks.
 
 | Target | Default scope and result |
 | --- | --- |
@@ -623,8 +623,10 @@ agentbar leases release --agent worker-1 --json
 machine's claims, and apply immediately; `--account` narrows the operation. `renew` returns one `Lease` and
 fails if no matching live lease exists. `list` and `release` return `LeasesDocument`; release also reports
 removed lease IDs. Renewing extends expiry by `accountPolicy.leases.ttlSeconds` (600 seconds by default).
-A new account claim replaces that agent's prior claim on this Mac. Floored accounts allow two claims by
-default; OpenCode Go has no cap. Expired claims no longer count. There is no background renewal;
+A new account claim replaces that agent's prior claim on this Mac. Accounts allow unlimited concurrent
+claims. The legacy `accountPolicy.leases.maxClaimsPerAccount` key is deprecated and ignored, including values
+of `1` or `2`; it does not limit claims or switches and is omitted when policy is encoded. Expired claims no
+longer count. There is no background renewal;
 `agents heartbeat` renews the registered agent's live local claims.
 
 ### Config secret migration (H5)
@@ -855,7 +857,7 @@ Account switching uses these exit codes:
 | 1 | Policy refusal: `at-floor`, `usage-unknown`, `credential`, `scope-unsupported`, `override-reason-required`, `approval-required`, `no-recommendation`, or `gui-session-required`. |
 | 64 | Invalid arguments or `unknown-target`. |
 | 69 | Usage/state unavailable, `registry-unavailable`, `switcher-unavailable`, or `adapter-failed`. |
-| 75 | Retryable `registry-busy`, `lock-busy`, `live-account-in-use`, `handoff-target-not-live`, `lease-cap`, or `lease-conflict`. |
+| 75 | Retryable `registry-busy`, `lock-busy`, `live-account-in-use`, `handoff-target-not-live` or `lease-conflict`. |
 
 Agent registry commands use these exit codes:
 

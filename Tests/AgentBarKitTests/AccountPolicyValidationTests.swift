@@ -18,7 +18,6 @@ struct AccountPolicyValidationTests {
         #expect(policy.agents.ttlSeconds == 600)
         #expect(policy.agents.maxAgents == 64)
         #expect(policy.leases.ttlSeconds == 600)
-        #expect(policy.leases.maxClaimsPerAccount == 1000)
         #expect(policy.resolvedRole(.subagent).links.last == .account(key("opencodego")))
         #expect(policy.resolvedRole(.planner).onExhausted == .fallback)
         #expect(policy.defaultScope(for: .codex) == .agent)
@@ -107,8 +106,6 @@ struct AccountPolicyValidationTests {
         IntegerCase(section: "agents", field: "maxAgents", value: 1025, expected: 64, invalid: true),
         IntegerCase(section: "leases", field: "ttlSeconds", value: 29, expected: 600, invalid: true),
         IntegerCase(section: "leases", field: "ttlSeconds", value: 30, expected: 30, invalid: false),
-        IntegerCase(section: "leases", field: "maxClaimsPerAccount", value: 0, expected: 1000, invalid: true),
-        IntegerCase(section: "leases", field: "maxClaimsPerAccount", value: 1, expected: 1, invalid: false),
     ])
     func `agent and lease integer boundaries are validated`(test: IntegerCase) throws {
         let json = """
@@ -131,10 +128,9 @@ struct AccountPolicyValidationTests {
         config.accountPolicy.agents.ttlSeconds = 0
         config.accountPolicy.agents.maxAgents = 1025
         config.accountPolicy.leases.ttlSeconds = -1
-        config.accountPolicy.leases.maxClaimsPerAccount = 0
         let loaded = AgentBarConfigLoader.validate(config)
         #expect(loaded.config.accountPolicy == .default)
-        #expect(loaded.issues.filter { $0.code == .outOfRange }.count == 5)
+        #expect(loaded.issues.filter { $0.code == .outOfRange }.count == 4)
     }
 
     @Test(arguments: [

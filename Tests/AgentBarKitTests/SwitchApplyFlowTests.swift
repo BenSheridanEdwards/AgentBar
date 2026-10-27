@@ -158,7 +158,7 @@ struct SwitchApplyFlowTests {
     }
 
     @Test
-    func `the atomic lease claim enforces capacity even when advisory claims are empty`() async throws {
+    func `the atomic lease claim allows peers when advisory claims are empty`() async throws {
         let first = try Self.lease(
             account: "codex-2",
             agent: #require(AgentID(rawValue: "first-agent")),
@@ -167,14 +167,16 @@ struct SwitchApplyFlowTests {
             account: "codex-2",
             agent: #require(AgentID(rawValue: "second-agent")),
             suffix: "000002")
-        var config = Fixtures.standardConfig
-        config.accountPolicy.leases.maxClaimsPerAccount = 2
+        let config = Fixtures.standardConfig
         let fixture = SwitchFlowFixture(config: config, initialLeases: [first, second])
         let result = try await fixture.apply()
-        #expect(result.refusal?.code == .leaseCap)
-        #expect(!result.applied)
-        #expect(!fixture.trace.values.contains("perform"))
-        #expect(await Set(fixture.leases.values) == Set([first, second]))
+        #expect(result.refusal == nil)
+        #expect(result.applied)
+        #expect(fixture.trace.values.contains("perform"))
+        let leases = await fixture.leases.values
+        #expect(leases.count == 3)
+        #expect(leases.contains(first))
+        #expect(leases.contains(second))
     }
 
     @Test
@@ -295,9 +297,9 @@ struct SwitchApplyFlowTests {
     }
 
     @Test(arguments: [false, true])
-    func `guard and heartbeat report the caller losing a merged lease race`(_ losing: Bool) async throws {
+    func `guard and heartbeat do not report shared accounts as lease conflicts`(_ later: Bool) async throws {
         let caller = Self.lease(
-            account: "codex-2", agent: ServiceFixture.id, suffix: "000003", claimedOffset: losing ? 2 : -1)
+            account: "codex-2", agent: ServiceFixture.id, suffix: "000003", claimedOffset: later ? 2 : -1)
         let first = try Self.lease(
             account: "codex-2",
             agent: #require(AgentID(rawValue: "first-agent")),
@@ -306,16 +308,15 @@ struct SwitchApplyFlowTests {
             account: "codex-2",
             agent: #require(AgentID(rawValue: "second-agent")),
             suffix: "000002")
-        var config = Fixtures.standardConfig
-        config.accountPolicy.leases.maxClaimsPerAccount = 2
+        let config = Fixtures.standardConfig
         let fixture = SwitchFlowFixture(config: config, initialLeases: [caller, first, second])
         _ = try await fixture.registry.register(AgentRegistrationValidator.validate(
             ServiceFixture.request(current: "codex-2")))
         let guardResult = try await fixture.service.guardCheck(agentID: ServiceFixture.id)
-        #expect(guardResult.leaseConflict == losing)
+        #expect(!guardResult.leaseConflict)
         fixture.clock.advance(by: 30)
         let heartbeat = try await fixture.service.heartbeat(HeartbeatRequest(agentId: ServiceFixture.id.rawValue))
-        #expect(heartbeat.leaseConflict == losing)
+        #expect(!heartbeat.leaseConflict)
         let updated = try #require(await fixture.leases.values.first { $0.agentId == ServiceFixture.id })
         #expect(updated.leaseId == caller.leaseId)
         #expect(updated.claimedAt == caller.claimedAt)

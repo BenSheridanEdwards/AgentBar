@@ -324,8 +324,7 @@ struct ConfigParser {
         }
         if let leases = self.object(object["leases"], path: "\(path).leases") {
             result.leases.ttlSeconds = self.value(leases, "ttlSeconds", path: "\(path).leases", default: 600)
-            result.leases.maxClaimsPerAccount = self.value(
-                leases, "maxClaimsPerAccount", path: "\(path).leases", default: 1000)
+            // Legacy maxClaimsPerAccount is deliberately ignored, regardless of its value or type.
         }
         return result
     }
