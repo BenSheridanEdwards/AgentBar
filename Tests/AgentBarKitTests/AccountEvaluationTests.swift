@@ -46,7 +46,12 @@ struct AccountEvaluationTests {
             reason: .exhausted,
             exhausted: true,
             warnings: ["opencodego-low", "opencodego-exhausted"]),
-        Scenario(name: "E10 OpenCode unknown", account: "opencodego", remaining: nil, known: false),
+        Scenario(
+            name: "E10 OpenCode unknown",
+            account: "opencodego",
+            remaining: nil,
+            reason: .usageUnknown,
+            known: false),
         Scenario(name: "E11 OpenCode low", account: "opencodego", remaining: 8, warnings: ["opencodego-low"]),
         Scenario(
             name: "E12 OpenCode soft floor",
@@ -99,6 +104,7 @@ struct AccountEvaluationTests {
             account: "opencodego",
             remaining: 0,
             age: 601,
+            reason: .usageUnknown,
             known: false,
             fresh: false),
         Scenario(name: "warning equality included", account: "opencodego", remaining: 10, warnings: ["opencodego-low"]),
@@ -115,7 +121,7 @@ struct AccountEvaluationTests {
             windows: scenario.remaining.map { [Fixtures.sample(kind, $0)] } ?? [],
             dataConfidence: scenario.confidence,
             measuredAt: scenario.age.map { Fixtures.now.addingTimeInterval(-$0) })
-        var policy = AccountPolicy.default
+        var policy = Fixtures.workedPolicy
         var providerPolicy = policy.providerPolicy(view.provider)
         if let floor = scenario.floor { providerPolicy.floor = floor }
         if let unrestricted = scenario.unrestricted { providerPolicy.unrestricted = unrestricted }
@@ -155,7 +161,7 @@ struct AccountEvaluationTests {
         let account = key("codex-1")
         let view = Fixtures.view("codex-1", credentialState: state, windows: [Fixtures.sample(.session, 0)])
         let latch = FloorLatch(accountKey: account, window: .session, releaseAt: nil, latchedAt: Fixtures.now)
-        let result = AccountPolicyEngine(policy: .default).evaluate(PolicyInput(
+        let result = AccountPolicyEngine(policy: Fixtures.workedPolicy).evaluate(PolicyInput(
             accounts: [view],
             claims: ClaimSnapshot(counts: [account: 9]),
             latches: [account: latch],
@@ -176,7 +182,9 @@ struct AccountEvaluationTests {
             Fixtures.sample(.weekly, 20, resetsAt: weeklyReset),
             Fixtures.sample(.monthly, 0, resetsAt: weeklyReset.addingTimeInterval(86400)),
         ])
-        let result = AccountPolicyEngine(policy: .default).evaluate(PolicyInput(accounts: [view], now: Fixtures.now))
+        let result = AccountPolicyEngine(policy: Fixtures.workedPolicy).evaluate(PolicyInput(
+            accounts: [view],
+            now: Fixtures.now))
         #expect(try #require(result.evaluation(for: key("codex-1"))).eligibleAt == (missingReset ? nil : weeklyReset))
     }
 
@@ -189,16 +197,18 @@ struct AccountEvaluationTests {
             Fixtures.sample(.weekly, 0, resetsAt: weeklyReset),
             Fixtures.sample(.monthly, 1),
         ])
-        let result = AccountPolicyEngine(policy: .default).evaluate(PolicyInput(accounts: [view], now: Fixtures.now))
+        let result = AccountPolicyEngine(policy: Fixtures.workedPolicy).evaluate(PolicyInput(
+            accounts: [view],
+            now: Fixtures.now))
         #expect(try #require(result.evaluation(for: key("opencodego"))).eligibleAt == weeklyReset)
     }
 
     @Test
     func `unrestricted approval metadata and off chain position do not block eligibility`() throws {
-        var policy = AccountPolicy.default
+        var policy = Fixtures.workedPolicy
         policy.providers[.opencodego]?.requiresApproval = true
         policy.roles[.planner]?.onExhausted = .wait
-        let view = Fixtures.view("opencodego", windows: [])
+        let view = Fixtures.view("opencodego", windows: [Fixtures.sample(.session, 60)])
         let result = AccountPolicyEngine(policy: policy).evaluate(PolicyInput(
             role: .planner,
             accounts: [view],
@@ -231,7 +241,9 @@ struct AccountEvaluationTests {
             Self.grokView("grok-1", remaining: scenario.remaining1),
             Fixtures.view("opencodego", windows: []),
         ]
-        let result = AccountPolicyEngine(policy: .default).evaluate(PolicyInput(accounts: views, now: Fixtures.now))
+        let result = AccountPolicyEngine(policy: Fixtures.workedPolicy).evaluate(PolicyInput(
+            accounts: views,
+            now: Fixtures.now))
         #expect(result.accounts.compactMap(\.accountKey) == views.compactMap(\.accountKey))
         #expect(result.chain.map(\.accountKey) == (["codex-1", "codex-2"] + scenario.expectedOrder + ["opencodego"])
             .map { key($0) })
@@ -245,7 +257,7 @@ struct AccountEvaluationTests {
 
     @Test
     func `duplicates across links and fallback retain their first rank`() {
-        var policy = AccountPolicy.default
+        var policy = Fixtures.workedPolicy
         policy.roles[.executor] = RolePolicy(
             chain: .links([.account(key("grok-1")), .allAccounts(of: .grok), .account(key("grok-2"))]),
             onExhausted: .fallback,
@@ -270,7 +282,9 @@ struct AccountEvaluationTests {
             windows: [AccountWindowView(sample: Fixtures.sample(.credits, 100))],
             measuredAt: Fixtures.now)
         let views = [Fixtures.view("codex-2", windows: [Fixtures.sample(.session, 80)]), unnamed]
-        let result = AccountPolicyEngine(policy: .default).evaluate(PolicyInput(accounts: views, now: Fixtures.now))
+        let result = AccountPolicyEngine(policy: Fixtures.workedPolicy).evaluate(PolicyInput(
+            accounts: views,
+            now: Fixtures.now))
         #expect(result.chain.map(\.accountKey) == [key("codex-2")])
         #expect(result.chain.map(\.rank) == [1])
         #expect(result.accounts[1].preferenceRank == nil)
@@ -279,7 +293,7 @@ struct AccountEvaluationTests {
 
     @Test(arguments: [false, true])
     func `wait fallback ranks exist only when reachable through a wait limit`(_ hasLimit: Bool) {
-        var policy = AccountPolicy.default
+        var policy = Fixtures.workedPolicy
         policy.roles[.planner]?.onExhausted = .wait
         policy.roles[.planner]?.maxWaitMinutes = .some(hasLimit ? 60 : nil)
         let result = AccountPolicyEngine(policy: policy).evaluate(PolicyInput(

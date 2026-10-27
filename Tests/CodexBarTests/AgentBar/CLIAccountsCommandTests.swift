@@ -133,7 +133,7 @@ struct CLIAccountsCommandTests {
 
     @Test
     func `status JSON preserves policy windows timestamps and provider filtering`() async throws {
-        let fixture = try Fixture()
+        let fixture = try Fixture(policy: AccountPolicy(selection: .priority, switchFloorPercent: 25))
         defer { fixture.remove() }
         let data = try await fixture.run(["status", "--role", "executor", "--provider", "codex"])
         let document = try AgentBarJSON.decoder().decode(UsageDocument.self, from: data)
@@ -155,7 +155,7 @@ struct CLIAccountsCommandTests {
 
     @Test
     func `recommend reproduces the executor worked example`() async throws {
-        let fixture = try Fixture()
+        let fixture = try Fixture(policy: AccountPolicy(selection: .priority, switchFloorPercent: 25))
         defer { fixture.remove() }
         let data = try await fixture.run(["recommend", "--role", "executor", "--current", "codex-1"])
         let document = try AgentBarJSON.decoder().decode(RecommendationDocument.self, from: data)
@@ -180,7 +180,8 @@ struct CLIAccountsCommandTests {
         #expect(rows[1]["score"] as? Double == 25)
         let text = try await CodexBarCLI.accountsOutput(
             request: Self.request(["recommend", "--role", "executor"]),
-            runtime: fixture.runtime(), output: .from(argv: []))
+            runtime: fixture.runtime(),
+            output: .from(argv: []))
         #expect(text.contains("Account"))
         #expect(text.contains("Score"))
         #expect(text.contains("balanced: codex-2 25 > codex-1 7"))
@@ -188,7 +189,7 @@ struct CLIAccountsCommandTests {
 
     @Test
     func `recommend uses persisted current and refreshes only the registered heartbeat`() async throws {
-        let fixture = try Fixture()
+        let fixture = try Fixture(policy: AccountPolicy(selection: .priority, switchFloorPercent: 25))
         defer { fixture.remove() }
         let first = try fixture.runtime()
         let registered = try await first.service.register(RegisterAgentRequest(
@@ -356,7 +357,7 @@ private struct Fixture {
     let paths: AgentBarStatePaths
     let now = Date(timeIntervalSince1970: 1_792_842_000)
 
-    init(label: String? = nil) throws {
+    init(label: String? = nil, policy: AccountPolicy = .default) throws {
         self.root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         self.configURL = self.root.appendingPathComponent("config.json")
         self.paths = AgentBarStatePaths(root: self.root.appendingPathComponent("state"))
@@ -368,7 +369,10 @@ private struct Fixture {
                 label: label ?? key,
                 source: AccountSourceRef(kind: ref.source, id: ref.opaqueID))
         }
-        let config = AgentBarConfig(machine: MachineConfig(id: MachineID(rawValue: "fixture-mac")!), accounts: mappings)
+        let config = AgentBarConfig(
+            machine: MachineConfig(id: MachineID(rawValue: "fixture-mac")!),
+            accounts: mappings,
+            accountPolicy: policy)
         try AgentBarJSON.encoder().encode(config).write(to: self.configURL)
         try AgentBarConfigFile(url: self.configURL).update {
             $0["version"] = Data("1".utf8)

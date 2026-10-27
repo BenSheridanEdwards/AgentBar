@@ -89,7 +89,7 @@ struct CLIAccountGuardTests {
     }
 
     @Test
-    func `named guard blocks at the floor and retains the latch above the minimum`() async throws {
+    func `named guard cools down until reset despite recovered usage`() async throws {
         let fixture = try AccountGuardFixture()
         defer { fixture.tearDown() }
         for remaining in [14.0, 16.0] {
@@ -102,7 +102,11 @@ struct CLIAccountGuardTests {
         await fixture.usage.setRemaining(61)
         let recovered = try #require(await CodexBarCLI.accountGuardOutput(
             values: AccountGuardFixture.values(["--account", "codex-1"]), runtime: fixture.runtime))
-        #expect(recovered.exitCode == 0)
+        #expect(recovered.exitCode == 1)
+        await fixture.usage.rollOverWindow()
+        let reset = try #require(await CodexBarCLI.accountGuardOutput(
+            values: AccountGuardFixture.values(["--account", "codex-1"]), runtime: fixture.runtime))
+        #expect(reset.exitCode == 0)
     }
 
     @Test
@@ -258,10 +262,12 @@ private actor AccountGuardUsage: UsageSource {
     var remaining: Double? = 0
     var credentialState: CredentialState = .ok
     private(set) var calls = 0
+    private var resetOffset: TimeInterval = 3600
 
     init(mappings: [AccountMapping]) { self.mappings = mappings }
     func setRemaining(_ remaining: Double?) { self.remaining = remaining }
     func setCredentialState(_ state: CredentialState) { self.credentialState = state }
+    func rollOverWindow() { self.resetOffset += 3600 }
 
     func observations() async throws -> [AccountUsageObservation] {
         self.calls += 1
@@ -275,7 +281,7 @@ private actor AccountGuardUsage: UsageSource {
                     WindowSample(
                         kind: .weekly,
                         usedPercent: remaining.map { 100 - $0 },
-                        resetsAt: AccountGuardClock().now().addingTimeInterval(3600),
+                        resetsAt: AccountGuardClock().now().addingTimeInterval(self.resetOffset),
                         windowMinutes: 10080),
                 ].filter { remaining != nil || $0.kind != .session },
                 measuredAt: AccountGuardClock().now())

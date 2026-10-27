@@ -439,7 +439,7 @@ struct AccountPolicyDecodingTests {
     @Test(arguments: ["1e400", "-1e400"])
     func `unrepresentable JSON numbers fall back without rejecting the object`(value: String) throws {
         let loaded = try self.policy(#""switchFloorPercent":\#(value),"maxUsageAgeSeconds":\#(value)"#)
-        #expect(loaded.config.accountPolicy.switchFloorPercent == 25)
+        #expect(loaded.config.accountPolicy.switchFloorPercent == 15)
         #expect(loaded.config.accountPolicy.maxUsageAgeSeconds == 600)
         #expect(loaded.issues.contains { $0.path == "accountPolicy.switchFloorPercent" })
         #expect(loaded.issues.contains { $0.path == "accountPolicy.maxUsageAgeSeconds" })
@@ -457,7 +457,7 @@ struct AccountPolicyDecodingTests {
     @Test(arguments: ["-1", "101", #""25""#, "true", "null", "[]"])
     func `global percentages reject invalid values`(value: String) throws {
         let loaded = try self.policy(#""switchFloorPercent":\#(value),"hysteresisPercent":\#(value)"#)
-        #expect(loaded.config.accountPolicy.switchFloorPercent == 25)
+        #expect(loaded.config.accountPolicy.switchFloorPercent == 15)
         #expect(loaded.config.accountPolicy.hysteresisPercent == 5)
         #expect(loaded.issues.contains { $0.path == "accountPolicy.switchFloorPercent" })
         #expect(loaded.issues.contains { $0.path == "accountPolicy.hysteresisPercent" })

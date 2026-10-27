@@ -51,7 +51,7 @@ struct AccountAnnotationPolicyTests {
     }
 
     @Test
-    func `an unrestricted provider with no annotation stays eligible without usage`() throws {
+    func `an unrestricted provider still needs usage without an annotation`() throws {
         var policy = AccountPolicy.default
         policy.providers[.codex] = ProviderPolicy(floor: .none, unrestricted: true)
         let mapping = try self.mapping("codex-1")
@@ -60,8 +60,8 @@ struct AccountAnnotationPolicyTests {
         ]).first)
         let evaluation = try #require(self.engine(policy).evaluate(PolicyInput(
             accounts: [view], now: Fixtures.now)).evaluation(for: key("codex-1")))
-        #expect(evaluation.allowedNow)
-        #expect(evaluation.reason == nil)
+        #expect(!evaluation.allowedNow)
+        #expect(evaluation.reason == .usageUnknown)
         #expect(evaluation.eligibleAt == nil)
     }
 

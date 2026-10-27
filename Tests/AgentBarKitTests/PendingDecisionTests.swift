@@ -44,17 +44,17 @@ struct PendingDecisionTests {
     }
 
     @Test(arguments: [false, true], AgentRole.allCases)
-    func `decision a never restricts OpenCode Go with unknown usage`(_ first: Bool, _ role: AgentRole) throws {
+    func `OpenCode Go unknown usage is ineligible regardless of rank`(_ first: Bool, _ role: AgentRole) throws {
         let inventory = Fixtures.replacing(Fixtures.view("opencodego", windows: []))
         let result = Fixtures.policyEngine(policy: Fixtures.policy(subagentFirst: first)).evaluate(.init(
             role: role, accounts: inventory, now: Fixtures.now))
         let openCode = try #require(result.evaluation(for: key("opencodego")))
-        #expect(openCode.allowedNow)
-        #expect(openCode.isEligible)
+        #expect(!openCode.allowedNow)
+        #expect(!openCode.isEligible)
         #expect(openCode.floorPercent == nil)
         #expect(openCode.unrestricted)
         #expect(!openCode.requiresApproval)
-        #expect(openCode.reason == nil)
+        #expect(openCode.reason == .usageUnknown)
     }
 
     @Test(arguments: [false, true])
@@ -148,7 +148,7 @@ struct PendingDecisionTests {
 
     @Test(arguments: [AgentRole.planner, .reviewer])
     func `decision b reviewer overrides do not alter planner fallback`(_ role: AgentRole) {
-        var policy = AccountPolicy.default
+        var policy = Fixtures.workedPolicy
         policy.roles[.reviewer]?.onExhausted = .wait
         let result = Fixtures.policyEngine(policy: policy).recommend(.init(
             role: role, accounts: Fixtures.workedInventory, current: key("claude-2"), now: Fixtures.now)).recommendation

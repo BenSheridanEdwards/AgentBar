@@ -25,11 +25,12 @@ struct DTOEncodingTests {
         let object = try self.object(AccountUsageDTO(evaluation: evaluation))
         for field in [
             "accountKey", "status", "expiresAt", "note", "bindingWindow", "remainingPercentBinding",
-            "floorPercent", "eligibleAt", "preferenceRank", "reason", "dataConfidence", "measuredAt",
+            "floorPercent", "eligibleAt", "preferenceRank", "dataConfidence", "measuredAt",
             "measuredBy", "error",
         ] {
             #expect(object[field] is NSNull, "Expected explicit null for \(field)")
         }
+        #expect(object["reason"] as? String == "usage-unknown")
         let summary = try self.object(AccountSummaryDTO(view: evaluation.view))
         for field in ["accountKey", "status", "expiresAt", "note"] {
             #expect(summary[field] is NSNull, "Expected explicit null for \(field)")

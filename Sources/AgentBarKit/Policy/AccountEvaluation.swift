@@ -130,6 +130,7 @@ public struct PolicyInput: Sendable {
 }
 
 public struct PolicyEvaluation: Sendable {
+    public let selection: AccountSelection
     public let role: AgentRole
     public let roleDefaulted: Bool
     public let accounts: [AccountEvaluation]

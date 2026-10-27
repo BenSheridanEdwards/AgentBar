@@ -6,7 +6,7 @@ struct AccountPolicyValidationTests {
     @Test
     func `default policy records the provisional decisions`() {
         let policy = AccountPolicy.default
-        #expect(policy.switchFloorPercent == 25)
+        #expect(policy.switchFloorPercent == 15)
         #expect(policy.hysteresisPercent == 5)
         #expect(policy.maxUsageAgeSeconds == 600)
         #expect(policy.bindingWindows == [.session, .weekly])
@@ -32,7 +32,7 @@ struct AccountPolicyValidationTests {
         config.accountPolicy.providers[.codex]?.floor = .percent(value)
         config.accountPolicy.providers[.opencodego]?.warnPercent = value
         let loaded = AgentBarConfigLoader.validate(config)
-        #expect(loaded.config.accountPolicy.switchFloorPercent == 25)
+        #expect(loaded.config.accountPolicy.switchFloorPercent == 15)
         #expect(loaded.config.accountPolicy.hysteresisPercent == 5)
         #expect(loaded.config.accountPolicy.providerPolicy(.codex).floor == .inherit)
         #expect(loaded.config.accountPolicy.providerPolicy(.opencodego).warnPercent == 10)
@@ -75,7 +75,7 @@ struct AccountPolicyValidationTests {
         config.accountPolicy.providers[.codex]?.unrestricted = unrestricted
         let loaded = AgentBarConfigLoader.validate(config)
         #expect(loaded.config.accountPolicy.providerPolicy(.codex).floor == (unrestricted ? .none : .inherit))
-        #expect(loaded.config.accountPolicy.floorPercent(for: .codex) == (unrestricted ? nil : 25))
+        #expect(loaded.config.accountPolicy.floorPercent(for: .codex) == (unrestricted ? nil : 15))
         #expect(loaded.issues.contains {
             $0.code == .nullFloorRequiresUnrestricted && $0.severity == .error
         } == !unrestricted)

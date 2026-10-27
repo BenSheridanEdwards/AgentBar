@@ -29,8 +29,7 @@ extension AccountPolicyEngine {
                 let releasedByReset = latch.releaseAt.map { releaseAt in
                     now >= releaseAt || (view.window(latch.window)?.resetsAt.map { $0 > releaseAt } ?? false)
                 } ?? false
-                let releasedByHeadroom = binding.map { $0.remaining > floor + self.policy.hysteresisPercent } ?? false
-                if !releasedByReset, !releasedByHeadroom {
+                if !releasedByReset {
                     result[key] = latch
                     continue
                 }

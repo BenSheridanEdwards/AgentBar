@@ -178,7 +178,23 @@ public struct LeasesPolicy: Codable, Hashable, Sendable {
     }
 }
 
+public enum AccountSelection: String, Codable, CaseIterable, Sendable {
+    case balanced, priority
+}
+
+public struct BalancePolicy: Codable, Hashable, Sendable {
+    public var stayMarginPercent: Double
+    public var leasePenaltyPercent: Double
+
+    public init(stayMarginPercent: Double = 8, leasePenaltyPercent: Double = 2) {
+        self.stayMarginPercent = stayMarginPercent
+        self.leasePenaltyPercent = leasePenaltyPercent
+    }
+}
+
 public struct AccountPolicy: Codable, Hashable, Sendable {
+    public var selection: AccountSelection
+    public var balance: BalancePolicy
     public var switchFloorPercent: Double
     public var hysteresisPercent: Double
     public var maxUsageAgeSeconds: Int
@@ -194,7 +210,9 @@ public struct AccountPolicy: Codable, Hashable, Sendable {
     public static let `default` = AccountPolicy()
 
     public init(
-        switchFloorPercent: Double = 25,
+        selection: AccountSelection = .balanced,
+        balance: BalancePolicy = BalancePolicy(),
+        switchFloorPercent: Double = 15,
         hysteresisPercent: Double = 5,
         maxUsageAgeSeconds: Int = 600,
         bindingWindows: [QuotaWindowKind] = [.session, .weekly],
@@ -206,6 +224,8 @@ public struct AccountPolicy: Codable, Hashable, Sendable {
         leases: LeasesPolicy = LeasesPolicy(),
         audit: AuditPolicy = AuditPolicy())
     {
+        self.selection = selection
+        self.balance = balance
         self.switchFloorPercent = switchFloorPercent
         self.hysteresisPercent = hysteresisPercent
         self.maxUsageAgeSeconds = maxUsageAgeSeconds

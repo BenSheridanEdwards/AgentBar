@@ -39,9 +39,11 @@ public struct AccountPolicyEngine: Sendable {
                 tier: account.tier,
                 allowedNow: account.allowedNow,
                 remainingPercentBinding: account.remainingPercentBinding,
-                reason: account.reason)
+                reason: account.reason,
+                score: self.score(account))
         }
         return PolicyEvaluation(
+            selection: self.policy.selection,
             role: role,
             roleDefaulted: input.role == nil,
             accounts: accounts,
@@ -151,8 +153,8 @@ public struct AccountPolicyEngine: Sendable {
         if view.credentialState == .expired || view.credentialState == .needsReauth { return .credential }
         if !unrestricted {
             if view.credentialState != .ok { return .credential }
-            if remaining == nil { return .usageUnknown }
         }
+        if remaining == nil { return .usageUnknown }
         if exhausted { return .exhausted }
         if atFloor { return .atFloor }
         if latched { return .hysteresis }

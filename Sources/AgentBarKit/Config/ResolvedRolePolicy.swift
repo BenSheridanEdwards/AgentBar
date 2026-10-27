@@ -74,12 +74,16 @@ extension AccountPolicy {
         let policy = self.rolePolicy(role)
         let base: ResolvedRolePolicy = switch policy.chain {
         case let .links(links):
-            ResolvedRolePolicy(role: role, links: links, onExhausted: .fallback)
+            self.explicitChainBase(role, links: links, visited: visited)
         case let .role(alias):
             self.resolveRole(alias, visited: visited.union([role]))
         }
 
-        let fallback: (links: [ChainLink], source: AgentRole?) = switch policy.fallbackChain {
+        var fallbackChain = policy.fallbackChain
+        if fallbackChain == nil, case .links = policy.chain {
+            fallbackChain = Self.defaultRolePolicy(role).fallbackChain
+        }
+        let fallback: (links: [ChainLink], source: AgentRole?) = switch fallbackChain {
         case .none:
             (base.fallbackLinks, base.fallbackSource)
         case .some(nil):
@@ -96,6 +100,24 @@ extension AccountPolicy {
             fallbackLinks: fallback.links,
             fallbackSource: fallback.source,
             maxWaitMinutes: policy.maxWaitMinutes ?? base.maxWaitMinutes)
+    }
+
+    /// Replacing an alias's primary links retains its inherited exhaustion policy.
+    /// In particular, a chain-only reviewer override must keep the planner's executor fallback.
+    private func explicitChainBase(
+        _ role: AgentRole, links: [ChainLink], visited: Set<AgentRole>) -> ResolvedRolePolicy
+    {
+        guard case let .role(alias) = Self.defaultRolePolicy(role).chain else {
+            return ResolvedRolePolicy(role: role, links: links, onExhausted: .fallback)
+        }
+        let inherited = self.resolveRole(alias, visited: visited.union([role]))
+        return ResolvedRolePolicy(
+            role: role,
+            links: links,
+            onExhausted: inherited.onExhausted,
+            fallbackLinks: inherited.fallbackLinks,
+            fallbackSource: inherited.fallbackSource,
+            maxWaitMinutes: inherited.maxWaitMinutes)
     }
 
     private func primaryLinks(_ role: AgentRole, visited: Set<AgentRole>) -> [ChainLink] {

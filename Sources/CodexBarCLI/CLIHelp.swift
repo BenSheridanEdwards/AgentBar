@@ -61,8 +61,14 @@ extension CodexBarCLI {
           A registered --agent supplies its current account; --current explicitly overrides it.
           Default scopes: Codex agent (CODEX_HOME), Claude machine (configured claude-swap), Grok agent
           (GROK_HOME). OpenCode Go is a paid, unrestricted final handoff with no floor or environment change.
-          The default floor is 25% of the tighter session/weekly window (Grok uses credits).
-          Stale or unknown usage cannot satisfy a floor. --override-floor requires a non-empty --reason.
+          The default floor is 15% of the tighter session/weekly window (Grok uses credits).
+          Floor cooldowns last until the blocking window resets, even if reported headroom recovers.
+          accountPolicy.selection defaults to balanced: choose the highest score in the first eligible provider tier.
+          Score = binding remaining - floor - 2 points per other active claim (OpenCode Go scores with floor 0).
+          Keep the current account within an 8-point margin; balance moves are atNextBoundary, never immediate.
+          accountPolicy.balance sets stayMarginPercent (8) and leasePenaltyPercent (2); priority keeps chain order.
+          recommend JSON adds selection and nullable scores; text shows a candidate table and the decision reason.
+          Stale or unknown usage is ineligible. --override-floor requires a non-empty --reason.
           Codex --scope machine promotes credentials; existing app-server processes may need restarting.
           Claude switches require a GUI session and are refused over SSH. Grok has no machine scope.
           A live target uses a machine-scoped lease. Codex always exports its explicit absolute home;

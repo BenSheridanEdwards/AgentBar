@@ -28,7 +28,7 @@ struct ProviderPolicyWordingTests {
     @Test(arguments: [AccountProvider.codex, .claude, .grok])
     func `floored providers have their resolved floor in the summary`(_ provider: AccountProvider) {
         let text = ProviderPolicyDescription.summary(for: provider, policy: .default)
-        #expect(text.contains("recommendation floor 25%"))
+        #expect(text.contains("recommendation floor 15%"))
         #expect(!text.contains("no restrictions"))
         #expect(!text.contains("approval required"))
     }

@@ -5,6 +5,7 @@ public struct RecommendationDocument: Codable, Hashable, Sendable {
     public let machine: MachineID
     public let role: AgentRole
     public let roleDefaulted: Bool
+    public let selection: AccountSelection
     public let recommendedNext: Recommendation
     public let fallbackChain: [ChainEntry]
     public let warnings: [PolicyWarning]
@@ -14,9 +15,27 @@ public struct RecommendationDocument: Codable, Hashable, Sendable {
         self.machine = machine
         self.role = outcome.evaluation.role
         self.roleDefaulted = outcome.evaluation.roleDefaulted
+        self.selection = outcome.evaluation.selection
         self.recommendedNext = outcome.recommendation
         self.fallbackChain = outcome.evaluation.chain
         self.warnings = Array(Set(outcome.warnings + warnings)).sorted { $0.rawValue < $1.rawValue }
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case schemaVersion, machine, role, roleDefaulted, selection, recommendedNext, fallbackChain, warnings
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.schemaVersion = try container.decode(Int.self, forKey: .schemaVersion)
+        self.machine = try container.decode(MachineID.self, forKey: .machine)
+        self.role = try container.decode(AgentRole.self, forKey: .role)
+        self.roleDefaulted = try container.decode(Bool.self, forKey: .roleDefaulted)
+        // Schema v1 documents written before balanced selection used strict chain priority.
+        self.selection = try container.decodeIfPresent(AccountSelection.self, forKey: .selection) ?? .priority
+        self.recommendedNext = try container.decode(Recommendation.self, forKey: .recommendedNext)
+        self.fallbackChain = try container.decode([ChainEntry].self, forKey: .fallbackChain)
+        self.warnings = try container.decode([PolicyWarning].self, forKey: .warnings)
     }
 }
 

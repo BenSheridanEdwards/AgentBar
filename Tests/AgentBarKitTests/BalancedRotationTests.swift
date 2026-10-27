@@ -23,13 +23,20 @@ struct BalancedRotationTests {
     }
 
     private func recommend(
-        _ accounts: [AccountUsageView], current: String? = nil,
-        claims: ClaimSnapshot = .none, role: AgentRole = .executor,
-        latches: [AccountKey: FloorLatch] = [:], extra: String = "") throws -> RecommendationOutcome
+        _ accounts: [AccountUsageView],
+        current: String? = nil,
+        claims: ClaimSnapshot = .none,
+        role: AgentRole = .executor,
+        latches: [AccountKey: FloorLatch] = [:],
+        extra: String = "") throws -> RecommendationOutcome
     {
         try Fixtures.policyEngine(policy: self.policy(extra)).recommend(PolicyInput(
-            role: role, accounts: accounts, claims: claims, latches: latches,
-            current: current.map(key), now: Fixtures.now))
+            role: role,
+            accounts: accounts,
+            claims: claims,
+            latches: latches,
+            current: current.map(key),
+            now: Fixtures.now))
     }
 
     @Test
@@ -43,11 +50,11 @@ struct BalancedRotationTests {
         #expect(balance["leasePenaltyPercent"] as? Double == 2)
     }
 
-    @Test
-    func `new job chooses most remaining inside the first eligible tier`() throws {
+    @Test(arguments: [AgentRole.executor, .subagent])
+    func `new job chooses most remaining inside the first eligible tier`(_ role: AgentRole) throws {
         let result = try self.recommend([
             self.view("codex-1", 45), self.view("codex-2", 61), self.view("claude-1", 99),
-        ])
+        ], role: role)
         #expect(result.recommendation.accountKey == key("codex-2"))
         #expect(result.recommendation.preferenceRank == 2)
         #expect(result.recommendation.urgency == .now)
@@ -72,12 +79,14 @@ struct BalancedRotationTests {
             .account(key("codex-1")), .account(key("claude-1")), .account(key("codex-2")),
         ])
         let result = Fixtures.policyEngine(policy: policy).recommend(.init(
-            role: .executor, accounts: [
+            role: .executor,
+            accounts: [
                 self.view("codex-1", 15),
                 self.view("claude-1", 40),
                 self.view("codex-2", 99),
             ],
-            current: key("codex-2"), now: Fixtures.now)).recommendation
+            current: key("codex-2"),
+            now: Fixtures.now)).recommendation
         #expect(result.accountKey == key("claude-1"))
         #expect(result.urgency == .atNextBoundary)
     }
@@ -213,9 +222,12 @@ struct BalancedRotationTests {
 
     @Test
     func `priority selection retains strict chain preference`() throws {
-        let result = try self.recommend([
-            self.view("codex-1", 40), self.view("codex-2", 90), self.view("claude-1", 100),
-        ], current: "codex-2", extra: #""selection":"priority","#).recommendation
+        let result = try self.recommend(
+            [
+                self.view("codex-1", 40), self.view("codex-2", 90), self.view("claude-1", 100),
+            ],
+            current: "codex-2",
+            extra: #""selection":"priority","#).recommendation
         #expect(result.accountKey == key("codex-1"))
         #expect(result.urgency == .atNextBoundary)
         #expect(result.reason == .chainPreferred)
@@ -265,5 +277,22 @@ struct BalancedRotationTests {
         let rows = try #require(json["fallbackChain"] as? [[String: Any]])
         #expect(rows[0]["score"] is NSNull)
         #expect(rows[1]["score"] as? Double == 46)
+    }
+
+    @Test
+    func `schema one recommendations from priority clients still decode`() throws {
+        let outcome = try self.recommend([self.view("codex-1", 60)])
+        var json = try #require(JSONSerialization.jsonObject(with: AgentBarJSON.encoder().encode(
+            RecommendationDocument(machine: Fixtures.mini, outcome: outcome))) as? [String: Any])
+        json.removeValue(forKey: "selection")
+        var rows = try #require(json["fallbackChain"] as? [[String: Any]])
+        rows[0].removeValue(forKey: "score")
+        json["fallbackChain"] = rows
+        let data = try JSONSerialization.data(withJSONObject: json)
+        let decoded = try AgentBarJSON.decoder().decode(RecommendationDocument.self, from: data)
+        #expect(decoded.recommendedNext.accountKey == key("codex-1"))
+        let encoded = try #require(JSONSerialization.jsonObject(
+            with: AgentBarJSON.encoder().encode(decoded)) as? [String: Any])
+        #expect(encoded["selection"] as? String == "priority")
     }
 }

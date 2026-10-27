@@ -36,7 +36,7 @@ extension CodexBarCLI {
                 CommandDescriptor(name: "chain", abstract: "Show fallback chains", discussion: nil, signature: read),
                 CommandDescriptor(
                     name: "recommend",
-                    abstract: "Recommend the next account",
+                    abstract: "Recommend the next account (balanced within provider tiers by default)",
                     discussion: nil,
                     signature: read),
                 CommandDescriptor(
@@ -179,7 +179,17 @@ extension CodexBarCLI {
             }
             return try self.accountOutput(document, output: output) {
                 let next = document.recommendedNext
-                return "\(next.action.rawValue): \(next.accountKey?.rawValue ?? "none") (\(next.urgency.rawValue))"
+                let rows = document.fallbackChain.map { entry in
+                    let score = entry.score.map { String(format: "%g", locale: Locale(identifier: "en_US_POSIX"), $0) }
+                        ?? "—"
+                    let state = entry.allowedNow ? "eligible" : entry.reason?.rawValue ?? "unavailable"
+                    return "\(entry.rank)  \(entry.accountKey.rawValue)  \(score)  \(state)"
+                }
+                return ([
+                    "\(next.action.rawValue): \(next.accountKey?.rawValue ?? "none") (\(next.urgency.rawValue))",
+                    next.detail,
+                    "Rank  Account  Score  Status",
+                ] + rows).joined(separator: "\n")
             }
         case "map":
             let mapping = try request.mapping(in: runtime.configFile)

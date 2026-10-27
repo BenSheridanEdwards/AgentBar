@@ -239,7 +239,7 @@ struct RecommendationTests {
         #expect(try AgentBarJSON.decoder().decode(ChainEntry.self, from: data) == entry)
     }
 
-    private func engine(policy: AccountPolicy = .default) -> AccountPolicyEngine {
+    private func engine(policy: AccountPolicy = Fixtures.workedPolicy) -> AccountPolicyEngine {
         AccountPolicyEngine(policy: policy, options: .init(timeZone: TimeZone(secondsFromGMT: 0)!))
     }
 

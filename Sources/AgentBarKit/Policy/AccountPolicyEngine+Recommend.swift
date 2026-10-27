@@ -57,11 +57,19 @@ extension AccountPolicyEngine {
             }
         }
         context.informationalWait = context.isFallback ? primaryReset : nil
-        if let best = candidates.first(where: \.isEligible) {
+        let balanced = self.policy.selection == .balanced
+        let tier = balanced ? self.firstEligibleTier(in: candidates) : candidates
+        let best = balanced ? self.bestBalancedAccount(in: tier) : candidates.first(where: \.isEligible)
+        if let best {
+            if balanced, current == nil || current?.isEligible == true {
+                context.balanceDetail = self.balanceDetail(best: best, current: current, tier: tier)
+            }
             if let current, current.isEligible,
                candidates.contains(where: { $0.accountKey == current.accountKey })
             {
-                if best.accountKey == current.accountKey {
+                let withinMargin = balanced && tier.contains(where: { $0.accountKey == current.accountKey }) &&
+                    self.score(best)! - self.score(current)! <= self.policy.balance.stayMarginPercent
+                if best.accountKey == current.accountKey || withinMargin {
                     return context.stay(on: current, reason: context.reason(.currentPreferred))
                 }
                 return context.move(to: best, urgency: .atNextBoundary, reason: context.reason(.chainPreferred))
@@ -101,6 +109,7 @@ private struct RecommendationContext {
     let detail: RecommendationDetail
     var isFallback = false
     var informationalWait: Date?
+    var balanceDetail: String?
 
     func reason(_ code: ReasonCode) -> ReasonCode {
         self.isFallback ? .fallback(self.role) : code
@@ -114,7 +123,7 @@ private struct RecommendationContext {
             preferenceRank: target.preferenceRank,
             urgency: .none,
             reason: reason,
-            detail: "Stay on \(target.view.label)",
+            detail: self.explained("Stay on \(target.view.label)"),
             waitUntil: self.informationalWait,
             handoffRequired: false)
     }
@@ -138,9 +147,13 @@ private struct RecommendationContext {
             preferenceRank: target.preferenceRank,
             urgency: urgency,
             reason: reason,
-            detail: text,
+            detail: self.explained(text),
             waitUntil: keepReason ? nil : self.informationalWait,
             handoffRequired: handoff)
+    }
+
+    private func explained(_ text: String) -> String {
+        self.balanceDetail.map { text + "; " + $0 } ?? text
     }
 
     func wait(for candidates: [AccountEvaluation], reason: ReasonCode) -> Recommendation {

@@ -243,7 +243,17 @@ struct ConfigParser {
     mutating func policy(_ object: [String: ConfigJSON]) -> AccountPolicy {
         var result = AccountPolicy.default
         let path = "accountPolicy"
-        result.switchFloorPercent = self.value(object, "switchFloorPercent", path: path, default: 25)
+        if let selection = object["selection"] {
+            result.selection = self.enumValue(selection, as: AccountSelection.self, path: "\(path).selection")
+                ?? .balanced
+        }
+        if let balance = self.object(object["balance"], path: "\(path).balance") {
+            result.balance.stayMarginPercent = self.value(
+                balance, "stayMarginPercent", path: "\(path).balance", default: 8)
+            result.balance.leasePenaltyPercent = self.value(
+                balance, "leasePenaltyPercent", path: "\(path).balance", default: 2)
+        }
+        result.switchFloorPercent = self.value(object, "switchFloorPercent", path: path, default: 15)
         result.hysteresisPercent = self.value(object, "hysteresisPercent", path: path, default: 5)
         result.maxUsageAgeSeconds = self.value(object, "maxUsageAgeSeconds", path: path, default: 600)
         if let windows = object["bindingWindows"] {
@@ -490,6 +500,8 @@ extension AccountPolicy {
 
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: ConfigKey.self)
+        try container.encode(self.selection, forKey: .init("selection"))
+        try container.encode(self.balance, forKey: .init("balance"))
         try container.encode(self.switchFloorPercent, forKey: .init("switchFloorPercent"))
         try container.encode(self.hysteresisPercent, forKey: .init("hysteresisPercent"))
         try container.encode(self.maxUsageAgeSeconds, forKey: .init("maxUsageAgeSeconds"))
