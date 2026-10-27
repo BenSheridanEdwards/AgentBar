@@ -169,8 +169,70 @@ struct FloorLatchTests {
         let engine = AccountPolicyEngine(policy: AccountPolicy(switchFloorPercent: 25))
         let previous = engine.updatedLatches(previous: [:], accounts: [view], now: Fixtures.now)
         #expect(try #require(previous[account]).releaseAt == nil)
-        let recovered = Fixtures.view("codex-1", windows: [Fixtures.sample(.session, 31)])
+        let recovered = Fixtures.view("codex-1", windows: [
+            WindowSample(kind: .session, usedPercent: 69, resetsAt: nil, windowMinutes: 300),
+        ])
         #expect(engine.updatedLatches(previous: previous, accounts: [recovered], now: Fixtures.now) == previous)
+    }
+
+    @Test
+    func `unknown reset learns a fresh reset and holds cooldown until it arrives`() throws {
+        let engine = AccountPolicyEngine(policy: .default)
+        let account = key("codex-1")
+        let previous = [account: FloorLatch(
+            accountKey: account, window: .session, releaseAt: nil, latchedAt: Fixtures.now)]
+        let reset = Fixtures.now.addingTimeInterval(3600)
+        let learnedAt = Fixtures.now.addingTimeInterval(60)
+        let recovered = Fixtures.view(
+            "codex-1",
+            windows: [Fixtures.sample(.session, 90, resetsAt: reset)],
+            measuredAt: learnedAt)
+        let learned = engine.updatedLatches(previous: previous, accounts: [recovered], now: learnedAt)
+        let latch = try #require(learned[account])
+        #expect(latch.releaseAt == reset)
+        #expect(latch.latchedAt == Fixtures.now)
+        #expect(engine.updatedLatches(previous: learned, accounts: [recovered], now: reset.addingTimeInterval(-1))
+            == learned)
+        for now in [reset, reset.addingTimeInterval(1)] {
+            #expect(engine.updatedLatches(previous: learned, accounts: [recovered], now: now).isEmpty)
+        }
+    }
+
+    @Test
+    func `unknown reset never learns a stale reading`() {
+        let engine = AccountPolicyEngine(policy: .default)
+        let account = key("codex-1")
+        let previous = [account: FloorLatch(
+            accountKey: account, window: .session, releaseAt: nil, latchedAt: Fixtures.now)]
+        let stale = Fixtures.view(
+            "codex-1",
+            windows: [Fixtures.sample(.session, 90)],
+            measuredAt: Fixtures.now.addingTimeInterval(-601))
+        #expect(engine.updatedLatches(previous: previous, accounts: [stale], now: Fixtures.now) == previous)
+    }
+
+    @Test(arguments: [false, true])
+    func `unknown reset cooldown expires after one window even without another reading`(_ missing: Bool) throws {
+        let engine = AccountPolicyEngine(policy: .default)
+        let account = key("codex-1")
+        let low = Fixtures.view("codex-1", windows: [
+            WindowSample(kind: .session, usedPercent: 90, resetsAt: nil, windowMinutes: 300),
+        ])
+        let created = engine.updatedLatches(previous: [:], accounts: [low], now: Fixtures.now)
+        // A new CLI invocation reloads the persisted latch rather than sharing engine state.
+        let persisted = try AgentBarJSON.decoder().decode(
+            [AccountKey: FloorLatch].self,
+            from: AgentBarJSON.encoder().encode(created))
+        let recovered = Fixtures.view("codex-1", windows: missing ? [] : [
+            WindowSample(kind: .session, usedPercent: 10, resetsAt: nil, windowMinutes: 300),
+        ])
+        let cap = Fixtures.now.addingTimeInterval(300 * 60)
+        #expect(engine.updatedLatches(previous: persisted, accounts: [recovered], now: cap.addingTimeInterval(-1))
+            == persisted)
+        for now in [cap, cap.addingTimeInterval(1)] {
+            #expect(engine.updatedLatches(previous: persisted, accounts: [recovered], now: now).isEmpty)
+        }
+        #expect(persisted[account] != nil)
     }
 
     @Test
