@@ -54,6 +54,9 @@ public enum AccountObservationMapper {
             canSwitchTo: switchable,
             credentialState: credential,
             windows: windows,
+            credits: provider == .codex ? snapshot?.codexAccountCredits.map {
+                AccountCredits(balance: $0.balance, planLimitReached: $0.planLimitReached, measuredAt: $0.updatedAt)
+            } : nil,
             dataConfidence: snapshot.flatMap { UsageConfidence(rawValue: $0.dataConfidence.rawValue) },
             measuredAt: snapshot?.updatedAt,
             measuredBy: measuredBy,

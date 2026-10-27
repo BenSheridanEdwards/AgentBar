@@ -376,3 +376,16 @@ public enum CodexRateLimitResetCreditStatus: Equatable, Codable, Sendable {
         }
     }
 }
+
+/// Minimal paid-credit evidence retained with each Codex account's usage, including a confirmed zero.
+public struct CodexAccountCredits: Codable, Sendable {
+    public let balance: Double?
+    public let planLimitReached: Bool?
+    public let updatedAt: Date
+
+    public init(balance: Double?, planLimitReached: Bool?, updatedAt: Date) {
+        self.balance = balance
+        self.planLimitReached = planLimitReached
+        self.updatedAt = updatedAt
+    }
+}

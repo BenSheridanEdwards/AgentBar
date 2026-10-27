@@ -49,6 +49,19 @@ public struct AccountWindowView: Codable, Hashable, Sendable {
     }
 }
 
+/// Account-local paid credits, independent of the plan quota percentages.
+public struct AccountCredits: Codable, Sendable {
+    public let balance: Double?
+    public let planLimitReached: Bool?
+    public let measuredAt: Date?
+
+    public init(balance: Double?, planLimitReached: Bool? = nil, measuredAt: Date? = nil) {
+        self.balance = balance
+        self.planLimitReached = planLimitReached
+        self.measuredAt = measuredAt
+    }
+}
+
 public struct AccountUsageObservation: Codable, Sendable {
     public let ref: AccountRef
     public let isActive: Bool
@@ -56,6 +69,7 @@ public struct AccountUsageObservation: Codable, Sendable {
     public let canSwitchTo: Bool
     public let credentialState: CredentialState
     public let windows: [WindowSample]
+    public let credits: AccountCredits?
     public let dataConfidence: UsageConfidence?
     public let measuredAt: Date?
     public let measuredBy: MachineID?
@@ -68,6 +82,7 @@ public struct AccountUsageObservation: Codable, Sendable {
         canSwitchTo: Bool = false,
         credentialState: CredentialState = .unknown,
         windows: [WindowSample] = [],
+        credits: AccountCredits? = nil,
         dataConfidence: UsageConfidence? = nil,
         measuredAt: Date? = nil,
         measuredBy: MachineID? = nil,
@@ -79,6 +94,7 @@ public struct AccountUsageObservation: Codable, Sendable {
         self.canSwitchTo = canSwitchTo
         self.credentialState = credentialState
         self.windows = windows
+        self.credits = credits
         self.dataConfidence = dataConfidence
         self.measuredAt = measuredAt
         self.measuredBy = measuredBy
@@ -95,6 +111,7 @@ public struct AccountUsageView: Codable, Sendable {
     public let canSwitchTo: Bool
     public let credentialState: CredentialState
     public let windows: [AccountWindowView]
+    public let credits: AccountCredits?
     public let dataConfidence: UsageConfidence?
     public let measuredAt: Date?
     public let measuredBy: MachineID?
@@ -113,6 +130,7 @@ public struct AccountUsageView: Codable, Sendable {
         canSwitchTo: Bool = false,
         credentialState: CredentialState = .unknown,
         windows: [AccountWindowView] = [],
+        credits: AccountCredits? = nil,
         dataConfidence: UsageConfidence? = nil,
         measuredAt: Date? = nil,
         measuredBy: MachineID? = nil,
@@ -129,6 +147,7 @@ public struct AccountUsageView: Codable, Sendable {
         self.canSwitchTo = canSwitchTo
         self.credentialState = credentialState
         self.windows = windows
+        self.credits = credits
         self.dataConfidence = dataConfidence
         self.measuredAt = measuredAt
         self.measuredBy = measuredBy

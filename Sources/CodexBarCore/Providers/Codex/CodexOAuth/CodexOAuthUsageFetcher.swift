@@ -159,6 +159,7 @@ public struct CodexUsageResponse: Decodable, Sendable {
     }
 
     public struct RateLimitDetails: Decodable, Sendable {
+        public let limitReached: Bool?
         public let primaryWindow: WindowSnapshot?
         public let secondaryWindow: WindowSnapshot?
         public let individualLimit: SpendControlLimitSnapshot?
@@ -166,6 +167,7 @@ public struct CodexUsageResponse: Decodable, Sendable {
         let secondaryWindowDecodeFailed: Bool
 
         enum CodingKeys: String, CodingKey {
+            case limitReached = "limit_reached"
             case primaryWindow = "primary_window"
             case secondaryWindow = "secondary_window"
             case individualLimit = "individual_limit"
@@ -174,6 +176,7 @@ public struct CodexUsageResponse: Decodable, Sendable {
 
         public init(from decoder: Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
+            self.limitReached = try? container.decodeIfPresent(Bool.self, forKey: .limitReached)
             let primaryHadValue = Self.hasNonNilValue(container: container, key: .primaryWindow)
             do {
                 self.primaryWindow = try container.decodeIfPresent(WindowSnapshot.self, forKey: .primaryWindow)

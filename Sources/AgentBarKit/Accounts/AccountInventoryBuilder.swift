@@ -55,6 +55,7 @@ public enum AccountInventoryBuilder: Sendable {
             canSwitchTo: observation?.canSwitchTo ?? false,
             credentialState: observation?.credentialState ?? .unknown,
             windows: observation?.windows.map(AccountWindowView.init(sample:)) ?? [],
+            credits: observation?.credits,
             dataConfidence: observation?.dataConfidence,
             measuredAt: observation?.measuredAt,
             measuredBy: observation?.measuredBy,

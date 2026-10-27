@@ -660,7 +660,8 @@ struct CodexOAuthFetchStrategy: ProviderFetchStrategy {
         }
         let strategy = Self()
         return ProviderFetchResult(
-            usage: CodexExtraUsageCost.attaching(to: usage, credits: credits),
+            usage: CodexExtraUsageCost.attaching(
+                to: usage, credits: credits, planLimitReached: usageResponse.rateLimit?.limitReached),
             credits: credits,
             dashboard: nil,
             sourceLabel: "oauth",

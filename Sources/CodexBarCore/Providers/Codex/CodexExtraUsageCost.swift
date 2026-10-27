@@ -31,10 +31,29 @@ public enum CodexExtraUsageCost {
         return cost
     }
 
-    public static func attaching(to snapshot: UsageSnapshot, credits: CreditsSnapshot?) -> UsageSnapshot {
+    public static func attaching(
+        to snapshot: UsageSnapshot,
+        credits: CreditsSnapshot?,
+        planLimitReached: Bool? = nil) -> UsageSnapshot
+    {
         let cost = self.resolving(liveCredits: credits, attached: snapshot.providerCost)
-        guard cost != snapshot.providerCost else { return snapshot }
-        return snapshot.with(providerCost: cost)
+        var evidence = snapshot.codexAccountCredits
+        if credits != nil || planLimitReached != nil {
+            // Monthly included allowances are not purchased credits. Unlike the display projection,
+            // retain a confirmed zero so the final paid-credit spend is observable.
+            let balance = credits.flatMap { value -> Double? in
+                guard value.balanceReadSucceeded, value.remaining.isFinite else { return nil }
+                if let monthly = value.codexCreditLimit, !value.hasWorkspaceBalance,
+                   abs(value.remaining - monthly.remaining) <= 0.000_1
+                { return nil }
+                return value.remaining
+            }
+            evidence = CodexAccountCredits(
+                balance: balance,
+                planLimitReached: planLimitReached ?? evidence?.planLimitReached,
+                updatedAt: credits?.updatedAt ?? snapshot.updatedAt)
+        }
+        return snapshot.with(providerCost: cost).withCodexAccountCredits(evidence)
     }
 
     /// An authorized dashboard attaches its monthly cap to the paired usage snapshot without overwriting

@@ -186,6 +186,7 @@ public struct UsageSnapshot: Codable, Sendable {
     public let opencodegoUsage: OpenCodeGoUsageSnapshot?
     public let throughput: ProviderThroughputSnapshot?
     public let openAIAPIUsage: OpenAIAPIUsageSnapshot?
+    public let codexAccountCredits: CodexAccountCredits?
     public let codexResetCredits: CodexRateLimitResetCreditsSnapshot?
     /// Live-only display inventory. Grok redemption token identifiers are intentionally excluded.
     public let grokResetCredits: GrokRateLimitResetCreditsSnapshot?
@@ -217,6 +218,7 @@ public struct UsageSnapshot: Codable, Sendable {
         case details
         case throughput
         case openAIAPIUsage
+        case codexAccountCredits
         case codexResetCredits
         case mistralUsage
         case copilotMeteredZeroCredits
@@ -247,6 +249,7 @@ public struct UsageSnapshot: Codable, Sendable {
         opencodegoUsage: OpenCodeGoUsageSnapshot? = nil,
         throughput: ProviderThroughputSnapshot? = nil,
         openAIAPIUsage: OpenAIAPIUsageSnapshot? = nil,
+        codexAccountCredits: CodexAccountCredits? = nil,
         codexResetCredits: CodexRateLimitResetCreditsSnapshot? = nil,
         grokResetCredits: GrokRateLimitResetCreditsSnapshot? = nil,
         claudeResetCredits: ClaudeRateLimitResetCreditsSnapshot? = nil,
@@ -280,6 +283,7 @@ public struct UsageSnapshot: Codable, Sendable {
         self.opencodegoUsage = opencodegoUsage
         self.throughput = throughput
         self.openAIAPIUsage = openAIAPIUsage
+        self.codexAccountCredits = codexAccountCredits
         self.codexResetCredits = codexResetCredits
         self.grokResetCredits = grokResetCredits
         self.claudeResetCredits = claudeResetCredits
@@ -303,6 +307,10 @@ public struct UsageSnapshot: Codable, Sendable {
 
     public func with(details: [ProviderDetailSection]) -> UsageSnapshot {
         self.replacing(details: .value(details))
+    }
+
+    public func withCodexAccountCredits(_ credits: CodexAccountCredits?) -> UsageSnapshot {
+        self.replacing(codexAccountCredits: .value(credits))
     }
 
     public func withCodexResetCredits(_ resetCredits: CodexRateLimitResetCreditsSnapshot?) -> UsageSnapshot {
@@ -390,6 +398,7 @@ public struct UsageSnapshot: Codable, Sendable {
         self.opencodegoUsage = nil // Not persisted, fetched fresh each time
         self.throughput = try container.decodeIfPresent(ProviderThroughputSnapshot.self, forKey: .throughput)
         self.openAIAPIUsage = try container.decodeIfPresent(OpenAIAPIUsageSnapshot.self, forKey: .openAIAPIUsage)
+        self.codexAccountCredits = try container.decodeIfPresent(CodexAccountCredits.self, forKey: .codexAccountCredits)
         self.codexResetCredits = try container.decodeIfPresent(
             CodexRateLimitResetCreditsSnapshot.self,
             forKey: .codexResetCredits)
@@ -431,6 +440,7 @@ public struct UsageSnapshot: Codable, Sendable {
         }
         try container.encodeIfPresent(self.throughput, forKey: .throughput)
         try container.encodeIfPresent(self.openAIAPIUsage, forKey: .openAIAPIUsage)
+        try container.encodeIfPresent(self.codexAccountCredits, forKey: .codexAccountCredits)
         try container.encodeIfPresent(self.codexResetCredits, forKey: .codexResetCredits)
         try container.encodeIfPresent(self.mistralUsage, forKey: .mistralUsage)
         if self.copilotMeteredZeroCredits {
@@ -611,6 +621,7 @@ public struct UsageSnapshot: Codable, Sendable {
         deepseekDetailedUsageState: Replacement<DeepSeekDetailedUsageState> = .unchanged,
         deepseekPlatformProfiles: Replacement<[DeepSeekPlatformProfile]> = .unchanged,
         browserSessionOwner: Replacement<ProviderBrowserSessionOwner?> = .unchanged,
+        codexAccountCredits: Replacement<CodexAccountCredits?> = .unchanged,
         codexResetCredits: Replacement<CodexRateLimitResetCreditsSnapshot?> = .unchanged,
         grokResetCredits: Replacement<GrokRateLimitResetCreditsSnapshot?> = .unchanged,
         subscriptionExpiresAt: Replacement<Date?> = .unchanged,
@@ -635,6 +646,7 @@ public struct UsageSnapshot: Codable, Sendable {
             opencodegoUsage: self.opencodegoUsage,
             throughput: self.throughput,
             openAIAPIUsage: self.openAIAPIUsage,
+            codexAccountCredits: codexAccountCredits.resolving(self.codexAccountCredits),
             codexResetCredits: codexResetCredits.resolving(self.codexResetCredits),
             grokResetCredits: grokResetCredits.resolving(self.grokResetCredits),
             claudeResetCredits: self.claudeResetCredits,
