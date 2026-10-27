@@ -183,7 +183,7 @@ enum ProviderConfigExtensionValue: Codable, Sendable, Equatable {
         case .integer, .number:
             throw EncodingError.invalidValue("opaque number", .init(
                 codingPath: [],
-                debugDescription: "Use CodexBarConfig.decode(from:) and encodedData() for opaque JSON."))
+                debugDescription: "Use the configuration decoding and encoding helpers for opaque JSON."))
         case let .array(values):
             _ = try values.map { try $0.requiringExactNumbers() }
         case let .object(values):

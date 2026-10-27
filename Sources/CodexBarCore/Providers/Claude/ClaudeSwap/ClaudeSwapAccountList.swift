@@ -156,15 +156,15 @@ public enum ClaudeSwapListParserError: LocalizedError, Equatable, Sendable {
     public var errorDescription: String? {
         switch self {
         case .notJSONObject:
-            "claude-swap returned output that is not a JSON object."
+            "Claude account adapter returned output that is not a JSON object."
         case .missingSchemaVersion:
-            "claude-swap output has no schemaVersion field."
+            "Claude account adapter output has no schemaVersion field."
         case let .unsupportedSchemaVersion(version):
-            "claude-swap output uses unsupported schema version \(version); Agent Bar supports version 1."
+            "Claude account adapter output uses unsupported schema version \(version); Agent Bar supports version 1."
         case let .reportedError(type, message):
-            "claude-swap reported \(type): \(message)"
+            "Claude account adapter reported \(type): \(message)"
         case let .malformedShape(details):
-            "claude-swap output is malformed: \(details)"
+            "Claude account adapter output is malformed: \(details)"
         }
     }
 }

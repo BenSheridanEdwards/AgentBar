@@ -14,7 +14,7 @@ struct AppBrandingTests {
                 return title
             }
             #expect(titles == ["About Agent Bar" + (version.isEmpty ? "" : " (v\(version))")])
-            #expect(titles.allSatisfy { !$0.contains("CodexBar") })
+            #expect(titles.allSatisfy { !Self.hasRetiredName($0) })
         }
     }
 
@@ -40,8 +40,8 @@ struct AppBrandingTests {
             ] {
                 #expect(catalog[key] != nil, "\(locale.lastPathComponent): missing \(key)")
             }
-            let staleKeys = catalog.keys.filter { $0.contains("CodexBar") }.sorted()
-            let staleValues = catalog.filter { $0.value.contains("CodexBar") }.keys.sorted()
+            let staleKeys = catalog.keys.filter { Self.hasRetiredName($0) }.sorted()
+            let staleValues = catalog.filter { Self.hasRetiredName($0.value) }.keys.sorted()
             #expect(staleKeys.isEmpty, "\(locale.lastPathComponent): stale keys: \(staleKeys)")
             #expect(staleValues.isEmpty, "\(locale.lastPathComponent): stale values: \(staleValues)")
         }
@@ -57,9 +57,7 @@ struct AppBrandingTests {
         # CodexBar temporary terminal launch\n
         ClaudeOAuthPendingCodexBarOAuthKeychainCacheClearV1
         CodexBar QuickJS TypeScript transpiler
-        CodexBar QuickJS provider plugin
         CodexBar pipe capture
-        CodexBar starting
         CodexBar.CurrencyExchangeLastFetch
         CodexBar.CurrencyExchangeRates
         CodexBar.MainThreadHangWatchdog
@@ -75,12 +73,10 @@ struct AppBrandingTests {
         CodexBarBurnDownWidget
         CodexBarCLI
         CodexBarClaudeWatchdog
-        CodexBarClaudeWatchdog: failed to spawn child: \(childBinary) (rc=\(spawnResult))\n
         CodexBarCombinedBurnDownWidget
         CodexBarCompactWidget
         CodexBarConfig.rawProviders
         CodexBarConfig.rawTopLevel
-        CodexBarCore resource bundle is missing next to the executable; reinstall or update Agent Bar
         CodexBarHistoryWidget
         CodexBarSwitcherWidget
         CodexBarSync
@@ -91,20 +87,26 @@ struct AppBrandingTests {
         CodexBar_CodexBar
         CodexBar_CodexBarCore
         Library/Logs/CodexBar
+        claude-swap-retained-usage.json
+        .claude-swap-backup/sessions
+        claude-swap/sessions
         Setup: https://github.com/steipete/CodexBar/blob/main/docs/devin.md#manual-auth
-        Unbundled CodexBar executable detected; disabling keychain access to avoid repeated prompts
-        Usage: CodexBarClaudeWatchdog -- <binary> [args...]\n
-        Use CodexBarConfig.decode(from:) and encodedData() for opaque JSON.
         com.steipete.CodexBar.reset-credit-id.v1\0\(providerID)
         https://github.com/steipete/CodexBar
         https://github.com/steipete/CodexBar/blob/main/docs/keychain-prompts.md
         Claude OAuth credentials expired and CodexBar cannot read them back
         """#.split(separator: "\n").map { String($0).trimmingCharacters(in: .whitespaces) })
         let files = try #require(FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil))
-        for case let file as URL in files where ["swift", "js", "ts"].contains(file.pathExtension) {
+        for case let file as URL in files {
+            let resources = ["strings", "stringsdict", "xcstrings", "html"].contains(file.pathExtension)
+            guard resources || ["swift", "js", "ts"].contains(file.pathExtension) else { continue }
             let source = try String(contentsOf: file, encoding: .utf8)
+            if resources {
+                #expect(!Self.hasRetiredName(source), "Retired name in resource: \(file.path)")
+                continue
+            }
             for literal in try Self.sourceLiterals(in: source, language: file.pathExtension)
-                where literal.value.contains("CodexBar")
+                where Self.hasRetiredName(literal.value)
             {
                 #expect(
                     allowed.contains(literal.value) || Self.isCompatibilityLiteral(
@@ -172,6 +174,17 @@ struct AppBrandingTests {
         #expect(!Self.isCompatibilityLiteral(marker, file: "Other.swift"))
     }
 
+    @Test(arguments: ["cswap", "claude-swap"])
+    func `retired adapter labels are never permitted as visible text`(name: String) throws {
+        let literal = try #require(Self.sourceLiterals(in: "Text(\"\(name)\")", language: "swift").first)
+        #expect(Self.hasRetiredName(literal.value))
+        #expect(!Self.isCompatibilityLiteral(literal, file: "Example.swift"))
+    }
+
+    private static func hasRetiredName(_ value: String) -> Bool {
+        ["CodexBar", "cswap", "claude-swap"].contains(where: value.contains)
+    }
+
     private struct SourceLiteral {
         let value: String
         let prefix: String
@@ -207,6 +220,17 @@ struct AppBrandingTests {
     }
 
     private static func isCompatibilityLiteral(_ literal: SourceLiteral, file: String) -> Bool {
+        if ["cswap", "claude-swap"].contains(literal.value) {
+            if file == "ClaudeNativePresentation.swift" { return literal.line.hasPrefix("if [") }
+            return literal.value == "claude-swap" && [
+                "AgentBarAccountLabels.swift", "ClaudeProviderConfig.swift", "ClaudeSwapAccountSource.swift",
+                "AccountRef.swift",
+            ].contains(file)
+        }
+        if literal.value == "~/.local/bin/cswap" {
+            return file == "ClaudeSettingsStore.swift" && literal.line.hasPrefix("return ")
+        }
+        if file == "AgentBarRedaction.swift", literal.value.hasPrefix(#"\A(?:"#) { return true }
         if literal.value == "CodexBar Cursor.app local auth" {
             // HTTPCookie.comment marker for recognizing previously persisted Cursor sessions, not a Keychain label.
             return file == "CursorAppAuth.swift"
