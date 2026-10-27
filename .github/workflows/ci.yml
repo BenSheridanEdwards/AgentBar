@@ -17,7 +17,8 @@ env:
 
 jobs:
   changes:
-    runs-on: ubuntu-24.04
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: [self-hosted, macOS, ARM64, agentbar]
     timeout-minutes: 5
     outputs:
       macos-tests: ${{ steps.macos-tests.outputs.macos-tests }}
@@ -31,7 +32,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          clean: false
           fetch-depth: 0
+
+      - name: Clean workspace while preserving SwiftPM products
+        run: git -C "$GITHUB_WORKSPACE" clean -ffdx -e .build/ -- .
 
       - name: Detect Swift build and test impact
         id: macos-tests
@@ -48,6 +53,7 @@ jobs:
           fi
 
           changed_paths="${RUNNER_TEMP}/changed-paths.txt"
+          rm -f -- "$changed_paths"
           if [[ -z "$base_sha" || "$base_sha" =~ ^0+$ ]]; then
             git ls-files | awk '{ print "A\t" $0 }' > "$changed_paths"
           elif ! git cat-file -e "${base_sha}^{commit}" 2>/dev/null; then
@@ -99,35 +105,47 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   lint:
-    runs-on: ubuntu-24.04
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: [self-hosted, macOS, ARM64, agentbar]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          clean: false
+
+      - name: Clean workspace while preserving SwiftPM products
+        run: git -C "$GITHUB_WORKSPACE" clean -ffdx -e .build/ -- .
 
       - name: Install lint tools
-        run: ./Scripts/install_lint_tools.sh swiftlint oxlint oxfmt typescript
+        run: ./Scripts/install_lint_tools.sh all
 
       - name: Lint
-        run: ./Scripts/lint.sh lint-linux
+        run: ./Scripts/lint.sh lint
 
   swift-test-macos:
     needs: changes
-    if: ${{ needs.changes.outputs.macos-tests == 'true' && needs.changes.outputs.macos-tests-deferred != 'true' }}
-    # Apple-Silicon runners: ~2-4x faster Swift builds than the retired-path
-    # Intel pool and much shorter queues (see #2585 for the measurements).
-    # GitHub's Xcode 27 image (macOS 27 base); CI builds and tests with Xcode 27 only.
-    runs-on: xcode-27
+    if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.changes.outputs.macos-tests == 'true' && needs.changes.outputs.macos-tests-deferred != 'true' }}
+    runs-on: [self-hosted, macOS, ARM64, agentbar]
     timeout-minutes: 90
+    env:
+      # Existing test-process safety controls; the runner has a Background session, no Dock.
+      SWIFT_TESTING: '1'
+      CODEXBAR_SUPPRESS_TEST_KEYCHAIN_ACCESS: '1'
+      CODEXBAR_TEST_CODEX_FILE_ISOLATION: '1'
+      CODEXBAR_TEST_SESSION_FILE_ISOLATION: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          clean: false
 
-      - name: Select Xcode 27
-        run: |
-          set -euo pipefail
-          sudo xcode-select -s /Applications/Xcode_27.0.app/Contents/Developer
-          echo "DEVELOPER_DIR=/Applications/Xcode_27.0.app/Contents/Developer" >> "$GITHUB_ENV"
-          [[ "$(/usr/bin/xcodebuild -version)" == Xcode\ 27* ]]
-          /usr/bin/xcodebuild -version
+      - name: Clean workspace while preserving SwiftPM products
+        run: git -C "$GITHUB_WORKSPACE" clean -ffdx -e .build/ -- .
+
+      - name: Clear stale test timestamp
+        run: rm -f -- "$RUNNER_TEMP/codexbar-tests-started"
+
+      - name: Select installed Xcode without sudo
+        run: python3 Scripts/ci_select_xcode.py
 
       - name: Identify SwiftPM build context
         id: build-context
@@ -135,6 +153,8 @@ jobs:
 
       - name: Restore compiled SwiftPM cache
         id: compiled-cache
+        # Prefer verified persistent products; never overlay a cache archive on them.
+        if: ${{ hashFiles('.build/ci-inputs.json') == '' }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .build
@@ -142,7 +162,7 @@ jobs:
           restore-keys: ${{ steps.build-context.outputs.prefix }}
 
       - name: Restore legacy dependency cache on a compiled-cache miss
-        if: ${{ !steps.compiled-cache.outputs.cache-matched-key }}
+        if: ${{ !steps.compiled-cache.outputs.cache-matched-key && hashFiles('.build/ci-inputs.json') == '' }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -164,12 +184,9 @@ jobs:
       - name: Verify cached inputs and record current checkout
         env:
           BUILD_CONTEXT: ${{ steps.build-context.outputs.context }}
-          COMPILED_CACHE_KEY: ${{ steps.compiled-cache.outputs.cache-matched-key }}
         run: |
           set -euo pipefail
-          if [[ -z "$COMPILED_CACHE_KEY" ]]; then
-            rm -f .build/ci-inputs.json
-          fi
+          # A cache-service miss may still have verified metadata in the persistent workspace.
           python3 Scripts/ci_swiftpm_cache.py restore --context "$BUILD_CONTEXT" --clean-fallback
           # Record inputs before compiling; cache publication also requires a clean tree.
           python3 Scripts/ci_swiftpm_cache.py snapshot --context "$BUILD_CONTEXT"
@@ -179,7 +196,7 @@ jobs:
         timeout-minutes: 75
         run: |
           touch "$RUNNER_TEMP/codexbar-tests-started"
-          echo "Hosted tests run the complete inventory with two verified direct workers."
+          echo "Self-hosted tests run the complete inventory with two verified direct workers."
           CODEXBAR_TEST_GROUP_SIZE=8 \
             CODEXBAR_TEST_SUITE_TIMEOUT=120 \
             CODEXBAR_TEST_RETRY_NON_TIMEOUT_FAILURES=0 \
@@ -228,14 +245,19 @@ jobs:
 
   prune-swiftpm-caches:
     needs: [swift-test-macos]
-    if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-    runs-on: ubuntu-24.04
+    if: ${{ always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    runs-on: [self-hosted, macOS, ARM64, agentbar]
     timeout-minutes: 5
     permissions:
       contents: read
       actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          clean: false
+
+      - name: Clean workspace while preserving SwiftPM products
+        run: git -C "$GITHUB_WORKSPACE" clean -ffdx -e .build/ -- .
 
       - name: Keep one main compiled snapshot per macOS lane
         env:
@@ -243,7 +265,7 @@ jobs:
         run: python3 Scripts/ci_prune_swiftpm_cache.py --repository "$GITHUB_REPOSITORY"
 
   lint-build-test:
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, macOS, ARM64, agentbar]
     timeout-minutes: 5
     needs:
       - changes
@@ -251,9 +273,14 @@ jobs:
       - swift-test-macos
       - build-linux-musl-cli
       - build-linux-cli
-    if: ${{ always() && !cancelled() }}
+    if: ${{ always() && !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          clean: false
+
+      - name: Clean workspace while preserving SwiftPM products
+        run: git -C "$GITHUB_WORKSPACE" clean -ffdx -e .build/ -- .
 
       - name: Verify required CI jobs
         run: |
@@ -266,7 +293,8 @@ jobs:
             "${{ needs.changes.outputs.linux-musl-build }}" \
             "${{ needs.build-linux-musl-cli.result }}" \
             "${{ needs.build-linux-cli.result }}" \
-            "${{ needs.changes.outputs.linux-cli-build }}"
+            "${{ needs.changes.outputs.linux-cli-build }}" \
+            "${{ vars.AGENTBAR_HOSTED_LINUX_CI }}"
 
       - name: Summarize aggregate CI gate
         if: ${{ always() }}
@@ -312,7 +340,7 @@ jobs:
 
   build-linux-musl-cli:
     needs: changes
-    if: ${{ needs.changes.outputs.linux-musl-build == 'true' }}
+    if: ${{ vars.AGENTBAR_HOSTED_LINUX_CI == 'true' && needs.changes.outputs.linux-musl-build == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -498,7 +526,7 @@ jobs:
 
   build-linux-cli:
     needs: changes
-    if: ${{ needs.changes.outputs.linux-cli-build == 'true' }}
+    if: ${{ vars.AGENTBAR_HOSTED_LINUX_CI == 'true' && needs.changes.outputs.linux-cli-build == 'true' }}
     timeout-minutes: 20
     strategy:
       fail-fast: false

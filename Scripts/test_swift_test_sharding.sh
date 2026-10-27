@@ -137,7 +137,7 @@ if not job_match:
 
 job = job_match.group("body")
 required_not_deferred = (
-    "if: ${{ needs.changes.outputs.macos-tests == 'true' && "
+    "needs.changes.outputs.macos-tests == 'true' && "
     "needs.changes.outputs.macos-tests-deferred != 'true' }}"
 )
 if required_not_deferred not in job:

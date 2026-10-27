@@ -334,6 +334,44 @@ for macos_required in true false; do
   done
 done
 
+# Billing-disabled Linux jobs must both skip; all other required checks still gate.
+for hosted_linux_ci in false '' TRUE; do
+  for linux_required in true false; do
+    for musl_required in true false; do
+      summary="${tmp_dir}/disabled-linux.summary"
+      : > "$summary"
+      GITHUB_STEP_SUMMARY="$summary" "$verify" success success true success false \
+        "$musl_required" skipped skipped "$linux_required" "$hosted_linux_ci" >/dev/null
+      grep -Fq 'Linux CLI builds not run: hosted runners disabled (billing)' "$summary"
+      "$verify" success success false skipped false \
+        "$musl_required" skipped skipped "$linux_required" "$hosted_linux_ci" >/dev/null
+      for unexpected in success failure cancelled '' unknown; do
+        assert_verify_fails success success true success false \
+          "$musl_required" "$unexpected" skipped "$linux_required" "$hosted_linux_ci"
+        assert_verify_fails success success true success false \
+          "$musl_required" skipped "$unexpected" "$linux_required" "$hosted_linux_ci"
+      done
+      assert_verify_fails failure success true success false \
+        "$musl_required" skipped skipped "$linux_required" "$hosted_linux_ci"
+      assert_verify_fails success failure true success false \
+        "$musl_required" skipped skipped "$linux_required" "$hosted_linux_ci"
+      assert_verify_fails success success true failure false \
+        "$musl_required" skipped skipped "$linux_required" "$hosted_linux_ci"
+      assert_verify_fails success success true skipped true \
+        "$musl_required" skipped skipped "$linux_required" "$hosted_linux_ci"
+    done
+  done
+  assert_verify_fails success success true success false '' skipped skipped true "$hosted_linux_ci"
+  assert_verify_fails success success true success false true skipped skipped '' "$hosted_linux_ci"
+done
+
+# Explicit opt-in keeps the original success and failure contract.
+"$verify" success success true success false true success success true true >/dev/null
+"$verify" success success false skipped false false skipped skipped false true >/dev/null
+assert_verify_fails success success true success false true skipped skipped true true
+assert_verify_fails success success true success false true failure success true true
+assert_verify_fails success success true success false true success failure true true
+
 # Check the actual aggregate dependency and shell argument, not summary text elsewhere in the workflow.
 python3 - "${ROOT_DIR}/.github/workflows/ci.yml" <<'PY'
 import pathlib
@@ -355,10 +393,13 @@ command = re.search(r"(?m)^          \./Scripts/ci_verify_test_jobs\.sh(?:[^\n]*
 if command is None:
     sys.exit("missing aggregate verifier command")
 arguments = shlex.split(command.group(0).replace("\\\n", ""))
-if len(arguments) != 10 or arguments[8] != "${{ needs.build-linux-cli.result }}":
+if len(arguments) != 11 or arguments[8] != "${{ needs.build-linux-cli.result }}":
     sys.exit("aggregate verifier argument eight must be needs.build-linux-cli.result")
 if arguments[9] != "${{ needs.changes.outputs.linux-cli-build }}":
     sys.exit("aggregate verifier argument nine must be needs.changes.outputs.linux-cli-build")
+
+if arguments[10] != "${{ vars.AGENTBAR_HOSTED_LINUX_CI }}":
+    sys.exit("aggregate verifier argument ten must be vars.AGENTBAR_HOSTED_LINUX_CI")
 
 linux_job = re.search(r"(?ms)^  build-linux-cli:\n(.*?)(?=^  [\w-]+:|\Z)", workflow)
 if linux_job is None:
@@ -366,7 +407,7 @@ if linux_job is None:
 linux_body = linux_job.group(1)
 if not re.search(r"(?m)^    needs: changes$", linux_body):
     sys.exit("build-linux-cli must need changes")
-if "    if: ${{ needs.changes.outputs.linux-cli-build == 'true' }}" not in linux_body.splitlines():
+if "    if: ${{ vars.AGENTBAR_HOSTED_LINUX_CI == 'true' && needs.changes.outputs.linux-cli-build == 'true' }}" not in linux_body.splitlines():
     sys.exit("build-linux-cli must require an explicit true path gate")
 changes = re.search(r"(?ms)^  changes:\n(.*?)(?=^  [\w-]+:|\Z)", workflow)
 if changes is None or "      linux-cli-build: ${{ steps.macos-tests.outputs.linux-cli-build }}" not in changes.group(1).splitlines():
