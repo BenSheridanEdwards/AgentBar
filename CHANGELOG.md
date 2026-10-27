@@ -6,6 +6,9 @@
 
 - Account policy: Grok (Proton, grok-1) is allowed for work again by default, ranked last after Codex and Claude and before OpenCode Go; set policy.excludedProviders to ["grok"] to opt out (Refs #16). Older configs that list `{"provider":"grok","accounts":"all"}` in a chain should switch it to `{"accountKey":"grok-1"}`.
 
+- Accounts: remove subscription claim caps and their effect on switching; concurrent claims per account are uncapped. Legacy `leases.maxClaimsPerAccount` is accepted and ignored in configuration. `policy.maxClaimsPerAccount` is no longer included in CLI `--json` or `serve` output.
+- Branding: use Agent Bar throughout the app, CLI and translations, including the `agentbar` install command. Remove retired Claude adapter settings and labels. Export filenames now start with `agentbar-`, and cached CLI usage uses the source label `agentbar-app`.
+
 ### Added
 
 - Bot launchers: add account-verified shell steps with optional provider inference, owned-registration cleanup, read-only provider selection, isolated OpenCode Go account homes with exhaustion-only guarding, opt-in Codex/Claude/OpenCode PATH shims, and a bare-launch checker to prevent accidental default-login use; reject invalid OpenCode account keys, hard-linked credentials, and group/world-writable account directories before launching; installation requires #33 + #34 (switch always exports CODEX_HOME and guard supports --account) (#26, #28).
@@ -15,6 +18,10 @@
 
 - CLI: always emit the target account environment from `accounts switch --format sh|json`, including already-on-target and stay results; isolate system-home resolution from inherited `CODEX_HOME` in switches and account usage/status; fail closed when no process environment is available (#26).
 - CLI: add `guard --account <key>` to check a named account’s binding quota and policy floor/latch and manual restrictions, and reject ambiguous provider-only guards with exit 64 (#26).
+- Claude: re-read the login and credential after an account change or partially written login file, avoiding requests with stale credentials and keeping usage attached to the correct account.
+- Claude: honor manual refreshes that join a background pass with one user-initiated follow-up, bypassing cadence and Keychain cooldown while retaining server Retry-After limits.
+- Claude: retry timed-out, interrupted or unreadable Keychain reads with a two-minute backoff that doubles up to thirty minutes. Explicit denials retain the six-hour cooldown, temporary login-file read failures retain the known identity, and a changed login clears the cooldown. Avoid duplicate Keychain reads for missing items.
+- Claude: classify undecodable successful responses and local storage failures as non-transient, keeping the full refresh interval instead of retrying early.
 - Menu bar: improve stacked text legibility with medium weight while preserving regular weight for single-line layouts (#4713). Thanks @arnodirlam!
 - Linux desktop: fix launcher, Settings/Spending actions, and login startup when home paths contain quotes, dollar signs, backticks, backslashes, or percent signs (#4715). Thanks @Lucenx9!
 - Plugins: show refresh failures alongside last-good usage and clear the error after recovery (#4726). Thanks @coygeek!
