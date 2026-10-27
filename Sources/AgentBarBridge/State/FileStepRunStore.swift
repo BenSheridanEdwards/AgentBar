@@ -62,7 +62,7 @@ public struct StepHandoff: Codable, Sendable {
 
 /// Private, cross-process serialized JSONL history and atomic per-run handoffs, using shared state helpers.
 public struct FileStepRunStore: Sendable {
-    private let paths: AgentBarStatePaths
+    let paths: AgentBarStatePaths
     private let lock: FileSwitchLock
 
     public init(paths: AgentBarStatePaths) {

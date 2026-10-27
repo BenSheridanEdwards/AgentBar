@@ -5,6 +5,7 @@ import Glibc
 #elseif canImport(Musl)
 import Musl
 #endif
+import AgentBarBridge
 import CodexBarCore
 import Commander
 import Foundation
@@ -161,6 +162,8 @@ struct DashboardSnapshotProducer: Sendable {
                         source: source,
                         previousAccounts: ClaudeSwapRetainedUsageStore.load())
                     ClaudeSwapRetainedUsageStore.save(accounts)
+                    await CodexBarCLI.observeFloorUsage(
+                        observations: accounts.compactMap { AccountObservationMapper.map($0) }, config: config)
                     return DashboardAccountsInput(
                         accounts: accounts,
                         adapterError: nil,

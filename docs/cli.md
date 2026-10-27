@@ -1011,3 +1011,65 @@ browser cookies, or make provider requests other than the scoped login that `add
 
 Promotion does not renew expired credentials. Reauthenticate that managed row from Settings. Ordinary
 browser login remains available when device-code login is disabled.
+
+## Floor breach alarm (`floor-check`)
+
+The app and `serve` check every refreshed Codex/Claude account measurement, including accounts that
+Agent Bar did not launch. Rising usage on an account at/below its configured remaining-percent floor
+or still on cooldown produces a `floor-breach` audit record. Falling Codex credit balances, increasing
+credit spend totals, and explicit credit-spending reports also alarm. A changed window reset time is
+not counted as rising usage. Raw percentages above 100% remain comparable. Unknown measurements do
+not alarm or erase the last usable baseline.
+
+```sh
+agentbar floor-check
+agentbar floor-check --json
+```
+
+This command compares **saved measurements**, without fetching providers or reading credentials.
+It keeps an independent previous-pass cursor in `floor-breach-state.json` in Agent Bar's state
+directory. The first pass establishes a baseline (an explicit credit-spending report can alarm
+immediately). Exit **0** means clean, **1** means one or more breaches, **64** means invalid arguments,
+and **78** means unavailable state. JSON is an array of breaches with `ref`, optional `accountKey`,
+`window`, used-percent `before`/`after`, `creditsBefore`/`creditsAfter`, `time`, and `suspects`.
+For the `credits` window, `before`/`after` are credit spend totals when available.
+A repeated pass against the same measurements is clean. No fresh saved measurements means no new
+activity can be detected; run the app or refresh usage through `serve` to supply measurements.
+
+Notifications sound through the app's existing notification path, subject to macOS notification
+permission. CLI/serve forwards notifications to the **running app**; the exit code and audit still
+work without it. Notification reservations are shared across refreshes and CLI passes and limited
+to once per account and window kind per hour. Each detected breach is audited even when its
+notification is suppressed. A CLI pass can audit activity already detected by an app refresh.
+
+Configure external Codex homes explicitly (these examples are documentation, not installed config):
+
+```json
+{
+  "accountPolicy": {
+    "observedHomes": [
+      {
+        "path": "~/Studio/System/t3/accounts/codex-codewalnut",
+        "accountKey": "codex-1"
+      }
+    ],
+    "enforceOnBreach": false
+  }
+}
+```
+
+`observedHomes` defaults to `[]`. Paths must be absolute or start with `~/` (expanded against the
+supplied user home), and `accountKey` names a configured account. Agent Bar also observes registered
+Codex account homes and the system account's default home. Attribution is best effort: it lists
+processes whose `CODEX_HOME` matches a known home (or Codex using its default home), and recent
+`sessions/**/*.jsonl` rollout files whose quota `resets_at` values match the account. These are suspects,
+not proof of responsibility; matching reset times can coincide. Only quota metadata from bounded
+rollout tails and allowlisted process environment selectors are examined. Auth files are never read
+for attribution, and no environment values or tokens are printed. Inaccessible processes/files
+are skipped. Other platforms retain detection but do not scan or signal macOS processes.
+
+`enforceOnBreach` defaults to **false**. Setting it to true permits SIGTERM only to a child whose
+private `runs/<run-id>/active.json` record matches both its PID and its unique run environment marker.
+The normal `agentbar run` watcher remains responsible for group cleanup. External apps, arbitrary
+suspect PIDs, registry PIDs and rollout-file suspects are never signal targets. This is an alarm on
+observed activity, not a guarantee against spending between refreshes. It does not switch accounts.

@@ -56,6 +56,8 @@
     "selection": "balanced",
     "balance": { "stayMarginPercent": 8, "leasePenaltyPercent": 2 },
     "switchFloorPercent": 15,
+    "observedHomes": [],
+    "enforceOnBreach": false,
     "hysteresisPercent": 5,
     "maxUsageAgeSeconds": 600,
     "bindingWindows": ["session", "weekly"],

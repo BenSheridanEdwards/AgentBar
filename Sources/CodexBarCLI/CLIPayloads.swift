@@ -1,3 +1,4 @@
+import AgentBarKit
 import CodexBarCore
 import Foundation
 
@@ -11,6 +12,7 @@ struct ProviderPayload: Encodable {
     let version: String?
     let source: String
     let status: ProviderStatusPayload?
+    var floorObservation: AccountUsageObservation?
     var usage: UsageSnapshot?
     let rateWindowLabels: ProviderWindowLabelsPayload?
     let credits: CreditsSnapshot?

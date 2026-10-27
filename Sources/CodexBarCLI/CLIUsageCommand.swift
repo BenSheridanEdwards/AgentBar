@@ -1,3 +1,4 @@
+import AgentBarBridge
 import AgentBarKit
 import CodexBarCore
 import Commander
@@ -448,6 +449,11 @@ extension CodexBarCLI {
                 diagnostic: input.diagnostic,
                 pace: CLIRenderer.providerPacePayload(
                     provider: input.provider, snapshot: input.usage, weeklyWorkDays: input.command.weeklyWorkDays))
+            usagePayload.floorObservation = AccountObservationMapper.map(
+                provider: input.provider,
+                identity: input.accountIdentity,
+                snapshot: input.provider == .codex
+                    ? CodexExtraUsageCost.attaching(to: input.usage, credits: input.credits) : input.usage)
             usagePayload.ageSeconds = input.ageSeconds
             usagePayload.accountAnnotations = UsageAccountSelection.payload(
                 provider: input.provider,

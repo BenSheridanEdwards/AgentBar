@@ -8,6 +8,12 @@ import Foundation
 public enum CodexExtraUsageCost {
     public static let currencyCode = "Credits"
 
+    /// A confirmed absent purchased balance is zero; a hidden/unavailable pool is unknown.
+    public static func alarmBalance(from cost: ProviderCostSnapshot?) -> Double? {
+        guard let cost, cost.currencyCode == Self.currencyCode, cost.balanceIsUnavailable != true else { return nil }
+        return cost.balance ?? (cost.balanceUpdatedAt != nil ? 0 : nil)
+    }
+
     public static func providerCost(from credits: CreditsSnapshot?) -> ProviderCostSnapshot? {
         guard let credits else { return nil }
         let extraBalance = self.purchasedExtraCreditsBalance(from: credits)

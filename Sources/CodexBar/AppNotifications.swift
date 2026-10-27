@@ -1,3 +1,5 @@
+import AgentBarBridge
+import AgentBarKit
 import CodexBarCore
 import Foundation
 @preconcurrency import UserNotifications
@@ -6,6 +8,9 @@ import Foundation
 final class AppNotifications: NSObject, UNUserNotificationCenterDelegate {
     static let shared = AppNotifications()
     nonisolated static let updateCategoryIdentifier = "codexbar-update-available"
+
+    nonisolated static let floorBreachCategoryIdentifier = "agentbar-floor-breach"
+    private var floorBreachObserver: NSObjectProtocol?
 
     private let centerProvider: @Sendable () -> UNUserNotificationCenter
     private let logger = CodexBarLog.logger(LogCategories.notifications)
@@ -30,7 +35,8 @@ final class AppNotifications: NSObject, UNUserNotificationCenterDelegate {
     }
 
     nonisolated static func presentationOptions(categoryIdentifier: String) -> UNNotificationPresentationOptions {
-        categoryIdentifier == self.updateCategoryIdentifier ? [.banner, .list] : []
+        if categoryIdentifier == self.floorBreachCategoryIdentifier { return [.banner, .list, .sound] }
+        return categoryIdentifier == self.updateCategoryIdentifier ? [.banner, .list] : []
     }
 
     nonisolated func userNotificationCenter(
@@ -51,7 +57,28 @@ final class AppNotifications: NSObject, UNUserNotificationCenterDelegate {
 
     func requestAuthorizationOnStartup() {
         guard !Self.isRunningUnderTests else { return }
+        self.centerProvider().delegate = self
+        if self.floorBreachObserver == nil {
+            self.floorBreachObserver = DistributedNotificationCenter.default().addObserver(
+                forName: FloorBreachNotificationRelay.name, object: nil, queue: .main)
+            { [weak self] notification in
+                guard let json = notification.object as? String,
+                      let breach = try? AgentBarJSON.decoder().decode(FloorBreach.self, from: Data(json.utf8))
+                else { return }
+                Task { @MainActor [weak self] in self?.postFloorBreach(breach) }
+            }
+        }
         _ = self.ensureAuthorizationTask()
+    }
+
+    func postFloorBreach(_ breach: FloorBreach) {
+        let account = breach.accountKey?.rawValue ?? breach.ref.accountId
+        self.post(
+            idPrefix: "floor-breach",
+            title: "Account floor breached",
+            body: "\(account) is still spending in its \(breach.window.rawValue) window. "
+                + "Check agentbar floor-check --json.",
+            categoryIdentifier: Self.floorBreachCategoryIdentifier)
     }
 
     func post(

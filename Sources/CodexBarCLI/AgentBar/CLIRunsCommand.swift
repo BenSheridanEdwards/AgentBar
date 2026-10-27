@@ -7,7 +7,8 @@ extension CodexBarCLI {
         command: String?,
         version: String) -> String
     {
-        command == "accounts" ? self.accountsHelp(version: version) : self.runHelp(version: version)
+        if command == "floor-check" { return self.floorCheckHelp(version: version) }
+        return command == "accounts" ? self.accountsHelp(version: version) : self.runHelp(version: version)
     }
 
     static func runLauncherIfRequested(argv: [String]) async {

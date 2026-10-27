@@ -57,7 +57,16 @@ public enum AccountObservationMapper {
             dataConfidence: snapshot.flatMap { UsageConfidence(rawValue: $0.dataConfidence.rawValue) },
             measuredAt: snapshot?.updatedAt,
             measuredBy: measuredBy,
-            error: self.safeError(error, credentialState: credential))
+            error: self.safeError(error, credentialState: credential),
+            creditBalance: provider == .codex ? CodexExtraUsageCost.alarmBalance(from: snapshot?.providerCost) : nil,
+            creditUsed: provider == .codex ? snapshot?.providerCost.flatMap {
+                $0.currencyCode == CodexExtraUsageCost.currencyCode ? $0.used : nil
+            } : nil,
+            creditResetsAt: provider == .codex ? snapshot?.providerCost?.resetsAt : nil,
+            creditMeasuredAt: provider == .codex ? snapshot?.providerCost.flatMap { cost in
+                guard cost.currencyCode == CodexExtraUsageCost.currencyCode else { return nil }
+                return max(cost.updatedAt, cost.balanceUpdatedAt ?? cost.updatedAt)
+            } : nil)
     }
 
     public static func reference(

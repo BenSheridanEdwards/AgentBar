@@ -23,6 +23,24 @@ extension CodexBarCLI {
         """
     }
 
+    static func floorCheckHelp(version: String) -> String {
+        """
+        Agent Bar \(version)
+
+        Usage: agentbar floor-check [--json]
+
+        Compare saved Codex/Claude account measurements with the previous floor-check pass.
+        Reports rising usage at/below the floor or on cooldown, falling Codex balances and credit spending.
+        Reset windows are ignored. Includes best-effort process/rollout suspects from known and observedHomes.
+        Does not fetch providers or read auth files. The first pass establishes a baseline.
+        App/serve refreshes publish the saved measurements; no refresh means no new activity can be detected.
+        Notifications use the running app and are limited to one per account/window/hour.
+        accountPolicy.observedHomes adds external Codex homes with an accountKey; enforceOnBreach defaults false.
+        When enabled, enforcement sends TERM only to matching active agentbar run children.
+        Exits: 0 clean; 1 breach; 64 invalid arguments; 78 unavailable state.
+        """
+    }
+
     static func runHelp(version: String) -> String {
         """
         Agent Bar \(version)
@@ -32,6 +50,7 @@ extension CodexBarCLI {
                        [--provider codex|claude] [--poll-seconds 60] [--margin-percent 3]
                        [--override-floor --reason <text>] -- <command...>
           agentbar runs list [--agent <id>] [--limit N] [--json]
+          agentbar floor-check [--json]
 
         Description:
           Launch one step using the configured accounts recommend policy. No balance-driven mid-run rotation.
@@ -780,6 +799,7 @@ extension CodexBarCLI {
           agentbar grok-accounts <list|add|remove> [--json] [--pretty]
           agentbar run --agent <id> --role <role> --task "<text>" -- <command...>
           agentbar runs list [--agent <id>] [--limit N] [--json]
+          agentbar floor-check [--json]
           agentbar accounts <list|status|chain|recommend|map|annotate|switch> [--json]
           agentbar leases <list|renew|release> [--agent <id>] [--account <key>] [--json]
           agentbar agents <register|heartbeat|list|unregister> [--json]

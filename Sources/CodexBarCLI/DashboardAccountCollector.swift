@@ -41,7 +41,7 @@ extension CodexBarCLI {
             persistentCLISessionIdleWindow: Self.serveCLISessionIdleWindow(
                 refreshInterval: context.refreshInterval))
 
-        return await Self.serveCollectUsageOutputs(
+        let output = await Self.serveCollectUsageOutputs(
             providers: selection.asList,
             configFingerprint: Self.serveUsageOperationFingerprint(
                 configFingerprint: context.configFingerprint,
@@ -60,6 +60,10 @@ extension CodexBarCLI {
                     context.includeAllAccounts ? publish : nil)
             }
         }
+        await Self.observeFloorUsage(
+            observations: output.payload.compactMap(\.floorObservation),
+            config: context.config)
+        return output
     }
 
     static func serveUsageOperationFingerprint(

@@ -26,6 +26,10 @@ final class StepChildProcess: @unchecked Sendable {
         self.lock.withLock { self.receivedReason }
     }
 
+    var processID: Int32 {
+        self.lock.withLock { self.pid }
+    }
+
     var forwardedSignal: Int32? {
         self.lock.withLock { self.receivedSignal }
     }

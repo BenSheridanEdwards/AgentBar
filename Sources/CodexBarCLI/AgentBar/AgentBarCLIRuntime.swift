@@ -79,7 +79,12 @@ struct AgentBarCLIRuntime: Sendable {
             latchStore: latchStore ?? FileFloorLatchStore(fileURL: paths.latches),
             postChecks: FilePostCheckStore(fileURL: paths.postChecks),
             liveAccounts: liveAccounts ?? adapters,
-            inUse: processes)
+            inUse: processes,
+            floorAlarm: FloorBreachMonitor(
+                paths: paths,
+                homes: homes,
+                audit: audit,
+                notify: { FloorBreachNotificationRelay.post($0) }))
         return Self(
             service: AgentBarService(config: loaded.config, issues: loaded.issues, dependencies: dependencies),
             switchAdapters: adapters,

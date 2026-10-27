@@ -36,6 +36,7 @@ enum CodexBarCLI {
         let errorOutputPreferences: CLIOutputPreferences? = ["dashboard", "mcp"].contains(argv.first ?? "")
             ? nil : outputPreferences
 
+        await self.runFloorCheckIfRequested(argv: argv)
         await self.runLauncherIfRequested(argv: argv)
         Self.handleHelpAndVersion(argv)
 

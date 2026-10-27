@@ -220,6 +220,8 @@ let package = Package(
                     .product(name: "KeyboardShortcuts", package: "KeyboardShortcuts"),
                     .product(name: "Vortex", package: "Vortex"),
                     "AdaptiveRefreshCore",
+                    "AgentBarBridge",
+                    "AgentBarKit",
                     "CodexBarCore",
                 ],
                 path: "Sources/CodexBar",

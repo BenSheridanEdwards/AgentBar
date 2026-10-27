@@ -1,6 +1,6 @@
 import Foundation
 
-enum DarwinProcessEnumerator {
+package enum DarwinProcessEnumerator {
     /// Keep this predicate a superset of every executable path that
     /// `AntigravityStatusProbe.antigravityProcessKind` can classify. The Darwin
     /// process scan uses it before requesting the more privacy-sensitive argv.
@@ -81,7 +81,7 @@ enum DarwinProcessEnumerator {
 import Darwin
 
 extension DarwinProcessEnumerator {
-    static func allPIDs(type: UInt32 = UInt32(PROC_ALL_PIDS), typeInfo: UInt32 = 0) -> [Int32] {
+    package static func allPIDs(type: UInt32 = UInt32(PROC_ALL_PIDS), typeInfo: UInt32 = 0) -> [Int32] {
         let requiredBytes = proc_listpids(type, typeInfo, nil, 0)
         guard requiredBytes > 0 else { return [] }
         let stride = MemoryLayout<Int32>.stride
@@ -93,7 +93,7 @@ extension DarwinProcessEnumerator {
         return Array(pids.prefix(Int(actualBytes) / stride)).filter { $0 > 0 }
     }
 
-    static func executablePath(pid: Int32) -> String? {
+    package static func executablePath(pid: Int32) -> String? {
         var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN) * 4)
         let byteCount = buffer.withUnsafeMutableBytes { rawBuffer in
             proc_pidpath(pid, rawBuffer.baseAddress, UInt32(rawBuffer.count))
@@ -143,7 +143,7 @@ extension DarwinProcessEnumerator {
         return (layout.arguments, environment)
     }
 
-    static func environment(pid: Int32, names: Set<String>) -> [String: String]? {
+    package static func environment(pid: Int32, names: Set<String>) -> [String: String]? {
         self.procArgs2Data(pid: pid).flatMap { self.parseProcArgs2Environment($0, names: names) }
     }
 

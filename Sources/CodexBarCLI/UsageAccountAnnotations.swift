@@ -164,6 +164,10 @@ extension CodexBarCLI {
                 self.usagePayload(provider: provider, status: status, usage: usage, source: "auto", error: nil),
                 annotation: annotation))
         }
+        for index in output.payload.indices {
+            output.payload[index].floorObservation = AccountObservationMapper.map(
+                provider: provider, identity: identity, snapshot: usage)
+        }
         return output
     }
 

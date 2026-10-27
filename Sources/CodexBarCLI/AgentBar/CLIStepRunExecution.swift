@@ -52,7 +52,7 @@ extension CodexBarCLI {
                 guard let remaining = selection.remaining, remaining > floor + request.marginPercent else {
                     throw StepLaunchFailure.insufficientHeadroom(selection.diagnostic)
                 }
-                let childEnvironment = try await self.stepEnvironment(
+                var childEnvironment = try await self.stepEnvironment(
                     account: account,
                     request: request,
                     runtime: runtime,
@@ -68,10 +68,21 @@ extension CodexBarCLI {
                 }
                 if let signal = child.forwardedSignal { throw StepLaunchFailure.interrupted(signal) }
                 if Task.isCancelled { throw StepLaunchFailure.interrupted(SIGINT) }
+                childEnvironment["AGENTBAR_RUN_ID"] = record.id
                 try child.start(
                     command: request.command,
                     environment: childEnvironment,
                     cwd: cwd)
+                do {
+                    try await FileStepRunStore(paths: runtime.switchAdapters.paths).saveActive(ActiveStepRun(
+                        id: record.id,
+                        pid: child.processID,
+                        accountKey: account.accountKey,
+                        provider: account.provider))
+                } catch {
+                    // The watcher still owns child cleanup if publication failed.
+                    child.forward(SIGTERM)
+                }
                 var watchRequest = request
                 watchRequest.provider = account.provider
                 let overrideRecord = record
@@ -88,6 +99,7 @@ extension CodexBarCLI {
                             remaining: reading?.remaining,
                             reason: decision.reason)
                     }))
+                try? await FileStepRunStore(paths: runtime.switchAdapters.paths).removeActive(id: record.id)
                 decision = watched.decision
                 lastReading = watched.reading
                 record.remainingStart = watched.initialRemaining ?? record.remainingStart
