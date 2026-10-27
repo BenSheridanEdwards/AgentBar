@@ -36,6 +36,9 @@ struct GuardOptions: CommanderParsable {
     @Option(name: .long("provider"), help: ProviderHelp.concreteOptionHelp)
     var provider: ProviderSelection?
 
+    @Option(name: .long("account"), help: "Account key to check (required for multiple configured accounts)")
+    var account: String?
+
     @Option(name: .long("min-remaining"), help: "Minimum remaining quota required, as a percent (default 10)")
     var minRemaining: Double?
 

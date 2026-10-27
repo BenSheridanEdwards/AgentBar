@@ -199,12 +199,18 @@ Start account mappings and policy from [the Agent Bar example](agentbar-config.e
   - A six-hour Keychain-denial cooldown also applies to menu and settings Refresh actions; only that explicit acknowledgment flag bypasses it. The command shares one interactive browser read across its selected providers. Output never includes cookie values.
   - Classified provider failures distinguish rejected sessions, permissions, rate limits, outages, network errors, and unreadable responses. Missing credentials retain the browser sign-in hint; disabled or denied Keychain access takes precedence. Hints never echo raw provider error messages.
   - Providers configured for Manual or Off cookie sources are skipped.
-- `codexbar guard --provider <id>` gates automation on one provider's remaining quota.
+- `agentbar guard --provider <id> [--account <key>]` gates automation on remaining quota.
+  - `--account <key>` selects exactly that configured Agent Bar account. It checks the policy binding window
+    and enforces the policy floor, exhaustion and hysteresis latch in addition to `--min-remaining`.
+    Named-account checks use the binding window even if `--window` is supplied.
+  - A provider with multiple configured accounts requires `--account`; omission exits 64 and lists the keys.
+    Unknown keys and keys belonging to another provider also exit 64. Unqualified single-account providers
+    retain the existing provider/window behavior.
   - `--min-remaining <percent>` sets the inclusive threshold (default: `10`; valid range: `0...100`).
   - `--window session|weekly` selects the primary/session window or secondary/weekly window (default: `session`).
   - `--timeout <seconds>` bounds the complete fetch (range: `0...86400`; default: `60`; `0` disables this guard-level deadline while provider-specific timeouts still apply).
-  - `--json` emits the provider, window, remaining quota, threshold, decision, unavailable reason, and exit code; add `--pretty` for formatted JSON.
-  - Stable guard exit codes: `0` means safe, `1` means below threshold, `64` (`EX_USAGE`) means invalid arguments, and `69` (`EX_UNAVAILABLE`) means the quota could not be checked or the selected window is unavailable. `--fail-open` changes only unavailable results from `69` to `0`; JSON still reports `decision: "unknown"` and the reason.
+  - `--json` emits the provider, window, remaining quota, threshold, decision, unavailable reason, and exit code; named checks also include `accountKey` and use `window: "binding"`. Add `--pretty` for formatted JSON.
+  - Stable guard exit codes: `0` means safe, `1` means below threshold or blocked by the account floor/latch, `64` (`EX_USAGE`) means invalid arguments, and `69` (`EX_UNAVAILABLE`) means the quota could not be checked or the selected window is unavailable. `--fail-open` changes only unavailable results from `69` to `0`; JSON still reports `decision: "unknown"` and the reason.
   - Guard fetches are read-only and use background interaction policy, matching `codexbar usage`; they never request interactive Keychain access.
 - `--provider <id|both|all>` (default: enabled providers in config; falls back to defaults when missing).
   - Accepts raw IDs from `codexbar config providers --format json` as well as CLI names and aliases. For example, `alibabatokenplan` and `alibaba-token-plan` select the same provider; existing CLI names and aliases take precedence if names overlap.
@@ -716,7 +722,7 @@ codexbar cost --days 90           # choose a 1...365 day cost window
 codexbar cost --provider codex --group-by project
 codexbar cost --provider codex --group-by session
 codexbar cost --provider claude --format json --pretty
-codexbar guard --provider codex --min-remaining 20 --window weekly --json
+agentbar guard --provider codex --account codex-1 --min-remaining 20 --json
 codexbar cost --provider cursor   # Cursor dashboard cost (API-rate + Cursor-metered)
 codexbar dashboard | jq '.providers[] | {id, windows, error}'
 agentbar serve --token-file /private/path/serve-token # Tailscale IPv4, port 8765; private file required
