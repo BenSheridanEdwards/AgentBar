@@ -154,19 +154,18 @@ struct CLIAccountsSwitchCommandTests {
     }
 
     @Test
-    func `third caller cannot exceed the floored account lease cap`() async throws {
-        let fixture = try SwitchCommandFixture(maxClaimsPerAccount: 2)
+    func `third caller can switch with two peer claims`() async throws {
+        let fixture = try SwitchCommandFixture()
         defer { fixture.tearDown() }
         #expect(try await fixture.run(["--apply"], agent: "first-agent").exitCode == 0)
         #expect(try await fixture.run(["--apply"], agent: "second-agent").exitCode == 0)
         let output = try await fixture.run(["--apply"], agent: "third-agent")
         let result = try Self.result(output)
 
-        #expect(output.exitCode == 75)
-        #expect(result.refusal?.code == .leaseCap)
-        #expect(!result.applied)
-        #expect(try await fixture.leases().count == 2)
-        #expect(try fixture.audit().last?.result == .refused(.leaseCap))
+        #expect(output.exitCode == 0)
+        #expect(result.refusal == nil)
+        #expect(result.applied)
+        #expect(try await fixture.leases().count == 3)
     }
 
     @Test
@@ -495,8 +494,7 @@ private struct SwitchCommandFixture {
 
     init(
         targetRemaining: Double = 80,
-        dryRunByDefault: Bool = true,
-        maxClaimsPerAccount: Int? = nil) throws
+        dryRunByDefault: Bool = true) throws
     {
         let container = try CodexAccountPromotionTestContainer(
             suiteName: "agentbar-cli-switch-\(UUID().uuidString)",
@@ -518,7 +516,6 @@ private struct SwitchCommandFixture {
             Self.mapping("claude-2", provider: .claude, source: .claudeSwap, id: "2"),
         ]
         var policy = AccountPolicy.default
-        if let maxClaimsPerAccount { policy.leases.maxClaimsPerAccount = maxClaimsPerAccount }
         policy.switching.lockTimeoutMilliseconds = 25
         policy.switching.dryRunByDefault = dryRunByDefault
         let config = AgentBarConfig(

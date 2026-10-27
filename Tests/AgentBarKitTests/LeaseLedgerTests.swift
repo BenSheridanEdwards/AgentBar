@@ -3,12 +3,6 @@ import Foundation
 import Testing
 
 struct LeaseLedgerTests {
-    private static var cappedPolicy: AccountPolicy {
-        var policy = AccountPolicy.default
-        policy.leases.maxClaimsPerAccount = 2
-        return policy
-    }
-
     @Test func `empty ledger grants a claim with the configured lifetime`() throws {
         var policy = AccountPolicy.default
         policy.leases.ttlSeconds = 120
@@ -40,23 +34,18 @@ struct LeaseLedgerTests {
         #expect(result.leases.count == 3)
     }
 
-    @Test func `two other live claims refuse a capped account without releasing the callers old claim`() {
+    @Test func `peer claims do not block replacing the callers old claim`() throws {
         let leases = [
             Self.lease("000001", agent: "other-1"),
             Self.lease("000002", agent: "other-2", machine: "studio"),
             Self.lease("000003", account: "codex-1", agent: "caller"),
         ]
-        let result = LeaseLedger.claim(
-            Self.request(),
-            in: leases,
-            policy: Self.cappedPolicy,
-            provider: .codex,
-            now: Fixtures.now,
-            newID: Self.id("000004"))
-        #expect(throws: SwitchRefusal(code: .leaseCap, detail: "Target account has reached its claim limit")) {
-            try result.get()
-        }
-        #expect(leases.count == 3)
+        let result = try Self.claim(in: leases)
+        #expect(result.leases.count == 3)
+        #expect(result.leases.contains(leases[0]))
+        #expect(result.leases.contains(leases[1]))
+        #expect(!result.leases.contains(leases[2]))
+        #expect(result.granted.accountKey == key("codex-2"))
     }
 
     @Test func `unrestricted providers allow three simultaneous claims`() throws {
@@ -66,22 +55,22 @@ struct LeaseLedgerTests {
                 in: leases,
                 account: "opencodego",
                 agent: "agent-\(index)",
-                policy: Self.cappedPolicy,
+                policy: .default,
                 provider: .opencodego,
                 suffix: "00000\(index)")
             leases = result.leases
         }
         #expect(leases.count == 3)
-        #expect(LeaseLedger.conflicts(leases, policy: Self.cappedPolicy, providerOf: { _ in .opencodego }).isEmpty)
+        #expect(LeaseLedger.conflicts(leases, policy: .default, providerOf: { _ in .opencodego }).isEmpty)
     }
 
-    @Test func `expiry is exclusive and expired claims are pruned before the cap`() throws {
+    @Test func `expiry is exclusive and expired claims are pruned before granting`() throws {
         let leases = [
             Self.lease("000001", agent: "other-1", expiresAt: Fixtures.now),
             Self.lease("000002", agent: "other-2", expiresAt: Fixtures.now.addingTimeInterval(-1)),
         ]
         #expect(LeaseLedger.live(leases, now: Fixtures.now).isEmpty)
-        let result = try Self.claim(in: leases, policy: Self.cappedPolicy)
+        let result = try Self.claim(in: leases, policy: .default)
         #expect(result.leases == [result.granted])
     }
 
@@ -92,40 +81,33 @@ struct LeaseLedgerTests {
         #expect(result.granted.claimedAt == Fixtures.now)
     }
 
-    @Test func `merge conflict loses the latest claim regardless of input ordering`() {
+    @Test func `merged claims stay conflict free regardless of input ordering`() {
         let first = Self.lease("000001", agent: "one", claimedAt: Fixtures.now.addingTimeInterval(-2))
         let second = Self.lease("000002", agent: "two", claimedAt: Fixtures.now.addingTimeInterval(-1))
         let last = Self.lease("000003", agent: "three")
         for leases in [[first, second, last], [last, first, second], [second, last, first]] {
-            #expect(LeaseLedger.conflicts(leases, policy: Self.cappedPolicy, providerOf: { _ in
+            #expect(LeaseLedger.conflicts(leases, policy: .default, providerOf: { _ in
                 .codex
-            }) == [last.leaseId])
+            }).isEmpty)
         }
     }
 
-    @Test func `merge priority breaks time ties by machine then lease identity`() {
+    @Test func `claims with equal timestamps stay conflict free across machines`() {
         let lowerID = Self.lease("000001", agent: "one")
         let higherID = Self.lease("000002", agent: "two")
         let peer = Self.lease("000000", agent: "three", machine: "studio")
         let all = [higherID, peer, lowerID]
-        #expect(LeaseLedger.conflicts(all, policy: Self.cappedPolicy, providerOf: { _ in .codex }) == [peer.leaseId])
-        var policy = AccountPolicy.default
-        policy.leases.maxClaimsPerAccount = 1
-        #expect(LeaseLedger.conflicts(all, policy: policy, providerOf: { _ in .codex }) == [
-            higherID.leaseId,
-            peer.leaseId,
-        ])
+        #expect(LeaseLedger.conflicts(all, policy: .default, providerOf: { _ in .codex }).isEmpty)
     }
 
-    @Test func `merge caps are per account and unknown providers are ignored`() {
+    @Test func `multiple accounts and unknown providers stay conflict free`() {
         let leases = [
             Self.lease("000001", account: "codex-1", agent: "one"),
             Self.lease("000002", account: "codex-1", agent: "two"),
             Self.lease("000003", account: "codex-2", agent: "three"),
         ]
-        #expect(LeaseLedger.conflicts(leases, policy: Self.cappedPolicy, providerOf: { _ in .codex }).isEmpty)
-        var policy = AccountPolicy.default
-        policy.leases.maxClaimsPerAccount = 1
+        #expect(LeaseLedger.conflicts(leases, policy: .default, providerOf: { _ in .codex }).isEmpty)
+        let policy = AccountPolicy.default
         #expect(LeaseLedger.conflicts(leases, policy: policy, providerOf: { _ in nil }).isEmpty)
     }
 
@@ -138,7 +120,7 @@ struct LeaseLedgerTests {
         let snapshot = LeaseLedger.claimSnapshot(leases, caller: caller, now: Fixtures.now)
         #expect(snapshot.counts == [key("codex-2"): 2])
         #expect(snapshot.heldByCaller == [key("codex-2")])
-        let evaluation = try #require(Fixtures.policyEngine(policy: Self.cappedPolicy).evaluate(PolicyInput(
+        let evaluation = try #require(Fixtures.policyEngine(policy: .default).evaluate(PolicyInput(
             accounts: Fixtures.workedInventory, claims: snapshot, now: Fixtures.now)).evaluation(for: key("codex-2")))
         #expect(evaluation.claims == 2)
         #expect(evaluation.claimsOthers == 1)

@@ -246,12 +246,11 @@ struct SwitchPlannerTests {
     }
 
     @Test(arguments: Self.claimCases, ClaimTarget.allCases)
-    func `claim caps account for the caller after floor and hysteresis exceptions`(
+    func `peer claims do not block switching after floor and hysteresis exceptions`(
         _ claims: ClaimCase,
         _ target: ClaimTarget) throws
     {
-        var policy = AccountPolicy.default
-        policy.leases.maxClaimsPerAccount = 2
+        let policy = AccountPolicy.default
         let account = key("codex-1")
         let view = Fixtures.view("codex-1", windows: [Fixtures.sample(.session, target.remaining)])
         let input = PolicyInput(
@@ -266,27 +265,22 @@ struct SwitchPlannerTests {
             overrideFloor: target == .floor,
             reason: target == .floor ? "Finish the current step" : nil)
         let result = SwitchPlanner.plan(intent, outcome: outcome, policy: policy)
-        if claims.refused {
-            #expect(Self.refusalCode(result) == .leaseCap)
-        } else {
-            #expect(try result.get().to == account)
-        }
+        #expect(try result.get().to == account)
     }
 
     struct ClaimCase: Sendable {
         let count: Int
         let held: Bool
-        let refused: Bool
     }
 
     private static let claimCases = [
-        ClaimCase(count: 0, held: false, refused: false),
-        ClaimCase(count: 1, held: false, refused: false),
-        ClaimCase(count: 2, held: false, refused: true),
-        ClaimCase(count: 3, held: false, refused: true),
-        ClaimCase(count: 0, held: true, refused: false),
-        ClaimCase(count: 2, held: true, refused: false),
-        ClaimCase(count: 3, held: true, refused: true),
+        ClaimCase(count: 0, held: false),
+        ClaimCase(count: 1, held: false),
+        ClaimCase(count: 2, held: false),
+        ClaimCase(count: 3, held: false),
+        ClaimCase(count: 0, held: true),
+        ClaimCase(count: 2, held: true),
+        ClaimCase(count: 3, held: true),
     ]
 
     enum ClaimTarget: CaseIterable, Sendable {
@@ -373,6 +367,18 @@ struct SwitchPlannerTests {
         #expect(plan.scope == (requested ?? defaultScope))
         #expect(plan.scopeSource == (requested == nil ? .default : .request))
         #expect(!plan.handoffRequired)
+    }
+
+    @Test(arguments: [false, true])
+    func `excluded Claude targets refuse before requiring manual login`(_ apply: Bool) {
+        let policy = AccountPolicy(excludedProviders: [.claude])
+        let outcome = self.outcome(policy: policy)
+        let intent = SwitchIntent(
+            agentID: Self.agentID,
+            target: .account(key("claude-1")),
+            apply: apply)
+        let result = SwitchPlanner.plan(intent, outcome: outcome, policy: policy)
+        #expect(Self.refusalCode(result) == .excludedProvider)
     }
 
     @Test

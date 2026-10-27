@@ -6,7 +6,6 @@ public struct PolicyDTO: Codable, Hashable, Sendable {
     public let switchFloorPercent: Double
     public let hysteresisPercent: Double
     public let maxUsageAgeSeconds: Int
-    public let maxClaimsPerAccount: Int
     public let roles: [AgentRole: RolePolicyDTO]
     public let switching: PolicySwitchingDTO
 
@@ -15,7 +14,6 @@ public struct PolicyDTO: Codable, Hashable, Sendable {
         self.switchFloorPercent = policy.switchFloorPercent
         self.hysteresisPercent = policy.hysteresisPercent
         self.maxUsageAgeSeconds = policy.maxUsageAgeSeconds
-        self.maxClaimsPerAccount = policy.leases.maxClaimsPerAccount
         self.roles = Dictionary(uniqueKeysWithValues: AgentRole.allCases.map { role in
             (role, RolePolicyDTO(resolved: policy.resolvedRole(role)))
         })

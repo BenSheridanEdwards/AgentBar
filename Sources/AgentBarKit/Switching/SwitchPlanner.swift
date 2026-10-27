@@ -142,7 +142,6 @@ public enum SwitchPlanner {
     {
         do throws(SwitchRefusal) {
             let target = try Self.target(for: intent, outcome: outcome)
-            if target.provider == .claude { throw SwitchRefusal.claudeManualLoginRequired }
             var warnings = try Self.policyWarnings(for: target, intent: intent, policy: policy)
             let from = intent.from ?? outcome.current?.accountKey
             let current = from.flatMap { outcome.evaluation.evaluation(for: $0) }
@@ -206,6 +205,7 @@ public enum SwitchPlanner {
                 detail: "Target provider \(target.provider.rawValue) "
                     + "is excluded from work by policy.excludedProviders")
         }
+        if target.provider == .claude { throw SwitchRefusal.claudeManualLoginRequired }
         if let refusal = annotationRefusal(target.reason) {
             throw refusal
         }
@@ -229,9 +229,6 @@ public enum SwitchPlanner {
                     throw SwitchRefusal(code: .overrideReasonRequired, detail: "A floor override requires a reason")
                 }
                 warnings.append(PolicyWarning("floor-override"))
-            }
-            guard target.claimsOthers < policy.leases.maxClaimsPerAccount else {
-                throw SwitchRefusal(code: .leaseCap, detail: "Target account has reached its claim limit")
             }
         }
         if target.reason == .hysteresis { warnings.append(PolicyWarning("hysteresis")) }

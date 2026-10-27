@@ -230,7 +230,7 @@ paths:
                 revision: 4182
                 role: executor
                 roleDefaulted: false
-                policy: { excludedProviders: [grok], switchFloorPercent: 25, hysteresisPercent: 5, maxUsageAgeSeconds: 600, maxClaimsPerAccount: 1000 }
+                policy: { excludedProviders: [grok], switchFloorPercent: 25, hysteresisPercent: 5, maxUsageAgeSeconds: 600 }
                 accounts:
                   - accountKey: codex-1
                     accountId: codex-managed:6F0C2A1E-0000-4000-8000-000000000001
@@ -965,11 +965,11 @@ components:
           schema: { $ref: '#/components/schemas/Error' }
           example: { schemaVersion: 1, error: unsupported-media-type }
     Conflict:
-      description: Lock busy, account in use, or lease cap reached
+      description: Lock busy or account in use
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
-          example: { schemaVersion: 1, error: lease-cap, retryAfter: '2026-10-23T14:12:00Z' }
+          example: { schemaVersion: 1, error: lock-busy, retryAfter: '2026-10-23T14:12:00Z' }
     CursorExpired:
       description: Every nonempty cursor currently returns cursor-expired; refetch without `since`
       content:
@@ -1084,9 +1084,6 @@ components:
         switchFloorPercent: { type: number }
         hysteresisPercent: { type: number }
         maxUsageAgeSeconds: { type: integer }
-        maxClaimsPerAccount:
-          type: integer
-          description: Defaults to 1000 (no practical cap); configurable via accountPolicy.leases.maxClaimsPerAccount.
         roles:
           type: object
           description: Per-role settings from `accountPolicy.roles`, keyed by role. Chains are in ChainDocument.
@@ -1520,7 +1517,7 @@ components:
       enum: [at-floor, usage-unknown, lease-conflict, gui-session-required, adapter-failed, lease-cap, lock-busy, live-account-in-use, handoff-target-not-live, scope-unsupported, unknown-target, no-recommendation, approval-required, override-reason-required, credential, switcher-unavailable, account-disabled, account-expired, account-exhausted, excluded-provider, manual-login-required]
       description: |
         `manual-login-required` (CLI exit 69, HTTP 422) directs Claude users to log in with `claude /login` in Terminal.
-        `lease-conflict`, `lease-cap`, `lock-busy`, `live-account-in-use` and `handoff-target-not-live` are retryable
+        `lease-conflict`, `lock-busy`, `live-account-in-use` and `handoff-target-not-live` are retryable
         (CLI exit 75). `handoff-target-not-live` means a Claude handoff target is not the live slot, or the live
         slot cannot be determined; the handoff does not change machine credentials.
         `switcher-unavailable` and `adapter-failed` use CLI exit 69; adapter details never include raw credential output.
