@@ -37,6 +37,10 @@ public actor ClaudeNativeUsageService {
     private var profiles: [String: OAuthProfileResponse] = [:]
     private var profileRequests: [String: Task<OAuthProfileResponse, Error>] = [:]
 
+    private struct LoginFileReadFailure: Error {
+        let issue: ClaudeNativeReadError
+    }
+
     private struct Evidence {
         let identity: ClaudeNativeIdentity
         let signature: String
@@ -66,9 +70,9 @@ public actor ClaudeNativeUsageService {
             var observedGeneration: String?
             do {
                 try Task.checkCancellation()
-                identity = try reader.readIdentity(environment: environment)
+                identity = try Self.readLoginFile { try reader.readIdentity(environment: environment) }
                 let owner = identity!
-                let signature = try reader.signature(environment: environment)
+                let signature = try Self.readLoginFile { try reader.signature(environment: environment) }
                 if observedCredential == nil {
                     observedCredential = try ClaudeNativeAccessCredential.decode(readCredential())
                 }
@@ -81,9 +85,8 @@ public actor ClaudeNativeUsageService {
                 if self.mismatchedGenerations.contains(generation) {
                     return .init(identity: owner, state: .unavailable, issue: .changing)
                 }
-                guard try reader.readIdentity(environment: environment) == owner,
-                      try reader.signature(environment: environment) == signature
-                else { throw ClaudeNativeReadError.changing }
+                try self.verifyCurrent(
+                    Evidence(identity: owner, signature: signature), reader: reader, environment: environment)
                 guard let expires = credential.expiresAt, expires > now() else {
                     return .init(identity: owner, state: .signedInAwaitingRefresh)
                 }
@@ -139,14 +142,6 @@ public actor ClaudeNativeUsageService {
                     state: .signedIn,
                     usage: ClaudeOAuthFetchStrategy.snapshot(from: usage, dataConfidence: .exact),
                     attested: true)
-            } catch let failure as ClaudeNativeReadError where
-                failure == .changing || failure == .malformed || failure == .missing
-            {
-                if attempt == 0 {
-                    observedCredential = nil
-                    continue
-                }
-                return .init(identity: identity, state: .unavailable, issue: failure)
             } catch ClaudeOAuthFetchError.unauthorized {
                 if let observedGeneration {
                     if self.rejectedGenerations.count > 16 { self.rejectedGenerations.removeAll() }
@@ -161,15 +156,34 @@ public actor ClaudeNativeUsageService {
                     retryAt: retryAt)
             } catch {
                 let failure = error as? ClaudeNativeReadError ?? .usageUnavailable
+                // Only unstable login-file observations and identity changes justify another credential read.
+                // A missing Keychain item or malformed credential costs one security run per pass.
+                if let retryIssue = (error as? LoginFileReadFailure)?.issue
+                    ?? (failure == .changing ? failure : nil)
+                {
+                    if attempt == 0 {
+                        observedCredential = nil
+                        continue
+                    }
+                    return .init(identity: identity, state: .unavailable, issue: retryIssue)
+                }
                 return .init(
                     identity: identity,
-                    state: identity == nil ? .unavailable : .signedIn,
+                    state: identity == nil || failure == .missing || failure == .malformed ? .unavailable : .signedIn,
                     attested: attested,
                     issue: failure,
                     isTransientFailure: observedCredential != nil && Self.isTransientFailure(error))
             }
         }
         return .init(identity: nil, state: .unavailable, issue: .changing)
+    }
+
+    private static func readLoginFile<Value>(_ read: () throws -> Value) throws -> Value {
+        do { return try read() } catch let issue as ClaudeNativeReadError
+            where issue == .missing || issue == .malformed
+        {
+            throw LoginFileReadFailure(issue: issue)
+        }
     }
 
     private static func isTransientFailure(_ error: Error) -> Bool {
@@ -227,8 +241,10 @@ public actor ClaudeNativeUsageService {
         // One credential read per stable attempt. Profile attestation binds that token to the observed account;
         // identity/file-generation checks reject owner changes without re-running security after each GET.
         // Same-account Keychain rotation is observed on the next pass; it cannot attach usage to another email.
-        guard try reader.readIdentity(environment: environment) == evidence.identity,
-              try reader.signature(environment: environment) == evidence.signature
-        else { throw ClaudeNativeReadError.changing }
+        try Self.readLoginFile {
+            guard try reader.readIdentity(environment: environment) == evidence.identity,
+                  try reader.signature(environment: environment) == evidence.signature
+            else { throw ClaudeNativeReadError.changing }
+        }
     }
 }
