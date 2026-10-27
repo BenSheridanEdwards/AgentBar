@@ -201,7 +201,9 @@ Start account mappings and policy from [the Agent Bar example](agentbar-config.e
   - Providers configured for Manual or Off cookie sources are skipped.
 - `agentbar guard --provider <id> [--account <key>]` gates automation on remaining quota.
   - `--account <key>` selects exactly that configured Agent Bar account. It checks the policy binding window
-    and enforces the policy floor, exhaustion and hysteresis latch in addition to `--min-remaining`.
+    and enforces the policy floor, exhaustion, hysteresis latch and manual account restrictions
+    (exhausted, disabled or expired) in addition to `--min-remaining`. Credential failures return unknown
+    usage under the same unavailable/fail-open contract.
     Named-account checks use the binding window even if `--window` is supplied.
   - A provider with multiple configured accounts requires `--account`; omission exits 64 and lists the keys.
     Unknown keys and keys belonging to another provider also exit 64. Unqualified single-account providers
@@ -210,7 +212,7 @@ Start account mappings and policy from [the Agent Bar example](agentbar-config.e
   - `--window session|weekly` selects the primary/session window or secondary/weekly window (default: `session`).
   - `--timeout <seconds>` bounds the complete fetch (range: `0...86400`; default: `60`; `0` disables this guard-level deadline while provider-specific timeouts still apply).
   - `--json` emits the provider, window, remaining quota, threshold, decision, unavailable reason, and exit code; named checks also include `accountKey` and use `window: "binding"`. Add `--pretty` for formatted JSON.
-  - Stable guard exit codes: `0` means safe, `1` means below threshold or blocked by the account floor/latch, `64` (`EX_USAGE`) means invalid arguments, and `69` (`EX_UNAVAILABLE`) means the quota could not be checked or the selected window is unavailable. `--fail-open` changes only unavailable results from `69` to `0`; JSON still reports `decision: "unknown"` and the reason.
+  - Stable guard exit codes: `0` means safe, `1` means below threshold or blocked by account policy, `64` (`EX_USAGE`) means invalid arguments, and `69` (`EX_UNAVAILABLE`) means the quota could not be checked or the selected window is unavailable. `--fail-open` changes only unavailable results from `69` to `0`; JSON still reports `decision: "unknown"` and the reason.
   - Guard fetches are read-only and use background interaction policy, matching `codexbar usage`; they never request interactive Keychain access.
 - `--provider <id|both|all>` (default: enabled providers in config; falls back to defaults when missing).
   - Accepts raw IDs from `codexbar config providers --format json` as well as CLI names and aliases. For example, `alibabatokenplan` and `alibaba-token-plan` select the same provider; existing CLI names and aliases take precedence if names overlap.
