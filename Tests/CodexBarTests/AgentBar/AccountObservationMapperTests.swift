@@ -8,6 +8,28 @@ struct AccountObservationMapperTests {
     private static let now = Date(timeIntervalSince1970: 1_800_000_000)
     private static let accountID = "11111111-2222-4333-8444-555555555555"
 
+    @Test(arguments: [0.0, -1.0])
+    func `balance only Codex costs preserve balance without claiming known cap fields`(limit: Double) throws {
+        let snapshot = UsageSnapshot(
+            primary: nil,
+            secondary: nil,
+            providerCost: ProviderCostSnapshot(
+                used: 0,
+                limit: limit,
+                currencyCode: "Credits",
+                resetsAt: Self.now.addingTimeInterval(3600),
+                balance: 40,
+                balanceUpdatedAt: Self.now,
+                updatedAt: Self.now),
+            updatedAt: Self.now)
+        let observation = try #require(AccountObservationMapper.map(provider: .codex, snapshot: snapshot))
+        #expect(observation.creditBalance == 40)
+        #expect(observation.creditMeasuredAt == Self.now)
+        #expect(observation.creditUsed == nil)
+        #expect(observation.creditResetsAt == nil)
+        #expect(observation.spendingCredits == nil)
+    }
+
     @Test(arguments: [AccountSourceKind.codexManaged, .grokManaged, .tokenAccount])
     func `UUID references match uppercase configuration and lowercase upstream identities`(
         source: AccountSourceKind) throws

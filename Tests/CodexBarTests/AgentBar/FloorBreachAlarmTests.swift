@@ -230,12 +230,31 @@ struct FloorBreachAlarmTests {
         #expect(breaches.first?.after == 5)
     }
 
-    @Test func `missing credit data does not repeat an unchanged spending alarm`() async throws {
+    @Test(arguments: [false, true])
+    func `missing credit cap data does not repeat an unchanged spending alarm`(balanceOnly: Bool) async throws {
         let fixture = AlarmFixture()
         defer { fixture.cleanup() }
         let audit = InMemorySwitchAuditLog()
         let effects = AlarmEffects()
         func snapshots(spending: Bool, at: Date) throws -> [FloorUsageSnapshot] {
+            let cost: ProviderCostSnapshot? = if spending {
+                ProviderCostSnapshot(
+                    used: 5,
+                    limit: 100,
+                    currencyCode: "Credits",
+                    resetsAt: self.now.addingTimeInterval(30000),
+                    updatedAt: at)
+            } else if balanceOnly {
+                ProviderCostSnapshot(
+                    used: 0,
+                    limit: 0,
+                    currencyCode: "Credits",
+                    balance: 40,
+                    balanceUpdatedAt: at,
+                    updatedAt: at)
+            } else {
+                nil
+            }
             let usage = UsageSnapshot(
                 primary: RateWindow(
                     usedPercent: 10,
@@ -243,12 +262,7 @@ struct FloorBreachAlarmTests {
                     resetsAt: self.now.addingTimeInterval(600),
                     resetDescription: nil),
                 secondary: nil,
-                providerCost: spending ? ProviderCostSnapshot(
-                    used: 5,
-                    limit: 100,
-                    currencyCode: "Credits",
-                    resetsAt: self.now.addingTimeInterval(30000),
-                    updatedAt: at) : nil,
+                providerCost: cost,
                 updatedAt: at)
             let observation = try #require(AccountObservationMapper.map(provider: .codex, snapshot: usage))
             return FloorUsageSnapshot.from(observations: [observation], mappings: [])
