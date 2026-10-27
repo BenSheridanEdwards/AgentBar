@@ -230,6 +230,48 @@ struct FloorBreachAlarmTests {
         #expect(breaches.first?.after == 5)
     }
 
+    @Test func `missing credit data does not repeat an unchanged spending alarm`() async throws {
+        let fixture = AlarmFixture()
+        defer { fixture.cleanup() }
+        let audit = InMemorySwitchAuditLog()
+        let effects = AlarmEffects()
+        func snapshots(spending: Bool, at: Date) throws -> [FloorUsageSnapshot] {
+            let usage = UsageSnapshot(
+                primary: RateWindow(
+                    usedPercent: 10,
+                    windowMinutes: 300,
+                    resetsAt: self.now.addingTimeInterval(600),
+                    resetDescription: nil),
+                secondary: nil,
+                providerCost: spending ? ProviderCostSnapshot(
+                    used: 5,
+                    limit: 100,
+                    currencyCode: "Credits",
+                    resetsAt: self.now.addingTimeInterval(30000),
+                    updatedAt: at) : nil,
+                updatedAt: at)
+            let observation = try #require(AccountObservationMapper.map(provider: .codex, snapshot: usage))
+            return FloorUsageSnapshot.from(observations: [observation], mappings: [])
+        }
+        // Recreate the monitor each pass to exercise the persisted comparator.
+        for (index, spending) in [true, false, true].enumerated() {
+            let at = self.now.addingTimeInterval(Double(index) * 60)
+            let monitor = FloorBreachMonitor(
+                paths: fixture.paths,
+                audit: audit,
+                scan: { [] },
+                notify: { await effects.notify($0) })
+            let breaches = try await monitor.check(
+                snapshots: snapshots(spending: spending, at: at),
+                config: self.config,
+                latches: [:],
+                now: at)
+            #expect(breaches.filter { $0.window == .credits }.count == (index == 0 ? 1 : 0))
+        }
+        #expect(await audit.records.filter { $0.action == .floorBreach }.count == 1)
+        #expect(await effects.notices.count == 1)
+    }
+
     @Test func `credit only refreshes are observed when quota time has not changed`() async throws {
         let fixture = AlarmFixture()
         defer { fixture.cleanup() }

@@ -184,6 +184,30 @@ struct FloorBreachDetectorTests {
         }
     }
 
+    @Test func `spending in a new credit window alarms without a reported balance`() {
+        func reading(used: Double, reset: Date, at: Date) -> FloorUsageSnapshot {
+            FloorUsageSnapshot(
+                ref: self.snapshot(10).ref,
+                accountKey: self.key,
+                windows: self.snapshot(10).windows,
+                creditUsed: used,
+                creditResetsAt: reset,
+                spendingCredits: true,
+                measuredAt: at)
+        }
+        let later = self.now.addingTimeInterval(60)
+        let breaches = FloorBreachDetector.detect(
+            previous: [reading(used: 5, reset: self.now, at: self.now)],
+            current: [reading(used: 3, reset: self.now.addingTimeInterval(30000), at: later)],
+            policy: AccountPolicy(switchFloorPercent: 25),
+            latches: [:],
+            now: later)
+        #expect(breaches.count == 1)
+        #expect(breaches.first?.window == .credits)
+        #expect(breaches.first?.after == 3)
+        #expect(breaches.first?.creditsAfter == nil)
+    }
+
     @Test func `reported credit spending alarms and unknown snapshots are harmless`() {
         #expect(FloorBreachDetector.detect(
             previous: [],
