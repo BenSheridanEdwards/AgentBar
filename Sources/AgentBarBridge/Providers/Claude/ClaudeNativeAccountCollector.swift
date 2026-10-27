@@ -62,20 +62,28 @@ public struct ClaudeNativeAccountCollector: Sendable {
     public func refresh(
         manual: Bool = false,
         probeSavedTokens: Bool = true,
-        refreshInterval: TimeInterval? = 600) async -> [ProviderAccountUsageSnapshot]
+        refreshInterval: TimeInterval? = 600,
+        manualFollowup: Bool = false) async -> [ProviderAccountUsageSnapshot]
     {
         await self.refreshWithReservation(
-            manual: manual, probeSavedTokens: probeSavedTokens, refreshInterval: refreshInterval).accounts
+            manual: manual,
+            probeSavedTokens: probeSavedTokens,
+            refreshInterval: refreshInterval,
+            manualFollowup: manualFollowup).accounts
     }
 
     public func refreshWithReservation(
         manual: Bool = false,
         probeSavedTokens: Bool = true,
-        refreshInterval: TimeInterval? = 600) async -> RefreshResult
+        refreshInterval: TimeInterval? = 600,
+        manualFollowup: Bool = false) async -> RefreshResult
     {
         // A manual-only timer pass discovers identity from disk and cannot access credentials or HTTP.
         guard manual || refreshInterval != nil else { return .init(accounts: self.cachedAccounts()) }
-        let (login, reservation) = await self.nativeLogin(manual: manual, refreshInterval: refreshInterval)
+        let (login, reservation) = await self.nativeLogin(
+            manual: manual,
+            refreshInterval: refreshInterval,
+            manualFollowup: manualFollowup)
         var retryable = false
         defer {
             if let reservation {
@@ -127,7 +135,9 @@ public struct ClaudeNativeAccountCollector: Sendable {
     }
 
     private func nativeLogin(
-        manual: Bool, refreshInterval: TimeInterval?) async -> (ClaudeNativeLoginSnapshot, Reservation?)
+        manual: Bool,
+        refreshInterval: TimeInterval?,
+        manualFollowup: Bool) async -> (ClaudeNativeLoginSnapshot, Reservation?)
     {
         var identity: ClaudeNativeIdentity?
         do {
@@ -147,7 +157,11 @@ public struct ClaudeNativeAccountCollector: Sendable {
             // Reserve before credentials/profile GET too. Failed/overlapping/new CLI processes share this gate.
             let startedAt = self.now()
             guard try self.store.reserveNativeUsage(
-                email: owner.email, manual: manual, refreshInterval: refreshInterval, now: startedAt)
+                email: owner.email,
+                manual: manual,
+                refreshInterval: refreshInterval,
+                now: startedAt,
+                manualFollowup: manualFollowup)
             else { return (.init(identity: owner, state: .signedIn), nil) }
             return await (self.refreshLogin(), Reservation(email: owner.email, startedAt: startedAt))
         } catch {
