@@ -7,19 +7,22 @@ public struct FloorLatch: Codable, Hashable, Sendable {
     public let latchedAt: Date
     /// Retained for unknown-reset cooldowns, even if later snapshots omit the window.
     public let windowMinutes: Int?
+    public let requiresReset: Bool?
 
     public init(
         accountKey: AccountKey,
         window: QuotaWindowKind,
         releaseAt: Date?,
         latchedAt: Date,
-        windowMinutes: Int? = nil)
+        windowMinutes: Int? = nil,
+        requiresReset: Bool? = nil)
     {
         self.accountKey = accountKey
         self.window = window
         self.releaseAt = releaseAt
         self.latchedAt = latchedAt
         self.windowMinutes = windowMinutes
+        self.requiresReset = requiresReset
     }
 }
 
@@ -72,6 +75,7 @@ extension AccountPolicyEngine {
             window: latch.window,
             releaseAt: releaseAt,
             latchedAt: latch.latchedAt,
-            windowMinutes: minutes)
+            windowMinutes: minutes,
+            requiresReset: latch.requiresReset)
     }
 }
