@@ -2,6 +2,7 @@ import Foundation
 
 public protocol FloorLatchStoring: Sendable {
     func load() async -> [AccountKey: FloorLatch]
+    /// Merge supplied entries; observation updates handle removals for the accounts they refresh.
     func save(_ latches: [AccountKey: FloorLatch]) async
     func update(
         previous: [AccountKey: FloorLatch],
@@ -21,7 +22,7 @@ public actor InMemoryFloorLatchStore: FloorLatchStoring {
     public func load() -> [AccountKey: FloorLatch] { self.latches }
 
     public func save(_ latches: [AccountKey: FloorLatch]) {
-        self.latches = latches
+        self.latches.merge(latches, uniquingKeysWith: { _, latest in latest })
     }
 
     public func update(

@@ -39,7 +39,7 @@ extension AccountPolicyEngine {
                 continue
             }
             state.creditBalances.removeValue(forKey: key)
-            if state.latches[key]?.spendingCredits == true { state.latches.removeValue(forKey: key) }
+            state.latches.removeValue(forKey: key)
         }
         state.latches = self.updatedLatches(previous: state.latches, accounts: accounts, now: now)
         for view in accounts {
@@ -72,14 +72,16 @@ extension AccountPolicyEngine {
                     window: binding.kind,
                     releaseAt: window.resetsAt,
                     latchedAt: now,
-                    windowMinutes: window.windowMinutes)
+                    windowMinutes: window.windowMinutes,
+                    ref: view.ref)
                 state.latches[key] = FloorLatch(
                     accountKey: key,
                     window: latch.window,
                     releaseAt: latch.releaseAt,
                     latchedAt: latch.latchedAt,
                     windowMinutes: latch.windowMinutes,
-                    spendingCredits: spending ? true : latch.spendingCredits)
+                    spendingCredits: spending ? true : latch.spendingCredits,
+                    ref: view.ref)
             }
         }
         return state

@@ -5,6 +5,7 @@ import Foundation
 /// Atomic snapshots; observation updates read and merge account state under the cross-process lock.
 public struct FileFloorLatchStore: FloorLatchStoring {
     private struct Document: Codable {
+        // Version 1 is additive: older writers drop credit baselines/flags; the next observed drop restores them.
         let schemaVersion: Int
         let latches: [FloorLatch]
         let creditBalances: [AccountCreditBalance]?
@@ -32,7 +33,7 @@ public struct FileFloorLatchStore: FloorLatchStoring {
             try await self.lock.withSwitchLock(timeout: .milliseconds(500)) { () throws(SwitchRefusal) in
                 do {
                     var state = self.readState()
-                    state.latches = latches
+                    state.latches.merge(latches, uniquingKeysWith: { _, latest in latest })
                     try self.write(state)
                 } catch {
                     self.diagnostic("floor-latch-store-unavailable")

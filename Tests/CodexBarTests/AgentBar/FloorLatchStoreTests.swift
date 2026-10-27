@@ -64,13 +64,21 @@ struct FloorLatchStoreTests {
     }
 
     @Test
-    func `a later latch save replaces the snapshot including removals`() async throws {
+    func `independent latch saves preserve other accounts entries`() async throws {
         let fixture = try LatchStoreFixture()
         defer { fixture.remove() }
         let latch = Self.latch()
+        let other = try FloorLatch(
+            accountKey: #require(AccountKey(rawValue: "other-account")),
+            window: .session,
+            releaseAt: Date(timeIntervalSince1970: 3000),
+            latchedAt: Date(timeIntervalSince1970: 1000))
         await FileFloorLatchStore(fileURL: fixture.url).save([latch.accountKey: latch])
+        await FileFloorLatchStore(fileURL: fixture.url).save([other.accountKey: other])
         await FileFloorLatchStore(fileURL: fixture.url).save([:])
-        #expect(await FileFloorLatchStore(fileURL: fixture.url).load().isEmpty)
+        #expect(await FileFloorLatchStore(fileURL: fixture.url).load() == [
+            latch.accountKey: latch, other.accountKey: other,
+        ])
     }
 
     @Test

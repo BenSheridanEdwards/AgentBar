@@ -41,7 +41,7 @@ struct CreditsPersistenceTests {
             label: key,
             source: AccountSourceRef(kind: .codexManaged, id: key))
         let config = AgentBarConfig(accounts: [mapping])
-        let base = AccountUsageObservation(
+        let observation = AccountUsageObservation(
             ref: mapping.ref,
             canSwitchTo: true,
             credentialState: .ok,
@@ -50,13 +50,9 @@ struct CreditsPersistenceTests {
                 usedPercent: 20,
                 resetsAt: Self.now.addingTimeInterval(3600),
                 windowMinutes: 300)],
+            credits: AccountCredits(balance: balance),
             dataConfidence: .exact,
             measuredAt: now)
-        var json = try #require(JSONSerialization.jsonObject(with: AgentBarJSON.encoder().encode(base))
-            as? [String: Any])
-        json["credits"] = ["balance": balance]
-        let observation = try AgentBarJSON.decoder().decode(
-            AccountUsageObservation.self, from: JSONSerialization.data(withJSONObject: json))
         let clock = CreditClock(date: now)
         return AgentBarService(config: config, dependencies: AgentBarServiceDependencies(
             usage: CreditUsage(rows: [observation]),

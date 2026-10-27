@@ -8,6 +8,8 @@ public struct FloorLatch: Codable, Hashable, Sendable {
     /// Retained for unknown-reset cooldowns, even if later snapshots omit the window.
     public let windowMinutes: Int?
     public let spendingCredits: Bool?
+    /// Identity for account-key reuse checks; absent in older snapshots.
+    public let ref: AccountRef?
 
     public init(
         accountKey: AccountKey,
@@ -15,7 +17,8 @@ public struct FloorLatch: Codable, Hashable, Sendable {
         releaseAt: Date?,
         latchedAt: Date,
         windowMinutes: Int? = nil,
-        spendingCredits: Bool? = nil)
+        spendingCredits: Bool? = nil,
+        ref: AccountRef? = nil)
     {
         self.accountKey = accountKey
         self.window = window
@@ -23,6 +26,7 @@ public struct FloorLatch: Codable, Hashable, Sendable {
         self.latchedAt = latchedAt
         self.windowMinutes = windowMinutes
         self.spendingCredits = spendingCredits
+        self.ref = ref
     }
 }
 
@@ -51,13 +55,15 @@ extension AccountPolicyEngine {
                     window: binding.kind,
                     releaseAt: self.eligibleAt(for: view, threshold: floor, now: now),
                     latchedAt: now,
-                    windowMinutes: view.window(binding.kind)?.windowMinutes)
+                    windowMinutes: view.window(binding.kind)?.windowMinutes,
+                    ref: view.ref)
             }
         }
         return result
     }
 
     private func retainedLatch(_ latch: FloorLatch, view: AccountUsageView, now: Date) -> FloorLatch? {
+        if let ref = latch.ref, ref != view.ref { return nil }
         let window = view.window(latch.window)
         let fresh = self.usageFresh(view, now: now)
         let minutes = latch.windowMinutes ?? (latch.releaseAt == nil && fresh ? window?.windowMinutes : nil)
@@ -80,6 +86,7 @@ extension AccountPolicyEngine {
             releaseAt: releaseAt,
             latchedAt: latch.latchedAt,
             windowMinutes: minutes,
-            spendingCredits: latch.spendingCredits)
+            spendingCredits: latch.spendingCredits,
+            ref: latch.ref)
     }
 }
