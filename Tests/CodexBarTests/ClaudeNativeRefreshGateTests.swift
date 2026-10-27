@@ -240,7 +240,7 @@ extension ClaudeNativeRefreshGateTests {
 
 extension ClaudeNativeRefreshGateTests {
     @Test(arguments: [false, true], [119.999, 120, 120.001])
-    func `failed and abandoned attempts permit one retry at exactly two minutes across stores`(
+    func `transient and abandoned attempts permit one retry at exactly two minutes across stores`(
         finished: Bool, age: TimeInterval) async throws
     {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -256,6 +256,7 @@ extension ClaudeNativeRefreshGateTests {
             try store.finishNativeUsage(
                 email: "FIXTURE@gmail.com",
                 startedAt: attempt,
+                retryable: true,
                 now: attempt.addingTimeInterval(1))
         }
         let allowed = try await withThrowingTaskGroup(of: Bool.self) { group in
@@ -301,7 +302,8 @@ extension ClaudeNativeRefreshGateTests {
         let now = ClaudeNativeUsageServiceTests.now
         let store = ClaudeNativeUsageStore(root: root)
         #expect(try store.reserveNativeUsage(email: "fixture@gmail.com", manual: false, refreshInterval: 600, now: now))
-        try store.finishNativeUsage(email: "fixture@gmail.com", startedAt: now, now: now.addingTimeInterval(1))
+        try store.finishNativeUsage(
+            email: "fixture@gmail.com", startedAt: now, retryable: true, now: now.addingTimeInterval(1))
         let retryAt = now.addingTimeInterval(121)
         try ClaudeUsageBackoffStore(root: root).record(accountID: "email:fixture@gmail.com", retryAt: retryAt, now: now)
         let clock = ClaudeNativeFixtureBox(now.addingTimeInterval(120))

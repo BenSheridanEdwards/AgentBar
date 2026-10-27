@@ -30,6 +30,12 @@ struct ClaudeNativeKeychainCooldown: Codable, Sendable {
     var timedOut = false
 }
 
+public struct ClaudeNativeAttemptCompletion: Codable, Sendable {
+    public let startedAt: Date
+    public let finishedAt: Date
+    public let retryable: Bool
+}
+
 public struct ClaudeNativeStoredState: Codable, Sendable {
     public var version = 1
     public var bindings: [String: ClaudeNativeAccountBinding] = [:]
@@ -38,9 +44,17 @@ public struct ClaudeNativeStoredState: Codable, Sendable {
     public var tokenFiles: [String: ClaudeTokenFileStoredProbe]?
     /// Email-scoped reservations cover profile and usage together across app/CLI processes.
     public var nativeAttempts: [String: Date]?
-    /// Completion times only; old stores without this field retain the stale-attempt safety floor.
+    /// Retained for older readers; retry policy and completion ownership use the optional records below.
     public var nativeAttemptFinished: [String: Date]?
+    /// Missing records (including legacy timestamp-only markers) mean the attempt is unfinished.
+    public var nativeAttemptCompletions: [String: ClaudeNativeAttemptCompletion]?
     var keychainCooldown: ClaudeNativeKeychainCooldown?
+
+    public func nativeAttemptCompletion(email: String, startedAt: Date) -> ClaudeNativeAttemptCompletion? {
+        guard let completion = self.nativeAttemptCompletions?[email],
+              abs(completion.startedAt.timeIntervalSince(startedAt)) < 0.001 else { return nil }
+        return completion
+    }
 }
 
 /// Only identity metadata and measured usage. Login truth and credentials are never serialized.
@@ -87,13 +101,13 @@ public struct ClaudeNativeUsageStore: Sendable {
             var last = [attempt, measurement?.updatedAt].compactMap(\.self).max()
             var requiredInterval = interval
             if !manual, let attempt, attempt > (measurement?.updatedAt ?? .distantPast) {
-                // An unfinished attempt holds the cadence until the 120-second stale-lock limit.
-                let finished = state.nativeAttemptFinished?[email].map { $0 >= attempt } ?? false
+                let completion = state.nativeAttemptCompletion(email: email, startedAt: attempt)
                 last = attempt
-                requiredInterval = finished || now.timeIntervalSince(attempt) >= 120 ? 120 : max(120, interval)
+                // Completed non-transient attempts keep the caller's interval. Transient failures
+                // retry after 120 seconds; unfinished reservations release as abandoned at that same age.
+                requiredInterval = completion?.retryable == false ? interval : 120
             } else if !manual, let measurement,
-                      ClaudeNativeUsageFreshness.hasElapsedReset(measurement, now: now),
-                      attempt.map({ $0 <= measurement.updatedAt }) ?? true
+                      ClaudeNativeUsageFreshness.hasElapsedReset(measurement, now: now)
             {
                 // The successful attempt's windows reset; retain the per-email 60-second floor.
                 last = attempt ?? measurement.updatedAt
@@ -107,11 +121,15 @@ public struct ClaudeNativeUsageStore: Sendable {
         }
     }
 
-    public func finishNativeUsage(email: String, startedAt: Date, now: Date) throws {
+    public func finishNativeUsage(email: String, startedAt: Date, retryable: Bool = false, now: Date) throws {
         let email = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         try self.update { state in
             // A late completion must never finish another process's newer reservation.
-            guard state.nativeAttempts?[email] == startedAt else { return }
+            guard let attempt = state.nativeAttempts?[email],
+                  abs(attempt.timeIntervalSince(startedAt)) < 0.001 else { return }
+            var completions = state.nativeAttemptCompletions ?? [:]
+            completions[email] = .init(startedAt: attempt, finishedAt: now, retryable: retryable)
+            state.nativeAttemptCompletions = completions
             var finished = state.nativeAttemptFinished ?? [:]
             finished[email] = now
             state.nativeAttemptFinished = finished
