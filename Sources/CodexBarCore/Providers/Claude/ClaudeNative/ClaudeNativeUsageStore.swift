@@ -90,7 +90,11 @@ public struct ClaudeNativeUsageStore: Sendable {
     }
 
     public func reserveNativeUsage(
-        email: String, manual: Bool, refreshInterval: TimeInterval?, now: Date) throws -> Bool
+        email: String,
+        manual: Bool,
+        refreshInterval: TimeInterval?,
+        now: Date,
+        manualFollowup: Bool = false) throws -> Bool
     {
         guard manual || refreshInterval != nil else { return false }
         let interval = manual ? 60 : max(60, refreshInterval ?? 600)
@@ -114,7 +118,9 @@ public struct ClaudeNativeUsageStore: Sendable {
                 last = attempt ?? measurement.updatedAt
                 requiredInterval = 60
             }
-            if let last, now.timeIntervalSince(last) < requiredInterval { return false }
+            // A coalesced manual follow-up takes over the completed background reservation once.
+            // Retry-After is checked by the collector before reaching this cadence gate.
+            if !(manual && manualFollowup), let last, now.timeIntervalSince(last) < requiredInterval { return false }
             var attempts = state.nativeAttempts ?? [:]
             attempts[email] = now
             state.nativeAttempts = attempts
