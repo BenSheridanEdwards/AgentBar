@@ -14,6 +14,7 @@
 
 ### Fixed
 
+- Alarm: preserve monthly spending state across balance-only credit reports to avoid repeated false breaches when the cap fetch is missing (#28).
 - Alarm: preserve credit-spending state across missing credit data and detect spending in a new monthly credit window without a reported balance (#28).
 - Alarm: avoid repeated credit breaches from unchanged monthly spend totals; continue detecting increased spend and falling balances (#28).
 - Alarm: avoid alarming on the first floor crossing, retain run children after bookkeeping failures, map reported Codex credit spend, and merge alarm cooldown writes under the shared lock (#28).

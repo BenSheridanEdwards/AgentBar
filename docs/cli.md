@@ -1021,7 +1021,9 @@ audit record. Crossing the floor during normal use establishes cooldown without 
 continued use then alarms. Falling Codex credit balances and increasing credit spend totals also alarm.
 A reported credit-spending flag alarms when first observed, when it changes from false to true,
 or when spending is reported in a new credit window. Missing credit data preserves the previous
-spending state; an unchanged positive monthly used-credit total does not repeatedly alarm.
+spending state, including balance-only reports without a positive monthly cap limit. These reports
+still update the balance without treating unknown monthly spend as zero; an unchanged positive
+monthly used-credit total does not repeatedly alarm.
 A changed quota-window reset time is not counted as rising usage. Raw percentages above 100%
 remain comparable. Unknown measurements do not alarm or erase the last usable baseline.
 

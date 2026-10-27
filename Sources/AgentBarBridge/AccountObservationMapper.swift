@@ -47,6 +47,12 @@ public enum AccountObservationMapper {
         if rules.includesMonthly, let monthly = snapshot?.tertiary {
             windows.append(self.sample(monthly, kind: .monthly))
         }
+        // Balance-only reports carry placeholder zeroes for the unobserved monthly cap.
+        let creditCap = snapshot?.providerCost.flatMap { cost -> ProviderCostSnapshot? in
+            guard provider == .codex, cost.currencyCode == CodexExtraUsageCost.currencyCode,
+                  cost.limit > 0 else { return nil }
+            return cost
+        }
         return AccountUsageObservation(
             ref: ref,
             isActive: isSystem || isActive,
@@ -59,14 +65,9 @@ public enum AccountObservationMapper {
             measuredBy: measuredBy,
             error: self.safeError(error, credentialState: credential),
             creditBalance: provider == .codex ? CodexExtraUsageCost.alarmBalance(from: snapshot?.providerCost) : nil,
-            creditUsed: provider == .codex ? snapshot?.providerCost.flatMap {
-                $0.currencyCode == CodexExtraUsageCost.currencyCode ? $0.used : nil
-            } : nil,
-            creditResetsAt: provider == .codex ? snapshot?.providerCost?.resetsAt : nil,
-            spendingCredits: provider == .codex ? snapshot?.providerCost.flatMap { cost in
-                guard cost.currencyCode == CodexExtraUsageCost.currencyCode else { return nil }
-                return cost.used.isFinite && cost.used > 0
-            } : nil,
+            creditUsed: creditCap?.used,
+            creditResetsAt: creditCap?.resetsAt,
+            spendingCredits: creditCap.map { $0.used.isFinite && $0.used > 0 },
             creditMeasuredAt: provider == .codex ? snapshot?.providerCost.flatMap { cost in
                 guard cost.currencyCode == CodexExtraUsageCost.currencyCode else { return nil }
                 return max(cost.updatedAt, cost.balanceUpdatedAt ?? cost.updatedAt)
