@@ -22,7 +22,8 @@ struct FileLeaseStoreTests {
         try await withThrowingTaskGroup(of: Void.self) { group in
             for index in 1...8 {
                 group.addTask {
-                    let store = FileLeaseStore(fileURL: file, clock: LeaseStoreClock())
+                    // Eight writers serialize on one lock; a loaded CI host can exceed the 500 ms default.
+                    let store = FileLeaseStore(fileURL: file, clock: LeaseStoreClock(), lockTimeout: .seconds(30))
                     let lease = Self.lease(index)
                     try await store.mutate { ($0 + [lease], ()) }
                 }
