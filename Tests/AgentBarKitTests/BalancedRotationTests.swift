@@ -115,6 +115,17 @@ struct BalancedRotationTests {
         #expect(result.accountKey == key(difference <= 8 ? "codex-1" : "codex-2"))
         #expect(result.action == (difference <= 8 ? .stay : .switchAccount))
         #expect(result.urgency == (difference <= 8 ? .none : .atNextBoundary))
+        #expect(result.detail.contains(difference <= 8 ? "within +8 margin" : "beyond +8 margin"))
+    }
+
+    @Test
+    func `staying on the best account does not describe the runner up gap as within margin`() throws {
+        let result = try self.recommend([
+            self.view("codex-1", 90), self.view("codex-2", 40),
+        ], current: "codex-1").recommendation
+        #expect(result.action == .stay)
+        #expect(result.detail.contains("balanced: codex-1 75 > codex-2 25"))
+        #expect(!result.detail.contains("margin"))
     }
 
     @Test(arguments: [15.0, 0.0])
@@ -124,6 +135,7 @@ struct BalancedRotationTests {
         ], current: "codex-1").recommendation
         #expect(result.accountKey == key("codex-2"))
         #expect(result.urgency == .now)
+        #expect(result.detail.contains("balanced: codex-2 25"))
     }
 
     @Test

@@ -182,7 +182,8 @@ extension CodexBarCLI {
                 let rows = document.fallbackChain.map { entry in
                     let score = entry.score.map { String(format: "%g", locale: Locale(identifier: "en_US_POSIX"), $0) }
                         ?? "—"
-                    let state = entry.allowedNow ? "eligible" : entry.reason?.rawValue ?? "unavailable"
+                    let state = entry.allowedNow ? "eligible" : entry.reason == .hysteresis
+                        ? "cooldown" : entry.reason?.rawValue ?? "unavailable"
                     return "\(entry.rank)  \(entry.accountKey.rawValue)  \(score)  \(state)"
                 }
                 return ([

@@ -58,14 +58,24 @@ struct AccountPolicyValidationTests {
     }
 
     @Test
-    func `hysteresis above the available headroom warns without changing valid values`() {
+    func `legacy hysteresis no longer warns about headroom`() {
         var config = AgentBarConfig.default
         config.accountPolicy.switchFloorPercent = 98
         config.accountPolicy.hysteresisPercent = 5
         let loaded = AgentBarConfigLoader.validate(config)
         #expect(loaded.config.accountPolicy.switchFloorPercent == 98)
         #expect(loaded.config.accountPolicy.hysteresisPercent == 5)
-        #expect(loaded.issues.contains { $0.severity == .warning && $0.path.contains("hysteresis") })
+        #expect(!loaded.issues.contains { $0.severity == .warning && $0.path.contains("hysteresis") })
+    }
+
+    @Test
+    func `out of range provider floor inherits the fifteen percent default`() throws {
+        let loaded = try AgentBarConfigLoader.decode(Data(
+            #"{"accountPolicy":{"providers":{"codex":{"floorPercent":150}}}}"#.utf8))
+        #expect(loaded.config.accountPolicy.floorPercent(for: .codex) == 15)
+        #expect(loaded.issues.contains {
+            $0.code == .outOfRange && $0.path == "accountPolicy.providers.codex.floorPercent"
+        })
     }
 
     @Test(arguments: [false, true])

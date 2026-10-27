@@ -188,6 +188,28 @@ struct CLIAccountsCommandTests {
     }
 
     @Test
+    func `recommend text labels persisted hysteresis as cooldown while JSON retains its raw value`() async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let account = try #require(AccountKey(rawValue: "codex-1"))
+        let store = FileFloorLatchStore(fileURL: fixture.paths.latches)
+        await store.save([account: FloorLatch(
+            accountKey: account,
+            window: .session,
+            releaseAt: fixture.now.addingTimeInterval(3600),
+            latchedAt: fixture.now)])
+        let data = try await fixture.run(["recommend", "--role", "executor"])
+        let document = try AgentBarJSON.decoder().decode(RecommendationDocument.self, from: data)
+        #expect(document.fallbackChain.first?.reason == .hysteresis)
+        let text = try await CodexBarCLI.accountsOutput(
+            request: Self.request(["recommend", "--role", "executor"]),
+            runtime: fixture.runtime(),
+            output: .from(argv: []))
+        #expect(text.contains("cooldown"))
+        #expect(!text.contains("hysteresis"))
+    }
+
+    @Test
     func `recommend uses persisted current and refreshes only the registered heartbeat`() async throws {
         let fixture = try Fixture(policy: AccountPolicy(selection: .priority, switchFloorPercent: 25))
         defer { fixture.remove() }

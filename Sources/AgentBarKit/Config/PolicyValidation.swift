@@ -199,22 +199,6 @@ private struct ConfigValidator {
             guard let configured = policy.providers[provider] else { continue }
             result.providers[provider] = self.provider(configured, provider: provider)
         }
-        if result.switchFloorPercent + result.hysteresisPercent > 100 {
-            self.issue(
-                "\(path).hysteresisPercent",
-                .outOfRange,
-                "Floor plus hysteresis exceeds 100; latched accounts can release only on reset.")
-        }
-        for provider in AccountProvider.allCases {
-            if case let .percent(floor) = result.providerPolicy(provider).floor,
-               floor + result.hysteresisPercent > 100
-            {
-                self.issue(
-                    "\(path).providers.\(provider.rawValue).floorPercent",
-                    .outOfRange,
-                    "Provider floor plus hysteresis exceeds 100; latched accounts can release only on reset.")
-            }
-        }
         for role in AgentRole.allCases {
             if let configured = policy.roles[role] { result.roles[role] = self.role(configured, role: role) }
         }
@@ -253,7 +237,11 @@ private struct ConfigValidator {
         case .none: break
         case let .percent(value):
             if value.isFinite, (0...100).contains(value) {
-                result.floor = .percent(self.percent(value, default: 25, path: "\(path).floorPercent", floor: true))
+                result.floor = .percent(self.percent(
+                    value,
+                    default: AccountPolicy.default.switchFloorPercent,
+                    path: "\(path).floorPercent",
+                    floor: true))
             } else {
                 self.issue(
                     "\(path).floorPercent",

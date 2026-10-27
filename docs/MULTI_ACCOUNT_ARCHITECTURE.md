@@ -216,7 +216,7 @@ Every default here is configurable (see [Configuration](#configuration)).
 | P1 | **Floor.** Remaining % of the **binding window**: the tighter (lowest remaining) of the account's session and weekly windows. At or below the floor, an agent must move off that account at its next safe boundary. No floored account may reach zero. | `switchFloorPercent: 15`, per-provider override |
 | P2 | **Executor tiers.** Codex → Grok → OpenCode Go in the shipped chain; balance eligible accounts inside the first usable provider tier. Grok is recommended only when both Codex accounts are at or below the floor; OpenCode Go only when Codex and Grok all are. | `roles.executor.chain` |
 | P3 | **Ranking, not a block.** The chain drives `recommend` and automatic fallback only. An explicit choice of any allowed account works. | n/a |
-| P4 | **OpenCode Go is a paid subscription with no restrictions.** Any agent or sub-agent may use it at any time: no approval, no floor, in every role and at any chain position. In the executor chain it ranks last; for sub-agents its position is P6. Its usage is tracked and shown like every other account. **Zero rule:** because it has no floor, P1 cannot stop it reaching zero; instead Agent Bar warns at 10% remaining (menu, `guard` `warnings`) and, at 0, marks it `exhausted` and stops recommending it, while an explicit choice still works. Whether to add a soft OpenCode Go floor is open question Q16. | `providers.opencodego: {unrestricted: true, floorPercent: null, requiresApproval: false, warnPercent: 10}` |
+| P4 | **OpenCode Go is a paid subscription with no restrictions.** Any agent or sub-agent may explicitly choose it at any time: no approval, no floor, in every role and at any chain position. In the executor chain it ranks last; for sub-agents its position is P6. Its usage is tracked and shown like every other account. Automatic recommendations require fresh, known usage; explicit switches still work with unknown usage. **Zero rule:** because it has no floor, P1 cannot stop it reaching zero; instead Agent Bar warns at 10% remaining (menu, `guard` `warnings`) and, at 0, marks it `exhausted` and stops recommending it, while an explicit choice still works. Whether to add a soft OpenCode Go floor is open question Q16. | `providers.opencodego: {unrestricted: true, floorPercent: null, requiresApproval: false, warnPercent: 10}` |
 | P5 | **Planners and reviewers** use Claude 1 → Claude 2 with the 15% floor. When both are at or below the floor, they **fall back** along Codex 1 → Codex 2 → Grok → OpenCode Go. **DECIDED** (b), Ben, 2026-10-23 16:01 BST. **Default: `fallback`.** Waiting until a Claude window resets remains supported through config. | `roles.planner.onExhausted: "wait" \| "fallback"` (default `"fallback"`), `roles.planner.fallbackChain`, optional `maxWaitMinutes` |
 | P6 | **Sub-agents** have their own chain. OpenCode Go ranks **last but always allowed** (no approval, no floor). **DECIDED** (a), Ben, 2026-10-23 16:01 BST. **Default: last but always allowed.** Ranking it first remains supported through config. | `roles.subagent.chain` (default: codex-1 → codex-2 → grok → opencodego) |
 | P7 | **Exhaustion.** If nothing in a role's chain (and, with `onExhausted: "fallback"`, its fallback chain) is usable, `recommend` returns `action: "wait"` with `waitUntil`, the earliest time an account becomes eligible. | n/a |
@@ -604,8 +604,10 @@ Unknown or stale usage makes every account **not eligible** (`allowedNow: false`
 Estimated usage remains unusable for floored providers.
 
 **Cooldown until reset.** An account at the floor remains latched until `releaseAt` is reached or its latched
-window's `resetsAt` moves past `releaseAt`. Increased headroom never clears the latch. Unknown reset times keep
-the latch in place. `hysteresisPercent` remains accepted for config compatibility but no longer releases latches.
+window's `resetsAt` moves past `releaseAt`. Increased headroom never clears the latch. A fresh reading can
+supply a previously unknown reset time, which the latch then uses. Without a known reset, cooldown expires
+one recorded window duration after `latchedAt`. Missing or stale usage remains ineligible after that expiry.
+`hysteresisPercent` remains accepted for config compatibility but no longer releases latches.
 The CLI persists latches in `floor-latches.json`, so separate invocations retain cooldowns. Applied switches
 refresh usage and re-plan under the switch lock before claiming a lease or invoking an adapter. Live usage is the
 default; `--cached` uses saved observations only, and stale or missing data still refuses a floored target.
@@ -1748,7 +1750,7 @@ honor `account-disabled`, `account-expired` and `account-exhausted`.
 ### Accounts and switching
 
 Each provider shows every account: Claude ×2, Codex ×2, Grok ×2 (soon 1), OpenCode Go. Each row shows its binding
-window remaining %, a floor marker at 25%, reset time, `claims`, and "in use by N agents". Rows have **Switch**, which
+window remaining %, a floor marker at the configured floor (15% by default), reset time, `claims`, and "in use by N agents". Rows have **Switch**, which
 is always `scope: machine` (the Mac's active account), whatever `switching.defaultScope` says; rows also mark which
 account is the machine-wide active one and, per agent, which accounts agents hold through `scope: agent`. The existing Codex "System Account" submenu (`requestCodexSystemPromotionFromMenu`) and
 claude-swap "Switch Account…" both go through one app-side `AccountSwitchCoordinator`, which calls the same service

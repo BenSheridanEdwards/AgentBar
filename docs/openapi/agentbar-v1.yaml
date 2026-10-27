@@ -1071,8 +1071,14 @@ components:
     Policy:
       type: object
       properties:
+        selection: { type: string, enum: [balanced, priority] }
+        balance:
+          type: object
+          properties:
+            stayMarginPercent: { type: number, minimum: 0, maximum: 100 }
+            leasePenaltyPercent: { type: number, minimum: 0, maximum: 100 }
         switchFloorPercent: { type: number }
-        hysteresisPercent: { type: number }
+        hysteresisPercent: { type: number, deprecated: true }
         maxUsageAgeSeconds: { type: integer }
         maxClaimsPerAccount: { type: integer }
         roles:

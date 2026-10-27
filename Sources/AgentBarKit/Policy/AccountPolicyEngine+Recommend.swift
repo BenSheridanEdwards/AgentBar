@@ -61,14 +61,20 @@ extension AccountPolicyEngine {
         let tier = balanced ? self.firstEligibleTier(in: candidates) : candidates
         let best = balanced ? self.bestBalancedAccount(in: tier) : candidates.first(where: \.isEligible)
         if let best {
-            if balanced, current == nil || current?.isEligible == true {
+            if balanced, annotationTrigger(current?.reason) == nil {
                 context.balanceDetail = self.balanceDetail(best: best, current: current, tier: tier)
             }
             if let current, current.isEligible,
                candidates.contains(where: { $0.accountKey == current.accountKey })
             {
-                let withinMargin = balanced && tier.contains(where: { $0.accountKey == current.accountKey }) &&
-                    self.score(best)! - self.score(current)! <= self.policy.balance.stayMarginPercent
+                let withinMargin: Bool = if balanced,
+                                            tier.contains(where: { $0.accountKey == current.accountKey }),
+                                            let bestScore = self.score(best), let currentScore = self.score(current)
+                {
+                    bestScore - currentScore <= self.policy.balance.stayMarginPercent
+                } else {
+                    false
+                }
                 if best.accountKey == current.accountKey || withinMargin {
                     return context.stay(on: current, reason: context.reason(.currentPreferred))
                 }

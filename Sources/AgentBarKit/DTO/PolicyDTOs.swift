@@ -1,6 +1,8 @@
 import Foundation
 
 public struct PolicyDTO: Codable, Hashable, Sendable {
+    public let selection: AccountSelection
+    public let balance: BalancePolicy
     public let switchFloorPercent: Double
     public let hysteresisPercent: Double
     public let maxUsageAgeSeconds: Int
@@ -9,6 +11,8 @@ public struct PolicyDTO: Codable, Hashable, Sendable {
     public let switching: PolicySwitchingDTO
 
     public init(policy: AccountPolicy) {
+        self.selection = policy.selection
+        self.balance = policy.balance
         self.switchFloorPercent = policy.switchFloorPercent
         self.hysteresisPercent = policy.hysteresisPercent
         self.maxUsageAgeSeconds = policy.maxUsageAgeSeconds
@@ -17,6 +21,23 @@ public struct PolicyDTO: Codable, Hashable, Sendable {
             (role, RolePolicyDTO(resolved: policy.resolvedRole(role)))
         })
         self.switching = PolicySwitchingDTO(defaultScope: policy.switching.defaultScope)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case selection, balance, switchFloorPercent, hysteresisPercent, maxUsageAgeSeconds
+        case maxClaimsPerAccount, roles, switching
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.selection = try container.decodeIfPresent(AccountSelection.self, forKey: .selection) ?? .priority
+        self.balance = try container.decodeIfPresent(BalancePolicy.self, forKey: .balance) ?? BalancePolicy()
+        self.switchFloorPercent = try container.decode(Double.self, forKey: .switchFloorPercent)
+        self.hysteresisPercent = try container.decode(Double.self, forKey: .hysteresisPercent)
+        self.maxUsageAgeSeconds = try container.decode(Int.self, forKey: .maxUsageAgeSeconds)
+        self.maxClaimsPerAccount = try container.decode(Int.self, forKey: .maxClaimsPerAccount)
+        self.roles = try container.decode([AgentRole: RolePolicyDTO].self, forKey: .roles)
+        self.switching = try container.decode(PolicySwitchingDTO.self, forKey: .switching)
     }
 }
 

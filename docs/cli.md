@@ -201,7 +201,7 @@ Start account mappings and policy from [the Agent Bar example](agentbar-config.e
   - Providers configured for Manual or Off cookie sources are skipped.
 - `agentbar guard --provider <id> [--account <key>]` gates automation on remaining quota.
   - `--account <key>` selects exactly that configured Agent Bar account. It checks the policy binding window
-    and enforces the policy floor, exhaustion, hysteresis latch and manual account restrictions
+    and enforces the policy floor, exhaustion, cooldown latch and manual account restrictions
     (exhausted, disabled or expired) in addition to `--min-remaining`. Credential failures return unknown
     usage under the same unavailable/fail-open contract.
     Named-account checks use the binding window even if `--window` is supplied.
@@ -388,7 +388,9 @@ provider credentials and local caches even during a switch dry run.
 The default floor is **15% remaining in the tighter of the session and weekly windows** for Codex and Claude;
 Grok uses its credits window. An account at or below the floor is ineligible. A persisted cooldown latch
 keeps it out of automatic recommendations until the blocking window resets. Recovering above the floor or
-floor + hysteresis does not release it. An unknown reset keeps the account on cooldown.
+floor + hysteresis does not release it. When a fresh reading supplies a previously unknown reset,
+the latch learns it and releases at that reset. Without a reset time, cooldown expires after one recorded
+window duration from when it was latched; missing or stale usage still cannot make an account eligible.
 The shipped executor/subagent provider order is **Codex → all mapped Grok accounts → OpenCode Go**. OpenCode Go is a paid subscription with no floor or claim cap and
 is last in the default chain. Exhausted accounts are skipped by automatic recommendations, but an explicit
 OpenCode Go handoff remains allowed with `opencodego-exhausted`; credentials still need to be usable.
@@ -404,8 +406,11 @@ its score by more than the stay margin. Balance moves have `atNextBoundary` urge
 move has `now` urgency. Recommendations never interrupt a running process.
 
 `accounts recommend` text includes a candidate score table and a reason such as
-`balanced: codex-2 41 > codex-1 30 (+8 margin)`. JSON keeps `schemaVersion: 1` and adds `selection`
-and a nullable `score` to each fallback-chain entry (null when ineligible).
+`balanced: codex-2 41 > codex-1 30 (beyond +8 margin)`. JSON keeps `schemaVersion: 1` and adds `selection`
+and a nullable `score` to each fallback-chain entry (null when ineligible). A stay reports
+`within +8 margin`; a balance move reports `beyond +8 margin`. The text table labels a reset latch
+`cooldown`; JSON retains the raw reason `hysteresis` for compatibility. Policy JSON also includes
+`selection` and `balance`; `hysteresisPercent` is retained only for compatibility.
 Without `--agent` or `--current`, selection still starts at the first eligible tier.
 A planner/reviewer override that sets only `chain` keeps the inherited executor fallback;
 `fallbackChain: null` explicitly disables it. With Claude-only planning/review chains and an executor chain

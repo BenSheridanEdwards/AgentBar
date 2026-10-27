@@ -20,15 +20,17 @@ extension AccountPolicyEngine {
     }
 
     func bestBalancedAccount(in tier: [AccountEvaluation]) -> AccountEvaluation? {
-        tier.filter(\.isEligible).reduce(nil) { best, candidate in
-            guard let best else { return candidate }
-            let candidateScore = self.score(candidate)!
-            let bestScore = self.score(best)!
-            if candidateScore != bestScore { return candidateScore > bestScore ? candidate : best }
-            let candidateReset = self.bindingReset(candidate) ?? .distantFuture
-            let bestReset = self.bindingReset(best) ?? .distantFuture
-            return candidateReset < bestReset ? candidate : best
+        let scored = tier.compactMap { account -> (account: AccountEvaluation, score: Double)? in
+            guard let score = self.score(account) else { return nil }
+            return (account, score)
         }
+        return scored.dropFirst().reduce(scored.first) { best, candidate in
+            guard let best else { return candidate }
+            if candidate.score != best.score { return candidate.score > best.score ? candidate : best }
+            let candidateReset = self.bindingReset(candidate.account) ?? .distantFuture
+            let bestReset = self.bindingReset(best.account) ?? .distantFuture
+            return candidateReset < bestReset ? candidate : best
+        }?.account
     }
 
     func balanceDetail(
@@ -37,13 +39,21 @@ extension AccountPolicyEngine {
         let comparison = current.flatMap { current in
             tier.first { $0.accountKey == current.accountKey && $0.isEligible && $0.accountKey != best.accountKey }
         } ?? self.bestBalancedAccount(in: tier.filter { $0.accountKey != best.accountKey })
-        guard let comparison, let bestScore = self.score(best), let otherScore = self.score(comparison) else {
-            return nil
+        guard let bestKey = best.accountKey, let bestScore = self.score(best) else { return nil }
+        let prefix = "balanced: \(bestKey.rawValue) \(Self.percentText(bestScore))"
+        guard let comparison, let otherKey = comparison.accountKey, let otherScore = self.score(comparison) else {
+            return prefix + " (first eligible tier)"
         }
         let relation = bestScore > otherScore ? ">" : "="
-        return "balanced: \(best.accountKey!.rawValue) \(Self.percentText(bestScore)) \(relation) " +
-            "\(comparison.accountKey!.rawValue) \(Self.percentText(otherScore)) " +
-            "(+\(Self.percentText(self.policy.balance.stayMarginPercent)) margin)"
+        var detail = prefix + " \(relation) \(otherKey.rawValue) \(Self.percentText(otherScore))"
+        if let current, current.accountKey != best.accountKey,
+           tier.contains(where: { $0.accountKey == current.accountKey }),
+           let currentScore = self.score(current)
+        {
+            let position = bestScore - currentScore <= self.policy.balance.stayMarginPercent ? "within" : "beyond"
+            detail += " (\(position) +\(Self.percentText(self.policy.balance.stayMarginPercent)) margin)"
+        }
+        return detail
     }
 
     private func bindingReset(_ account: AccountEvaluation) -> Date? {

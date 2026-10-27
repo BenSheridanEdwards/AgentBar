@@ -3,6 +3,30 @@ import Foundation
 import Testing
 
 struct DTOEncodingTests {
+    @Test(arguments: [AccountSelection.balanced, .priority])
+    func `policy JSON exposes selection and configured balance`(_ selection: AccountSelection) throws {
+        let policy = AccountPolicy(
+            selection: selection,
+            balance: BalancePolicy(stayMarginPercent: 9, leasePenaltyPercent: 3))
+        let json = try self.object(PolicyDTO(policy: policy))
+        #expect(json["selection"] as? String == selection.rawValue)
+        let balance = try #require(json["balance"] as? [String: Any])
+        #expect(balance["stayMarginPercent"] as? Double == 9)
+        #expect(balance["leasePenaltyPercent"] as? Double == 3)
+    }
+
+    @Test func `legacy policy JSON still decodes after selection fields are added`() throws {
+        var json = try self.object(PolicyDTO(policy: .default))
+        json.removeValue(forKey: "selection")
+        json.removeValue(forKey: "balance")
+        let decoded = try AgentBarJSON.decoder().decode(
+            PolicyDTO.self,
+            from: JSONSerialization.data(withJSONObject: json))
+        let encoded = try self.object(decoded)
+        #expect(encoded["selection"] as? String == "priority")
+        #expect(encoded["balance"] != nil)
+    }
+
     @Test func `recommendation warnings are deduplicated sorted and round trip`() throws {
         let outcome = self.outcome(current: "codex-1")
         let warning = PolicyWarning("registry-update-failed")

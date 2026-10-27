@@ -67,7 +67,7 @@ emits only shell-quoted environment commands on stdout after a successful apply;
 See [account policy and switching](cli.md#account-policy-and-switching) for shell evaluation, refusal codes
 and the current `--current`/registry limitation.
 
-The default floor is 25% remaining in Grok's credits window. Unknown or stale usage cannot satisfy it.
+The default floor is 15% remaining in Grok's credits window. Unknown or stale usage cannot satisfy it.
 The default executor chain expands all mapped Grok accounts after Codex 1 and Codex 2, before the paid,
 unrestricted OpenCode Go fallback. With only one Grok account, the same chain remains valid. Applied
 switches share Agent Bar's lock, leases and audit; inspect claims with `agentbar leases list --json`.
