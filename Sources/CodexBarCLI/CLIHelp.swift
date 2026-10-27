@@ -38,6 +38,7 @@ extension CodexBarCLI {
           Non-interactive steps only: terminal stdin is refused (78); redirect from a file or /dev/null.
           Existing launcher registrations are accepted and released on completion; use distinct concurrent IDs.
           Launch requires known remaining quota strictly above floor + margin, even with an override.
+          Skip candidates without launch headroom, then use the configured account/provider fallback order.
           Codex gets the same explicit absolute CODEX_HOME as accounts switch --format sh, even for the default
           account; inherited CODEX_HOME and OPENAI_API_KEY cannot select a different account.
           Claude runs only on the verified live machine slot; run never switches machine credentials.

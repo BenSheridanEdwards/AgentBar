@@ -15,9 +15,10 @@ agentbar runs list --agent worktree-28 --limit 10 --json
 Use one session per worktree and PR, with a distinct agent ID for each step. `run` uses the existing
 `accounts recommend` engine and configured role policy; it does not add a rotation policy. Optional
 `--provider` restricts eligible candidates to Codex or Claude. Nothing eligible means no child is
-launched; account reset times, or `unknown`, are printed. Launch also requires known remaining quota
-strictly above `floor + marginPercent`, including with an override; otherwise it releases the claim and
-exits 77.
+launched; account reset times, or `unknown`, are printed. Before recommendation, candidates must have
+known remaining quota strictly above `floor + marginPercent`, including with an override. Accounts
+without that headroom are skipped so the configured fallback order can select another account or
+provider. Exit 77 means no candidate remains.
 
 Codex receives the same explicit absolute `CODEX_HOME` that `accounts switch --format sh` exports,
 including the default account's home. Inherited `CODEX_HOME` is overwritten and `OPENAI_API_KEY` removed.
@@ -39,8 +40,7 @@ Every poll, `run` reads current usage for the selected account. For Codex, new `
 that account's `CODEX_HOME/sessions/**` supply primary/secondary `rate_limits`, reset times, credits and
 session identity. Rollouts from this working directory and its subdirectories are used, including
 `codex exec -C`. Stale rollouts fall back to Agent Bar's account-specific usage source. Available credits alone
-are not spending; a decreasing credit balance, explicit credit consumption, or an exhausted quota
-triggers a handoff.
+are not spending; a decreasing credit balance or an exhausted quota triggers a handoff.
 
 The watcher uses a floor of **15%**, or the configured provider floor if higher. It hands off when
 `remaining - burnRate * pollSeconds <= floor + marginPercent`, when credits are being spent, at 100%
@@ -55,8 +55,11 @@ It prints the path to `runs/<run-id>/handoff.json` in Agent Bar's state director
 includes the task, agent, role, account, reason, remaining quota, burn rate, rollout session ID when
 available, working directory, and start/end times. An audit record has action `floor-handoff`.
 Projected-floor, exhaustion and credit-spend handoffs latch cooldown until reset, even if the final
-reading is above the floor or an older snapshot reports headroom. When the handoff has no reset time, a
-subsequently observed window reset after the latch was created releases it once that reset passes.
+reading is above the floor or an older snapshot reports headroom. Concurrent runs merge cooldown changes
+under a shared file lock. Rollout reset times accept both `resets_at` and `resets_in_seconds` (relative to
+the event timestamp). When the handoff has no reset time, the account's current usage supplies it. If
+that is also unknown, the first subsequently observed window reset is retained, so cooldown can end
+even when fresh usage already reports the next reset.
 
 `--override-floor --reason "<text>"` suppresses only the projected-floor stop. Exhaustion (100% used),
 credit spending and three unknown readings always stop the child. It does not bypass launch eligibility,
