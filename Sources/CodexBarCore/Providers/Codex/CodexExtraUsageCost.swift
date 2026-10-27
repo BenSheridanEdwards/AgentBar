@@ -42,8 +42,10 @@ public enum CodexExtraUsageCost {
             // Monthly included allowances are not purchased credits. Unlike the display projection,
             // retain a confirmed zero so the final paid-credit spend is observable.
             let balance = credits.flatMap { value -> Double? in
-                guard value.balanceReadSucceeded, value.remaining.isFinite else { return nil }
-                if let monthly = value.codexCreditLimit, !value.hasWorkspaceBalance,
+                // Shared pools cannot attribute spending to an individual account.
+                guard !value.hasWorkspaceBalance, value.balanceReadSucceeded,
+                      value.remaining.isFinite else { return nil }
+                if let monthly = value.codexCreditLimit,
                    abs(value.remaining - monthly.remaining) <= 0.000_1
                 { return nil }
                 return value.remaining

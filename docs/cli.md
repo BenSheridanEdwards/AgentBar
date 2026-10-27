@@ -395,6 +395,9 @@ Codex also becomes exhausted when its paid-credit balance falls between fresh ob
 account before the binding window resets, even if reported quota still looks healthy. A positive or unchanged
 balance alone does not trigger this rule; unknown, stale or repeated credit observations do not establish
 spending. The existing Codex fetch supplies this signal without extra network or authentication reads.
+Shared workspace credit balances are ignored for spending detection because they cannot attribute spend to one account.
+A provider-reported Codex plan limit (`limit_reached`) also exhausts the account until reset, even when
+percentages look healthy; its reason is `exhausted`.
 The cooldown lasts until reset, including if the balance later stops falling. `accounts status` and
 `accounts recommend` JSON use the additive ineligibility reason `credits`; text says `spending credits`.
 The first observation after reset establishes a new baseline. Claude and OpenCode Go policy is unchanged.

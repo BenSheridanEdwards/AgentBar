@@ -7,6 +7,13 @@ import Testing
 @testable import CodexBarCLI
 
 struct CLIAccountsCommandTests {
+    @Test
+    func `account help explains provider reported plan exhaustion`() {
+        let help = CodexBarCLI.accountsHelp(version: "fixture")
+        #expect(help.contains("limit_reached"))
+        #expect(help.contains("reason exhausted"))
+    }
+
     @Test(arguments: ["status", "recommend"])
     func `account commands expose spending credits in JSON and text`(_ command: String) async throws {
         let fixture = try Fixture()
@@ -492,8 +499,8 @@ private actor CreditsCommandUsage: UsageSource {
     init(now: Date) { self.now = now }
     func spend() { self.spent = true }
 
-    func observations() throws -> [AccountUsageObservation] {
-        let base = AccountUsageObservation(
+    func observations() -> [AccountUsageObservation] {
+        [AccountUsageObservation(
             ref: AccountRef(
                 provider: .codex,
                 source: .codexManaged,
@@ -505,11 +512,7 @@ private actor CreditsCommandUsage: UsageSource {
                 usedPercent: 20,
                 resetsAt: self.now.addingTimeInterval(3600),
                 windowMinutes: 300)],
-            measuredAt: self.now.addingTimeInterval(self.spent ? 1 : 0))
-        var json = try #require(JSONSerialization.jsonObject(with: AgentBarJSON.encoder().encode(base))
-            as? [String: Any])
-        json["credits"] = ["balance": self.spent ? 90 : 100]
-        return try [AgentBarJSON.decoder().decode(
-            AccountUsageObservation.self, from: JSONSerialization.data(withJSONObject: json))]
+            credits: AccountCredits(balance: self.spent ? 90 : 100),
+            measuredAt: self.now.addingTimeInterval(self.spent ? 1 : 0))]
     }
 }

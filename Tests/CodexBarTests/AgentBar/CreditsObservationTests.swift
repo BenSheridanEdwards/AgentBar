@@ -6,6 +6,20 @@ import Testing
 
 struct CreditsObservationTests {
     @Test
+    func `shared workspace credits cannot establish per account spending`() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let snapshot = CodexExtraUsageCost.attaching(
+            to: UsageSnapshot(primary: nil, secondary: nil, updatedAt: now),
+            credits: CreditsSnapshot(
+                remaining: 100, events: [], updatedAt: now, balanceIsWorkspace: true),
+            planLimitReached: true)
+        let observation = try #require(AccountObservationMapper.map(provider: .codex, snapshot: snapshot))
+        let credits = try #require(observation.credits)
+        #expect(credits.balance == nil)
+        #expect(credits.planLimitReached == true)
+    }
+
+    @Test
     func `OAuth observations retain the providers explicit plan limit signal`() throws {
         let data = Data("""
         {"rate_limit":{"limit_reached":true,"primary_window":{
