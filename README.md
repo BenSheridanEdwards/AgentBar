@@ -264,6 +264,7 @@ Wondering if CodexBar scans your disk? It doesn’t crawl your filesystem; it re
 - Sparkle updates: [docs/sparkle.md](docs/sparkle.md)
 - Packaging: [docs/packaging.md](docs/packaging.md)
 - Development: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)
+- CI runner and hosted Linux controls: [docs/ci.md](docs/ci.md)
 - Release checklist: [docs/RELEASING.md](docs/RELEASING.md)
 - Changelog: [CHANGELOG.md](CHANGELOG.md)
 

@@ -40,10 +40,10 @@ read_when:
 
 ## Swift Toolchain Compatibility
 
-CI builds and tests with Xcode 27 only, on GitHub's `xcode-27` image. Older
-toolchains (the former Xcode 26.3 / macOS 15 compatibility build) are no longer
-verified; the package manifest still declares Swift tools 6.2, but builds with
-older Xcode releases are best effort.
+CI builds and tests on the self-hosted Mac Studio. It prefers an installed `Xcode_27*.app`,
+otherwise selects the newest installed Xcode via `DEVELOPER_DIR`, without sudo.
+Xcode 26 and newer are accepted (currently 26.3). The package manifest declares Swift tools 6.2.
+See [CI runner configuration](ci.md) for runner requirements and hosted Linux controls.
 
 Keep large initializer and `#expect` expressions simple: bind intermediate values
 to explicitly typed locals when the type checker struggles. Use
@@ -576,7 +576,8 @@ The `lint-build-test` check in `.github/workflows/ci.yml` keeps its existing nam
 change detection, and the full `build-linux-cli` glibc matrix (x86_64 and ARM64 build, tests, and smoke checks)
 when the shared macOS/Linux path gate requires it. Both platforms use the same docs/site allowlist; source,
 test, widget, and workflow paths always require builds, including Markdown resources and fixtures. Linux has
-no draft deferral. Only `required=true / result=success` or `required=false / result=skipped` passes; failure,
+no draft deferral. When `AGENTBAR_HOSTED_LINUX_CI` is exactly `true`, only
+`required=true / result=success` or `required=false / result=skipped` passes; failure,
 cancellation, missing or unknown values, and unexpected skips or executions fail verification.
 Each Linux architecture has independent release and debug-test lanes, both retaining the 20-minute job
 deadline. A cold x64 release build took 13m44s, while a separate debug test build took about 5m39s;
@@ -584,6 +585,8 @@ running both in one job leaves no reliable time for setup and tests. The release
 linking, CLI smoke tests and linkage verification; the test lane runs the full `swift test --parallel`
 inventory and procfs checks. The aggregate requires all four lanes. The existing Swift toolchain cache
 does not contain compiled package products; this separation also works on cache misses.
+When the variable is unset or differs from `true`, both Linux jobs must skip, and the aggregate
+prints a billing warning in the step summary. Lint, change detection and macOS results still gate success.
 The musl build retains its separate path gate; required macOS
 tests deferred for a draft still leave the aggregate incomplete. Whole-workflow cancellation retains the existing
 `always() && !cancelled()` condition, so the verifier does not run in that case.
@@ -710,7 +713,7 @@ group executes. Local runs with missing helpers, unsupported toolchains, or Linu
 SwiftPM path with a diagnostic. On CI, requesting direct workers requires a verified direct runtime:
 capability failures also fail the job instead of falling back to serial execution.
 
-Hosted macOS CI runs the complete inventory with two direct workers on one `xcode-27` (Xcode 27)
+Self-hosted macOS CI runs the complete inventory with two direct workers on the Mac Studio
 runner, retaining the 75-minute test step and 90-minute job limits. All groups are required:
 discovery, admission, helper crashes, unrecovered timeouts and test failures fail the job. Group size remains
 eight with a 120-second suite timeout and no retries for ordinary test failures. Timed-out groups retain
@@ -728,7 +731,9 @@ in both snapshots, whose contents are verified separately. External, untracked, 
 targets, including noncanonical paths that could conceal a symlink ancestor, require clean products
 without reading or modifying the target. Only successful main jobs with a clean tracked tree
 save new snapshots, and cleanup keeps one snapshot per active lane and deletes retired lanes. The first main run seeds the cache;
-a cache miss or a changed input graph still requires a cold build.
+a cache miss without valid persistent workspace metadata, or a changed input graph, requires a cold build.
+Self-hosted checkouts preserve `.build`; workspace cleanup excludes it, and the same verifier validates
+persistent products even when the cache service misses.
 
 The adapter includes both public and private platform framework search paths and disables Swift
 Testing during XCTest discovery, matching SwiftPM's launcher. Probe failures print the helper,
