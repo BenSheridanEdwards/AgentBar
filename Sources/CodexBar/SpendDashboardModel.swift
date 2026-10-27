@@ -1383,11 +1383,15 @@ struct SpendDashboardModel: Equatable, Sendable {
     }
 
     static func dayCount(in interval: ClosedRange<Date>?, calendar: Calendar) -> Int {
+        // Count calendar-day steps between local midnights. ordinality(of: .day, in: .era) over-counts by one
+        // for Europe/London ranges that span a DST change (for example 28 Sep...27 Oct 2026 reports 31).
         guard let interval,
-              let first = calendar.ordinality(of: .day, in: .era, for: interval.lowerBound),
-              let last = calendar.ordinality(of: .day, in: .era, for: interval.upperBound)
+              let days = calendar.dateComponents(
+                  [.day],
+                  from: calendar.startOfDay(for: interval.lowerBound),
+                  to: calendar.startOfDay(for: interval.upperBound)).day
         else { return 0 }
-        return last - first + 1
+        return days + 1
     }
 
     private static func day(
