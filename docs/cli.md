@@ -381,16 +381,35 @@ marks each `key (skipped: reason)`. Menu badges for these states are deferred to
 
 Account reads, including `recommend` and `switch`, fetch live usage by default using background interaction.
 `--cached` uses saved snapshots only; missing, stale (over 600 seconds by default), synthetic or last-known
-usage does not make a floored account eligible. The CLI currently has saved usage for managed Codex accounts
+usage does not make an account eligible. The CLI currently has saved usage for managed Codex accounts
 and retained claude-swap slots; other cached rows may have metadata without usage. Live collection can refresh
 provider credentials and local caches even during a switch dry run.
 
-The default floor is **25% remaining in the tighter of the session and weekly windows** for Codex and Claude;
-Grok uses its credits window. An account at or below the floor is ineligible. A persisted hysteresis latch
-keeps it out of automatic recommendations until a reset or fresh headroom above floor + 5 points. The executor/subagent fallback order is **Codex 1 → Codex 2 →
-all mapped Grok accounts → OpenCode Go**. OpenCode Go is a paid subscription with no floor or claim cap and
+The default floor is **15% remaining in the tighter of the session and weekly windows** for Codex and Claude;
+Grok uses its credits window. An account at or below the floor is ineligible. A persisted cooldown latch
+keeps it out of automatic recommendations until the blocking window resets. Recovering above the floor or
+floor + hysteresis does not release it. An unknown reset keeps the account on cooldown.
+The shipped executor/subagent provider order is **Codex → all mapped Grok accounts → OpenCode Go**. OpenCode Go is a paid subscription with no floor or claim cap and
 is last in the default chain. Exhausted accounts are skipped by automatic recommendations, but an explicit
 OpenCode Go handoff remains allowed with `opencodego-exhausted`; credentials still need to be usable.
+
+`accountPolicy.selection` defaults to `"balanced"`; `"priority"` preserves strict chain preference.
+Consecutive links for the same provider form a tier. The first tier with an eligible account wins, even
+when a later provider has more quota. Within that tier the score is binding remaining minus floor minus
+`leasePenaltyPercent` times active claims from the lease ledger, excluding the caller's own claim.
+OpenCode Go uses floor 0. Ties prefer the earliest binding-window reset, then chain order.
+`accountPolicy.balance` accepts `stayMarginPercent` (default 8) and `leasePenaltyPercent` (default 2),
+each from 0 to 100. An eligible current account in the selected tier stays unless the best score exceeds
+its score by more than the stay margin. Balance moves have `atNextBoundary` urgency; a floor or exhaustion
+move has `now` urgency. Recommendations never interrupt a running process.
+
+`accounts recommend` text includes a candidate score table and a reason such as
+`balanced: codex-2 41 > codex-1 30 (+8 margin)`. JSON keeps `schemaVersion: 1` and adds `selection`
+and a nullable `score` to each fallback-chain entry (null when ineligible).
+Without `--agent` or `--current`, selection still starts at the first eligible tier.
+A planner/reviewer override that sets only `chain` keeps the inherited executor fallback;
+`fallbackChain: null` explicitly disables it. With Claude-only planning/review chains and an executor chain
+of Codex → Claude → OpenCode Go, planning/review falls back to balanced Codex when all Claude accounts cool down.
 
 ```sh
 # Register worker-1 with its current account first (see Agent registry below).

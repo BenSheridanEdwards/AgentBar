@@ -1234,6 +1234,9 @@ components:
         tier: { $ref: '#/components/schemas/Tier' }
         allowedNow: { type: boolean }
         remainingPercentBinding: { type: [number, 'null'] }
+        score:
+          type: [number, 'null']
+          description: Binding remaining minus floor (0 when absent) minus lease penalty for other active claims; null when ineligible.
         reason:
           type: [string, 'null']
           description: |
@@ -1285,6 +1288,7 @@ components:
         machine: { $ref: '#/components/schemas/MachineId' }
         role: { $ref: '#/components/schemas/Role' }
         roleDefaulted: { type: boolean }
+        selection: { type: string, enum: [balanced, priority], description: Account selection policy; balanced by default. }
         recommendedNext: { $ref: '#/components/schemas/Recommendation' }
         fallbackChain:
           type: array
