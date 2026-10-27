@@ -55,11 +55,42 @@ extension CodexBarCLI {
     {
         guard let account, account.isActive, account.localLoginState == .signedIn,
               !account.usesLastKnownUsage, account.usageRetryAt.map({ $0 > now }) != true,
-              let usage = account.snapshot, now.timeIntervalSince(usage.updatedAt) >= -300,
-              now.timeIntervalSince(usage.updatedAt) <= 600,
+              let usage = account.snapshot, ClaudeNativeUsageFreshness.isFresh(usage, now: now),
               let remaining = self.guardRemainingHeadroom(for: window == .session ? usage.primary : usage.secondary),
               remaining.isFinite else { return .unavailable(.fetchFailed) }
         return .available(remaining)
+    }
+
+    static func waitForNativeClaudeGuardOutcome(
+        account: ProviderAccountUsageSnapshot?,
+        window: GuardWindow,
+        store: ClaudeNativeUsageStore,
+        deadline: Date?,
+        cachedAccounts: @Sendable () async -> [ProviderAccountUsageSnapshot],
+        now: @Sendable () -> Date = { Date() },
+        sleep: @Sendable (TimeInterval) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }) async
+        -> GuardFetchOutcome
+    {
+        let start = now()
+        let outcome = self.nativeClaudeGuardOutcome(account, window: window, now: start)
+        guard case .unavailable = outcome, let account, account.isActive,
+              account.localLoginState == .signedIn, account.usageRetryAt.map({ $0 > start }) != true,
+              let email = account.accountEmail?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+              let state = try? store.load(), let attempt = state.nativeAttempts?[email],
+              attempt > (state.measurements[email]?.usage.updatedAt ?? .distantPast),
+              (0...30).contains(start.timeIntervalSince(attempt)) else { return outcome }
+        let waitUntil = min(deadline ?? .distantFuture, start.addingTimeInterval(20))
+        guard waitUntil > start else { return outcome }
+        // Only cached projections while another process owns the reservation: no credentials or HTTP.
+        while !Task.isCancelled {
+            let cached = await cachedAccounts().first(where: \.isActive)
+            let refreshed = self.nativeClaudeGuardOutcome(cached, window: window, now: now())
+            if case .available = refreshed { return refreshed }
+            let remaining = waitUntil.timeIntervalSince(now())
+            guard remaining > 0 else { break }
+            do { try await sleep(min(1, remaining)) } catch { return outcome }
+        }
+        return outcome
     }
 
     static func fetchNativeClaudeUsage(
