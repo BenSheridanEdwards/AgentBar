@@ -6,10 +6,13 @@ Release policy checks and the portable upstream monitor use the same runner.
 Existing workflow permissions remain unchanged.
 
 The runner uses an isolated `HOME`, Homebrew at `/opt/homebrew`, and Python 3.14
-on `PATH`. Its launchd session is Background, with no WindowServer or Dock.
+and Node.js (for the JavaScript/TypeScript lint tools) on `PATH`. Its launchd session is Background, with no WindowServer or Dock.
 CI does not launch the app. The Swift test job exports the existing test-process,
 Keychain suppression, and session/file isolation controls; `Scripts/test.sh` and
 the plugin engine tests also source `Scripts/test_environment.sh`.
+Do not set `CODEXBAR_DISABLE_KEYCHAIN_ACCESS` in the runner environment: it switches
+the app into its explicit Keychain opt-out mode, which some characterization tests
+assert against. The test harness already sets `CODEXBAR_SUPPRESS_TEST_KEYCHAIN_ACCESS`.
 
 `Scripts/ci_select_xcode.py` selects the newest installed `/Applications/Xcode_27*.app`
 when present, otherwise the newest installed `/Applications/Xcode*.app`, comparing
