@@ -25,11 +25,19 @@ struct KeychainPromptSafetyAuditTests {
 
         #expect(script.contains("CODEXBAR_ALLOW_TEST_KEYCHAIN_ACCESS"))
         #expect(script.contains("export CODEXBAR_SUPPRESS_TEST_KEYCHAIN_ACCESS=1"))
-        for runner in ["Scripts/test.sh", "Scripts/test_fast.sh"] {
+        for (runner, command) in [
+            ("Scripts/test.sh", "python3 \"${ROOT_DIR}/Scripts/ci_swift_test_by_suite.py\""),
+            ("Scripts/test_fast.sh", "exec python3 \"${ROOT_DIR}/Scripts/run_swift_test.py\""),
+        ] {
             let source = try Self.readRepoFile(runner)
             let environment = try #require(source.range(of: "source \"${ROOT_DIR}/Scripts/test_environment.sh\""))
-            let launch = try #require(source.range(of: "exec python3"))
+            let launch = try #require(source.range(of: command))
             #expect(environment.upperBound < launch.lowerBound)
+            if runner == "Scripts/test.sh" {
+                let watcher = try #require(source.range(of:
+                    "python3 \"${ROOT_DIR}/Scripts/dock_visibility_watch.py\" --root-pid"))
+                #expect(environment.upperBound < watcher.lowerBound)
+            }
         }
     }
 

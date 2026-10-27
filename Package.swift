@@ -206,6 +206,7 @@ let package = Package(
 
         #if os(macOS)
         targets.append(contentsOf: [
+            .target(name: "TestHostPolicy", path: "Tests/TestHostPolicy"),
             .executableTarget(
                 name: "CodexBarClaudeWatchdog",
                 dependencies: [],
@@ -253,11 +254,13 @@ let package = Package(
             name: "CodexBarTests",
             dependencies: [
                 "AgentBarBridge",
+                "TestHostPolicy",
                 "CodexBar", "CodexBarCore", "CodexBarCLI", "CodexBarCostStoreCrashProbe", "CodexBarWidget",
                 .product(name: "Sparkle", package: "Sparkle"),
             ],
             path: "Tests",
             exclude: [
+                "TestHostPolicy",
                 "AgentBarKitTests",
                 "AdaptiveReplayCLITests",
                 "AdaptiveReplayKitTests",
