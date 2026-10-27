@@ -171,7 +171,7 @@ public struct ClaudeNativeUsageStore: Sendable {
             if failure == .denied {
                 state.keychainCooldown?.timedOut = false
                 state.keychainCooldown?.until = startedAt.addingTimeInterval(6 * 3600)
-            } else if failure != .timedOut {
+            } else if failure != .timedOut, failure != .unreadable {
                 state.keychainCooldown = nil
             }
         }

@@ -3,6 +3,62 @@ import Testing
 @testable import CodexBarCore
 
 struct ClaudeNativeKeychainCooldownTests {
+    @Test(arguments: [0, 44, 51, 101, 128, 1, -1])
+    func `security exit mapping preserves denial across consecutive background passes`(status: Int32) throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let calls = ClaudeNativeFixtureBox(0)
+        let store = ClaudeNativeUsageStore(root: root)
+        let start = ClaudeNativeUsageServiceTests.now
+        let failure: ClaudeNativeReadError? = switch status {
+        case 0: nil
+        case 44: .missing
+        case 51, 101, 128: .denied
+        case -1: .timedOut
+        default: .unreadable
+        }
+        func read(at age: TimeInterval) throws {
+            _ = try ClaudeNativeKeychainReader(cooldownStore: store, securityRunner: { request in
+                #expect(request.executable == "/usr/bin/security")
+                calls.update { $0 += 1 }
+                return status == -1 ? .timedOut : .exited(status, Data("fixture".utf8))
+            }).read(
+                username: "fixture", disabled: false, now: start.addingTimeInterval(age), loginEmail: "one@example.com")
+        }
+        if let failure {
+            #expect(throws: failure) { try read(at: 0) }
+        } else {
+            try read(at: 0)
+        }
+        let delays: [TimeInterval] = switch failure {
+        case .denied: [21600, 21600]
+        case .timedOut, .unreadable: [120, 240, 480, 960, 1800, 1800]
+        default: []
+        }
+        if delays.isEmpty {
+            #expect(try store.load().keychainCooldown == nil)
+            if let failure {
+                #expect(throws: failure) { try read(at: 1) }
+            } else {
+                try read(at: 1)
+            }
+            #expect(calls.read() == 2)
+        } else {
+            var age: TimeInterval = 0
+            for (index, delay) in delays.enumerated() {
+                #expect(try store.load().keychainCooldown?.until == start.addingTimeInterval(age + delay))
+                for passAge in [age + 1, age + delay - 0.001] {
+                    let blocked: ClaudeNativeReadError = failure == .denied ? .denied : .timedOut
+                    #expect(throws: blocked) { try read(at: passAge) }
+                }
+                #expect(calls.read() == index + 1)
+                age += delay
+                #expect(throws: try #require(failure)) { try read(at: age) }
+                #expect(calls.read() == index + 2)
+            }
+        }
+    }
+
     @Test(arguments: [ClaudeNativeReadError.timedOut, .denied])
     func `background readers persist short timeout backoff and long real denial cooldown`(
         failure: ClaudeNativeReadError) throws
