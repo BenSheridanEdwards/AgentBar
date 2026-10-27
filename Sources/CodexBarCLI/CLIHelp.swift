@@ -23,6 +23,39 @@ extension CodexBarCLI {
         """
     }
 
+    static func runHelp(version: String) -> String {
+        """
+        Agent Bar \(version)
+
+        Usage:
+          agentbar run --agent <id> --role executor|planner|reviewer|subagent --task "<text>"
+                       [--provider codex|claude] [--poll-seconds 60] [--margin-percent 3]
+                       [--override-floor --reason <text>] -- <command...>
+          agentbar runs list [--agent <id>] [--limit N] [--json]
+
+        Description:
+          Launch one step using the configured accounts recommend policy. No balance-driven mid-run rotation.
+          Use a distinct agent ID per step. Active IDs and busy claims/locks are refused.
+          Codex gets the same explicit absolute CODEX_HOME as accounts switch --format sh, even for the default
+          account; inherited CODEX_HOME and OPENAI_API_KEY cannot select a different account.
+          Claude runs only on the verified live machine slot; run never switches machine credentials.
+          Inherited Claude config/token overrides are removed. An unresolved or missing home is refused.
+          Heartbeats maintain the account claim until completion. INT/TERM/HUP forward to the child group.
+          Every poll checks the freshest account usage, preferring this worktree's new Codex rollout limits.
+          The floor is at least 15%, or the configured floor if higher. Stop when remaining minus projected
+          burn through the next poll reaches floor + margin, on credits/exhaustion, or after 3 unknown polls.
+          Polling cannot guarantee zero overshoot between readings. Choose interval/margin for expected burn.
+          Handoff sends INT, then TERM after 30 seconds, then KILL after 10 more seconds if needed.
+          At the floor the account stays on cooldown until reset. --override-floor disables only the stop;
+          a non-empty --reason is required and the override is audited and stored in run history.
+          A handoff writes runs/<run-id>/handoff.json under Agent Bar's state directory and prints its path.
+          runs list reads the local runs.jsonl ledger, most recent first (default limit 20).
+          History includes task text, duration, account, exit and start/end quota plus delta; treat it as private.
+          Exit codes: child's own code; 64 invalid arguments; 75 busy; 76 floor handoff;
+          77 no eligible account (reset times printed); 78 refused (unsafe environment/state).
+        """
+    }
+
     static func accountsHelp(version: String) -> String {
         """
         Agent Bar \(version)
@@ -737,6 +770,8 @@ extension CodexBarCLI {
           agentbar sessions focus <id>
           agentbar codex-accounts <list|add|promote|remove> [--json] [--pretty]
           agentbar grok-accounts <list|add|remove> [--json] [--pretty]
+          agentbar run --agent <id> --role <role> --task "<text>" -- <command...>
+          agentbar runs list [--agent <id>] [--limit N] [--json]
           agentbar accounts <list|status|chain|recommend|map|annotate|switch> [--json]
           agentbar leases <list|renew|release> [--agent <id>] [--account <key>] [--json]
           agentbar agents <register|heartbeat|list|unregister> [--json]

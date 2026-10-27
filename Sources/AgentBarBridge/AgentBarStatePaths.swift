@@ -23,6 +23,14 @@ public struct AgentBarStatePaths: Sendable {
         self.root.appendingPathComponent("account-switch.lock")
     }
 
+    public var runs: URL {
+        self.root.appendingPathComponent("runs", isDirectory: true)
+    }
+
+    public var runsLedger: URL {
+        self.root.appendingPathComponent("runs.jsonl")
+    }
+
     public var leases: URL {
         self.root.appendingPathComponent("leases.json")
     }

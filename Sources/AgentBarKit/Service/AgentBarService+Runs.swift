@@ -1,0 +1,136 @@
+import Foundation
+
+public struct StepRunSelection: Sendable {
+    public let account: AccountMapping?
+    public let remaining: Double?
+    public let diagnostic: String
+}
+
+extension AgentBarService {
+    /// Selection and claim share the switch lock and the exact recommend engine used by accounts recommend.
+    /// No switch adapter is invoked: run never changes machine credentials.
+    public func beginStep(
+        agent: AgentID,
+        role: AgentRole,
+        task: String,
+        provider: AccountProvider?) async throws -> StepRunSelection
+    {
+        try await self.dependencies.locks.withSwitchLock(
+            timeout: .milliseconds(self.config.accountPolicy.switching.lockTimeoutMilliseconds))
+        { () async throws(SwitchRefusal) -> StepRunSelection in
+            do {
+                return try await self.beginStepLocked(
+                    agent: agent,
+                    role: role,
+                    task: task,
+                    provider: provider)
+            } catch let error as SwitchRefusal { throw error } catch {
+                throw SwitchRefusal(
+                    code: .adapterFailed,
+                    detail: "Run account state is unavailable")
+            }
+        }
+    }
+
+    private func beginStepLocked(
+        agent: AgentID,
+        role: AgentRole,
+        task: String,
+        provider: AccountProvider?) async throws -> StepRunSelection
+    {
+        guard try await self.dependencies.registry.agent(agent) == nil else {
+            throw SwitchRefusal(
+                code: .lockBusy,
+                detail: "Agent ID is already registered; use a distinct step agent ID")
+        }
+        let snapshot = try await self.refresh(caller: agent)
+        let accounts = snapshot.accounts.filter {
+            [.codex, .claude].contains($0.provider) && (provider == nil || $0.provider == provider)
+        }
+        let outcome = snapshot.engine.recommend(PolicyInput(
+            role: role,
+            accounts: accounts,
+            claims: snapshot.claims,
+            latches: snapshot.latches,
+            now: snapshot.now))
+        let resets = outcome.evaluation.accounts.map {
+            "\($0.accountKey?.rawValue ?? $0.view.ref.accountId): resets "
+                + ($0.eligibleAt.map { ISO8601DateFormatter().string(from: $0) } ?? "unknown")
+        }.joined(separator: "\n")
+        guard outcome.recommendation.action != .wait, let key = outcome.recommendation.accountKey,
+              let mapping = snapshot.config.accounts.first(where: { $0.accountKey == key })
+        else { return StepRunSelection(
+            account: nil,
+            remaining: nil,
+            diagnostic: resets) }
+        let selected = outcome.evaluation.evaluation(for: key)
+        let live = selected?.view.isActive == true
+        // Claude is allowed only on the verified live slot. There is currently no managed Claude process home.
+        if mapping.provider == .claude {
+            let liveAccounts = await self.dependencies.liveAccounts.liveAccounts(mappings: [mapping])
+            guard liveAccounts[.claude] == key else {
+                throw SwitchRefusal(
+                    code: .handoffTargetNotLive,
+                    detail: "Claude target is not the verified live account")
+            }
+        }
+        let config = snapshot.config
+        let claim = LeaseClaim(
+            accountKey: key,
+            machine: config.machine.id,
+            agentId: agent,
+            scope: live || mapping.provider == .claude ? .machine : .agent)
+        let now = self.dependencies.clock.now()
+        let newID = self.dependencies.idGenerator.next()
+        try await self.dependencies.leases.mutate { leases throws(SwitchRefusal) in
+            let result = try LeaseLedger.claim(
+                claim,
+                in: leases,
+                policy: config.accountPolicy,
+                provider: mapping.provider,
+                now: now,
+                newID: newID).get()
+            return (result.leases, ())
+        }
+        do {
+            _ = try await self.register(RegisterAgentRequest(
+                name: agent.rawValue,
+                origin: "agentbar run",
+                role: role,
+                executor: nil,
+                id: agent.rawValue,
+                currentTask: task,
+                current: CurrentAccountRequest(
+                    provider: mapping.provider,
+                    accountKey: key.rawValue),
+                pid: ProcessInfo.processInfo.processIdentifier))
+        } catch {
+            try await self.dependencies.leases.mutate { leases throws(SwitchRefusal) in
+                (leases.filter { $0.machine != config.machine.id || $0.agentId != agent }, ())
+            }
+            throw error
+        }
+        return StepRunSelection(
+            account: mapping,
+            remaining: selected?.remainingPercentBinding,
+            diagnostic: "")
+    }
+
+    /// Preserve an observed session floor until its reset, even if a subsequent cached snapshot has headroom.
+    public func recordStepFloor(
+        account: AccountKey,
+        reading: StepUsageReading) async
+    {
+        guard let remaining = reading.remaining,
+              let mapping = self.config.accounts.first(where: { $0.accountKey == account }),
+              remaining <= max(15, self.config.accountPolicy.floorPercent(for: mapping.provider) ?? 15)
+        else { return }
+        self.latches[account] = FloorLatch(
+            accountKey: account,
+            window: reading.window ?? .session,
+            releaseAt: reading.resetsAt,
+            latchedAt: self.dependencies.clock.now(),
+            requiresReset: true)
+        await self.dependencies.latchStore.save(self.latches)
+    }
+}

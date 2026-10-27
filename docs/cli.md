@@ -11,6 +11,12 @@ read_when:
 A lightweight Commander-based CLI that mirrors the menu bar app’s provider fetchers and config file.
 Use it when you need usage numbers in scripts, CI, or dashboards without UI.
 
+## Supervised Agent Bar steps
+
+Use `agentbar run` to launch a step on the recommended Codex/Claude account with an in-session quota
+watcher, and `agentbar runs list` to inspect task duration and usage history.
+See [Supervised steps](agentbar-run.md) for options, handoff files, polling limits, and exit codes.
+
 ## Install
 - In the app: **Preferences → Advanced → Install CLI**. This symlinks `CodexBarCLI` to `/usr/local/bin/codexbar` and `/opt/homebrew/bin/codexbar`.
 - From the repo, after installing `CodexBar.app` in `/Applications`: `./bin/install-codexbar-cli.sh` (same symlink targets; requires macOS administrator approval).

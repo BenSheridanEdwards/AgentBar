@@ -5,7 +5,7 @@ public actor AgentBarService {
     var config: AgentBarConfig
     public private(set) var configIssues: [PolicyIssue]
     let dependencies: AgentBarServiceDependencies
-    private(set) var latches: [AccountKey: FloorLatch] = [:]
+    var latches: [AccountKey: FloorLatch] = [:]
     private var refreshSequence = 0
     private var latestLatchRefresh = 0
     private var latchLoad: Task<[AccountKey: FloorLatch], Never>?
