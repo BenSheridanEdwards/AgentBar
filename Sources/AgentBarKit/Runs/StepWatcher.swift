@@ -50,6 +50,7 @@ public struct StepWatcher: Sendable {
     private var previous: (
         remaining: Double,
         at: Date)?
+    private var burnRate = 0.0
     private var previousCreditBalance: Double?
     private var unknownPolls = 0
 
@@ -69,17 +70,21 @@ public struct StepWatcher: Sendable {
         _ reading: StepUsageReading?,
         at: Date) -> StepWatchDecision
     {
-        var burnRate = 0.0
         var reason: String?
         if let remaining = reading?.remaining {
             self.unknownPolls = 0
-            if let previous = self.previous, at > previous.at {
-                burnRate = max(0, (previous.remaining - remaining) / at.timeIntervalSince(previous.at))
+            let measuredAt = reading?.measuredAt ?? at
+            if let previous = self.previous {
+                if measuredAt > previous.at {
+                    self.burnRate = max(0, (previous.remaining - remaining) / measuredAt.timeIntervalSince(previous.at))
+                    self.previous = (remaining, measuredAt)
+                }
+            } else {
+                self.previous = (remaining, measuredAt)
             }
-            self.previous = (remaining, at)
             if remaining <= 0 {
                 reason = "exhausted"
-            } else if remaining - burnRate * self.pollSeconds <= self.floorPercent + self.marginPercent {
+            } else if remaining - self.burnRate * self.pollSeconds <= self.floorPercent + self.marginPercent {
                 reason = "projected-floor"
             }
         } else {
@@ -93,7 +98,7 @@ public struct StepWatcher: Sendable {
         if let balance = reading?.creditBalance { self.previousCreditBalance = balance }
         return StepWatchDecision(
             reason: reason,
-            burnRate: burnRate,
-            overridden: reason != nil && self.overrideFloor)
+            burnRate: self.burnRate,
+            overridden: reason == "projected-floor" && self.overrideFloor)
     }
 }

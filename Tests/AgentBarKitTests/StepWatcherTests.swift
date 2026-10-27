@@ -85,6 +85,52 @@ struct StepWatcherTests {
         #expect(decision.reason == "projected-floor")
     }
 
+    @Test(arguments: ["credits", "exhausted", "usage-unknown"])
+    func `override never suppresses used up or unknown usage`(reason: String) {
+        var watcher = StepWatcher(pollSeconds: 60, marginPercent: 3, overrideFloor: true)
+        let reading: StepUsageReading? = reason == "usage-unknown" ? nil : .init(
+            remaining: reason == "exhausted" ? 0 : 80, spendingCredits: reason == "credits")
+        _ = watcher.observe(reading, at: self.start)
+        _ = watcher.observe(reading, at: self.start)
+        let decision = watcher.observe(reading, at: self.start)
+        #expect(decision.reason == reason)
+        #expect(decision.shouldStop)
+        #expect(!decision.overridden)
+    }
+
+    @Test
+    func `cached measurements preserve burn timing and projection`() {
+        var watcher = StepWatcher(pollSeconds: 60, marginPercent: 3)
+        var reading = StepUsageReading(remaining: 50)
+        reading.measuredAt = self.start
+        _ = watcher.observe(reading, at: self.start)
+        _ = watcher.observe(reading, at: self.start.addingTimeInterval(60))
+        reading = StepUsageReading(remaining: 28)
+        reading.measuredAt = self.start.addingTimeInterval(120)
+        let drop = watcher.observe(reading, at: self.start.addingTimeInterval(180))
+        #expect(abs(drop.burnRate - 22.0 / 120) < 0.00001)
+        #expect(drop.shouldStop)
+        let cached = watcher.observe(reading, at: self.start.addingTimeInterval(240))
+        #expect(cached.burnRate == drop.burnRate)
+        #expect(cached.shouldStop)
+    }
+
+    @Test
+    func `cooldown without a known reset releases when a later observed reset passes`() {
+        let account = key("codex-1")
+        let reset = Fixtures.now.addingTimeInterval(60)
+        let latch = FloorLatch(
+            accountKey: account,
+            window: .session,
+            releaseAt: nil,
+            latchedAt: Fixtures.now,
+            requiresReset: true)
+        let view = Fixtures.view("codex-1", windows: [Fixtures.sample(.session, 90, resetsAt: reset)])
+        let engine = AccountPolicyEngine(policy: .default)
+        #expect(engine.updatedLatches(previous: [account: latch], accounts: [view], now: Fixtures.now)[account] != nil)
+        #expect(engine.updatedLatches(previous: [account: latch], accounts: [view], now: reset).isEmpty)
+    }
+
     @Test
     func `falling credit balance counts as spending but available credits alone do not`() {
         var watcher = StepWatcher(
