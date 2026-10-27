@@ -11,6 +11,8 @@ public struct FloorBreachMonitor: FloorBreachChecking {
     private let paths: AgentBarStatePaths
     private let homes: AgentBarHomes?
     private let audit: any SwitchAuditing
+    private let actor: SwitchAuditActor
+    private let surface: SwitchSurface
     private let scan: Scan
     private let notify: Notify?
     private let terminate: Terminate
@@ -19,6 +21,8 @@ public struct FloorBreachMonitor: FloorBreachChecking {
         paths: AgentBarStatePaths,
         homes: AgentBarHomes? = nil,
         audit: any SwitchAuditing = InMemorySwitchAuditLog(),
+        actor: SwitchAuditActor = .init(kind: .cli),
+        surface: SwitchSurface = .cli,
         scan: @escaping Scan = { FloorProcessScanner.scan() },
         notify: Notify? = nil,
         terminate: @escaping Terminate = { FloorProcessScanner.terminate($0) })
@@ -26,9 +30,25 @@ public struct FloorBreachMonitor: FloorBreachChecking {
         self.paths = paths
         self.homes = homes
         self.audit = audit
+        self.actor = actor
+        self.surface = surface
         self.scan = scan
         self.notify = notify
         self.terminate = terminate
+    }
+
+    /// Re-read and merge cooldowns while holding the same lock used by service and run writers.
+    public static func refreshLatches(
+        observations: [AccountUsageObservation],
+        config: AgentBarConfig,
+        store: any FloorLatchStoring,
+        now: Date) async -> FloorLatchMutation
+    {
+        let accounts = AccountInventoryBuilder.build(mappings: config.accounts, observations: observations)
+        let engine = AccountPolicyEngine(policy: config.accountPolicy)
+        return await store.mutate { stored in
+            engine.updatedLatches(previous: stored, accounts: accounts, now: now)
+        }
     }
 
     /// Cron/launcher reads the last published figures with an independent comparison cursor.
@@ -127,8 +147,8 @@ public struct FloorBreachMonitor: FloorBreachChecking {
             await self.audit.append(SwitchAuditRecord(
                 ts: now,
                 machine: config.machine.id,
-                actor: .init(kind: .user),
-                surface: .cli,
+                actor: self.actor,
+                surface: self.surface,
                 action: .floorBreach,
                 scope: .agent,
                 scopeSource: .request,

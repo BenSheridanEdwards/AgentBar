@@ -122,6 +122,7 @@ extension CodexBarCLI {
         claudeIdentity: ProviderAccountIdentity? = nil,
         mappings: [AccountMapping],
         usage: UsageSnapshot? = nil,
+        credits: CreditsSnapshot? = nil,
         status: ProviderStatusPayload?,
         error: String? = nil,
         format: OutputFormat) -> UsageCommandOutput
@@ -166,7 +167,9 @@ extension CodexBarCLI {
         }
         for index in output.payload.indices {
             output.payload[index].floorObservation = AccountObservationMapper.map(
-                provider: provider, identity: identity, snapshot: usage)
+                provider: provider,
+                identity: identity,
+                snapshot: provider == .codex ? CodexExtraUsageCost.attaching(to: usage, credits: credits) : usage)
         }
         return output
     }

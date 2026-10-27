@@ -15,20 +15,19 @@ extension CodexBarCLI {
                 userHome: FileManager.default.homeDirectoryForCurrentUser)
             let store = FileFloorLatchStore(fileURL: paths.latches)
             let now = Date()
-            let latches = await AccountPolicyEngine(policy: kit.accountPolicy).updatedLatches(
-                previous: store.load(),
-                accounts: AccountInventoryBuilder.build(mappings: kit.accounts, observations: observations),
-                now: now)
-            await store.save(latches)
+            let updated = await FloorBreachMonitor.refreshLatches(
+                observations: observations, config: kit, store: store, now: now)
+            if !updated.persisted { self.writeStderr("Agent Bar warning: floor-cooldown-not-persisted\n") }
             let monitor = FloorBreachMonitor(
                 paths: paths,
                 homes: homes,
                 audit: JSONLSwitchAuditLog(fileURL: paths.audit),
+                surface: .http,
                 notify: { FloorBreachNotificationRelay.post($0) })
             _ = try await monitor.check(
                 snapshots: FloorUsageSnapshot.from(observations: observations, mappings: kit.accounts),
                 config: kit,
-                latches: latches,
+                latches: updated.latches,
                 now: now)
         } catch {
             self.writeStderr("Agent Bar warning: floor-alarm-unavailable\n")

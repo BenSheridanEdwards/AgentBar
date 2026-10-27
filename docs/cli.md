@@ -1015,10 +1015,12 @@ browser login remains available when device-code login is disabled.
 ## Floor breach alarm (`floor-check`)
 
 The app and `serve` check every refreshed Codex/Claude account measurement, including accounts that
-Agent Bar did not launch. Rising usage on an account at/below its configured remaining-percent floor
-or still on cooldown produces a `floor-breach` audit record. Falling Codex credit balances, increasing
-credit spend totals, and explicit credit-spending reports also alarm. A changed window reset time is
-not counted as rising usage. Raw percentages above 100% remain comparable. Unknown measurements do
+Agent Bar did not launch. Rising usage on an account that was already at/below its configured
+remaining-percent floor, or already on cooldown before the measurement, produces a `floor-breach`
+audit record. Crossing the floor during normal use establishes cooldown without raising an alarm;
+continued use then alarms. Falling Codex credit balances, increasing credit spend totals, and
+positive used-credit totals reported for the current Codex credit window also alarm. A changed window
+reset time is not counted as rising usage. Raw percentages above 100% remain comparable. Unknown measurements do
 not alarm or erase the last usable baseline.
 
 ```sh
@@ -1073,3 +1075,7 @@ private `runs/<run-id>/active.json` record matches both its PID and its unique r
 The normal `agentbar run` watcher remains responsible for group cleanup. External apps, arbitrary
 suspect PIDs, registry PIDs and rollout-file suspects are never signal targets. This is an alarm on
 observed activity, not a guarantee against spending between refreshes. It does not switch accounts.
+
+A failed active-run record write leaves the child running and emits
+`Agent Bar warning: active-run-record-unavailable` on stderr. Without that record, the alarm
+cannot target the child for enforcement.

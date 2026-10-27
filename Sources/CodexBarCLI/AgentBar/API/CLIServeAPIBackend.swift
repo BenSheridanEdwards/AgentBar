@@ -43,7 +43,8 @@ struct CLIServeAPIBackend: AgentBarAPIBackend {
             usage: self.usage,
             usageCache: purpose == .applySwitch ? nil : self.usageCache,
             clock: self.clock,
-            inUse: self.inUse).service
+            inUse: self.inUse,
+            alarmSurface: .http).service
     }
 }
 

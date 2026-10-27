@@ -56,22 +56,22 @@ extension UsageStore {
                     userHome: FileManager.default.homeDirectoryForCurrentUser)
                 let store = FileFloorLatchStore(fileURL: paths.latches)
                 let now = Date()
-                let latches = await AccountPolicyEngine(policy: config.accountPolicy).updatedLatches(
-                    previous: store.load(),
-                    accounts: AccountInventoryBuilder.build(
-                        mappings: config.accounts,
-                        observations: observationsToCheck),
-                    now: now)
-                await store.save(latches)
+                let updated = await FloorBreachMonitor.refreshLatches(
+                    observations: observationsToCheck, config: config, store: store, now: now)
+                if !updated.persisted {
+                    CodexBarLog.logger(LogCategories.notifications).error("Floor cooldown could not be saved")
+                }
                 let monitor = FloorBreachMonitor(
                     paths: paths,
                     homes: homes,
                     audit: JSONLSwitchAuditLog(fileURL: paths.audit),
+                    actor: .init(kind: .user),
+                    surface: .menu,
                     notify: { breach in await MainActor.run { AppNotifications.shared.postFloorBreach(breach) } })
                 _ = try await monitor.check(
                     snapshots: FloorUsageSnapshot.from(observations: observationsToCheck, mappings: config.accounts),
                     config: config,
-                    latches: latches,
+                    latches: updated.latches,
                     now: now)
             } catch {
                 CodexBarLog.logger(LogCategories.notifications).error("Floor alarm state is unavailable")

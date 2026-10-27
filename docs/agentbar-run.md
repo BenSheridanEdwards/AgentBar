@@ -99,7 +99,7 @@ copied into these records.
 Reserved codes can also be returned by the child. Inspect the run ledger's `handoff` field to distinguish
 a watcher stop from a child that independently exits 76.
 
-The separate [floor breach alarm](CLI.md#floor-breach-alarm-floor-check) also detects spending from
+The separate [floor breach alarm](cli.md#floor-breach-alarm-floor-check) also detects spending from
 external apps. `accountPolicy.enforceOnBreach` is off by default; when enabled it can send TERM only
 to a matching live child recorded by `agentbar run`. `floor-check --json` reads saved measurements
 without launching a command or probing providers.

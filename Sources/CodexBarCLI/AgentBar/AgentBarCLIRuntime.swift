@@ -31,6 +31,7 @@ struct AgentBarCLIRuntime: Sendable {
         inUse: (any InUseSource)? = nil,
         liveAccounts: (any LiveAccountSource)? = nil,
         latchStore: (any FloorLatchStoring)? = nil,
+        alarmSurface: SwitchSurface = .cli,
         callerPID: Int32 = ProcessInfo.processInfo.processIdentifier) throws -> Self
     {
         let file = AgentBarConfigFile(url: configURL)
@@ -84,6 +85,7 @@ struct AgentBarCLIRuntime: Sendable {
                 paths: paths,
                 homes: homes,
                 audit: audit,
+                surface: alarmSurface,
                 notify: { FloorBreachNotificationRelay.post($0) }))
         return Self(
             service: AgentBarService(config: loaded.config, issues: loaded.issues, dependencies: dependencies),

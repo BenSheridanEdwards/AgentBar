@@ -3,18 +3,15 @@ import AgentBarKit
 import CodexBarCore
 import Foundation
 
-struct FloorCheckOutput {
+struct FloorCheckOutput: Sendable {
     let exitCode: Int32
     let stdout: String
+    var stderr = ""
 }
 
 extension CodexBarCLI {
     static func runFloorCheckIfRequested(argv: [String]) async {
-        guard argv.first == "floor-check", !argv.contains(where: { ["--help", "-h", "--version", "-V"].contains($0) })
-        else { return }
-        do {
-            let arguments = Array(argv.dropFirst())
-            _ = try self.floorCheckOutput(arguments: arguments, breaches: [])
+        guard let output = await self.runFloorCheckIfRequested(argv: argv, perform: { arguments in
             let paths = try AgentBarStatePaths.production()
             let userHome = FileManager.default.homeDirectoryForCurrentUser
             let environment = ProcessInfo.processInfo.environment
@@ -27,20 +24,34 @@ extension CodexBarCLI {
                 audit: JSONLSwitchAuditLog(fileURL: paths.audit),
                 notify: { FloorBreachNotificationRelay.post($0) })
             let latches = await FileFloorLatchStore(fileURL: paths.latches).load()
-            let output = try await self.floorCheck(
+            return try await self.floorCheck(
                 arguments: arguments,
                 monitor: monitor,
                 config: config,
                 latches: latches,
                 now: Date())
-            print(output.stdout)
-            self.platformExit(output.exitCode)
+        }) else { return }
+        if !output.stdout.isEmpty { print(output.stdout) }
+        if !output.stderr.isEmpty { self.writeStderr(output.stderr) }
+        self.platformExit(output.exitCode)
+    }
+
+    /// Validate dispatch and arguments before opening any account configuration or alarm state.
+    static func runFloorCheckIfRequested(
+        argv: [String],
+        perform: @Sendable ([String]) async throws -> FloorCheckOutput) async -> FloorCheckOutput?
+    {
+        guard argv.first == "floor-check", !argv.contains(where: { ["--help", "-h", "--version", "-V"].contains($0) })
+        else { return nil }
+        do {
+            let arguments = Array(argv.dropFirst())
+            _ = try self.floorCheckOutput(arguments: arguments, breaches: [])
+            return try await perform(arguments)
         } catch is AccountsCommandError {
-            self.writeStderr("Invalid floor-check arguments. See agentbar floor-check --help.\n")
-            self.platformExit(64)
+            return FloorCheckOutput(
+                exitCode: 64, stdout: "", stderr: "Invalid floor-check arguments. See agentbar floor-check --help.\n")
         } catch {
-            self.writeStderr("Floor alarm state is unavailable.\n")
-            self.platformExit(78)
+            return FloorCheckOutput(exitCode: 78, stdout: "", stderr: "Floor alarm state is unavailable.\n")
         }
     }
 

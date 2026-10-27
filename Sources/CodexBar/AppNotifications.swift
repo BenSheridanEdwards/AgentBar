@@ -63,7 +63,8 @@ final class AppNotifications: NSObject, UNUserNotificationCenterDelegate {
                 forName: FloorBreachNotificationRelay.name, object: nil, queue: .main)
             { [weak self] notification in
                 guard let json = notification.object as? String,
-                      let breach = try? AgentBarJSON.decoder().decode(FloorBreach.self, from: Data(json.utf8))
+                      let breach = try? AgentBarJSON.decoder().decode(FloorBreach.self, from: Data(json.utf8)),
+                      FloorBreachNotificationRelay.isRecent(breach, now: Date())
                 else { return }
                 Task { @MainActor [weak self] in self?.postFloorBreach(breach) }
             }
