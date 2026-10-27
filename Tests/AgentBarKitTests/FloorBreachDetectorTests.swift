@@ -82,12 +82,13 @@ struct FloorBreachDetectorTests {
             .isEmpty)
     }
 
-    @Test func `crossing the floor is clean even when this refresh just latched cooldown`() {
+    @Test(arguments: [0.0, 1.0])
+    func `crossing the floor is clean even when this refresh just latched cooldown`(latchDelay: TimeInterval) {
         let latch = FloorLatch(
             accountKey: self.key,
             window: .session,
             releaseAt: self.now.addingTimeInterval(600),
-            latchedAt: self.now,
+            latchedAt: self.now.addingTimeInterval(latchDelay),
             requiresReset: true)
         for latches in [[:], [self.key: latch]] {
             #expect(FloorBreachDetector.detect(
@@ -147,14 +148,40 @@ struct FloorBreachDetectorTests {
 
     @Test func `falling credit balance alarms even with quota headroom`() {
         let result = FloorBreachDetector.detect(
-            previous: [self.snapshot(10, balance: 100)],
-            current: [self.snapshot(10, balance: 90)],
+            previous: [self.snapshot(10, balance: 100, spending: true)],
+            current: [self.snapshot(10, balance: 90, spending: true)],
             policy: AccountPolicy(switchFloorPercent: 25),
             latches: [:],
             now: self.now)
         #expect(result.first?.window == .credits)
         #expect(result.first?.creditsBefore == 100)
         #expect(result.first?.creditsAfter == 90)
+    }
+
+    @Test(arguments: [5.0, 6.0])
+    func `reported credit spending only repeats an alarm when the total rises`(used: Double) {
+        func reading(used: Double, measuredAt: Date) -> FloorUsageSnapshot {
+            FloorUsageSnapshot(
+                ref: self.snapshot(10).ref,
+                accountKey: self.key,
+                windows: self.snapshot(10).windows,
+                creditUsed: used,
+                creditResetsAt: self.now.addingTimeInterval(30000),
+                spendingCredits: true,
+                measuredAt: measuredAt)
+        }
+        let result = FloorBreachDetector.detect(
+            previous: [reading(used: 5, measuredAt: self.now)],
+            current: [reading(used: used, measuredAt: self.now.addingTimeInterval(60))],
+            policy: AccountPolicy(switchFloorPercent: 25),
+            latches: [:],
+            now: self.now.addingTimeInterval(60))
+        #expect(result.count == (used > 5 ? 1 : 0))
+        if used > 5 {
+            #expect(result.first?.window == .credits)
+            #expect(result.first?.before == 5)
+            #expect(result.first?.after == used)
+        }
     }
 
     @Test func `reported credit spending alarms and unknown snapshots are harmless`() {
