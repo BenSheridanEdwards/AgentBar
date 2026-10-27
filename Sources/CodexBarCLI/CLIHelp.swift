@@ -665,12 +665,16 @@ extension CodexBarCLI {
 
         Usage:
           agentbar guard --provider \(ProviderHelp.concreteList)
-                        [--min-remaining <percent>] [--window session|weekly]
+                        [--account <key>] [--min-remaining <percent>] [--window session|weekly]
                         [--timeout <seconds>] [--json] [--pretty] [--fail-open]
                         [--json-output] [--log-level <trace|verbose|debug|info|warning|error|critical>] [-v|--verbose]
 
         Description:
-          Exit non-zero when a provider lacks quota headroom, for use in gating scripts.
+          Exit non-zero when a provider or named account lacks quota headroom, for gating scripts.
+          --account <key> checks that account's policy binding window, floor and exhaustion latch.
+          Providers with multiple configured accounts require --account; omission exits 64 and lists keys.
+          Named-account checks use the binding window regardless of --window. Single-account providers
+          without --account retain the provider/window check.
           Stable guard exit codes: 0 = safe (relevant window has at least --min-remaining% remaining),
                                    1 = insufficient quota, 64 = invalid arguments,
                                    69 = quota unavailable or fetch timed out.
@@ -689,10 +693,10 @@ extension CodexBarCLI {
 
         Examples:
           agentbar guard --provider claude
-          agentbar guard --provider codex --min-remaining 20
+          agentbar guard --provider codex --account codex-1 --min-remaining 20
           agentbar guard --provider claude --window weekly --min-remaining 5
           agentbar guard --provider claude --json
-          agentbar guard --provider codex --fail-open
+          agentbar guard --provider codex --account codex-1 --fail-open
         """
     }
 
@@ -750,7 +754,8 @@ extension CodexBarCLI {
           agentbar cache clear <--cookies|--cost|--all> [--provider <name>]
           agentbar cookie refresh <--provider <name>|--all> [--allow-keychain-prompt]
           agentbar diagnose --provider <name|all> --format json [--redact] [--output <path>] [--pretty]
-          agentbar guard --provider <name> [--min-remaining <percent>] [--window session|weekly] [--json]
+          agentbar guard --provider <name> [--account <key>] [--min-remaining <percent>]
+                         [--window session|weekly] [--json]
 
         Global flags:
           -h, --help      Show help
