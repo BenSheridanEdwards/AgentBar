@@ -7,6 +7,7 @@ public struct ClaudeNativeLoginSnapshot: Sendable {
     public let attested: Bool
     public let retryAt: Date?
     public let issue: ClaudeNativeReadError?
+    public let isTransientFailure: Bool
 
     public init(
         identity: ClaudeNativeIdentity?,
@@ -14,7 +15,8 @@ public struct ClaudeNativeLoginSnapshot: Sendable {
         usage: UsageSnapshot? = nil,
         attested: Bool = false,
         retryAt: Date? = nil,
-        issue: ClaudeNativeReadError? = nil)
+        issue: ClaudeNativeReadError? = nil,
+        isTransientFailure: Bool? = nil)
     {
         self.identity = identity
         self.state = state
@@ -22,6 +24,7 @@ public struct ClaudeNativeLoginSnapshot: Sendable {
         self.attested = attested
         self.retryAt = retryAt
         self.issue = issue
+        self.isTransientFailure = isTransientFailure ?? (issue == .usageUnavailable)
     }
 }
 
@@ -157,10 +160,27 @@ public actor ClaudeNativeUsageService {
                     identity: identity,
                     state: identity == nil ? .unavailable : .signedIn,
                     attested: attested,
-                    issue: failure)
+                    issue: failure,
+                    isTransientFailure: observedCredential != nil && Self.isTransientFailure(error))
             }
         }
         return .init(identity: nil, state: .unavailable, issue: .changing)
+    }
+
+    private static func isTransientFailure(_ error: Error) -> Bool {
+        guard !ClaudeOAuthFetchError.isCancellation(error) else { return false }
+        switch error {
+        case let failure as ClaudeNativeReadError:
+            return failure == .usageUnavailable
+        case let failure as ClaudeOAuthFetchError:
+            switch failure {
+            case .networkError: return true
+            case let .serverError(status, _): return (500...599).contains(status)
+            default: return false
+            }
+        default:
+            return error is URLError
+        }
     }
 
     private func profile(

@@ -89,7 +89,7 @@ extension CodexBarCLI {
               let email = account.accountEmail?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
               let state = try? store.load(), let attempt = state.nativeAttempts?[email],
               attempt > (state.measurements[email]?.usage.updatedAt ?? .distantPast),
-              state.nativeAttemptFinished?[email].map({ $0 >= attempt }) != true,
+              state.nativeAttemptCompletion(email: email, startedAt: attempt) == nil,
               (0...30).contains(start.timeIntervalSince(attempt)) else { return outcome }
         let waitUntil = min(deadline?.addingTimeInterval(-0.5) ?? .distantFuture, start.addingTimeInterval(20))
         guard waitUntil > start else { return outcome }
@@ -97,7 +97,7 @@ extension CodexBarCLI {
         while !Task.isCancelled {
             guard waitUntil.timeIntervalSince(now()) > 0,
                   let current = try? store.load(), current.nativeAttempts?[email] == attempt else { break }
-            let finished = current.nativeAttemptFinished?[email].map { $0 >= attempt } ?? false
+            let finished = current.nativeAttemptCompletion(email: email, startedAt: attempt) != nil
             if finished, current.measurements[email].map({
                 ClaudeNativeUsageFreshness.isFresh($0.usage, now: now())
             }) != true { break }
