@@ -55,6 +55,7 @@ extension CodexBarCLI {
           The first suppressed stop is audited with the configured floor;
           run history stores both the user's reason and suppressedReason. Busy claims/locks are refused.
           A handoff writes runs/<run-id>/handoff.json under Agent Bar's state directory and prints its path.
+          Unsaved cooldowns warn on stderr and record floor-cooldown-not-persisted in the handoff and audit.
           runs list reads the local runs.jsonl ledger, most recent first (default limit 20).
           History includes task text, duration, account, exit and start/end quota plus delta; treat it as private.
           Exit codes: child's own code; 64 invalid arguments; 75 busy; 76 floor handoff;

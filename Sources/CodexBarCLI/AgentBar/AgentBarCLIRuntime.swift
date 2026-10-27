@@ -30,6 +30,7 @@ struct AgentBarCLIRuntime: Sendable {
         registry: (any AgentRegistryStoring)? = nil,
         inUse: (any InUseSource)? = nil,
         liveAccounts: (any LiveAccountSource)? = nil,
+        latchStore: (any FloorLatchStoring)? = nil,
         callerPID: Int32 = ProcessInfo.processInfo.processIdentifier) throws -> Self
     {
         let file = AgentBarConfigFile(url: configURL)
@@ -75,7 +76,7 @@ struct AgentBarCLIRuntime: Sendable {
             locks: locks,
             leases: leases,
             audit: audit,
-            latchStore: FileFloorLatchStore(fileURL: paths.latches),
+            latchStore: latchStore ?? FileFloorLatchStore(fileURL: paths.latches),
             postChecks: FilePostCheckStore(fileURL: paths.postChecks),
             liveAccounts: liveAccounts ?? adapters,
             inUse: processes)

@@ -873,10 +873,11 @@ private actor AgentRegistryLatchRecorder: FloorLatchStoring {
     }
 
     func mutate(
-        _ body: @Sendable ([AccountKey: FloorLatch]) -> [AccountKey: FloorLatch]) -> [AccountKey: FloorLatch]
+        timeout: Duration,
+        _ body: @Sendable ([AccountKey: FloorLatch]) -> [AccountKey: FloorLatch]) -> FloorLatchMutation
     {
         self.save(body(self.latches))
-        return self.latches
+        return FloorLatchMutation(latches: self.latches, persisted: true)
     }
 }
 

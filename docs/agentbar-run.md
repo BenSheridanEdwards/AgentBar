@@ -57,9 +57,16 @@ available, working directory, and start/end times. An audit record has action `f
 Projected-floor, exhaustion and credit-spend handoffs latch cooldown until reset, even if the final
 reading is above the floor or an older snapshot reports headroom. Concurrent runs merge cooldown changes
 under a shared file lock. Rollout reset times accept both `resets_at` and `resets_in_seconds` (relative to
-the event timestamp). When the handoff has no reset time, the account's current usage supplies it. If
-that is also unknown, the first subsequently observed window reset is retained, so cooldown can end
-even when fresh usage already reports the next reset.
+the event timestamp). When the handoff has no reset time, only fresh account usage with a future reset
+can supply it. Otherwise the first future reset seen in fresh usage is retained and capped at one
+recorded window after cooldown began. A run handoff keeps that deadline even when usage reports a later
+reset. With no reset, cooldown expires after one recorded window; if its duration is also unknown, it
+remains blocked with `cooldown-reset-unknown`.
+
+Cooldown writes retry with a five-second lock budget after an initial failure. If the retry fails,
+`run` still exits 76 for a handoff, warns on stderr that the cooldown could not be saved, and records
+`floor-cooldown-not-persisted` in the handoff, run ledger and audit. Do not relaunch on that account
+until its cooldown state is safely recorded or its quota resets.
 
 `--override-floor --reason "<text>"` suppresses only the projected-floor stop. Exhaustion (100% used),
 credit spending and three unknown readings always stop the child. It does not bypass launch eligibility,

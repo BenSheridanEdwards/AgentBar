@@ -388,7 +388,10 @@ private struct StepFixture: Sendable {
         claudeFallback: Bool = false,
         live: Bool = true,
         signalDuringSelection: Bool = false,
-        clock: any AgentBarClock = SystemClock()) throws
+        clock: any AgentBarClock = SystemClock(),
+        usageMeasuredAt: Date? = nil,
+        usageReset: Date? = nil,
+        latchStore: (any FloorLatchStoring)? = nil) throws
     {
         self.root = FileManager.default.temporaryDirectory.appendingPathComponent("step-tests-\(UUID().uuidString)")
         self.home = self.root.appendingPathComponent(provider == .claude ? ".claude" : ".codex")
@@ -439,10 +442,13 @@ private struct StepFixture: Sendable {
                 ref: mapping.ref,
                 remaining: remaining,
                 signalDuringSelection: signalDuringSelection,
-                fallbackRef: mappings.dropFirst().first?.ref),
+                fallbackRef: mappings.dropFirst().first?.ref,
+                measuredAt: usageMeasuredAt ?? clock.now(),
+                reset: usageReset ?? clock.now().addingTimeInterval(3600)),
             clock: clock,
             inUse: NoInUseProcesses(),
-            liveAccounts: StepFixtureLiveAccounts(live: live))
+            liveAccounts: StepFixtureLiveAccounts(live: live),
+            latchStore: latchStore)
     }
 
     private init(root: URL, home: URL, paths: AgentBarStatePaths, runtime: AgentBarCLIRuntime) {
@@ -531,6 +537,8 @@ private struct StepFixtureUsage: UsageSource {
     let remaining: Double
     var signalDuringSelection = false
     var fallbackRef: AccountRef?
+    var measuredAt: Date = .init()
+    var reset: Date = .init().addingTimeInterval(3600)
     func observations() async throws -> [AccountUsageObservation] {
         if self.signalDuringSelection { CLITerminationSignalMonitor.simulateTerminationForTesting() }
         let refs = [self.ref] + (self.fallbackRef.map { [$0] } ?? [])
@@ -542,16 +550,17 @@ private struct StepFixtureUsage: UsageSource {
             windows: [.init(
                 kind: .session,
                 usedPercent: 100 - (ref == self.ref ? self.remaining : 90),
-                resetsAt: Date().addingTimeInterval(3600),
+                resetsAt: self.reset,
                 windowMinutes: 300)],
             dataConfidence: .exact,
-            measuredAt: Date()) }
+            measuredAt: self.measuredAt) }
     }
 }
 
 private final class StepFixtureClock: AgentBarClock, @unchecked Sendable {
     private let lock = NSLock()
-    private var date = Date()
+    private var date: Date
+    init(date: Date = Date()) { self.date = date }
     func now() -> Date { self.lock.withLock { self.date } }
     func advance() { self.lock.withLock { self.date = self.date.addingTimeInterval(2) } }
 }
@@ -620,14 +629,16 @@ extension CLIStepRunTests {
 
     @Test
     func `handoff without a rollout reset uses the current account window reset`() async throws {
-        let fixture = try StepFixture()
+        let now = Date(timeIntervalSince1970: 1_793_088_000)
+        let reset = now.addingTimeInterval(3600)
+        let fixture = try StepFixture(clock: StepFixtureClock(date: now), usageReset: reset)
         defer { fixture.cleanup() }
         _ = try await fixture.runtime.service.usage()
         let account = try #require(AccountKey(rawValue: "codex-1"))
         await fixture.runtime.service.recordStepFloor(
             account: account, reading: .init(remaining: 17), handoffReason: "projected-floor")
         let latches = await FileFloorLatchStore(fileURL: fixture.paths.latches).load()
-        #expect(latches[account]?.releaseAt != nil)
+        #expect(latches[account]?.releaseAt == reset)
     }
 
     @Test
@@ -772,5 +783,77 @@ extension CLIStepRunTests {
         } else {
             #expect(reading == nil)
         }
+    }
+}
+
+private actor FailingStepLatchStore: FloorLatchStoring {
+    private var latches: [AccountKey: FloorLatch] = [:]
+    private var failures: Int
+    init(failures: Int) { self.failures = failures }
+    func load() -> [AccountKey: FloorLatch] { self.latches }
+    func save(_ latches: [AccountKey: FloorLatch]) { self.latches = latches }
+    func mutate(
+        timeout: Duration,
+        _ body: @Sendable ([AccountKey: FloorLatch]) -> [AccountKey: FloorLatch]) -> FloorLatchMutation
+    {
+        let updated = body(self.latches)
+        if !updated.isEmpty, self.failures > 0 {
+            self.failures -= 1
+            return FloorLatchMutation(latches: updated, persisted: false)
+        }
+        self.latches = updated
+        return FloorLatchMutation(latches: updated, persisted: true)
+    }
+}
+
+extension CLIStepRunTests {
+    @Test(arguments: [false, true])
+    func `recording a handoff ignores expired resets from stale or fresh account usage`(fresh: Bool) async throws {
+        let now = Date(timeIntervalSince1970: 1_793_088_000)
+        let fixture = try StepFixture(
+            clock: StepFixtureClock(date: now),
+            usageMeasuredAt: now.addingTimeInterval(fresh ? 0 : -86400),
+            usageReset: now.addingTimeInterval(-86400))
+        defer { fixture.cleanup() }
+        let account = try #require(AccountKey(rawValue: "codex-1"))
+        await fixture.runtime.service.recordStepFloor(
+            account: account, reading: .init(remaining: 17), handoffReason: "projected-floor")
+        let store = FileFloorLatchStore(fileURL: fixture.paths.latches)
+        #expect(try #require(await store.load()[account]).releaseAt == nil)
+        _ = try await fixture.runtime.service.usage()
+        _ = try await fixture.runtime.service.usage()
+        #expect(try #require(await store.load()[account]).requiresReset == true)
+    }
+
+    @Test
+    func `handoff retries a failed cooldown write before returning`() async throws {
+        let store = FailingStepLatchStore(failures: 1)
+        let fixture = try StepFixture(latchStore: store)
+        defer { fixture.cleanup() }
+        let result = await fixture.run("while :; do sleep 0.01; done", usage: { .init(remaining: 17) })
+        #expect(result.exitCode == 76)
+        let account = try #require(AccountKey(rawValue: "codex-1"))
+        #expect(await store.load()[account]?.requiresReset == true)
+        #expect(!result.stderr.contains("cooldown could not be saved"))
+        try await fixture.expectReleased()
+    }
+
+    @Test
+    func `unsaved handoff cooldown warns the launcher and is recorded in handoff and audit`() async throws {
+        let store = FailingStepLatchStore(failures: 100)
+        let fixture = try StepFixture(latchStore: store)
+        defer { fixture.cleanup() }
+        let result = await fixture.run("while :; do sleep 0.01; done", usage: { .init(remaining: 17) })
+        #expect(result.exitCode == 76)
+        #expect(result.stderr.contains("cooldown could not be saved"))
+        let path = try #require(result.handoffPath)
+        let handoff = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: path)))
+            as? [String: Any])
+        #expect((handoff["warnings"] as? [String])?.contains("floor-cooldown-not-persisted") == true)
+        let audit = try String(contentsOf: fixture.paths.audit, encoding: .utf8).split(separator: "\n")
+            .map { try AgentBarJSON.decoder().decode(SwitchAuditRecord.self, from: Data($0.utf8)) }
+        #expect(audit.first { $0.action == .floorHandoff }?.warnings.contains("floor-cooldown-not-persisted") == true)
+        #expect(await store.load().isEmpty)
+        try await fixture.expectReleased()
     }
 }

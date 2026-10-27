@@ -10,7 +10,7 @@ public actor AgentBarService {
     private var latestLatchRefresh = 0
     private var latchLoad: Task<[AccountKey: FloorLatch], Never>?
     private var latchesLoaded = false
-    private var latchSave: Task<[AccountKey: FloorLatch], Never>?
+    private var latchSave: Task<FloorLatchMutation, Never>?
     private var latchRevision = 0
     var eventContinuations: [UUID: AsyncStream<SwitchEvent>.Continuation] = [:]
 
@@ -196,7 +196,7 @@ public actor AgentBarService {
             let save = self.enqueueLatchUpdate { stored in
                 engine.updatedLatches(previous: stored, accounts: accounts, now: now)
             }
-            updatedLatches = await save.value
+            updatedLatches = await save.value.latches
         } else {
             updatedLatches = engine.updatedLatches(previous: self.latches, accounts: accounts, now: now)
         }
@@ -211,19 +211,20 @@ public actor AgentBarService {
         return snapshot.withWarnings(warnings)
     }
 
-    func persistLatch(_ latch: FloorLatch) async {
-        _ = await self.enqueueLatchUpdate { stored in
+    func persistLatch(_ latch: FloorLatch) async -> Bool {
+        await self.enqueueLatchUpdate(retryPersistence: true) { stored in
             var updated = stored
             if let current = stored[latch.accountKey], current.latchedAt > latch.latchedAt { return stored }
             updated[latch.accountKey] = latch
             return updated
-        }.value
+        }.value.persisted
     }
 
     /// All service writes share this queue; the store serializes mutations across processes as well.
     private func enqueueLatchUpdate(
+        retryPersistence: Bool = false,
         _ update: @escaping @Sendable ([AccountKey: FloorLatch]) -> [AccountKey: FloorLatch])
-        -> Task<[AccountKey: FloorLatch], Never>
+        -> Task<FloorLatchMutation, Never>
     {
         let previousSave = self.latchSave
         let store = self.dependencies.latchStore
@@ -231,8 +232,11 @@ public actor AgentBarService {
         let revision = self.latchRevision
         let save = Task {
             _ = await previousSave?.value
-            let updated = await store.mutate(update)
-            if revision == self.latchRevision { self.latches = updated }
+            var updated = await store.mutate(update)
+            if !updated.persisted, retryPersistence {
+                updated = await store.mutate(timeout: .seconds(5), update)
+            }
+            if updated.persisted, revision == self.latchRevision { self.latches = updated.latches }
             return updated
         }
         self.latchSave = save

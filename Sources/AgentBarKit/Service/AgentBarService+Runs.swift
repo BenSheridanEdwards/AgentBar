@@ -125,30 +125,41 @@ extension AgentBarService {
     }
 
     /// Preserve quota handoffs until reset, even if the final reading or a cached snapshot has headroom.
+    @discardableResult
     public func recordStepFloor(
         account: AccountKey,
         reading: StepUsageReading,
-        handoffReason: String? = nil) async
+        handoffReason: String? = nil) async -> Bool
     {
-        guard let mapping = self.config.accounts.first(where: { $0.accountKey == account }) else { return }
+        guard let mapping = self.config.accounts.first(where: { $0.accountKey == account }) else { return true }
         let floor = max(15, self.config.accountPolicy.floorPercent(for: mapping.provider) ?? 15)
         let reachedFloor = reading.remaining.map { $0 <= floor } ?? false
         let quotaHandoff = handoffReason.map { ["projected-floor", "exhausted", "credits"].contains($0) } ?? false
-        guard reachedFloor || quotaHandoff else { return }
+        guard reachedFloor || quotaHandoff else { return true }
+        let latchedAt = self.dependencies.clock.now()
         var window = reading.window ?? .session
-        var releaseAt = reading.resetsAt
+        let readingFresh = reading.measuredAt.map {
+            latchedAt.timeIntervalSince($0) <= Double(self.config.accountPolicy.maxUsageAgeSeconds)
+        } ?? true
+        var releaseAt = readingFresh ? reading.resetsAt.flatMap { $0 > latchedAt ? $0 : nil } : nil
+        var windowMinutes: Int?
         if releaseAt == nil, let snapshot = try? await self.refresh(),
-           let view = snapshot.accounts.first(where: { $0.accountKey == account })
+           let view = snapshot.accounts.first(where: { $0.accountKey == account }),
+           snapshot.engine.usageFresh(view, now: snapshot.now)
         {
             window = reading.window ?? snapshot.engine.binding(for: view, now: snapshot.now)?.kind ?? .session
-            releaseAt = view.window(window)?.resetsAt
+            let earliestReset = max(latchedAt, snapshot.now)
+            releaseAt = view.window(window)?.resetsAt.flatMap { $0 > earliestReset ? $0 : nil }
                 ?? snapshot.engine.eligibleAt(for: view, threshold: floor, now: snapshot.now)
+                .flatMap { $0 > earliestReset ? $0 : nil }
+            windowMinutes = view.window(window)?.windowMinutes
         }
-        await self.persistLatch(FloorLatch(
+        return await self.persistLatch(FloorLatch(
             accountKey: account,
             window: window,
             releaseAt: releaseAt,
-            latchedAt: self.dependencies.clock.now(),
+            latchedAt: latchedAt,
+            windowMinutes: windowMinutes,
             requiresReset: true))
     }
 }

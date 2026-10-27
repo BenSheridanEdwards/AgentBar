@@ -62,12 +62,13 @@ extension AccountPolicyEngine {
             let cap = minutes.flatMap { $0 > 0 ? latch.latchedAt.addingTimeInterval(Double($0) * 60) : nil }
             // Check expiry before learning: a later reading may already describe the next window.
             if let cap, now >= cap { return nil }
-            if fresh, let reset = window?.resetsAt {
+            if fresh, let reset = window?.resetsAt, reset > max(latch.latchedAt, now) {
                 releaseAt = cap.map { min(reset, $0) } ?? reset
             }
         }
         if let releaseAt {
-            let rolledOver = latch.releaseAt != nil && (window?.resetsAt.map { $0 > releaseAt } ?? false)
+            let rolledOver = latch.requiresReset != true && latch.releaseAt != nil
+                && (window?.resetsAt.map { $0 > releaseAt } ?? false)
             if now >= releaseAt || rolledOver { return nil }
         }
         return FloorLatch(

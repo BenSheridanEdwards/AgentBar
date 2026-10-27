@@ -18,6 +18,7 @@ public struct StepRunRecord: Codable, Sendable {
     public var usageDelta: Double?
     public var overrideReason: String?
     public var suppressedReason: String?
+    public var warnings: [String]?
 
     public init(
         id: String,

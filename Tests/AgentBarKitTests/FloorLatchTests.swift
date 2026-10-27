@@ -198,6 +198,26 @@ struct FloorLatchTests {
         }
     }
 
+    @Test(arguments: [false, true])
+    func `run cooldown never learns an expired reset across refreshes`(fresh: Bool) throws {
+        let engine = AccountPolicyEngine(policy: .default)
+        let account = key("codex-1")
+        let previous = [account: FloorLatch(
+            accountKey: account,
+            window: .session,
+            releaseAt: nil,
+            latchedAt: Fixtures.now,
+            requiresReset: true)]
+        let view = Fixtures.view(
+            "codex-1",
+            windows: [Fixtures.sample(.session, 90, resetsAt: Fixtures.now.addingTimeInterval(-86400))],
+            measuredAt: Fixtures.now.addingTimeInterval(fresh ? 0 : -86400))
+        let first = engine.updatedLatches(previous: previous, accounts: [view], now: Fixtures.now)
+        let second = engine.updatedLatches(previous: first, accounts: [view], now: Fixtures.now)
+        #expect(try #require(first[account]).releaseAt == nil)
+        #expect(try #require(second[account]).requiresReset == true)
+    }
+
     @Test
     func `unknown reset never learns a stale reading`() {
         let engine = AccountPolicyEngine(policy: .default)

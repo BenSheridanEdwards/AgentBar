@@ -231,7 +231,7 @@ extension CodexBarCLI {
                 floor: max(15, runtime.config.accountPolicy.floorPercent(for: provider) ?? 15),
                 override: record.overrideReason != nil),
             result: .ok,
-            warnings: reason.map { [$0] } ?? []))
+            warnings: (reason.map { [$0] } ?? []) + (record.warnings ?? [])))
     }
 
     private static func finishStep(
@@ -240,15 +240,19 @@ extension CodexBarCLI {
         cwd: URL) async -> StepRunOutput
     {
         await Task.detached {
-            let record = completion.record
+            var record = completion.record
             let reading = completion.reading
             let decision = completion.decision
             var output = completion.output
             if let reading, let account = record.account.flatMap(AccountKey.init(rawValue:)) {
-                await runtime.service.recordStepFloor(
+                let persisted = await runtime.service.recordStepFloor(
                     account: account,
                     reading: reading,
                     handoffReason: record.handoff ? record.reason : nil)
+                if !persisted {
+                    output.stderr += "\nWarning: account cooldown could not be saved; do not relaunch on this account."
+                    record.warnings = (record.warnings ?? []) + ["floor-cooldown-not-persisted"]
+                }
             }
             if completion.registered {
                 do { _ = try await runtime.service.unregister(.init(agentId: record.agent)) } catch {

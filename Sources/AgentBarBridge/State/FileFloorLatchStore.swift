@@ -46,10 +46,11 @@ public struct FileFloorLatchStore: FloorLatchStoring {
     }
 
     public func mutate(
-        _ body: @Sendable ([AccountKey: FloorLatch]) -> [AccountKey: FloorLatch]) async -> [AccountKey: FloorLatch]
+        timeout: Duration,
+        _ body: @Sendable ([AccountKey: FloorLatch]) -> [AccountKey: FloorLatch]) async -> FloorLatchMutation
     {
         do {
-            return try await self.lock.withSwitchLock(timeout: .milliseconds(500)) { () throws(SwitchRefusal) in
+            return try await self.lock.withSwitchLock(timeout: timeout) { () throws(SwitchRefusal) in
                 let latches = body(self.loadSnapshot())
                 do {
                     let document = Document(
@@ -58,12 +59,13 @@ public struct FileFloorLatchStore: FloorLatchStoring {
                     try PrivateFile.write(AgentBarJSON.encoder().encode(document), to: self.fileURL)
                 } catch {
                     self.diagnostic("floor-latch-store-unavailable")
+                    return FloorLatchMutation(latches: latches, persisted: false)
                 }
-                return latches
+                return FloorLatchMutation(latches: latches, persisted: true)
             }
         } catch {
             self.diagnostic("floor-latch-store-unavailable")
-            return body(self.loadSnapshot())
+            return FloorLatchMutation(latches: body(self.loadSnapshot()), persisted: false)
         }
     }
 }
