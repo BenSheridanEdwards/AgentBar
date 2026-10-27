@@ -4,7 +4,7 @@
 
 ### Added
 
-- Bot launchers: add account-verified shell steps with explicit provider selection, opt-in Codex/Claude PATH shims, and a bare-launch checker to prevent accidental default-login use; handle nullable account JSON and stop orphaned heartbeats after SIGKILL (#26, #28).
+- Bot launchers: add account-verified shell steps with explicit provider selection, opt-in Codex/Claude PATH shims, and a bare-launch checker to prevent accidental default-login use (#26, #28).
 - Plugins: support custom usage-window titles, shared reset text, and existing external usage/quota hooks for installed providers (#4722, #4723, #4724). Thanks @coygeek!
 
 ### Fixed

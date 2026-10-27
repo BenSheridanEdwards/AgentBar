@@ -90,6 +90,11 @@ fi
 exit "$code"
 ```
 
+This fallback also runs if the command itself returns 78 after partial work, so
+steps must tolerate being replayed. For planner/reviewer steps, use the same
+pattern with `--role planner` or `--role reviewer`, trying `--provider claude`
+with `claude -p` first, then `--provider codex` with `codex exec` on 78.
+
 Each call reads a fresh recommendation. The Claude attempt runs only if Claude is
 recommended and its account is the machine's current live account; otherwise it
 refuses too. A 77 means wait: do not force a fallback outside Agent Bar's policy.
@@ -141,7 +146,9 @@ invalid inputs). It accepts directories or individual scripts, including `.sh`,
 `xargs`, `stdbuf`, and `npx @openai/codex`), continuations, command separators,
 command substitutions, quotes, and comments. Known Codex account/admin subcommands
 such as `login`, `logout`, `mcp`, and `completion` are ignored. It is
-a static review aid: dynamically generated commands, aliases, heredocs, and nested
+safe to redirect install/version checks such as `command -v codex >/dev/null 2>&1`
+and `codex --version > "$log"`; redirections do not hide session launches.
+The checker is a static review aid: dynamically generated commands, aliases, heredocs, and nested
 shell strings need manual review; option arguments can look like Codex prompts.
 
 Tests use only temporary fake executables and synthetic account directories.

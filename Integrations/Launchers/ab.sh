@@ -130,7 +130,11 @@ ab_step() (
         _ab_account=$(printf '%s' "$_ab_recommendation" | _ab_json recommendedNext.accountKey) || _ab_account=
         _ab_reset=$(printf '%s' "$_ab_recommendation" | _ab_json recommendedNext.waitUntil) || _ab_reset='unknown (no reset reported)'
         if [ "$_ab_action" = wait ] || [ -z "$_ab_account" ]; then
-            printf 'ab_step: no eligible account; %s resets at %s\n' "${_ab_account:-no account}" "$_ab_reset" >&2
+            if [ -n "$_ab_account" ]; then
+                printf 'ab_step: no eligible account; %s resets at %s\n' "$_ab_account" "$_ab_reset" >&2
+            else
+                printf 'ab_step: no eligible account; next reset at %s\n' "$_ab_reset" >&2
+            fi
             exit 77
         fi
         case "$_ab_action" in stay|switch-account|switch-provider) ;; *) _ab_refuse 'unknown recommendation action'; exit 78 ;; esac

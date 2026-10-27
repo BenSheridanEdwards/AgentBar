@@ -37,8 +37,20 @@ check_file() {
         }
         depth--
     }
-    function inspect(    i,cmd,found,j,arg,admin) {
+    function inspect(    i,cmd,found,j,arg,admin,kept) {
         token()
+        # Redirections and their targets are not command or prompt arguments.
+        kept = 0
+        for (j = 1; j <= n; j++) {
+            arg = words[j]
+            if (arg ~ /^[0-9]*(>>?|<|>&|<&)/) {
+                if (arg ~ /^[0-9]*(>>?|<|>&|<&)$/) j++
+                continue
+            }
+            words[++kept] = words[j]; lines[kept] = lines[j]
+        }
+        for (j = kept+1; j <= n; j++) { delete words[j]; delete lines[j] }
+        n = kept
         i = 1
         while (i <= n) {
             cmd = words[i]
@@ -112,6 +124,8 @@ check_file() {
                 else inspect()
                 continue
             }
+            # Keep descriptor duplication (2>&1, <& FD) in the same segment.
+            if (c == "&" && word ~ /^[0-9]*[<>]$/) { word = word c; continue }
             if (c ~ /[;&|{}]/) { inspect(); continue }
             if (word == "") wordline = NR
             word = word c
