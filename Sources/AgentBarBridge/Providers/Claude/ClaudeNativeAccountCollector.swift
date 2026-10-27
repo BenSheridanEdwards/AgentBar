@@ -95,7 +95,7 @@ public struct ClaudeNativeAccountCollector: Sendable {
             if let retryAt = try backoff.retryAt(accountID: "email:" + owner.email, now: self.now()) {
                 return .init(identity: owner, state: .signedIn, retryAt: retryAt)
             }
-            if !manual, let cached, Self.isFresh(cached, now: self.now()),
+            if !manual, let cached, ClaudeNativeUsageFreshness.isFresh(cached, now: self.now()),
                self.now().timeIntervalSince(cached.updatedAt) < max(60, refreshInterval ?? 600)
             {
                 return .init(identity: owner, state: .signedIn, usage: cached)
@@ -145,7 +145,7 @@ public struct ClaudeNativeAccountCollector: Sendable {
         }
         let retryAt = [login.retryAt, retry].compactMap(\.self).filter { $0 > self.now() }.max()
         let fresh = login.state == .signedIn && login.issue == nil &&
-            measurement.map { Self.isFresh($0, now: self.now()) } == true
+            measurement.map { ClaudeNativeUsageFreshness.isFresh($0, now: self.now()) } == true
         var result = self.mappings.map { configured in
             let matches = mapping?.ref == configured.ref
             let state: ClaudeNativeLoginState = matches ? login.state
@@ -256,7 +256,7 @@ extension ClaudeNativeAccountCollector {
     private func tokenSource(for row: ProviderAccountUsageSnapshot) -> (AccountMapping, URL)? {
         // A fresh native measurement always wins, including one written by the app while the CLI was offline.
         if row.isActive, row.localLoginState == .signedIn, let usage = row.snapshot,
-           Self.isFresh(usage, now: self.now()) { return nil }
+           ClaudeNativeUsageFreshness.isFresh(usage, now: self.now()) { return nil }
         guard let mapping = self.mappings.first(where: {
             $0.source.kind.rawValue == row.id.source && $0.source.id == row.id.opaqueID
         }), let home = self.environment["HOME"], !home.isEmpty,
@@ -306,7 +306,7 @@ extension ClaudeNativeAccountCollector {
     {
         if token.issue == .missing { return row }
         let usage = token.usage ?? row.snapshot
-        let fresh = usage.map { Self.isFresh($0, now: self.now()) } == true && token.issue == nil
+        let fresh = usage.map { ClaudeNativeUsageFreshness.isFresh($0, now: self.now()) } == true && token.issue == nil
         let retryAt = [row.usageRetryAt, token.retryAt].compactMap(\.self).filter { $0 > self.now() }.max()
         let state: ClaudeNativeLoginState = row.isActive
             ? (fresh ? .signedIn : row.localLoginState ?? .signedIn) : .notSignedInHere
@@ -327,16 +327,5 @@ extension ClaudeNativeAccountCollector {
             sourceLabel: "Saved token",
             localLoginState: state,
             hasUsableCredential: row.isActive || token.hasCredential)
-    }
-
-    private static func isFresh(_ usage: UsageSnapshot, now: Date) -> Bool {
-        let age = now.timeIntervalSince(usage.updatedAt)
-        guard age >= -300, age < 600 else { return false }
-        let windows = [usage.primary, usage.secondary].compactMap(\.self)
-        guard windows.contains(where: { !$0.isSyntheticPlaceholder && $0.usedPercent.isFinite }) else { return false }
-        return windows.allSatisfy { window in
-            guard let reset = window.resetsAt else { return true }
-            return !(usage.updatedAt < reset && reset <= now)
-        }
     }
 }

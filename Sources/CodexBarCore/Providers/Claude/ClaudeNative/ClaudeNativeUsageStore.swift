@@ -82,9 +82,19 @@ public struct ClaudeNativeUsageStore: Sendable {
         guard interval.isFinite else { return false }
         let email = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         return try self.update { state in
-            let last = [state.nativeAttempts?[email], state.measurements[email]?.usage.updatedAt]
-                .compactMap(\.self).max()
-            if let last, now.timeIntervalSince(last) < interval { return false }
+            let attempt = state.nativeAttempts?[email]
+            let measurement = state.measurements[email]?.usage
+            var last = [attempt, measurement?.updatedAt].compactMap(\.self).max()
+            var requiredInterval = interval
+            if !manual, let measurement, !ClaudeNativeUsageFreshness.isFresh(measurement, now: now),
+               ClaudeNativeUsageFreshness.hasElapsedReset(measurement, now: now),
+               attempt.map({ $0 <= measurement.updatedAt }) ?? true
+            {
+                // The successful attempt's windows reset. A newer failed/in-flight attempt still holds the full gate.
+                last = attempt ?? measurement.updatedAt
+                requiredInterval = 60
+            }
+            if let last, now.timeIntervalSince(last) < requiredInterval { return false }
             var attempts = state.nativeAttempts ?? [:]
             attempts[email] = now
             state.nativeAttempts = attempts
