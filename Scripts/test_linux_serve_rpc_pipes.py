@@ -39,11 +39,14 @@ for line in sys.stdin:
         port = sock.getsockname()[1]
     environment = {'PATH':'/usr/bin:/bin','HOME':str(home),'CODEX_HOME':str(home/'.codex'),
         'AGENTBAR_CONFIG':str(config),'CODEX_CLI_PATH':str(stub),'CODEXBAR_SUPPRESS_TEST_KEYCHAIN_ACCESS':'1',
+        'AGENTBAR_SERVE_TOKEN':'synthetic-rpc-fixture-token-not-a-real-credential',
         'XDG_CACHE_HOME':str(home/'.cache')}
     with (root/'server.log').open('w') as log:
-        child = subprocess.Popen([str(binary),'serve','--port',str(port),'--refresh-interval','0'],env=environment,stdout=log,stderr=log)
+        child = subprocess.Popen([str(binary),'serve','--host','127.0.0.1','--port',str(port),'--refresh-interval','0'],env=environment,stdout=log,stderr=log)
         def get(path):
-            with urllib.request.urlopen(f'http://127.0.0.1:{port}{path}',timeout=45) as response:
+            request = urllib.request.Request(f'http://127.0.0.1:{port}{path}',
+                headers={'Authorization':'Bearer '+environment['AGENTBAR_SERVE_TOKEN']})
+            with urllib.request.urlopen(request,timeout=45) as response:
                 assert response.status == 200
                 return json.load(response)
         def pipes():

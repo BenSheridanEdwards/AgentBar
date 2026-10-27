@@ -574,6 +574,12 @@ when the shared macOS/Linux path gate requires it. Both platforms use the same d
 test, widget, and workflow paths always require builds, including Markdown resources and fixtures. Linux has
 no draft deferral. Only `required=true / result=success` or `required=false / result=skipped` passes; failure,
 cancellation, missing or unknown values, and unexpected skips or executions fail verification.
+Each Linux architecture has independent release and debug-test lanes, both retaining the 20-minute job
+deadline. A cold x64 release build took 13m44s, while a separate debug test build took about 5m39s;
+running both in one job leaves no reliable time for setup and tests. The release lane retains static Swift
+linking, CLI smoke tests and linkage verification; the test lane runs the full `swift test --parallel`
+inventory and procfs checks. The aggregate requires all four lanes. The existing Swift toolchain cache
+does not contain compiled package products; this separation also works on cache misses.
 The musl build retains its separate path gate; required macOS
 tests deferred for a draft still leave the aggregate incomplete. Whole-workflow cancellation retains the existing
 `always() && !cancelled()` condition, so the verifier does not run in that case.

@@ -534,8 +534,16 @@ jobs:
         include:
           - name: linux-x64
             runs-on: ubuntu-24.04
+            checks: release
+          - name: linux-x64
+            runs-on: ubuntu-24.04
+            checks: tests
           - name: linux-arm64
             runs-on: ubuntu-24.04-arm
+            checks: release
+          - name: linux-arm64
+            runs-on: ubuntu-24.04-arm
+            checks: tests
     runs-on: ${{ matrix.runs-on }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -607,17 +615,21 @@ jobs:
           swift --version
 
       - name: Build CodexBarCLI (release, static Swift stdlib)
+        if: ${{ matrix.checks == 'release' }}
         run: swift build -c release --product CodexBarCLI --static-swift-stdlib
 
       - name: Swift Test (Linux only)
+        if: ${{ matrix.checks == 'tests' }}
         run: |
           source Scripts/test_environment.sh
           swift test --parallel
 
       - name: Verify procfs teardown releases empty read buffers
+        if: ${{ matrix.checks == 'tests' }}
         run: python3 Scripts/test_linux_procfs_reads.py
 
       - name: Smoke test CodexBarCLI
+        if: ${{ matrix.checks == 'release' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -634,6 +646,7 @@ jobs:
           bash Scripts/check-linux-cli-codex-cost-smoke.sh "$BIN"
 
       - name: Verify CodexBarCLI does not link libxml2
+        if: ${{ matrix.checks == 'release' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -647,6 +660,7 @@ jobs:
         env:
           MATRIX_NAME: ${{ matrix.name }}
           MATRIX_RUNS_ON: ${{ matrix.runs-on }}
+          MATRIX_CHECKS: ${{ matrix.checks }}
           SWIFT_CACHE_HIT: ${{ steps.swift-toolchain-cache.outputs.cache-hit }}
         run: |
           set -euo pipefail
@@ -655,6 +669,7 @@ jobs:
             printf '| Field | Value |\n'
             printf '| --- | --- |\n'
             printf '| Matrix | `%s` |\n' "$MATRIX_NAME"
+            printf '| Checks | `%s` |\n' "$MATRIX_CHECKS"
             printf '| Runner label | `%s` |\n' "$MATRIX_RUNS_ON"
             printf '| Swift version | `%s` |\n' "$SWIFT_VERSION"
             printf '| Swift toolchain cache hit | `%s` |\n' "${SWIFT_CACHE_HIT:-false}"

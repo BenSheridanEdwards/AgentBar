@@ -409,6 +409,37 @@ if not re.search(r"(?m)^    needs: changes$", linux_body):
     sys.exit("build-linux-cli must need changes")
 if "    if: ${{ vars.AGENTBAR_HOSTED_LINUX_CI == 'true' && needs.changes.outputs.linux-cli-build == 'true' }}" not in linux_body.splitlines():
     sys.exit("build-linux-cli must require an explicit true path gate")
+# Cold release and debug test builds must each fit their own existing job budget.
+# Every architecture still requires both lanes; the aggregate needs the entire matrix.
+lanes = re.findall(
+    r"(?m)^          - name: (linux-(?:x64|arm64))\n"
+    r"            runs-on: ([^\n]+)\n            checks: (release|tests)$", linux_body)
+expected_lanes = {(name, runner, checks)
+                  for name, runner in [("linux-x64", "ubuntu-24.04"),
+                                       ("linux-arm64", "ubuntu-24.04-arm")]
+                  for checks in ["release", "tests"]}
+if len(lanes) != 4 or set(lanes) != expected_lanes:
+    sys.exit("Linux CI must require separate release and full-test lanes on both architectures")
+if not re.search(r"(?m)^    timeout-minutes: 20$", linux_body):
+    sys.exit("Linux CI must retain its 20-minute job deadline")
+if "      fail-fast: false" not in linux_body.splitlines() or re.search(r"continue-on-error:\s*true", linux_body):
+    sys.exit("Every Linux CI lane must run and propagate failures")
+required_steps = {
+    "Build CodexBarCLI (release, static Swift stdlib)": "release",
+    "Swift Test (Linux only)": "tests",
+    "Verify procfs teardown releases empty read buffers": "tests",
+    "Smoke test CodexBarCLI": "release",
+    "Verify CodexBarCLI does not link libxml2": "release",
+}
+for name, checks in required_steps.items():
+    step = re.search(r"(?ms)^      - name: " + re.escape(name) + r"\n(.*?)(?=^      - |\Z)", linux_body)
+    if step is None or f"        if: ${{{{ matrix.checks == '{checks}' }}}}" not in step.group(1).splitlines():
+        sys.exit(f"Linux CI must retain {name} in its {checks} lane")
+    if name == "Swift Test (Linux only)":
+        if not re.search(r"(?m)^          swift test --parallel$", step.group(1)):
+            sys.exit("Linux CI must run the complete parallel test inventory")
+        if "          source Scripts/test_environment.sh" not in step.group(1).splitlines():
+            sys.exit("Linux CI must preserve test environment isolation")
 changes = re.search(r"(?ms)^  changes:\n(.*?)(?=^  [\w-]+:|\Z)", workflow)
 if changes is None or "      linux-cli-build: ${{ steps.macos-tests.outputs.linux-cli-build }}" not in changes.group(1).splitlines():
     sys.exit("changes must expose the Linux glibc path gate output")

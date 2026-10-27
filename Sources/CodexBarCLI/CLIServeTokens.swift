@@ -5,8 +5,10 @@ import Commander
 import Foundation
 #if canImport(Darwin)
 import Darwin
-#else
+#elseif canImport(Glibc)
 import Glibc
+#elseif canImport(Musl)
+import Musl
 #endif
 
 enum CLIServeTokenError: LocalizedError, Equatable {
@@ -175,8 +177,10 @@ struct CLIServeTokenFileReader: Sendable {
             let count = buffer.withUnsafeMutableBytes { bytes in
                 #if canImport(Darwin)
                 Darwin.read(descriptor, bytes.baseAddress, remaining)
-                #else
+                #elseif canImport(Glibc)
                 Glibc.read(descriptor, bytes.baseAddress, remaining)
+                #elseif canImport(Musl)
+                Musl.read(descriptor, bytes.baseAddress, remaining)
                 #endif
             }
             if count < 0 {

@@ -8,12 +8,14 @@ public struct JSONLSwitchAuditLog: SwitchAuditing {
     private let lock: FileSwitchLock
     private let maxBytes: Int
     private let keepFiles: Int
+    private let lockTimeout: Duration
     private let onFailure: @Sendable () -> Void
 
     public init(
         fileURL: URL,
         maxBytes: Int = 1_048_576,
         keepFiles: Int = 3,
+        lockTimeout: Duration = .milliseconds(500),
         onFailure: @escaping @Sendable () -> Void = {
             CodexBarLog.logger("account-switch-audit").warning("Agent Bar switch audit is unavailable")
         })
@@ -22,6 +24,7 @@ public struct JSONLSwitchAuditLog: SwitchAuditing {
         self.lock = FileSwitchLock(fileURL: fileURL.appendingPathExtension("lock"))
         self.maxBytes = max(1, maxBytes)
         self.keepFiles = max(1, keepFiles)
+        self.lockTimeout = lockTimeout
         self.onFailure = onFailure
     }
 
@@ -33,7 +36,7 @@ public struct JSONLSwitchAuditLog: SwitchAuditing {
     public func appendReportingFailure(_ record: SwitchAuditRecord) async -> Bool {
         do {
             let data = try AgentBarJSON.encoder().encode(record) + Data([0x0A])
-            try await self.lock.withSwitchLock(timeout: .milliseconds(500)) { () throws(SwitchRefusal) in
+            try await self.lock.withSwitchLock(timeout: self.lockTimeout) { () throws(SwitchRefusal) in
                 do {
                     let size = try PrivateFile.size(at: self.fileURL) ?? 0
                     if size > 0, data.count > self.maxBytes || size > self.maxBytes - data.count {

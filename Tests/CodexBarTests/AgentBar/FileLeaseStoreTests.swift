@@ -22,7 +22,8 @@ struct FileLeaseStoreTests {
         try await withThrowingTaskGroup(of: Void.self) { group in
             for index in 1...8 {
                 group.addTask {
-                    let store = FileLeaseStore(fileURL: file, clock: LeaseStoreClock())
+                    // Eight writers serialize on one lock; a loaded CI host can exceed the production default.
+                    let store = FileLeaseStore(fileURL: file, clock: LeaseStoreClock(), lockTimeout: .seconds(30))
                     let lease = Self.lease(index)
                     try await store.mutate { ($0 + [lease], ()) }
                 }
@@ -128,7 +129,7 @@ struct FileLeaseStoreTests {
         let store = FileLeaseStore(fileURL: file, clock: LeaseStoreClock()) { now in
             // A distinct task must take a real lock; inherited task-local re-entry cannot mask a held descriptor.
             let success = await Task.detached {
-                let callbackStore = FileLeaseStore(fileURL: file, clock: LeaseStoreClock())
+                let callbackStore = FileLeaseStore(fileURL: file, clock: LeaseStoreClock(), lockTimeout: .seconds(30))
                 do {
                     try await callbackStore.mutate { ($0 + [Self.lease(2)], ()) }
                     return true

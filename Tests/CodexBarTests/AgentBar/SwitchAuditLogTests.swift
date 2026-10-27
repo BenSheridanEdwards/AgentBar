@@ -56,7 +56,8 @@ struct SwitchAuditLogTests {
         let successes = await withTaskGroup(of: Bool.self, returning: [Bool].self) { group in
             for index in 0..<8 {
                 group.addTask {
-                    let log = JSONLSwitchAuditLog(fileURL: url)
+                    // Eight writers serialize on one lock; a loaded CI host can exceed the production default.
+                    let log = JSONLSwitchAuditLog(fileURL: url, lockTimeout: .seconds(30))
                     for offset in 0..<10 {
                         guard await log.appendReportingFailure(Self.record(index: index * 10 + offset)) else {
                             return false

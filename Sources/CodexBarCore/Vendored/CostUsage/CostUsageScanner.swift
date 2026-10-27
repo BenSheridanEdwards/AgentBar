@@ -10,11 +10,13 @@ import Foundation
 import Darwin
 #elseif canImport(Glibc)
 import Glibc
+#elseif canImport(Musl)
+import Musl
 #endif
 
 // swiftlint:disable type_body_length file_length
 enum CostUsageScanner {
-    static let codexProjectMetadataVersion = 1
+    static let codexProjectMetadataVersion = 2
     typealias CancellationCheck = () throws -> Void
     typealias CodexListingMetadataReader = (URL) -> CodexFileMetadata
 
@@ -1070,8 +1072,16 @@ enum CostUsageScanner {
     final class CodexCanonicalProjectPathResolver {
         private var cache: [String: String] = [:]
         private let homeCodexWorktreesPrefix: String
+        private let environment: () -> [String: String]
+        private let worktreeList: (String) -> String?
 
-        init(homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser) {
+        init(
+            homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
+            environment: @escaping () -> [String: String] = { ProcessInfo.processInfo.environment },
+            gitWorktreeList: ((String) -> String?)? = nil)
+        {
+            self.environment = environment
+            self.worktreeList = gitWorktreeList ?? Self.gitWorktreeList(projectPath:)
             // Provider-specific by design: Codex worktree sessions canonicalize to their source project path.
             self.homeCodexWorktreesPrefix = homeDirectory
                 .appendingPathComponent(".codex/worktrees", isDirectory: true)
@@ -1094,7 +1104,9 @@ enum CostUsageScanner {
             guard FileManager.default.fileExists(atPath: projectPath, isDirectory: &isDirectory),
                   isDirectory.boolValue
             else { return nil }
-            guard let output = self.gitWorktreeList(projectPath: projectPath) else { return nil }
+            guard let output = self.worktreeList(projectPath) else {
+                return self.ordinaryRepositoryRoot(projectPath: projectPath)
+            }
             let worktrees = output
                 .split(separator: "\n")
                 .compactMap { line -> String? in
@@ -1102,11 +1114,44 @@ enum CostUsageScanner {
                     let rawPath = line.dropFirst("worktree ".count)
                     return Self.standardizedAbsolutePath(String(rawPath))
                 }
-            guard !worktrees.isEmpty else { return nil }
+            guard !worktrees.isEmpty else { return self.ordinaryRepositoryRoot(projectPath: projectPath) }
             return worktrees.first { !self.isEphemeralWorktreePath($0) }
         }
 
-        private func gitWorktreeList(projectPath: String) -> String? {
+        private func ordinaryRepositoryRoot(projectPath: String) -> String? {
+            let semanticGitKeys: Set = [
+                "GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_CEILING_DIRECTORIES",
+                "GIT_DISCOVERY_ACROSS_FILESYSTEM", "GIT_IMPLICIT_WORK_TREE",
+            ]
+            guard !self.environment().keys.contains(where: {
+                semanticGitKeys.contains($0) || $0.hasPrefix("GIT_CONFIG")
+            }) else { return nil }
+            let root = CodexLocalProjectRootResolver.resolveProjectRoot(
+                from: URL(fileURLWithPath: projectPath, isDirectory: true).resolvingSymlinksInPath())
+                .resolvingSymlinksInPath().standardizedFileURL
+            guard !self.isEphemeralWorktreePath(root.path) else { return nil }
+            let git = root.appendingPathComponent(".git", isDirectory: true)
+            let fileManager = FileManager.default
+            let metadataDirectories = [git, git.appendingPathComponent("objects"), git.appendingPathComponent("refs")]
+            guard metadataDirectories.allSatisfy({ directory in
+                let attributes = try? fileManager.attributesOfItem(atPath: directory.path)
+                return attributes?[.type] as? FileAttributeType == .typeDirectory
+            }),
+                fileManager.fileExists(atPath: git.appendingPathComponent("HEAD").path),
+                !fileManager.fileExists(atPath: git.appendingPathComponent("commondir").path),
+                !fileManager.fileExists(atPath: git.appendingPathComponent("config.worktree").path),
+                let config = try? String(contentsOf: git.appendingPathComponent("config"), encoding: .utf8)
+            else { return nil }
+            // Leave worktree indirection, includes and bare repositories to Git. If bounded Git
+            // discovery fails, an ordinary .git directory still identifies its enclosing root.
+            // Git also permits assignments on the same line as a section header.
+            let overrides = #"(?im)(?:^\s*|\][ \t]*)(?:worktree\b|\[\s*include(?:if)?\b|"#
+                + #"bare\b(?![ \t]*=[ \t]*(?:false|no|off|0)[ \t]*(?:[#;].*)?$))"#
+            guard config.range(of: overrides, options: .regularExpression) == nil else { return nil }
+            return root.path
+        }
+
+        private static func gitWorktreeList(projectPath: String) -> String? {
             let process = Process()
             process.environment = TTYCommandRunner.enrichedEnvironment()
             process.executableURL = URL(fileURLWithPath: "/usr/bin/env")

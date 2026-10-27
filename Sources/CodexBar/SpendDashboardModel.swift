@@ -1383,11 +1383,16 @@ struct SpendDashboardModel: Equatable, Sendable {
     }
 
     static func dayCount(in interval: ClosedRange<Date>?, calendar: Calendar) -> Int {
+        // Count calendar dates, not elapsed time: ordinality and midnight-to-midnight spans are unreliable
+        // across DST changes, including zones where DST starts at midnight.
         guard let interval,
-              let first = calendar.ordinality(of: .day, in: .era, for: interval.lowerBound),
-              let last = calendar.ordinality(of: .day, in: .era, for: interval.upperBound)
+              let first = self.utcCalendar.date(
+                  from: calendar.dateComponents([.year, .month, .day], from: interval.lowerBound)),
+              let last = self.utcCalendar.date(
+                  from: calendar.dateComponents([.year, .month, .day], from: interval.upperBound)),
+              let days = self.utcCalendar.dateComponents([.day], from: first, to: last).day
         else { return 0 }
-        return last - first + 1
+        return days + 1
     }
 
     private static func day(
