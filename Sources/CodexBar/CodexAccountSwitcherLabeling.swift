@@ -1,3 +1,4 @@
+import AgentBarBridge
 import CodexBarCore
 import Foundation
 
@@ -16,11 +17,18 @@ enum CodexAccountSwitcherLabeling {
         return ordinals
     }
 
-    static func labels(for accounts: [CodexVisibleAccount], hidePersonalInfo: Bool) -> [String: String] {
+    static func labels(
+        for accounts: [CodexVisibleAccount],
+        hidePersonalInfo: Bool,
+        accountLabels: AgentBarAccountLabels = .init()) -> [String: String]
+    {
         let ordinals = self.ordinals(for: accounts)
         return accounts.reduce(into: [:]) { labels, account in
             labels[account.id] = self.label(
-                for: account, ordinal: ordinals[account.id], hidePersonalInfo: hidePersonalInfo)
+                for: account,
+                ordinal: ordinals[account.id],
+                hidePersonalInfo: hidePersonalInfo,
+                accountLabels: accountLabels)
         }
     }
 
@@ -28,7 +36,30 @@ enum CodexAccountSwitcherLabeling {
         L("Account %@", String(ordinal ?? 1))
     }
 
-    static func label(for account: CodexVisibleAccount, ordinal: Int?, hidePersonalInfo: Bool) -> String {
+    static func configuredLabel(
+        for account: CodexVisibleAccount,
+        accountLabels: AgentBarAccountLabels) -> String?
+    {
+        // Provider-specific by design: Codex labels distinguish managed UUIDs from the live CLI auth slot.
+        account.storedAccountID.flatMap {
+            accountLabels.label(provider: .codex, source: .codexManaged, id: $0.uuidString)
+        } ?? (account.storedAccountID == nil && account.isLive
+            ? accountLabels.label(provider: .codex, source: .codexSystem, id: "live") : nil)
+    }
+
+    static func label(
+        for account: CodexVisibleAccount,
+        ordinal: Int?,
+        hidePersonalInfo: Bool,
+        accountLabels: AgentBarAccountLabels = .init()) -> String
+    {
+        let configured = self.configuredLabel(for: account, accountLabels: accountLabels)
+        if let configured {
+            return PersonalInfoRedactor.redactAccountLabel(
+                configured,
+                isEnabled: hidePersonalInfo,
+                ordinal: ordinal.flatMap { PersonalInfoRedactor.AccountOrdinal($0) })
+        }
         guard hidePersonalInfo else { return account.menuDisplayName }
         let number = self.accountLabel(ordinal: ordinal)
         guard let workspace = PersonalInfoRedactor.redactEmails(in: account.menuWorkspaceLabel, isEnabled: true),

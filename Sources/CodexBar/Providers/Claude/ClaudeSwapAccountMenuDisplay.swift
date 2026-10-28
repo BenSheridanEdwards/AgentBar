@@ -53,10 +53,14 @@ struct ClaudeSwapAccountMenuDisplay {
         switchError: String?,
         historySelection: PlanUtilizationHistorySelection? = nil) -> UsageMenuCardContext
     {
-        .account(.init(
+        // The adapter normalizes both unavailable and http-429 to this temporary status.
+        // Authentication, schema, executable and switch failures still need attention.
+        let suppressUsageError = account.usesLastKnownUsage && account.snapshot != nil &&
+            account.error == "Usage unavailable."
+        return .account(.init(
             snapshot: account.snapshot,
             error: ClaudeSwapAccountProjection.displayError(
-                accountError: account.error,
+                accountError: suppressUsageError ? nil : account.error,
                 adapterError: adapterError,
                 switchError: switchError),
             info: AccountInfo(email: account.displayLabel, plan: nil),

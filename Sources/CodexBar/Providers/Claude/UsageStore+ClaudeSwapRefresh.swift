@@ -40,6 +40,7 @@ extension UsageStore {
     /// last-known numbers on the bar would present them as current.
     func claudeSwapMenuBarSnapshotOverride(for instanceID: ProviderInstanceID) -> UsageSnapshot? {
         guard instanceID == UsageProvider.claude.instanceID else { return nil }
+        guard self.settings.claudeSwapEnabled, self.claudeSwapLastError == nil else { return nil }
         guard ClaudeSwapMenuPrecedence.prefersClaudeSwap(
             provider: .claude,
             accountCount: self.claudeSwapAccountSnapshots.count,

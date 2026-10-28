@@ -1,3 +1,4 @@
+import AgentBarBridge
 import CodexBarCore
 import Foundation
 import SwiftUI
@@ -124,7 +125,7 @@ struct CodexProviderImplementation: ProviderImplementation {
                 title: "External Codex OAuth sources",
                 subtitle: [
                     "Explicitly allow read-only fallback to legacy Codex and OpenCode OAuth files.",
-                    "CodexBar never refreshes or writes those external credentials.",
+                    "Agent Bar never refreshes or writes those external credentials.",
                     "Off by default because this shares another app's OAuth session with Codex usage requests.",
                 ].joined(separator: " "),
                 binding: context.binding(\.codexExternalOAuthSourcesAllowed),
@@ -269,7 +270,8 @@ struct CodexProviderImplementation: ProviderImplementation {
         let submenuItems = Self.systemAccountMenuItems(
             projection: context.settings.codexVisibleAccountProjection,
             hidePersonalInfo: context.settings.hidePersonalInfo,
-            isInteractionBlocked: context.codexAccountPromotionCoordinator?.isInteractionBlocked() ?? false)
+            isInteractionBlocked: context.codexAccountPromotionCoordinator?.isInteractionBlocked() ?? false,
+            accountLabels: context.settings.agentBarAccountLabels)
         guard !submenuItems.isEmpty else { return }
         entries.append(.submenu(
             "System Account",
@@ -281,7 +283,8 @@ struct CodexProviderImplementation: ProviderImplementation {
     static func systemAccountMenuItems(
         projection: CodexVisibleAccountProjection,
         hidePersonalInfo: Bool,
-        isInteractionBlocked: Bool) -> [MenuDescriptor.SubmenuItem]
+        isInteractionBlocked: Bool,
+        accountLabels: AgentBarAccountLabels = .init()) -> [MenuDescriptor.SubmenuItem]
     {
         let ordinals = CodexAccountSwitcherLabeling.ordinals(for: projection.visibleAccounts)
         let submenuItems = projection.visibleAccounts.map { account in
@@ -291,8 +294,14 @@ struct CodexProviderImplementation: ProviderImplementation {
                 account.storedAccountID != nil
             let action = account.storedAccountID.map(MenuDescriptor.MenuAction.requestCodexSystemPromotion)
             return MenuDescriptor.SubmenuItem(
-                title: hidePersonalInfo ? CodexAccountSwitcherLabeling.label(
-                    for: account, ordinal: ordinals[account.id], hidePersonalInfo: true) : account.displayName,
+                title: !hidePersonalInfo && CodexAccountSwitcherLabeling.configuredLabel(
+                    for: account, accountLabels: accountLabels) == nil
+                    ? account.displayName
+                    : CodexAccountSwitcherLabeling.label(
+                        for: account,
+                        ordinal: ordinals[account.id],
+                        hidePersonalInfo: hidePersonalInfo,
+                        accountLabels: accountLabels),
                 action: action,
                 isEnabled: isEnabled,
                 isChecked: isChecked)

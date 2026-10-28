@@ -10,7 +10,7 @@ struct ClaudeSwapAccountProjectionTests {
             adapterError: "timed out") == "Showing the last successful update: timed out")
         #expect(ClaudeSwapAccountProjection.displayError(
             accountError: "Token expired.",
-            adapterError: "timed out") == "Token expired.")
+            adapterError: "timed out") == "Token expired.\nShowing the last successful update: timed out")
         #expect(ClaudeSwapAccountProjection.displayError(
             accountError: nil,
             adapterError: "timed out",
@@ -536,7 +536,7 @@ struct ClaudeSwapAccountProjectionTests {
     }
 
     @Test
-    func `unavailable does not retain a previous snapshot that is not at a limit`() throws {
+    func `unavailable retains a previous measurement below the limit as last known usage`() throws {
         let previous = ClaudeSwapAccountProjection.accountSnapshots(
             from: ClaudeSwapAccountList(
                 activeAccountNumber: 1,
@@ -567,7 +567,8 @@ struct ClaudeSwapAccountProjectionTests {
                 from: list,
                 previousAccounts: previous,
                 now: self.now).first)
-        #expect(account.snapshot == nil)
+        #expect(account.snapshot?.primary?.usedPercent == 20)
+        #expect(account.usesLastKnownUsage)
         #expect(account.error == "Usage unavailable.")
     }
 

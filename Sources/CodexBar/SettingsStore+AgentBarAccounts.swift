@@ -1,0 +1,74 @@
+import AgentBarKit
+import CodexBarCore
+import Foundation
+
+extension SettingsStore {
+    func selectedAgentBarAccountLabel(for provider: UsageProvider) -> String? {
+        guard self.agentBarAccountLabels.entries.contains(where: { $0.ref.provider.rawValue == provider.rawValue })
+        else { return nil }
+        if let account = self.effectiveSelectedTokenAccount(for: provider),
+           let mappedProvider = AccountProvider(rawValue: provider.rawValue),
+           let label = self.agentBarAccountLabels.label(
+               provider: mappedProvider, source: .tokenAccount, id: account.id.uuidString)
+        { return label }
+        // Provider-specific by design: Codex labels use managed/live auth projections; Grok CLI homes and
+        // OpenCode Go ambient cookies have separate slots when no saved token account is selected.
+        if provider == .codex,
+           let projection = self.codexVisibleAccountProjectionForMenuDisplay,
+           let account = projection.visibleAccounts.first(where: { $0.id == projection.activeVisibleAccountID })
+        {
+            return CodexAccountSwitcherLabeling.configuredLabel(for: account, accountLabels: self.agentBarAccountLabels)
+        }
+        if self.effectiveSelectedTokenAccount(for: provider) == nil {
+            let source: AccountSourceKind? = switch provider {
+            case .grok: .grokSystem
+            case .opencodego: .opencodegoAmbient
+            default: nil
+            }
+            if let source {
+                return self.agentBarAccountLabels.entries.first {
+                    $0.ref.provider.rawValue == provider.rawValue && $0.ref.source == source
+                }?.label
+            }
+        }
+        return nil
+    }
+
+    func configuredTokenAccountLabel(for provider: UsageProvider, id: UUID) -> String? {
+        guard let provider = AccountProvider(rawValue: provider.rawValue) else { return nil }
+        return self.agentBarAccountLabels.label(provider: provider, source: .tokenAccount, id: id.uuidString)
+    }
+
+    func accountLabel(for provider: UsageProvider, tokenAccount: ProviderTokenAccount) -> ProviderTokenAccount {
+        guard let provider = AccountProvider(rawValue: provider.rawValue),
+              let label = self.agentBarAccountLabels.label(
+                  provider: provider, source: .tokenAccount, id: tokenAccount.id.uuidString)
+        else { return tokenAccount }
+        return ProviderTokenAccount(
+            id: tokenAccount.id,
+            label: label,
+            token: tokenAccount.token,
+            addedAt: tokenAccount.addedAt,
+            lastUsed: tokenAccount.lastUsed,
+            externalIdentifier: tokenAccount.externalIdentifier,
+            usageScope: tokenAccount.usageScope,
+            organizationID: tokenAccount.organizationID,
+            workspaceID: tokenAccount.workspaceID,
+            claudeConfigDirectory: tokenAccount.claudeConfigDirectory,
+            seatCreditEntitlement: tokenAccount.seatCreditEntitlement,
+            modelRateLimits: tokenAccount.modelRateLimits)
+    }
+}
+
+extension UsageStore {
+    /// Presentation can precede discovery. Missing slots are neutral until the first discovery finishes.
+    var claudeSwapPresentationAccounts: [ProviderAccountUsageSnapshot] {
+        // Provider-specific by design: Claude swap enablement controls its mapped slots before discovery completes.
+        guard self.settings.configSnapshot.providerConfig(for: .claude)?.claudeSwapEnabled != false else { return [] }
+        return self.settings.agentBarAccountLabels.claudeSwapAccounts(
+            self.claudeSwapAccountSnapshots,
+            includeMissing: self.settings.claudeSwapEnabled && self.settings.claudeSwapSource == .claudeSwap,
+            missingError: self.claudeSwapLastRefreshAt != nil || self.claudeSwapLastError != nil
+                ? L("Usage unavailable.") : nil)
+    }
+}

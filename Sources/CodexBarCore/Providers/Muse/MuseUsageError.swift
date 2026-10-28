@@ -11,16 +11,16 @@ public enum MuseUsageError: LocalizedError, Sendable, Equatable {
     public var errorDescription: String? {
         switch self {
         case .missingCredentials:
-            "Muse Code login not found. Run `muse login`, then refresh CodexBar."
+            "Muse Code login not found. Run `muse login`, then refresh Agent Bar."
         case .invalidCredentials:
             "Muse Code login was rejected. Run `muse login` again."
         case .keychainAccessDisabled:
             "Muse Code login is stored in Keychain. Check Disable Keychain access in Settings → Advanced, "
                 + "then refresh."
         case .keychainAccessNotGranted:
-            "Muse Code credentials are in Keychain, but CodexBar is not allowed to read them. "
+            "Muse Code credentials are in Keychain, but Agent Bar is not allowed to read them. "
                 + "In Keychain Access, open “\(MuseCredentials.keychainService)” → Access Control, "
-                + "add CodexBar (for CLI use, also Contents/Helpers/agentbar in Agent Bar.app), then refresh."
+                + "add Agent Bar (for CLI use, also Contents/Helpers/agentbar in Agent Bar.app), then refresh."
         case .keychainUnavailable:
             "Muse Code credentials could not be read from Keychain right now. "
                 + "If the login Keychain is locked, unlock it, then refresh."

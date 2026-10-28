@@ -47,12 +47,21 @@ extension UsageStore {
             self.widgetAccountSnapshotStore?.save(self.widgetVerifiedTokenSnapshots)
         }
         self.tokenAccountLiveStateProviders.remove(provider.instanceID)
+        self.mappedAmbientAccountRefreshTasks.removeValue(forKey: provider)?.cancel()
+        self.mappedAmbientAccountSnapshots.removeValue(forKey: provider)
+        // Provider-specific by design: Codex profiles, Kilo scopes, Grok managed homes and Claude swap adapters
+        // each own transient account state that must be retired when their provider is disabled.
         if provider == .codex {
             self.codexAccountSnapshots = []
             self.lastCodexUsagePublicationGuard = nil
         }
         if provider == .kilo {
             self.kiloScopeSnapshots = []
+        }
+        if provider == .grok {
+            self.grokManagedAccountRefreshTask?.cancel()
+            self.grokManagedAccountRefreshTask = nil
+            self.grokManagedAccountSnapshots = [:]
         }
         if provider == .claude {
             self.widgetUsagePreservationBlockedProviders.insert(provider.instanceID)

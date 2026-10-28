@@ -28,6 +28,7 @@ struct MergedOverviewAccountsTests {
             let store = fixture.store
             store.claudeSwapAccountSnapshots = []
             store.settings.multiAccountMenuLayout = .segmented
+            store.settings.mergedOverviewAllAccounts = true
             for label in ["First", "Second", "Not fetched"] {
                 store.settings.addTokenAccount(provider: .claude, label: label, token: "fixture-\(label)")
             }
@@ -49,6 +50,8 @@ struct MergedOverviewAccountsTests {
                     cacheKey: store.tokenAccountSnapshotCacheKey(provider: .claude, account: account))
             }
             store.snapshots[.claude] = store.accountSnapshots[.claude]?.first?.snapshot
+            #expect(store.mergedOverviewRows(for: [.claude]).count == 3)
+            store.settings.mergedOverviewAllAccounts = false
             #expect(store.mergedOverviewRows(for: [.claude]).count == 1)
             store.settings.mergedOverviewAllAccounts = true
             let rows = store.mergedOverviewRows(for: [.claude])

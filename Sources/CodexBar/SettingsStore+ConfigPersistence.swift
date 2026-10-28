@@ -1,3 +1,4 @@
+import AgentBarBridge
 import CodexBarCore
 import Foundation
 
@@ -137,10 +138,14 @@ extension SettingsStore {
             guard let loaded = try self.configPersistenceCoordinator.load(self.configStore, reload: true)
             else { return }
             self.configNeedsReload = false
+            let labels = AgentBarAccountLabels.load(config: loaded)
+            let labelsChanged = labels != self.agentBarAccountLabels
+            self.agentBarAccountLabels = labels
             self.applyExternalConfig(
                 loaded,
                 reason: "reload-\(reason)",
-                affectsBackgroundWork: affectsBackgroundWork,
+                // applyExternalConfig also infers provider changes from the snapshot diff.
+                affectsBackgroundWork: labelsChanged ? true : affectsBackgroundWork,
                 origin: origin)
         } catch {
             self.configNeedsReload = true

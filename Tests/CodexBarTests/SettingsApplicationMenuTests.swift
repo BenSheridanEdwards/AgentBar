@@ -213,11 +213,11 @@ struct SettingsApplicationMenuTests {
     {
         let mainMenu = NSMenu()
         let target = MenuTarget()
-        let applicationItem = NSMenuItem(title: "CodexBar", action: nil, keyEquivalent: "")
-        let applicationMenu = NSMenu(title: "CodexBar")
+        let applicationItem = NSMenuItem(title: "Agent Bar", action: nil, keyEquivalent: "")
+        let applicationMenu = NSMenu(title: "Agent Bar")
         applicationItem.submenu = applicationMenu
         mainMenu.addItem(applicationItem)
-        applicationMenu.addItem(NSMenuItem(title: "About CodexBar", action: nil, keyEquivalent: ""))
+        applicationMenu.addItem(NSMenuItem(title: "About Agent Bar", action: nil, keyEquivalent: ""))
         applicationMenu.addItem(.separator())
         for _ in 0..<settingsItemCount {
             applicationMenu.addItem(self.makeSettingsItem(

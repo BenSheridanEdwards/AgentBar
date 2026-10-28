@@ -20,13 +20,16 @@ extension UsageStore {
         for provider: UsageProvider,
         accountSnapshot: TokenAccountUsageSnapshot) -> UsageMenuCardView.Model?
     {
-        let label = accountSnapshot.account.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let account = self.settings.accountLabel(for: provider, tokenAccount: accountSnapshot.account)
+        let label = account.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let mappedLabel = self.settings.configuredTokenAccountLabel(for: provider, id: account.id)
         return self.menuCardModel(
             for: provider,
             context: .account(.init(
                 snapshot: accountSnapshot.snapshot,
                 error: accountSnapshot.error,
                 info: AccountInfo(email: label.isEmpty ? nil : label, plan: nil),
+                displayLabel: mappedLabel,
                 historySelection: self.planUtilizationHistorySelection(
                     for: provider,
                     account: accountSnapshot.account),
@@ -51,13 +54,16 @@ extension UsageStore {
     }
 
     private func mergedOverviewAccountRows(for provider: UsageProvider) -> [MergedOverviewRow] {
+        let mapped = self.mappedAccountMenuRows(for: provider)
+        if !mapped.isEmpty { return mapped }
+        // Provider-specific by design: claude-swap and tcr expose the same Claude account projection.
+        let claudeAccounts = provider == .claude ? self.claudeSwapPresentationAccounts : []
         if ClaudeSwapMenuPrecedence.prefersClaudeSwap(
             provider: provider,
-            accountCount: self.claudeSwapAccountSnapshots.count,
+            accountCount: claudeAccounts.count,
             showSingleAccount: self.settings.claudeSwapShowSingleAccount)
         {
-            return self.claudeSwapAccountSnapshots.map { account in
-                // Provider-specific by design: claude-swap and tcr expose the same Claude account projection.
+            return claudeAccounts.map { account in
                 let model = self.menuCardModel(for: .claude, context: ClaudeSwapAccountMenuDisplay.cardContext(
                     for: account,
                     planLabel: nil,
@@ -77,7 +83,9 @@ extension UsageStore {
            projection.visibleAccounts.count > 1
         {
             let labels = CodexAccountSwitcherLabeling.labels(
-                for: projection.visibleAccounts, hidePersonalInfo: self.settings.hidePersonalInfo)
+                for: projection.visibleAccounts,
+                hidePersonalInfo: self.settings.hidePersonalInfo,
+                accountLabels: self.settings.agentBarAccountLabels)
             return projection.visibleAccounts.map { account in
                 let record = self.codexAccountSnapshots.first {
                     $0.id == account.id && Self.codexPriorSnapshotAccountMatches($0.account, account: account)

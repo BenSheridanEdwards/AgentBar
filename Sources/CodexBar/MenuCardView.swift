@@ -886,7 +886,7 @@ extension UsageMenuCardView.Model {
             metadata: input.metadata)
         let paceVisible = input.paceVisible && ProviderDescriptorRegistry.descriptor(for: input.provider).pace
             .allowsPace(dataConfidence: input.snapshot?.dataConfidence ?? .unknown)
-        let rawMetrics = Self.metrics(input: input)
+        let rawMetrics = Self.staleResetMetrics(Self.metrics(input: input), input: input)
         let metrics = Self.redactedMetrics(
             Self.paceGatedMetrics(
                 paceVisible ? Self.monthlyTargetMetrics(rawMetrics, input: input, calendar: calendar) : rawMetrics,
@@ -1023,6 +1023,7 @@ extension UsageMenuCardView.Model {
     }
 
     private static func email(from input: Input) -> String {
+        if let label = input.accountLabelOverride { return label }
         // Provider-specific by design: a claude-swap or tcr accountOverride is the display label
         // (alias or email · org). Other stacked sources keep fetched identity first.
         if input.accountIsAuthoritative,

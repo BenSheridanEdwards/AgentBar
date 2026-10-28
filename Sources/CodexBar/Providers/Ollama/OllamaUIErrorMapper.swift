@@ -20,11 +20,13 @@ struct OllamaUIErrorMapper {
         {
             return String(format: localize("ollama_browser_cookie_decryption_denied"), browserName)
         }
-        if let browserName = self.browserName(
-            in: trimmed,
-            suffix: " cookie decryption is disabled in CodexBar; enable Keychain access and refresh.")
-        {
-            return String(format: localize("ollama_browser_cookie_decryption_disabled"), browserName)
+        for product in ["Agent Bar", "CodexBar"] {
+            if let browserName = self.browserName(
+                in: trimmed,
+                suffix: " cookie decryption is disabled in \(product); enable Keychain access and refresh.")
+            {
+                return String(format: localize("ollama_browser_cookie_decryption_disabled"), browserName)
+            }
         }
         return trimmed
     }

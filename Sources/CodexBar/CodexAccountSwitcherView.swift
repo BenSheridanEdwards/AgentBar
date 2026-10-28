@@ -1,3 +1,4 @@
+import AgentBarBridge
 import AppKit
 import CodexBarCore
 
@@ -5,6 +6,7 @@ final class CodexAccountSwitcherView: NSView {
     private let accounts: [CodexVisibleAccount]
     private let hidePersonalInfo: Bool
     private let switcherLabels: [String: String]
+    private let configuredAccountIDs: Set<String>
     private let accountOrdinals: [String: Int]
     private let onSelect: (CodexVisibleAccount) -> Void
     private var selectedAccountID: String
@@ -26,13 +28,17 @@ final class CodexAccountSwitcherView: NSView {
         selectedAccountID: String?,
         width: CGFloat,
         hidePersonalInfo: Bool = false,
+        accountLabels: AgentBarAccountLabels = .init(),
         onSelect: @escaping (CodexVisibleAccount) -> Void)
     {
         self.accounts = accounts
         self.hidePersonalInfo = hidePersonalInfo
         self.accountOrdinals = CodexAccountSwitcherLabeling.ordinals(for: accounts)
         self.switcherLabels = CodexAccountSwitcherLabeling.labels(
-            for: accounts, hidePersonalInfo: hidePersonalInfo)
+            for: accounts, hidePersonalInfo: hidePersonalInfo, accountLabels: accountLabels)
+        self.configuredAccountIDs = Set(accounts.filter {
+            CodexAccountSwitcherLabeling.configuredLabel(for: $0, accountLabels: accountLabels) != nil
+        }.map(\.id))
         self.onSelect = onSelect
         self.selectedAccountID = selectedAccountID ?? accounts.first?.id ?? ""
         var columns = max(1, accounts.count > 3 ? Int(ceil(Double(accounts.count) / 2)) : accounts.count)
@@ -136,6 +142,9 @@ final class CodexAccountSwitcherView: NSView {
 
     private func compactButtonTitle(for account: CodexVisibleAccount, buttonWidth: CGFloat) -> String {
         let availableTextWidth = max(24, buttonWidth - self.buttonHorizontalPadding)
+        if self.configuredAccountIDs.contains(account.id) {
+            return self.truncateTail(self.resolvedLabel(for: account), toFit: availableTextWidth)
+        }
         if self.hidePersonalInfo {
             let label = self.resolvedLabel(for: account)
             if self.textWidth(label) <= availableTextWidth { return label }

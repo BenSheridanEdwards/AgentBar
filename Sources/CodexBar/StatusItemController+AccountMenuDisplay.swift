@@ -47,7 +47,7 @@ extension StatusItemController {
         // with token-account cards or the segmented token-account switcher.
         if ClaudeSwapMenuPrecedence.prefersClaudeSwap(
             provider: provider,
-            accountCount: self.store.claudeSwapAccountSnapshots.count,
+            accountCount: self.store.claudeSwapPresentationAccounts.count,
             showSingleAccount: self.settings.claudeSwapShowSingleAccount)
         {
             return nil
@@ -87,7 +87,8 @@ extension StatusItemController {
         guard let projection = self.settings.codexVisibleAccountProjectionForMenuDisplay else { return nil }
         guard projection.visibleAccounts.count > 1 else { return nil }
         let showAll = self.settings.multiAccountMenuLayout == .stacked
-        let accounts = showAll
+        let hasMappings = self.settings.agentBarAccountLabels.entries.contains { $0.ref.provider == .codex }
+        let accounts = showAll && !hasMappings
             ? self.store.limitedCodexVisibleAccounts(
                 projection.visibleAccounts,
                 snapshots: self.store.codexAccountSnapshots,

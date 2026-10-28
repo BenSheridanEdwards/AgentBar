@@ -12,6 +12,7 @@ enum UsageMenuCardContext {
         var error: String?
         var info: AccountInfo?
         var privacyOrdinal: PersonalInfoRedactor.AccountOrdinal?
+        var displayLabel: String?
         var historySelection: PlanUtilizationHistorySelection?
         var plan: UsageMenuCardView.Model.PlanOverride = .automatic
         var planEmphasis: UsageMenuCardView.Model.PlanEmphasis = .none
@@ -56,6 +57,7 @@ extension UsageStore {
         let account = context.account
         let isSettings = context.isSettings
         let isLive = account == nil
+        let mappedLabel = isLive ? self.settings.selectedAgentBarAccountLabel(for: provider) : nil
         // Provider-specific by design: an explicit Claude mapping gives only the active token card local costs.
         let ownsMappedCosts = provider == .claude && self.claudeTokenCostConfigDirectory != nil &&
             account?.tokenAccountID == self.settings.effectiveSelectedTokenAccount(for: provider)?.id
@@ -128,10 +130,12 @@ extension UsageStore {
             dashboardError: isSettings ? codexProjection?.userFacingErrors.dashboard : nil,
             tokenSnapshot: tokenSnapshot,
             tokenError: usesStoredCosts && supportsTokenCost ? self.tokenError(for: provider) : nil,
-            account: account?.info ?? (isLive && metadata.usesAccountFallback
-                ? self.accountInfo(for: provider)
-                : AccountInfo(email: nil, plan: nil)),
-            accountIsAuthoritative: account?.info != nil,
+            account: account?.info ?? mappedLabel.map { AccountInfo(email: $0, plan: nil) }
+                ?? (isLive && metadata.usesAccountFallback
+                    ? self.accountInfo(for: provider)
+                    : AccountInfo(email: nil, plan: nil)),
+            accountIsAuthoritative: account?.info != nil || mappedLabel != nil,
+            accountLabelOverride: account?.displayLabel ?? mappedLabel,
             accountPrivacyOrdinal: account?.privacyOrdinal,
             planOverride: account?.plan ?? .automatic,
             planEmphasis: account?.planEmphasis ?? .none,

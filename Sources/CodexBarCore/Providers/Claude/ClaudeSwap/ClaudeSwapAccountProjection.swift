@@ -65,9 +65,12 @@ public enum ClaudeSwapAccountProjection {
         adapterError: String?,
         switchError: String? = nil) -> String?
     {
-        switchError.map { "Account switch failed: \($0)" }
-            ?? accountError
-            ?? adapterError.map { "Showing the last successful update: \($0)" }
+        if let switchError { return "Account switch failed: \(switchError)" }
+        let diagnostics = [
+            accountError,
+            adapterError.map { "Showing the last successful update: \($0)" },
+        ].compactMap(\.self)
+        return diagnostics.isEmpty ? nil : diagnostics.joined(separator: "\n")
     }
 
     /// claude-swap holds `disabled` slots out of its own rotation while keeping
@@ -186,6 +189,9 @@ public enum ClaudeSwapAccountProjection {
                 // Retaining a fallback must not make it eligible for the age-less icon.
                 return previous?.usesLastKnownUsage == true ? .lastKnown(retained) : .live(retained)
             }
+            if let retained = self.retainedLastKnownSnapshot(previous, matching: row, now: now) {
+                return .lastKnown(retained)
+            }
             return .none
         case .tokenExpired, .reloginRequired, .apiKey, .keychainUnavailable, .noCredentials,
              .foreignCredential, .unknown:
@@ -221,6 +227,32 @@ public enum ClaudeSwapAccountProjection {
             return nil
         }
         return self.prunedAtLimitSnapshot(snapshot, identity: self.identitySnapshot(for: row, source: source), now: now)
+    }
+
+    private static func retainedLastKnownSnapshot(
+        _ previous: ProviderAccountUsageSnapshot?,
+        matching row: ClaudeSwapAccountRow,
+        now: Date) -> UsageSnapshot?
+    {
+        guard let previous, let snapshot = previous.snapshot,
+              let fingerprint = ClaudeSwapRetainedUsageStore.fingerprint(from: previous),
+              fingerprint == ClaudeSwapRetainedUsageStore.fingerprint(email: row.email, slot: String(row.number))
+        else { return nil }
+        /// A missing reset still describes a real measurement. An expired reset cannot describe current quota.
+        func retained(_ window: RateWindow?) -> RateWindow? {
+            guard let window, window.resetsAt.map({ $0 > now }) ?? true else { return nil }
+            return window
+        }
+        let primary = retained(snapshot.primary)
+        let secondary = retained(snapshot.secondary)
+        let tertiary = retained(snapshot.tertiary)
+        let extra = (snapshot.extraRateWindows ?? []).filter { retained($0.window) != nil }
+        guard primary != nil || secondary != nil || tertiary != nil || !extra.isEmpty else { return nil }
+        return snapshot.replacing(
+            primary: .value(primary),
+            secondary: .value(secondary),
+            tertiary: .value(tertiary),
+            extraRateWindows: .value(extra))
     }
 
     /// Drops windows whose reset is in the past so a mixed snapshot cannot keep showing

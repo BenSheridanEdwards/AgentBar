@@ -2562,11 +2562,11 @@ struct ProviderArchitectureGatekeeperTests {
             reason: "This exact app-runtime bridge coordinates provider-owned state through the shared controller."),
         AllowedProviderConstruct(
             path: "Sources/CodexBar/StatusItemController+MenuTracking.swift",
-            anchor: "if target == .kilo {",
-            expectedProviderIDs: ["claude", "kilo"],
-            expectedReferenceCount: 2,
-            expectedReferenceFingerprint: ["kilo@0", "claude@9"],
-            reason: "This exact app-runtime bridge coordinates provider-owned state through the shared controller."),
+            anchor: "if target == .grok {",
+            expectedProviderIDs: ["claude", "grok", "kilo"],
+            expectedReferenceCount: 4,
+            expectedReferenceFingerprint: ["grok@0", "grok@4", "kilo@8", "claude@17"],
+            reason: "Mapped Grok managed-home identities now invalidate menus alongside Kilo scopes and Claude swap accounts."),
         AllowedProviderConstruct(
             path: "Sources/CodexBar/StatusItemController+MenuTypes.swift",
             anchor: "self.store.enabledProviders().isEmpty && self.menuBarEligibleProviders().isEmpty ? .codex : nil",
@@ -2806,8 +2806,8 @@ struct ProviderArchitectureGatekeeperTests {
         AllowedProviderConstruct(
             path: "Sources/CodexBar/UsageStore+Refresh.swift",
             anchor: "let codexExplicitPAT = provider == .codex && self.settings.codexUsageDataSource == .pat",
-            expectedProviderIDs: ["claude", "codex", "kilo"],
-            expectedReferenceCount: 7,
+            expectedProviderIDs: ["claude", "codex", "grok", "kilo"],
+            expectedReferenceCount: 8,
             expectedReferenceFingerprint: [
                 "codex@0",
                 "codex@1",
@@ -2816,8 +2816,9 @@ struct ProviderArchitectureGatekeeperTests {
                 "kilo@19",
                 "kilo@25",
                 "claude@29",
+                "grok@33",
             ],
-            reason: "This exact app-runtime bridge coordinates provider-owned state through the shared controller."),
+            reason: "Mapped Grok homes add isolated refresh scheduling to Codex auth, Kilo scope and Claude swap dispatch."),
         AllowedProviderConstruct(
             path: "Sources/CodexBar/UsageStore+Refresh.swift",
             anchor: "let priorClaudeSourceLabel = provider == .claude ? self.lastSourceLabels[.claude] : nil",
@@ -3263,16 +3264,9 @@ struct ProviderArchitectureGatekeeperTests {
             path: "Sources/CodexBar/UsageStore.swift",
             anchor: "self.providerSpecs[provider]?.style ?? .codex",
             expectedProviderIDs: ["codex"],
-            expectedReferenceCount: 1,
-            expectedReferenceFingerprint: ["codex@0"],
-            reason: "This exact app-runtime bridge coordinates provider-owned state through the shared controller."),
-        AllowedProviderConstruct(
-            path: "Sources/CodexBar/UsageStore.swift",
-            anchor: "guard provider != .codex else { return true }",
-            expectedProviderIDs: ["codex"],
-            expectedReferenceCount: 1,
-            expectedReferenceFingerprint: ["codex@0"],
-            reason: "This exact app-runtime bridge coordinates provider-owned state through the shared controller."),
+            expectedReferenceCount: 2,
+            expectedReferenceFingerprint: ["codex@0", "codex@11"],
+            reason: "Moving usage helpers joins the existing Codex style fallback and always-available auth entry into one cluster."),
         AllowedProviderConstruct(
             path: "Sources/CodexBar/UsageStore.swift",
             anchor: "let claudeDebugConfiguration: ClaudeDebugLogConfiguration? = if provider == .claude {",

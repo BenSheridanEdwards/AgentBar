@@ -12,7 +12,9 @@ extension UsageStore {
         let accounts = projection.visibleAccounts
         guard accounts.count > 1 else { return nil }
         let labels = CodexAccountSwitcherLabeling.labels(
-            for: accounts, hidePersonalInfo: self.settings.hidePersonalInfo)
+            for: accounts,
+            hidePersonalInfo: self.settings.hidePersonalInfo,
+            accountLabels: self.settings.agentBarAccountLabels)
         let ordinals = CodexAccountSwitcherLabeling.ordinals(for: accounts)
         let records = Self.codexAccountSnapshots(self.codexAccountSnapshots, reconciledWith: projection)
         let rows = accounts.map { account in
@@ -33,6 +35,8 @@ extension UsageStore {
                 error: error,
                 info: AccountInfo(email: account.email, plan: nil),
                 privacyOrdinal: ordinals[account.id].flatMap { PersonalInfoRedactor.AccountOrdinal($0) },
+                displayLabel: CodexAccountSwitcherLabeling.configuredLabel(
+                    for: account, accountLabels: self.settings.agentBarAccountLabels),
                 sourceLabel: sourceLabel,
                 credits: record?.credits))
             var model = UsageMenuCardView.Model.make(self.menuCardInput(for: .codex, context: context))

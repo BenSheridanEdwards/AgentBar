@@ -220,7 +220,7 @@ struct CLIServeRawHTTPTests {
             #expect(response.headerValue("Content-Type") == "text/html; charset=utf-8")
             Self.expectSecurityHeaders(response, contentSecurityPolicy: CLIServeWebUI.contentSecurityPolicy)
             #expect(response.headerValues("Cross-Origin-Opener-Policy") == ["same-origin"])
-            #expect(response.body.contains("CodexBar Dashboard"))
+            #expect(response.body.contains("Agent Bar Dashboard"))
             #expect(response.body.contains("/dashboard/v1/snapshot"))
 
             let icon = try await Self.rawExchange(

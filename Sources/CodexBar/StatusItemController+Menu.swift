@@ -685,25 +685,32 @@ extension StatusItemController {
 
     private func addMenuCards(to menu: NSMenu, context: MenuCardContext, captureMenu: NSMenu? = nil) -> Bool {
         let fleetProjection = self.fleetAccountProjection(for: context.currentProvider)
+        if self.addMappedAccountMenuCards(to: menu, context: context) {
+            self.addFleetAccountMenuCards(fleetProjection.additionalAccounts, to: menu, context: context)
+            return false
+        }
+
         if self.addFleetFallback(fleetProjection, to: menu, context: context) {
+            return false
+        }
+
+        // Provider-specific by design: the Claude swap adapter owns account rows when eligible, taking
+        // precedence over saved-token cards so the stacked branch cannot hide the adapter inventory.
+        let claudeAccounts = context.currentProvider == .claude ? self.store.claudeSwapPresentationAccounts : []
+        if ClaudeSwapMenuPrecedence.prefersClaudeSwap(
+            provider: context.currentProvider,
+            accountCount: claudeAccounts.count,
+            showSingleAccount: self.settings.claudeSwapShowSingleAccount)
+        {
+            self.addClaudeSwapMenuCards(
+                accounts: claudeAccounts, to: menu, captureMenu: captureMenu ?? menu, context: context)
+            self.addFleetAccountMenuCards(fleetProjection.additionalAccounts, to: menu, context: context)
             return false
         }
 
         if let codexAccountDisplay = context.codexAccountDisplay, codexAccountDisplay.showAll {
             self.addCodexAccountMenuCards(
                 codexAccountDisplay, to: menu, captureMenu: captureMenu ?? menu, context: context)
-            self.addFleetAccountMenuCards(fleetProjection.additionalAccounts, to: menu, context: context)
-            return false
-        }
-
-        // Eligible claude-swap rows take precedence over Claude token-account cards; otherwise
-        // the stacked token-account branch below would return before rendering the adapter rows.
-        if ClaudeSwapMenuPrecedence.prefersClaudeSwap(
-            provider: context.currentProvider,
-            accountCount: self.store.claudeSwapAccountSnapshots.count,
-            showSingleAccount: self.settings.claudeSwapShowSingleAccount)
-        {
-            self.addClaudeSwapMenuCards(to: menu, captureMenu: captureMenu ?? menu, context: context)
             self.addFleetAccountMenuCards(fleetProjection.additionalAccounts, to: menu, context: context)
             return false
         }
@@ -1051,7 +1058,7 @@ extension StatusItemController {
         width: CGFloat) -> NSMenuItem
     {
         let view = TokenAccountSwitcherView(
-            accounts: display.accounts,
+            accounts: display.accounts.map { self.settings.accountLabel(for: display.provider, tokenAccount: $0) },
             selectedIndex: display.activeIndex,
             width: width,
             onSelect: { [weak self, weak menu] index -> Task<Void, Never>? in
@@ -1091,6 +1098,7 @@ extension StatusItemController {
             selectedAccountID: display.activeVisibleAccountID,
             width: width,
             hidePersonalInfo: self.settings.hidePersonalInfo,
+            accountLabels: self.settings.agentBarAccountLabels,
             onSelect: { [weak self, weak menu] account in
                 guard let self else { return }
                 self.handleCodexVisibleAccountSelection(account, menu: menu)

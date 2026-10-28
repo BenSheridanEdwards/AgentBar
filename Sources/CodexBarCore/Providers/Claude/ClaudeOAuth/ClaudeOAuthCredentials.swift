@@ -406,11 +406,11 @@ public enum ClaudeOAuthCredentialsStore {
                         profileIdentifier: profileIdentifier,
                         clearInvalidCache: clearInvalidCache)
                 case .interactionRequired:
-                    lastError = ClaudeOAuthCredentialsError.readFailed("CodexBar cache requires replacement.")
+                    lastError = ClaudeOAuthCredentialsError.readFailed("Agent Bar cache requires replacement.")
                 case .temporarilyUnavailable:
                     cacheTemporarilyUnavailable = true
                     lastError = ClaudeOAuthCredentialsError.readFailed(
-                        "CodexBar's Claude OAuth cache is temporarily unavailable in macOS Keychain. " +
+                        "Agent Bar's Claude OAuth cache is temporarily unavailable in macOS Keychain. " +
                             "Check that the login keychain is unlocked in Keychain Access, then retry Refresh.")
                 case .missing:
                     break
