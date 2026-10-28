@@ -5,8 +5,7 @@ extension ConfigParser {
     mutating func excludedProviders(_ value: ConfigJSON, path: String) -> [AccountProvider] {
         guard case let .array(values) = value else {
             self.issue(path, .invalidType, "Expected a list of provider ids; using the fail-closed Grok exclusion.")
-            // Provider-specific by design: malformed exclusions still exclude Grok, independently of the allowed
-            // default.
+            // Provider-specific by design: malformed exclusions still exclude Grok, whatever the default.
             return [.grok]
         }
         if values.isEmpty { return [] }

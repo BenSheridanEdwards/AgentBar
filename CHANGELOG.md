@@ -4,7 +4,7 @@
 
 ### Changed
 
-- Account policy: Grok (Proton, grok-1) is allowed for work again by default, ranked last after Codex and Claude and before OpenCode Go; set policy.excludedProviders to ["grok"] to opt out (Refs #16).
+- Account policy: Grok (Proton, grok-1) is allowed for work again by default, ranked last after Codex and Claude and before OpenCode Go; set policy.excludedProviders to ["grok"] to opt out (Refs #16). Older configs that list `{"provider":"grok","accounts":"all"}` in a chain should switch it to `{"accountKey":"grok-1"}`.
 
 ### Added
 

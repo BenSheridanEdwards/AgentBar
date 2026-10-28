@@ -423,7 +423,7 @@ Builders (executor and subagent) use Codex 1 → Codex 2 → Grok (Proton, `grok
 Planners and reviewers use Claude 1 → Claude 2 first, then the builder chain: Codex, Grok, OpenCode Go.
 Only `grok-1` is in the default chain; other Grok accounts, such as `grok-gmail`, are never picked by default.
 Grok ranks after Codex and Claude because it shares a weekly pool with Ben's Grok Bot.
-Set `policy.excludedProviders` to `["grok"]` to opt out. Exclusions block recommendations, guard targets
+Set `policy.excludedProviders` to `["grok"]` to opt out. If an older config still has `{"provider":"grok","accounts":"all"}` in a chain, replace it with `{"accountKey":"grok-1"}` when re-enabling Grok, or every Grok account joins. Exclusions block recommendations, guard targets
 and switches, including explicit targets; `--override-floor` and `--allow-in-use` do not bypass them.
 
 To opt out in the shared Agent Bar JSON config, add `"policy": {"excludedProviders": ["grok"]}` alongside
