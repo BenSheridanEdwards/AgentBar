@@ -167,7 +167,8 @@ _ab_opencode_home() {
         _ab_refuse "missing OpenCode Go home for $_ab_account; provision it with:
   XDG_DATA_HOME=$(_ab_quote "$XDG_DATA_HOME") opencode auth login
   (pick OpenCode Go and paste that account's key), then:
-  printf '%s\\n' $(_ab_quote "$_ab_account") > $(_ab_quote "$XDG_DATA_HOME/agentbar-account"); chmod 600 $(_ab_quote "$XDG_DATA_HOME/opencode/auth.json") $(_ab_quote "$XDG_DATA_HOME/agentbar-account")"
+  printf '%s\\n' $(_ab_quote "$_ab_account") > $(_ab_quote "$XDG_DATA_HOME/agentbar-account"); chmod 600 $(_ab_quote "$XDG_DATA_HOME/opencode/auth.json") $(_ab_quote "$XDG_DATA_HOME/agentbar-account")
+  chmod 700 $(_ab_quote "$XDG_DATA_HOME") $(_ab_quote "$XDG_DATA_HOME/opencode")"
         return 78
     fi
     _ab_auth=$XDG_DATA_HOME/opencode/auth.json
