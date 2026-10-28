@@ -11,29 +11,31 @@ check_file() {
     # Split command segments before deciding whether ab_step wraps the launch.
     # Quoted prompts stay single tokens, so examples passed to printf are ignored.
     function token() {
-        if (word != "") {
+        if (word != "" || wordquoted) {
             words[++n] = word
             lines[n] = wordline
+            quoted[n] = wordquoted
             word = ""
+            wordquoted = 0
         }
     }
     function enter(end,    j) {
         depth++
         saved_n[depth] = n; saved_word[depth] = word; saved_line[depth] = wordline
-        saved_quote[depth] = quote; ends[depth] = end
+        saved_quote[depth] = quote; saved_wordquoted[depth] = wordquoted; ends[depth] = end
         for (j = 1; j <= n; j++) {
-            saved_words[depth,j] = words[j]; saved_lines[depth,j] = lines[j]
-            delete words[j]; delete lines[j]
+            saved_words[depth,j] = words[j]; saved_lines[depth,j] = lines[j]; saved_quoted[depth,j] = quoted[j]
+            delete words[j]; delete lines[j]; delete quoted[j]
         }
-        n = 0; word = ""; quote = ""
+        n = 0; word = ""; quote = ""; wordquoted = 0
     }
     function leave(    j) {
         inspect()
         n = saved_n[depth]; word = saved_word[depth]; wordline = saved_line[depth]
-        quote = saved_quote[depth]
+        quote = saved_quote[depth]; wordquoted = saved_wordquoted[depth]
         for (j = 1; j <= n; j++) {
-            words[j] = saved_words[depth,j]; lines[j] = saved_lines[depth,j]
-            delete saved_words[depth,j]; delete saved_lines[depth,j]
+            words[j] = saved_words[depth,j]; lines[j] = saved_lines[depth,j]; quoted[j] = saved_quoted[depth,j]
+            delete saved_words[depth,j]; delete saved_lines[depth,j]; delete saved_quoted[depth,j]
         }
         depth--
     }
@@ -43,13 +45,13 @@ check_file() {
         kept = 0
         for (j = 1; j <= n; j++) {
             arg = words[j]
-            if (arg ~ /^[0-9]*(>>?|<|>&|<&)/) {
+            if (!quoted[j] && arg ~ /^[0-9]*(>>?|<|>&|<&)/) {
                 if (arg ~ /^[0-9]*(>>?|<|>&|<&)$/) j++
                 continue
             }
-            words[++kept] = words[j]; lines[kept] = lines[j]
+            words[++kept] = words[j]; lines[kept] = lines[j]; quoted[kept] = quoted[j]
         }
-        for (j = kept+1; j <= n; j++) { delete words[j]; delete lines[j] }
+        for (j = kept+1; j <= n; j++) { delete words[j]; delete lines[j]; delete quoted[j] }
         n = kept
         i = 1
         while (i <= n) {
@@ -87,7 +89,7 @@ check_file() {
                 bad = 1
             }
         }
-        for (j = 1; j <= n; j++) { delete words[j]; delete lines[j] }
+        for (j = 1; j <= n; j++) { delete words[j]; delete lines[j]; delete quoted[j] }
         n = 0
     }
     {
@@ -97,6 +99,8 @@ check_file() {
             if (escape) { word = word c; escape = 0; continue }
             if (c == "\\" && quote != "\047") {
                 if (k == length($0)) { continued = 1; break }
+                if (word == "") wordline = NR
+                if (word !~ /^[0-9]*(>>?|<|>&|<&)/) wordquoted = 1
                 escape = 1; continue
             }
             if (c == "$" && substr($0,k+1,1) == "(" && quote != "\047") {
@@ -115,6 +119,8 @@ check_file() {
             if (c == "#" && word == "") break
             if (c == "\047" || c == "\042") {
                 if (word == "") wordline = NR
+                # Quotes in a redirection target do not quote its existing operator.
+                if (word !~ /^[0-9]*(>>?|<|>&|<&)/) wordquoted = 1
                 quote = c; continue
             }
             if (c ~ /[ \t]/) { token(); continue }

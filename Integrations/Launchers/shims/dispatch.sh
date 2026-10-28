@@ -19,6 +19,10 @@ _ab_shim() {
             /*) [ -d "$XDG_DATA_HOME" ] && [ -f "$XDG_DATA_HOME/opencode/auth.json" ] || _ab_shim_refuse opencode ;;
             *) _ab_shim_refuse opencode ;;
         esac
+        [ ! -L "$XDG_DATA_HOME/opencode" ] && [ ! -L "$XDG_DATA_HOME/opencode/auth.json" ] || _ab_shim_refuse opencode
+        _ab_home_physical=$(CDPATH= cd -P "$XDG_DATA_HOME" 2>/dev/null && pwd -P) || _ab_shim_refuse opencode
+        _ab_data_physical=$(CDPATH= cd -P "$XDG_DATA_HOME/opencode" 2>/dev/null && pwd -P) || _ab_shim_refuse opencode
+        case "$_ab_data_physical" in "$_ab_home_physical"/*) ;; *) _ab_shim_refuse opencode ;; esac
     fi
     if [ "$_ab_binary" = codex ]; then
         case "${CODEX_HOME:-}" in /*) [ -d "$CODEX_HOME" ] || _ab_shim_refuse codex ;; *) _ab_shim_refuse codex ;; esac

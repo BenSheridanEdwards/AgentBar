@@ -1055,6 +1055,9 @@ codex --version > "<log>"
 codex --version 2> ">log"
 codex --version < "<input>"
 codex --version 2>&1 > "<log>"
+codex --version >"<log>"
+codex --version 2>">log"
+codex --version <"<input>"
 ab_step --agent bot --role executor --task t -- codex "<task>x</task>"
 FIXTURE
     "$ROOT/check-launchers.sh" "$CASE/quoted-redirections.sh" > "$CASE/stdout" 2> "$CASE/stderr"; ACTUAL=$?

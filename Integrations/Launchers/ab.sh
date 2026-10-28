@@ -155,7 +155,7 @@ _ab_quote() {
 _ab_opencode_home() {
     # Account keys are path components, never paths supplied by a recommendation.
     case "$_ab_account" in
-        ''|*[!a-z0-9-]*|-*) _ab_refuse 'invalid OpenCode Go account key'; return 78 ;;
+        ''|*[!A-Za-z0-9._-]*|.*|*..*) _ab_refuse 'invalid OpenCode Go account key'; return 78 ;;
     esac
     XDG_DATA_HOME=${AB_OPENCODE_HOMES:-${HOME:-}/.local/share/agentbar-launchers/opencode}/$_ab_account
     case "$XDG_DATA_HOME" in
@@ -166,10 +166,24 @@ _ab_opencode_home() {
         _ab_refuse "missing OpenCode Go home for $_ab_account; provision it with:
   XDG_DATA_HOME=$(_ab_quote "$XDG_DATA_HOME") opencode auth login
   (pick OpenCode Go and paste that account's key), then:
-  printf '%s\\n' $(_ab_quote "$_ab_account") > $(_ab_quote "$XDG_DATA_HOME/agentbar-account"); chmod 600 $(_ab_quote "$XDG_DATA_HOME/opencode/auth.json")"
+  printf '%s\\n' $(_ab_quote "$_ab_account") > $(_ab_quote "$XDG_DATA_HOME/agentbar-account"); chmod 600 $(_ab_quote "$XDG_DATA_HOME/opencode/auth.json") $(_ab_quote "$XDG_DATA_HOME/agentbar-account")"
         return 78
     fi
     _ab_auth=$XDG_DATA_HOME/opencode/auth.json
+    _ab_marker=$XDG_DATA_HOME/agentbar-account
+    if [ -L "$XDG_DATA_HOME/opencode" ] || [ -L "$_ab_auth" ] || [ -L "$_ab_marker" ]; then
+        _ab_refuse 'OpenCode Go opencode directory, auth.json and agentbar-account must not be symlinks'; return 78
+    fi
+    _ab_home_physical=$(CDPATH= cd -P "$XDG_DATA_HOME" 2>/dev/null && pwd -P) || {
+        _ab_refuse 'cannot resolve OpenCode Go XDG_DATA_HOME'; return 78
+    }
+    _ab_data_physical=$(CDPATH= cd -P "$XDG_DATA_HOME/opencode" 2>/dev/null && pwd -P) || {
+        _ab_refuse 'OpenCode Go home needs an opencode directory'; return 78
+    }
+    case "$_ab_data_physical" in
+        "$_ab_home_physical"/*) ;;
+        *) _ab_refuse 'OpenCode Go opencode directory must resolve inside XDG_DATA_HOME'; return 78 ;;
+    esac
     [ -f "$_ab_auth" ] || { _ab_refuse 'OpenCode Go home needs a regular opencode/auth.json'; return 78; }
     _ab_mode=$(stat -f '%Lp' "$_ab_auth" 2>/dev/null) || {
         _ab_refuse 'cannot verify OpenCode Go auth.json permissions'; return 78
@@ -177,20 +191,27 @@ _ab_opencode_home() {
     case "$_ab_mode" in ''|*[!0-7]*) _ab_refuse 'invalid OpenCode Go auth.json permissions'; return 78 ;; esac
     # Inspect the last two octal digits; zsh does not default to octal arithmetic.
     case "$_ab_mode" in
-        *[4567][0-7]|*[4567])
-            _ab_refuse 'OpenCode Go auth.json must not be group/world readable; chmod 600 it'; return 78 ;;
+        *[234567][0-7]|*[234567])
+            _ab_refuse 'OpenCode Go auth.json must not be group/world readable or writable; chmod 600 it'; return 78 ;;
     esac
     # Check presence only: never emit, copy or evaluate credentials.
     plutil -extract opencode-go json -o /dev/null "$_ab_auth" >/dev/null 2>&1 || {
         _ab_refuse 'OpenCode Go auth.json has no valid opencode-go entry'; return 78
     }
-    _ab_marker=$XDG_DATA_HOME/agentbar-account
     if ! [ -f "$_ab_marker" ] || ! {
         printf '%s\n' "$_ab_account" | cmp -s - "$_ab_marker" ||
             printf '%s' "$_ab_account" | cmp -s - "$_ab_marker"
     }; then
         _ab_refuse "OpenCode Go agentbar-account marker must contain exactly $_ab_account"; return 78
     fi
+    _ab_mode=$(stat -f '%Lp' "$_ab_marker" 2>/dev/null) || {
+        _ab_refuse 'cannot verify OpenCode Go agentbar-account permissions'; return 78
+    }
+    case "$_ab_mode" in ''|*[!0-7]*) _ab_refuse 'invalid OpenCode Go agentbar-account permissions'; return 78 ;; esac
+    case "$_ab_mode" in
+        *[2367][0-7]|*[2367])
+            _ab_refuse 'OpenCode Go agentbar-account must not be group/world writable; chmod 600 it'; return 78 ;;
+    esac
     unset OPENCODE_API_KEY ZEN_API_KEY OPENCODE_DB CODEX_HOME CLAUDE_CONFIG_DIR
     export XDG_DATA_HOME
 }
