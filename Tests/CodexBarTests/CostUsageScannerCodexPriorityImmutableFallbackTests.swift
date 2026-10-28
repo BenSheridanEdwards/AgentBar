@@ -117,17 +117,11 @@ struct CostUsageScannerCodexPriorityImmutableFallbackTests {
         let locked = DispatchSemaphore(value: 0)
         let proceed = DispatchSemaphore(value: 0)
         let released = DispatchSemaphore(value: 0)
-        Thread {
-            var holder: OpaquePointer?
-            sqlite3_open(path, &holder)
-            sqlite3_exec(holder, "begin exclusive", nil, nil, nil)
-            locked.signal()
-            proceed.wait()
-            Thread.sleep(forTimeInterval: 0.05)
-            sqlite3_exec(holder, "commit", nil, nil, nil)
-            sqlite3_close(holder)
-            released.signal()
-        }.start()
+        Thread(block: Self.exclusiveLockHolder(
+            path: path,
+            locked: locked,
+            proceed: proceed,
+            released: released)).start()
         locked.wait()
 
         // Control: without a busy timeout, the first schema read fails while the lock is held.
@@ -138,6 +132,26 @@ struct CostUsageScannerCodexPriorityImmutableFallbackTests {
 
         #expect(resolution.validationPending == false)
         #expect(resolution.turns.keys.sorted() == ["turn-a"])
+    }
+
+    /// Built outside the test body so the thread entry point never inherits an actor isolation check.
+    private nonisolated static func exclusiveLockHolder(
+        path: String,
+        locked: DispatchSemaphore,
+        proceed: DispatchSemaphore,
+        released: DispatchSemaphore) -> @Sendable () -> Void
+    {
+        {
+            var holder: OpaquePointer?
+            sqlite3_open(path, &holder)
+            sqlite3_exec(holder, "begin exclusive", nil, nil, nil)
+            locked.signal()
+            proceed.wait()
+            Thread.sleep(forTimeInterval: 0.05)
+            sqlite3_exec(holder, "commit", nil, nil, nil)
+            sqlite3_close(holder)
+            released.signal()
+        }
     }
 
     @Test
