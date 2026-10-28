@@ -47,6 +47,7 @@ struct AgentBarCLISwitchAdapters: AccountSwitcher, LiveAccountSource {
     @MainActor
     func environment(for mapping: AccountMapping, scope: SwitchScope) throws -> SwitchEnvironment? {
         switch mapping.provider {
+        // Provider-specific by design: Codex store and live-home matcher pick the CODEX_HOME to export.
         case .codex:
             let live = CodexLiveAccountMatcher.liveHomeURL(homes: self.homes)
             let home: String
@@ -62,6 +63,7 @@ struct AgentBarCLISwitchAdapters: AccountSwitcher, LiveAccountSource {
             }
             try Self.validateHome(home)
             return SwitchEnvironment(codexHome: home, unset: ["OPENAI_API_KEY"])
+        // Provider-specific by design: GROK_HOME override, Grok store and live matcher pick the GROK_HOME.
         case .grok:
             let live: String
             if let raw = self.homes.baseEnvironment["GROK_HOME"], !raw.isEmpty {
@@ -87,6 +89,7 @@ struct AgentBarCLISwitchAdapters: AccountSwitcher, LiveAccountSource {
             }
             try Self.validateHome(home)
             return SwitchEnvironment(grokHome: home, unset: ["GROK_OAUTH_TOKEN"])
+        // Provider-specific by design: no per-process home to export, so no launch environment.
         case .claude, .opencodego:
             return nil
         }
