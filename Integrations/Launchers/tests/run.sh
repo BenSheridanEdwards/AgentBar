@@ -26,6 +26,7 @@ setup() {
     export ZDOTDIR="$CASE/zsh"
     export CASE TEST_HOME="$CASE/home with space"
     export PATH="$ROOT/shims:$CASE/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+    export INITIAL_HEARTBEAT_CODE=auto REGISTERED_ORIGIN=other-owner AGENTS_LIST_MODE=valid
     export MODE=stay CHILD_CODE=0 GUARD_CODE=0 GUARD_ACCOUNT=yes LIVE_CLAUDE=yes
     export AB_HEARTBEAT_SECONDS=1 TEST_FLOOR=15 TEST_PROVIDER=codex TEST_TASK="task with spaces"
     unset CODEX_HOME CLAUDE_CONFIG_DIR AGENTBAR_STEP_ACCOUNT AGENTBAR_STEP_AGENT AGENTBAR_STEP_PROVIDER
@@ -34,7 +35,8 @@ setup() {
 printf '%s\n' "$*" >> "$CASE/agentbar.calls"
 case "$1 $2" in
     'agents heartbeat')
-        if [[ ! -f "$CASE/registered" ]]; then exit 64; fi
+        if [[ "$INITIAL_HEARTBEAT_CODE" != auto ]]; then exit "$INITIAL_HEARTBEAT_CODE"; fi
+        if [[ ! -f "$CASE/registered" ]]; then exit 1; fi
         printf '%s\n' "$PPID" >> "$CASE/heartbeat.parents"
         if [[ "$MODE" == heartbeat-flaky && ! -f "$CASE/heartbeat.failed" ]]; then
             touch "$CASE/heartbeat.failed"
@@ -42,6 +44,22 @@ case "$1 $2" in
         fi
         exit 0 ;;
     'agents register') touch "$CASE/registered"; exit 0 ;;
+    'agents list')
+        [[ "$AGENTS_LIST_MODE" != broken ]] || exit 69
+        [[ "$AGENTS_LIST_MODE" != malformed ]] || { printf 'invalid json\n'; exit 0; }
+        printf '{"schemaVersion":1,"machine":"test-mac","agents":[{"id":"other-agent","origin":"launcher"},{"id":"bot-test","origin":"%s","stale":false}]}\n' "$REGISTERED_ORIGIN"
+        ;;
+    'agents unregister')
+        # Observed cleanup order: neither child nor background heartbeat may survive release.
+        if [[ -f "$CASE/signal.ready" ]]; then
+            if kill -0 "$(cat "$CASE/child.pid")" 2>/dev/null ||
+                kill -0 "$(tail -1 "$CASE/heartbeat.parents")" 2>/dev/null; then
+                touch "$CASE/released-too-soon"
+            fi
+        fi
+        unlink "$CASE/registered"
+        printf '{"registered":true}\n'
+        ;;
     'accounts recommend')
         provider=codex
         key=codex-main
@@ -134,8 +152,70 @@ stay_uses_emitted_home() {
 existing_agent_is_not_registered_again() {
     touch "$CASE/registered"
     step codex exec prompt
-    status_is 0 && ! grep -q 'agents register' "$CASE/agentbar.calls"
+    status_is 0 && ! grep -q 'agents register' "$CASE/agentbar.calls" &&
+        ! grep -q 'agents unregister' "$CASE/agentbar.calls" && [[ -f "$CASE/registered" ]]
 }
+registration_released() {
+    [[ $(grep -c '^agents unregister --agent bot-test$' "$CASE/agentbar.calls") == 1 ]] &&
+        [[ ! -f "$CASE/registered" ]] && absent "$CASE/stdout" || fail 'Registration not released exactly once'
+}
+registered_once() {
+    [[ $(grep -c '^agents register ' "$CASE/agentbar.calls") == 1 ]] &&
+        contains "$CASE/agentbar.calls" '--origin launcher' &&
+        grep -Eq -- '--pid [0-9]+$' "$CASE/agentbar.calls" || fail 'Expected one launcher registration with PID'
+}
+self_registered_releases_after_success() {
+    step codex exec prompt
+    status_is 0 && registered_once && registration_released
+}
+self_registered_releases_after_child_error() {
+    export CHILD_CODE=42
+    step codex exec prompt
+    status_is 42 && registered_once && registration_released
+}
+self_registered_releases_after_handoff_cap() {
+    export CHILD_CODE=76 MODE=handoff-always
+    step codex exec prompt
+    status_is 76 && count_is "$CASE/child.calls" 4 && registered_once && registration_released
+}
+self_registered_releases_after_wait() {
+    export MODE=wait
+    step codex exec prompt
+    status_is 77 && no_child && registered_once && registration_released
+}
+self_registered_releases_after_refusal() {
+    export MODE=switch-fails
+    step codex exec prompt
+    status_is 78 && no_child && registered_once && registration_released
+}
+launcher_leftover_is_adopted_and_released() {
+    touch "$CASE/registered"
+    export REGISTERED_ORIGIN=launcher
+    step codex exec prompt
+    status_is 0 && ! grep -q '^agents register ' "$CASE/agentbar.calls" &&
+        contains "$CASE/agentbar.calls" 'agents list --include-stale --json' && registration_released
+}
+unverifiable_existing_agent_is_not_adopted() {
+    touch "$CASE/registered"
+    for list_mode in broken malformed; do
+        export AGENTS_LIST_MODE=$list_mode
+        step codex exec prompt
+        status_is 0 && ! grep -q '^agents register\|^agents unregister' "$CASE/agentbar.calls" &&
+            [[ -f "$CASE/registered" ]] || return 1
+    done
+}
+heartbeat_unavailable_refuses_duplicate_registration() {
+    for code in 75 69 64; do
+        export INITIAL_HEARTBEAT_CODE=$code
+        step codex exec prompt
+        status_is 78 && no_child &&
+            contains "$CASE/stderr" "ab_step: agent registry unavailable (heartbeat exit $code); not registering a duplicate" &&
+            ! grep -q '^agents register\|^agents unregister' "$CASE/agentbar.calls" || return 1
+    done
+}
+sh_releases_registration() { STEP_SHELL=/bin/sh; self_registered_releases_after_success; }
+zsh_releases_registration() { STEP_SHELL=/bin/zsh; self_registered_releases_after_success; }
+
 empty_switch_refuses_inherited_home() {
     export MODE=empty CODEX_HOME="$TEST_HOME"
     step codex exec prompt
@@ -312,7 +392,8 @@ heartbeat_stops_on_term() {
     ACTUAL=$(cat "$CASE/actual")
     status_is 143 || return
     while read -r pid; do kill -0 "$pid" 2>/dev/null && { ps -p "$pid" -o pid=,ppid=,stat=,comm= >&2; fail "Heartbeat parent still alive: $pid"; return 1; }; done < "$CASE/heartbeat.parents"
-    ! kill -0 "$(cat "$CASE/child.pid")" 2>/dev/null || fail "Child still alive after TERM"
+    ! kill -0 "$(cat "$CASE/child.pid")" 2>/dev/null || { fail "Child still alive after TERM"; return 1; }
+    registration_released && [[ ! -e "$CASE/released-too-soon" ]]
 }
 switching_pins_recommended_account() {
     step codex exec prompt
@@ -569,7 +650,11 @@ run() {
     fi
 }
 if [[ $# == 0 ]]; then
-    set -- stay_uses_emitted_home existing_agent_is_not_registered_again \
+    set -- self_registered_releases_after_success self_registered_releases_after_child_error \
+    self_registered_releases_after_handoff_cap self_registered_releases_after_wait self_registered_releases_after_refusal \
+    launcher_leftover_is_adopted_and_released unverifiable_existing_agent_is_not_adopted \
+    heartbeat_unavailable_refuses_duplicate_registration sh_releases_registration zsh_releases_registration \
+    stay_uses_emitted_home existing_agent_is_not_registered_again \
     empty_switch_refuses_inherited_home missing_env_refuses_inherited_home missing_directory_refuses relative_home_refuses \
     wait_reports_account_and_reset no_account_waits malformed_recommendation_refuses guard_low_waits guard_unknown_waits \
     old_guard_uses_recommendation broken_guard_help_refuses switch_failure_refuses child_code_is_preserved \
