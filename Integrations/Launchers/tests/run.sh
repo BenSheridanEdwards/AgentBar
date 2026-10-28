@@ -521,6 +521,11 @@ inferred_wrapped_codex_runs() {
     step env FOO=1 nice -n 5 codex exec prompt
     status_is 0 && contains "$CASE/child.calls" "$TEST_HOME|codex-main|bot-test|"
 }
+inferred_env_separator_assignments_runs() {
+    export TEST_PROVIDER=infer
+    step env -u IGNORED -- FOO=1 nice -n 5 codex exec prompt
+    status_is 0 && contains "$CASE/child.calls" "$TEST_HOME|codex-main|bot-test|"
+}
 inferred_common_wrapper_options() {
     export TEST_PROVIDER=infer MODE=wait
     for wrapper in env nice nohup timeout gtimeout caffeinate stdbuf; do
@@ -682,7 +687,7 @@ if [[ $# == 0 ]]; then
     wait_with_null_account_reports_reset no_account_with_null_reset_reports_unknown \
     claude_list_skips_null_key claude_list_skips_missing_key claude_clears_inherited_codex_home \
     wrapped_provider_mismatch_refuses_without_shims claude_wrapper_cannot_run_codex claude_fallback_rechecks_recommendation \
-    inferred_codex_runs inferred_claude_runs inferred_wrapped_codex_runs inferred_common_wrapper_options \
+    inferred_codex_runs inferred_claude_runs inferred_wrapped_codex_runs inferred_env_separator_assignments_runs inferred_common_wrapper_options \
     inferred_opencode_refuses explicit_inferred_conflict_refuses explicit_provider_allows_custom_wrapper \
     sh_inferred_wrapper_runs zsh_inferred_wrapper_runs \
     missing_provider_refuses empty_task_refuses guard_argument_errors_refuse guard_wait_reports_reset opencode_refuses \
