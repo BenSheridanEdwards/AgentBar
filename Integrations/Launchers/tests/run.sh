@@ -115,7 +115,11 @@ FAKE
 
 step() {
     local shell=${STEP_SHELL:-/bin/bash}
-    "$shell" -c '. "$1/ab.sh"; shift; ab_step --agent bot-test --provider "$TEST_PROVIDER" --role executor --task "$TEST_TASK" --min-remaining "$TEST_FLOOR" -- "$@"' step "$ROOT" "$@" > "$CASE/stdout" 2> "$CASE/stderr"
+    "$shell" -c '. "$1/ab.sh"; shift; if [ "$TEST_PROVIDER" = infer ]; then
+        ab_step --agent bot-test --role executor --task "$TEST_TASK" --min-remaining "$TEST_FLOOR" -- "$@"
+    else
+        ab_step --agent bot-test --provider "$TEST_PROVIDER" --role executor --task "$TEST_TASK" --min-remaining "$TEST_FLOOR" -- "$@"
+    fi' step "$ROOT" "$@" > "$CASE/stdout" 2> "$CASE/stderr"
     ACTUAL=$?
 }
 no_child() { absent "$CASE/child.calls"; }
@@ -405,13 +409,60 @@ claude_fallback_rechecks_recommendation() {
         [[ $(grep -c 'accounts recommend' "$CASE/agentbar.calls") == 2 ]]
 }
 missing_provider_refuses() {
-    /bin/bash -c '. "$1/ab.sh"; ab_step --agent bot-test --role executor --task test -- codex exec prompt' step "$ROOT" > "$CASE/stdout" 2> "$CASE/stderr"
-    ACTUAL=$?
-    status_is 78 && no_child && absent "$CASE/agentbar.calls" || return 1
-    export TEST_PROVIDER=
-    step env codex exec prompt
-    status_is 78 && no_child && absent "$CASE/agentbar.calls"
+    export TEST_PROVIDER=infer
+    step python3 x.py
+    status_is 78 && no_child && absent "$CASE/agentbar.calls" &&
+        contains "$CASE/stderr" "ab_step: could not infer the provider from 'python3'; pass --provider codex|claude"
 }
+inferred_codex_runs() {
+    export TEST_PROVIDER=infer
+    step codex exec prompt
+    status_is 0 && contains "$CASE/child.calls" "$TEST_HOME|codex-main|bot-test|"
+}
+inferred_claude_runs() {
+    export TEST_PROVIDER=infer MODE=claude
+    step claude -p prompt
+    status_is 0 && contains "$CASE/child.calls" '|claude-main|bot-test|'
+}
+inferred_wrapped_codex_runs() {
+    export TEST_PROVIDER=infer
+    step env FOO=1 nice -n 5 codex exec prompt
+    status_is 0 && contains "$CASE/child.calls" "$TEST_HOME|codex-main|bot-test|"
+}
+inferred_common_wrapper_options() {
+    export TEST_PROVIDER=infer MODE=wait
+    for wrapper in env nice nohup timeout gtimeout caffeinate stdbuf; do
+        case "$wrapper" in
+            env) step /usr/bin/env -u IGNORED -C "$CASE" FOO=1 codex exec prompt ;;
+            nice) step nice --adjustment=5 codex exec prompt ;;
+            nohup) step nohup -- codex exec prompt ;;
+            timeout|gtimeout) step "$wrapper" -k 5 -s TERM -- 60 codex exec prompt ;;
+            caffeinate) step caffeinate -di -t 60 -w 123 codex exec prompt ;;
+            stdbuf) step stdbuf -oL -e 0 -- codex exec prompt ;;
+        esac
+        status_is 77 && no_child || return 1
+    done
+}
+inferred_opencode_refuses() {
+    export TEST_PROVIDER=infer
+    step env FOO=1 opencode run prompt
+    status_is 78 && no_child && absent "$CASE/agentbar.calls" &&
+        contains "$CASE/stderr" 'ab_step has no safe environment for OpenCode yet'
+}
+explicit_inferred_conflict_refuses() {
+    export TEST_PROVIDER=claude MODE=claude
+    step env FOO=1 nice -n 5 codex exec prompt
+    status_is 78 && no_child && absent "$CASE/agentbar.calls" &&
+        contains "$CASE/stderr" 'command does not match the declared provider'
+}
+explicit_provider_allows_custom_wrapper() {
+    printf '#!/bin/sh\nexec codex "$@"\n' > "$CASE/bin/custom-wrapper"
+    chmod +x "$CASE/bin/custom-wrapper"
+    step custom-wrapper exec prompt
+    status_is 0 && count_is "$CASE/child.calls" 1
+}
+sh_inferred_wrapper_runs() { STEP_SHELL=/bin/sh; inferred_wrapped_codex_runs; }
+zsh_inferred_wrapper_runs() { STEP_SHELL=/bin/zsh; inferred_wrapped_codex_runs; }
 empty_task_refuses() {
     export TEST_TASK=
     step codex exec prompt
@@ -535,6 +586,9 @@ if [[ $# == 0 ]]; then
     wait_with_null_account_reports_reset no_account_with_null_reset_reports_unknown \
     claude_list_skips_null_key claude_list_skips_missing_key claude_clears_inherited_codex_home \
     wrapped_provider_mismatch_refuses_without_shims claude_wrapper_cannot_run_codex claude_fallback_rechecks_recommendation \
+    inferred_codex_runs inferred_claude_runs inferred_wrapped_codex_runs inferred_common_wrapper_options \
+    inferred_opencode_refuses explicit_inferred_conflict_refuses explicit_provider_allows_custom_wrapper \
+    sh_inferred_wrapper_runs zsh_inferred_wrapper_runs \
     missing_provider_refuses empty_task_refuses guard_argument_errors_refuse guard_wait_reports_reset opencode_refuses \
     heartbeat_stops_on_kill zsh_heartbeat_stops_on_kill sh_heartbeat_stops_on_kill \
     checker_flags_common_wrappers checker_accepts_non_session_subcommands checker_flags_redirected_launches
