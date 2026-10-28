@@ -36,7 +36,11 @@ setup() {
     unset CODEX_HOME CLAUDE_CONFIG_DIR AGENTBAR_STEP_ACCOUNT AGENTBAR_STEP_AGENT AGENTBAR_STEP_PROVIDER
     cat > "$CASE/bin/agentbar" <<'FAKE'
 #!/bin/bash
-printf '%s\n' "$*" >> "$CASE/agentbar.calls"
+if [[ "${TEST_SIMULATED_SWITCH-no}" == yes ]]; then
+    printf '%s\n' "$*" >> "$CASE/global-switch.calls"
+else
+    printf '%s\n' "$*" >> "$CASE/agentbar.calls"
+fi
 case "$1 $2" in
     'agents heartbeat')
         if [[ "$INITIAL_HEARTBEAT_CODE" != auto ]]; then exit "$INITIAL_HEARTBEAT_CODE"; fi
@@ -65,6 +69,15 @@ case "$1 $2" in
         printf '{"registered":true}\n'
         ;;
     'accounts recommend')
+        if [[ "$MODE" == opencode-concurrent ]]; then
+            touch "$CASE/recommend.$TEST_ACCOUNT"
+            ready=no
+            for ((attempt = 0; attempt < 100; attempt++)); do
+                if [[ -f "$CASE/recommend.opencodego" && -f "$CASE/recommend.opencodego-2" ]]; then ready=yes; break; fi
+                sleep 0.05
+            done
+            [[ "$ready" == yes ]] || exit 69
+        fi
         provider=codex
         key=codex-main
         action=stay
@@ -81,6 +94,11 @@ case "$1 $2" in
         printf '{"schemaVersion":1,"machine":"test-mac","role":"executor","roleDefaulted":false,"recommendedNext":{"action":"%s","provider":%s,"accountKey":%s,"preferenceRank":null,"urgency":"none","reason":"current-preferred","detail":"Synthetic recommendation","waitUntil":%s,"handoffRequired":false},"fallbackChain":[],"warnings":[]}\n' "$action" "$provider" "$key" "$reset"
         ;;
     'accounts switch')
+        if [[ "${TEST_SIMULATED_SWITCH-no}" == yes ]]; then
+            printf '{"opencode-go":{"key":"GLOBAL_AFTER_SENTINEL"}}\n' > "$HOME/.local/share/opencode/auth.json"
+            printf '%s\n' opencodego-2 > "$CASE/global-active"
+            exit 0
+        fi
         [[ "$MODE" != switch-fails ]] || exit 69
         case "$MODE" in
             empty) exit 0 ;;
@@ -91,6 +109,10 @@ case "$1 $2" in
             *) printf "export CODEX_HOME='%s'\n" "$TEST_HOME" ;;
         esac ;;
     'accounts list')
+        if [[ "$MODE" == opencode-global-race ]]; then
+            printf '{"accounts":[{"accountKey":"%s","isActive":true}]}\n' "$(/bin/cat "$CASE/global-active")"
+            exit 0
+        fi
         prefix=
         [[ "$MODE" != claude-null-key ]] || prefix='{"accountKey":null,"accountId":"unmapped","provider":"claude","label":"Unmapped","isActive":false,"credentialState":"ok","canSwitchTo":false,"status":null,"expiresAt":null,"note":null},'
         [[ "$MODE" != claude-missing-key ]] || prefix='{"isActive":false},'
@@ -106,6 +128,11 @@ case "$1 $2" in
         if [[ "$MODE" == opencode* ]]; then
             [[ "$*" == *"--min-remaining 0"* ]] || exit 1
             [[ "$OPENCODE_REMAINING" != 0 ]] || exit 1
+        fi
+        if [[ "$MODE" == opencode-global-race ]]; then
+            # Another actor switches the global login after selection and before exec.
+            TEST_SIMULATED_SWITCH=yes "$0" accounts switch --provider opencodego --target opencodego-2 || exit 69
+            "$0" accounts list --provider opencodego --json > "$CASE/active-after.json"
         fi
         exit "$GUARD_CODE" ;;
     *) exit 64 ;;
@@ -605,7 +632,7 @@ provision_opencode() {
     chmod 600 "$home/opencode/auth.json"
     printf '%s\n' "$1" > "$home/agentbar-account"
 }
-no_opencode_switch() { ! grep -q '^accounts switch' "$CASE/agentbar.calls"; }
+no_opencode_switch() { [[ -f "$CASE/agentbar.calls" ]] && ! grep -q '^accounts switch' "$CASE/agentbar.calls"; }
 no_auth_output() { ! grep -q 'AUTH_SENTINEL_NEVER_PRINT' "$CASE/stdout" "$CASE/stderr"; }
 opencode_ran() {
     status_is 0 && count_is "$CASE/opencode.calls" 1 &&
@@ -709,6 +736,127 @@ opencode_provider_marker_blocks_other_shims() {
         "$binary" prompt > "$CASE/stdout" 2> "$CASE/stderr"; ACTUAL=$?
         status_is 78 && no_child || return 1
     done
+}
+opencode_concurrent_steps_keep_separate_homes() {
+    opencode_setup
+    provision_opencode opencodego-2
+    export MODE=opencode-concurrent
+    (TEST_ACCOUNT=opencodego step opencode run prompt; printf '%s\n' "$ACTUAL" > "$CASE/result.1") &
+    first=$!
+    (TEST_ACCOUNT=opencodego-2 step opencode run prompt; printf '%s\n' "$ACTUAL" > "$CASE/result.2") &
+    second=$!
+    wait "$first"; wait "$second"
+    [[ $(cat "$CASE/result.1") == 0 && $(cat "$CASE/result.2") == 0 ]] &&
+        count_is "$CASE/opencode.calls" 2 &&
+        contains "$CASE/opencode.calls" "$AB_OPENCODE_HOMES/opencodego|opencodego|" &&
+        contains "$CASE/opencode.calls" "$AB_OPENCODE_HOMES/opencodego-2|opencodego-2|" && no_opencode_switch
+}
+opencode_global_switch_cannot_redirect_child() {
+    opencode_setup
+    export MODE=opencode-global-race
+    mkdir -p "$HOME/.local/share/opencode"
+    printf '{"opencode-go":{"key":"GLOBAL_BEFORE_SENTINEL"}}\n' > "$HOME/.local/share/opencode/auth.json"
+    printf '%s\n' opencodego > "$CASE/global-active"
+    # Observe any attempt by the helper to inspect the global auth file.
+    for tool in cat plutil stat; do
+        printf '#!/bin/sh\nfor arg do\n  if [ "$arg" = "$HOME/.local/share/opencode/auth.json" ]; then\n    touch "$CASE/global-access"; exit 99\n  fi\ndone\nexec /usr/bin/%s "$@"\n' "$tool" > "$CASE/bin/$tool"
+        # cat lives in /bin on macOS.
+        if [[ "$tool" == cat ]]; then sed -i '' 's|/usr/bin/cat|/bin/cat|' "$CASE/bin/$tool"; fi
+        chmod +x "$CASE/bin/$tool"
+    done
+    step opencode run prompt
+    opencode_ran && contains "$CASE/active-after.json" 'opencodego-2' &&
+        count_is "$CASE/global-switch.calls" 1 && [[ ! -e "$CASE/global-access" ]] &&
+        grep -q GLOBAL_AFTER_SENTINEL "$HOME/.local/share/opencode/auth.json"
+}
+opencode_clears_inherited_overrides() {
+    opencode_setup
+    export OPENCODE_API_KEY=synthetic-override ZEN_API_KEY=synthetic-zen OPENCODE_DB="$CASE/wrong.db"
+    export XDG_DATA_HOME="$CASE/other home" CODEX_HOME="$TEST_HOME" CLAUDE_CONFIG_DIR="$TEST_HOME"
+    step opencode run prompt
+    opencode_ran
+}
+opencode_refused() {
+    status_is 78 && no_child && absent "$CASE/opencode.calls" && no_opencode_switch && no_auth_output
+}
+opencode_missing_home_explains_provisioning() {
+    export MODE=opencode TEST_PROVIDER=opencodego
+    step opencode run prompt
+    opencode_refused && contains "$CASE/stderr" "XDG_DATA_HOME='$AB_OPENCODE_HOMES/opencodego' opencode auth login" &&
+        contains "$CASE/stderr" 'OpenCode Go' && contains "$CASE/stderr" "printf '%s\\n' 'opencodego'" &&
+        contains "$CASE/stderr" '/agentbar-account' && contains "$CASE/stderr" 'chmod 600'
+}
+opencode_missing_auth_refuses() {
+    opencode_setup
+    unlink "$AB_OPENCODE_HOMES/opencodego/opencode/auth.json"
+    step opencode run prompt
+    opencode_refused
+}
+opencode_nonregular_auth_refuses() {
+    opencode_setup
+    unlink "$AB_OPENCODE_HOMES/opencodego/opencode/auth.json"
+    mkdir "$AB_OPENCODE_HOMES/opencodego/opencode/auth.json"
+    step opencode run prompt
+    opencode_refused
+}
+opencode_insecure_auth_refuses() {
+    opencode_setup
+    for mode in 640 604 644; do
+        chmod "$mode" "$AB_OPENCODE_HOMES/opencodego/opencode/auth.json"
+        step opencode run prompt
+        opencode_refused || return 1
+    done
+}
+opencode_auth_without_go_entry_refuses() {
+    opencode_setup
+    printf '{"other":{"key":"AUTH_SENTINEL_NEVER_PRINT"}}\n' > "$AB_OPENCODE_HOMES/opencodego/opencode/auth.json"
+    step opencode run prompt
+    opencode_refused
+}
+opencode_invalid_auth_refuses_without_leaking() {
+    opencode_setup
+    printf 'AUTH_SENTINEL_NEVER_PRINT invalid json\n' > "$AB_OPENCODE_HOMES/opencodego/opencode/auth.json"
+    step opencode run prompt
+    opencode_refused
+}
+opencode_wrong_marker_refuses() {
+    opencode_setup
+    for marker in opencodego-2 'opencodego\n\n' ''; do
+        printf '%b' "$marker" > "$AB_OPENCODE_HOMES/opencodego/agentbar-account"
+        step opencode run prompt
+        opencode_refused || return 1
+    done
+}
+opencode_missing_marker_refuses() {
+    opencode_setup
+    unlink "$AB_OPENCODE_HOMES/opencodego/agentbar-account"
+    step opencode run prompt
+    opencode_refused
+}
+opencode_relative_home_refuses() {
+    opencode_setup
+    export AB_OPENCODE_HOMES=relative
+    step opencode run prompt
+    opencode_refused
+}
+opencode_exhausted_waits_with_reset() {
+    opencode_setup
+    export OPENCODE_REMAINING=0
+    step opencode run prompt
+    status_is 77 && absent "$CASE/opencode.calls" && no_opencode_switch && no_auth_output &&
+        contains "$CASE/stderr" 'opencodego resets at 2026-11-03T10:00:00Z'
+}
+opencode_child_error_cleans_up_heartbeat() {
+    opencode_setup
+    export CHILD_CODE=42
+    step opencode run prompt
+    status_is 42 && registration_released && no_opencode_switch && no_auth_output
+}
+opencode_handoff_reuses_private_home() {
+    opencode_setup
+    export CHILD_CODE=76
+    step opencode run prompt
+    status_is 76 && count_is "$CASE/opencode.calls" 4 && no_opencode_switch && registration_released && no_auth_output
 }
 heartbeat_stops_on_kill() {
     export MODE=signal-kill
@@ -823,6 +971,11 @@ if [[ $# == 0 ]]; then
     sh_opencode_runs zsh_opencode_runs provider_query_is_read_only provider_query_wait_reports_reset \
     provider_query_no_account_waits provider_query_invalid_json_refuses opencode_shim_refuses_without_marker \
     opencode_shim_passes_to_next_binary opencode_shim_requires_provider_home_and_no_key opencode_provider_marker_blocks_other_shims \
+    opencode_concurrent_steps_keep_separate_homes opencode_global_switch_cannot_redirect_child opencode_clears_inherited_overrides \
+    opencode_missing_home_explains_provisioning opencode_missing_auth_refuses opencode_nonregular_auth_refuses \
+    opencode_insecure_auth_refuses opencode_auth_without_go_entry_refuses opencode_invalid_auth_refuses_without_leaking \
+    opencode_wrong_marker_refuses opencode_missing_marker_refuses opencode_relative_home_refuses \
+    opencode_exhausted_waits_with_reset opencode_child_error_cleans_up_heartbeat opencode_handoff_reuses_private_home \
     heartbeat_stops_on_kill zsh_heartbeat_stops_on_kill sh_heartbeat_stops_on_kill \
     checker_flags_common_wrappers checker_accepts_non_session_subcommands checker_flags_redirected_launches
 fi
