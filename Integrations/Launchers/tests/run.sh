@@ -807,6 +807,105 @@ opencode_insecure_auth_refuses() {
         opencode_refused || return 1
     done
 }
+# Synthetic global credentials model the login a linked private home must never use.
+opencode_global_fixture() {
+    mkdir -p "$HOME/.local/share/opencode"
+    printf '{"opencode-go":{"key":"AUTH_SENTINEL_NEVER_PRINT"}}\n' > "$HOME/.local/share/opencode/auth.json"
+    chmod 600 "$HOME/.local/share/opencode/auth.json"
+    printf '%s\n' "$TEST_ACCOUNT" > "$HOME/.local/share/opencode/agentbar-account"
+}
+opencode_symlinked_auth_refuses() {
+    opencode_setup
+    opencode_global_fixture
+    unlink "$AB_OPENCODE_HOMES/opencodego/opencode/auth.json"
+    ln -s "$HOME/.local/share/opencode/auth.json" "$AB_OPENCODE_HOMES/opencodego/opencode/auth.json"
+    # A symlink can itself have private mode bits on macOS; checking stat is insufficient.
+    chmod -h 600 "$AB_OPENCODE_HOMES/opencodego/opencode/auth.json"
+    step opencode run prompt
+    opencode_refused
+}
+opencode_symlinked_data_dir_refuses() {
+    opencode_setup
+    opencode_global_fixture
+    mv "$AB_OPENCODE_HOMES/opencodego/opencode" "$CASE/original-opencode"
+    ln -s "$HOME/.local/share/opencode" "$AB_OPENCODE_HOMES/opencodego/opencode"
+    step opencode run prompt
+    opencode_refused
+}
+opencode_symlinked_marker_refuses() {
+    opencode_setup
+    opencode_global_fixture
+    unlink "$AB_OPENCODE_HOMES/opencodego/agentbar-account"
+    ln -s "$HOME/.local/share/opencode/agentbar-account" "$AB_OPENCODE_HOMES/opencodego/agentbar-account"
+    step opencode run prompt
+    opencode_refused
+}
+opencode_shim_symlinks_refuse() {
+    opencode_setup
+    opencode_global_fixture
+    export AGENTBAR_STEP_ACCOUNT=opencodego AGENTBAR_STEP_AGENT=bot-test AGENTBAR_STEP_PROVIDER=opencodego
+    export XDG_DATA_HOME="$AB_OPENCODE_HOMES/opencodego"
+    for fault in auth data-dir; do
+        if [[ "$fault" == auth ]]; then
+            unlink "$XDG_DATA_HOME/opencode/auth.json"
+            ln -s "$HOME/.local/share/opencode/auth.json" "$XDG_DATA_HOME/opencode/auth.json"
+        else
+            mv "$XDG_DATA_HOME/opencode" "$CASE/original-opencode"
+            ln -s "$HOME/.local/share/opencode" "$XDG_DATA_HOME/opencode"
+        fi
+        opencode run prompt > "$CASE/stdout" 2> "$CASE/stderr"; ACTUAL=$?
+        status_is 78 && no_child && absent "$CASE/opencode.calls" && absent "$CASE/agentbar.calls" &&
+            no_auth_output && contains "$CASE/stderr" ab_step || return 1
+    done
+}
+opencode_writable_auth_refuses() {
+    opencode_setup
+    for mode in 620 602 622; do
+        chmod "$mode" "$AB_OPENCODE_HOMES/opencodego/opencode/auth.json"
+        step opencode run prompt
+        opencode_refused || return 1
+    done
+}
+opencode_writable_marker_refuses() {
+    opencode_setup
+    for mode in 620 602 622 660 606 666; do
+        chmod "$mode" "$AB_OPENCODE_HOMES/opencodego/agentbar-account"
+        step opencode run prompt
+        opencode_refused || return 1
+    done
+}
+opencode_readable_marker_runs() {
+    opencode_setup
+    chmod 644 "$AB_OPENCODE_HOMES/opencodego/agentbar-account"
+    step opencode run prompt
+    opencode_ran
+}
+opencode_key_runs() {
+    opencode_setup
+    export TEST_ACCOUNT=$1
+    provision_opencode "$TEST_ACCOUNT"
+    step opencode run prompt
+    opencode_ran
+}
+opencode_uppercase_key_runs() { opencode_key_runs OpenCodeGo-2; }
+opencode_dotted_key_runs() { opencode_key_runs opencodego.2; }
+opencode_underscored_key_runs() { opencode_key_runs opencodego_2; }
+opencode_hyphenated_key_runs() { opencode_key_runs -opencodego; }
+opencode_unsafe_keys_refuse() {
+    opencode_setup
+    for key in .hidden .. one..two one/two 'one two'; do
+        export TEST_ACCOUNT=$key
+        provision_opencode "$TEST_ACCOUNT"
+        step opencode run prompt
+        opencode_refused || return 1
+    done
+}
+opencode_empty_key_waits() {
+    opencode_setup
+    export TEST_ACCOUNT=
+    step opencode run prompt
+    status_is 77 && no_child && absent "$CASE/opencode.calls" && no_opencode_switch && no_auth_output
+}
 opencode_auth_without_go_entry_refuses() {
     opencode_setup
     printf '{"other":{"key":"AUTH_SENTINEL_NEVER_PRINT"}}\n' > "$AB_OPENCODE_HOMES/opencodego/opencode/auth.json"
@@ -934,6 +1033,34 @@ FIXTURE
     status_is 1 && count_is "$CASE/stdout" 5
 }
 
+checker_flags_quoted_angle_prompts() {
+    cat > "$CASE/angle-prompts.sh" <<'FIXTURE'
+#!/bin/sh
+codex "<task>x</task>"
+codex '<task>x</task>'
+codex ">task"
+codex exec "<task>x</task>"
+codex "<task>$(printf x)</task>"
+codex "$(printf x)<task>x</task>"
+codex """<task>x</task>"
+codex "2>task"
+FIXTURE
+    "$ROOT/check-launchers.sh" "$CASE/angle-prompts.sh" > "$CASE/stdout" 2> "$CASE/stderr"; ACTUAL=$?
+    status_is 1 && count_is "$CASE/stdout" 8
+}
+checker_accepts_quoted_redirection_targets() {
+    cat > "$CASE/quoted-redirections.sh" <<'FIXTURE'
+#!/bin/sh
+codex --version > "<log>"
+codex --version 2> ">log"
+codex --version < "<input>"
+codex --version 2>&1 > "<log>"
+ab_step --agent bot --role executor --task t -- codex "<task>x</task>"
+FIXTURE
+    "$ROOT/check-launchers.sh" "$CASE/quoted-redirections.sh" > "$CASE/stdout" 2> "$CASE/stderr"; ACTUAL=$?
+    status_is 0 && absent "$CASE/stdout"
+}
+
 run() {
     TESTS=$((TESTS + 1))
     if (setup; "$1"); then printf 'PASS %s\n' "$1"; else
@@ -977,7 +1104,12 @@ if [[ $# == 0 ]]; then
     opencode_wrong_marker_refuses opencode_missing_marker_refuses opencode_relative_home_refuses \
     opencode_exhausted_waits_with_reset opencode_child_error_cleans_up_heartbeat opencode_handoff_reuses_private_home \
     heartbeat_stops_on_kill zsh_heartbeat_stops_on_kill sh_heartbeat_stops_on_kill \
-    checker_flags_common_wrappers checker_accepts_non_session_subcommands checker_flags_redirected_launches
+    checker_flags_common_wrappers checker_accepts_non_session_subcommands checker_flags_redirected_launches \
+    opencode_symlinked_auth_refuses opencode_symlinked_data_dir_refuses opencode_symlinked_marker_refuses \
+    opencode_shim_symlinks_refuse opencode_writable_auth_refuses opencode_writable_marker_refuses \
+    opencode_readable_marker_runs opencode_uppercase_key_runs opencode_dotted_key_runs opencode_underscored_key_runs \
+    opencode_hyphenated_key_runs opencode_unsafe_keys_refuse opencode_empty_key_waits \
+    checker_flags_quoted_angle_prompts checker_accepts_quoted_redirection_targets
 fi
 for test in "$@"; do run "$test"; done
 printf '%s tests, %s failures\n' "$TESTS" "$FAILURES"
