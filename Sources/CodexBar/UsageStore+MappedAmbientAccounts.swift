@@ -63,7 +63,7 @@ extension UsageStore {
     private func mappedAmbientFetchContext(for provider: UsageProvider) -> ProviderFetchContext? {
         let snapshot: ProviderSettingsSnapshot
         let source: ProviderSourceMode
-        let environment: [String: String]
+        @ProcessEnvironment var environment: [String: String] = [:]
         switch provider {
         case .grok:
             // System Grok means its CLI home, never a selected bearer token or browser session.
