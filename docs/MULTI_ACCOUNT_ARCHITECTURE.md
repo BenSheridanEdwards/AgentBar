@@ -741,11 +741,12 @@ time the role's own chain becomes eligible again, so the agent knows when step 4
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | codex-1 (current) | 22 | 61 | session 22 | 25 | yes | 1 | no |
 | codex-2 | 64 | 40 | weekly 40 | 25 | no | 2 | yes |
-| grok-1 | n/a | 80 (credits) | credits 80 | 25 | no | 3 | yes |
+| grok-1 | n/a | 80 (credits) | credits 80 | 25 | no | 3 | no (excluded-provider) |
 | opencodego | 91 | 70 (monthly 88) | weekly 70 | none | n/a | 4 | yes |
 
 Result: `switch-account` to codex-2, urgency `now`. When codex-2 also reaches 25%, it becomes `switch-provider` to
-grok-1; then OpenCode Go; if OpenCode Go reports 0, `wait` until the earliest `eligibleAt`.
+OpenCode Go, skipping excluded grok-1; if OpenCode Go reports 0, `wait` until the earliest `eligibleAt`.
+If grok-1 is current, the handoff to OpenCode Go has reason `current-provider-excluded`, even at the floor.
 
 For `role: subagent` with the same numbers: under the decided default chain the result is the same (codex-2). If
 configured with "OpenCode Go first", it is `switch-provider` to opencodego (rank 1), urgency `now`.

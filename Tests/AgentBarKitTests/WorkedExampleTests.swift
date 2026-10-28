@@ -99,7 +99,7 @@ struct WorkedExampleTests {
             action: .switchProvider,
             target: "opencodego",
             rank: 4,
-            reason: .currentAtFloor),
+            reason: .currentProviderExcluded),
         ExecutorStep(
             current: "opencodego",
             floorCodex2: true,
