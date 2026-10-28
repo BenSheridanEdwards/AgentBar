@@ -6,6 +6,7 @@ import Foundation
 import Testing
 @testable import CodexBarCLI
 
+@Suite(CodexCredentialFixtures())
 struct CLIServeAPIWriteRouteTests {
     @Test
     func `HTTP agent lifecycle returns redacted documents and releases the persisted lease`() async throws {
@@ -75,7 +76,7 @@ struct CLIServeAPIWriteRouteTests {
         let before = try Data(contentsOf: world.paths.agentRegistry)
         let runtime = world.runtime(scopes: [.read, .agentsWrite])
         let body = try AgentBarJSON.encoder().encode(SwitchRequest(
-            agentId: "worker", target: "grok-2", apply: apply))
+            agentId: "worker", target: "codex-2", apply: apply))
         let response = await world.post("accounts/switch", body: body, runtime: runtime)
         #expect(response.status == .forbidden)
         let error = try AgentBarJSON.decoder().decode(ErrorDTO.self, from: response.body)
@@ -144,7 +145,7 @@ struct CLIServeAPIWriteRouteTests {
         defer { world.remove() }
         try world.installManagedHome()
         try await world.seedLease(agent: "fixture-agent")
-        let request = SwitchRequest(agentId: "fixture-agent", target: "grok-2", apply: true)
+        let request = SwitchRequest(agentId: "fixture-agent", target: "codex-2", apply: true)
         let response = try await world.post(
             "accounts/switch",
             body: AgentBarJSON.encoder().encode(request),
@@ -153,10 +154,12 @@ struct CLIServeAPIWriteRouteTests {
         let result = try AgentBarJSON.decoder().decode(SwitchResult.self, from: response.body)
         #expect(result.applied)
         #expect(result.refusal == nil)
-        #expect(result.env?.GROK_HOME == world.targetHome.path)
+        #expect(result.env?.CODEX_HOME == world.targetHome.path)
+        #expect(result.env?.GROK_HOME == nil)
+        #expect(result.env?.unset == ["OPENAI_API_KEY"])
         #expect(result.lease?.leaseId == "lse_000001")
         let invocation = try Program(descriptors: CodexBarCLI.commandDescriptors()).resolve(argv: [
-            "accounts", "switch", "--agent", "fixture-agent", "--target", "grok-2", "--apply", "--json",
+            "accounts", "switch", "--agent", "fixture-agent", "--target", "codex-2", "--apply", "--json",
         ])
         let cli = try await CodexBarCLI.accountsSwitchOutput(
             request: AccountsSwitchCommandRequest(path: invocation.path, values: invocation.parsedValues),
@@ -189,7 +192,7 @@ struct CLIServeAPIWriteRouteTests {
         let response = try await world.post(
             "accounts/switch",
             body: AgentBarJSON.encoder().encode(SwitchRequest(
-                agentId: "fixture-agent", target: "grok-2", apply: true)),
+                agentId: "fixture-agent", target: "codex-2", apply: true)),
             runtime: runtime)
         #expect(response.status == .unprocessableEntity)
         let result = try AgentBarJSON.decoder().decode(SwitchResult.self, from: response.body)
@@ -208,7 +211,7 @@ private struct ServeAPIWriteWorld: Sendable {
     static let token = String(repeating: "w", count: 32)
     static let machine = MachineID(rawValue: "fixture-mac")!
     static let ref = AccountRef(
-        provider: .grok, source: .grokManaged, opaqueID: "00000000-0000-4000-8000-000000000002")
+        provider: .codex, source: .codexManaged, opaqueID: "00000000-0000-4000-8000-000000000002")
     let root: URL
     let configURL: URL
     let paths: AgentBarStatePaths
@@ -217,15 +220,15 @@ private struct ServeAPIWriteWorld: Sendable {
     let usage = ServeAPIWriteUsage()
 
     init(maxAgents: Int = 64) throws {
-        self.root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        self.root = CodexCredentialFixtures.root.appendingPathComponent(UUID().uuidString)
         self.configURL = self.root.appendingPathComponent("config.json")
         self.paths = AgentBarStatePaths(root: self.root.appendingPathComponent("state"))
         try FileManager.default.createDirectory(at: self.root, withIntermediateDirectories: true)
         var config = AgentBarConfig(
             machine: MachineConfig(id: Self.machine),
             accounts: [AccountMapping(
-                accountKey: AccountKey(rawValue: "grok-2")!,
-                provider: .grok,
+                accountKey: AccountKey(rawValue: "codex-2")!,
+                provider: .codex,
                 label: "fixture.person@example.test",
                 source: AccountSourceRef(
                     kind: Self.ref.source,
@@ -241,7 +244,7 @@ private struct ServeAPIWriteWorld: Sendable {
     }
 
     var targetHome: URL {
-        self.root.appendingPathComponent("managed-grok-home")
+        self.root.appendingPathComponent("managed-codex-home")
     }
 
     var homes: AgentBarHomes {
@@ -257,10 +260,10 @@ private struct ServeAPIWriteWorld: Sendable {
             name: "fixture.person@example.test",
             origin: "Fixture",
             role: .executor,
-            executor: ModelSlotRequest(model: "fixture-model", provider: .grok),
+            executor: ModelSlotRequest(model: "fixture-model", provider: .codex),
             id: id,
             currentTask: "Review /Users/fixture-user/project",
-            current: CurrentAccountRequest(provider: .grok, accountKey: "grok-2", accountId: "raw-provider-id"))
+            current: CurrentAccountRequest(provider: .codex, accountKey: "codex-2", accountId: "raw-provider-id"))
     }
 
     func registration(id: String = "worker") throws -> Data {
@@ -352,7 +355,7 @@ private struct ServeAPIWriteWorld: Sendable {
     func seedLease(agent: String) async throws {
         let lease = Lease(
             leaseId: LeaseID(rawValue: "lse_000001")!,
-            accountKey: AccountKey(rawValue: "grok-2")!,
+            accountKey: AccountKey(rawValue: "codex-2")!,
             machine: Self.machine,
             agentId: AgentID(rawValue: agent)!,
             scope: .agent,
@@ -364,22 +367,23 @@ private struct ServeAPIWriteWorld: Sendable {
     func installManagedHome() throws {
         try FileManager.default.createDirectory(at: self.targetHome, withIntermediateDirectories: true)
         let auth = try JSONSerialization.data(withJSONObject: [
-            "https://auth.x.ai::fixture": [
-                "key": "synthetic-key", "auth_mode": "oidc",
-                "user_id": "target-owner", "email": "fixture.person@example.test",
+            "tokens": [
+                "access_token": "synthetic-access", "refresh_token": "synthetic-refresh",
+                "account_id": "target-owner",
             ],
         ], options: [.sortedKeys])
         try auth.write(to: self.targetHome.appendingPathComponent("auth.json"))
-        let target = ManagedGrokAccount(
+        let target = ManagedCodexAccount(
             id: UUID(uuidString: Self.ref.opaqueID)!,
             email: "fixture.person@example.test",
-            userID: "target-owner",
+            providerAccountID: "target-owner",
             managedHomePath: self.targetHome.path,
             createdAt: 100,
             updatedAt: 100,
             lastAuthenticatedAt: 100)
-        try FileManagedGrokAccountStore(fileURL: self.paths.managedGrokAccounts)
-            .storeAccounts(ManagedGrokAccountSet(version: 1, accounts: [target]))
+        try FileManagedCodexAccountStore(fileURL: self.paths.root.appendingPathComponent("managed-codex-accounts.json"))
+            .storeAccounts(ManagedCodexAccountSet(
+                version: FileManagedCodexAccountStore.currentVersion, accounts: [target]))
     }
 
     func remove() { try? FileManager.default.removeItem(at: self.root) }
@@ -400,7 +404,7 @@ private actor ServeAPIWriteUsage: UsageSource {
             canSwitchTo: true,
             credentialState: .ok,
             windows: [WindowSample(
-                kind: .credits,
+                kind: .session,
                 usedPercent: 100 - self.remaining,
                 resetsAt: nil,
                 windowMinutes: nil)],
