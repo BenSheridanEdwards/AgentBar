@@ -7,6 +7,7 @@ import Testing
 @testable import CodexBarCLI
 
 /// `accounts annotate` previews by default, persists only with `--apply`, and never discovers providers.
+@Suite(CodexCredentialFixtures())
 struct CLIAccountsAnnotateCommandTests {
     @Test
     func `default annotate previews text and JSON without changing files`() throws {
@@ -380,6 +381,8 @@ struct CLIAccountsAnnotateCommandTests {
         let switchedRefusal = Self.object(switched.stdout)["refusal"]
         #expect(switched.exitCode == 0)
         #expect(switchedRefusal == nil || switchedRefusal is NSNull)
+        #expect(!switched.stdout.contains("credential-secret-do-not-leak"))
+        #expect(!switched.stderr.contains("credential-secret-do-not-leak"))
     }
 
     @Test
@@ -476,7 +479,7 @@ private struct Fixture {
     }
 
     init(secret: String? = nil) throws {
-        self.root = FileManager.default.temporaryDirectory
+        self.root = CodexCredentialFixtures.root
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
         self.configURL = self.root.appendingPathComponent("config.json")
         self.paths = AgentBarStatePaths(root: self.root.appendingPathComponent("state"))
@@ -551,7 +554,32 @@ private struct Fixture {
     }
 
     func runtime() throws -> AgentBarCLIRuntime {
-        try AgentBarCLIRuntime.make(
+        // Annotate-only tests must leave runtime state absent; provision credentials only when it is requested.
+        let accounts = try Self.refs.map { ref in
+            let id = try #require(UUID(uuidString: ref.opaqueID))
+            let home = self.paths.root.appendingPathComponent("managed-codex-homes/\(id.uuidString)")
+            try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+            let auth = try JSONSerialization.data(withJSONObject: ["tokens": [
+                "account_id": ref.opaqueID,
+                "access_token": "credential-secret-do-not-leak",
+                "refresh_token": "credential-secret-do-not-leak",
+            ]])
+            try auth.write(to: home.appendingPathComponent("auth.json"))
+            return ManagedCodexAccount(
+                id: id,
+                email: "\(ref.opaqueID)@example.test",
+                providerAccountID: ref.opaqueID,
+                authFingerprint: CodexAuthFingerprint.fingerprint(data: auth),
+                managedHomePath: home.path,
+                createdAt: self.now.timeIntervalSince1970,
+                updatedAt: self.now.timeIntervalSince1970,
+                lastAuthenticatedAt: self.now.timeIntervalSince1970)
+        }
+        try FileManagedCodexAccountStore(fileURL: self.paths.root.appendingPathComponent("managed-codex-accounts.json"))
+            .storeAccounts(ManagedCodexAccountSet(
+                version: FileManagedCodexAccountStore.currentVersion,
+                accounts: accounts))
+        return try AgentBarCLIRuntime.make(
             paths: self.paths,
             homes: AgentBarHomes(baseEnvironment: ["HOME": self.root.path], userHome: self.root),
             configURL: self.configURL,
