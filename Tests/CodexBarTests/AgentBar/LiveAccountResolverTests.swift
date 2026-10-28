@@ -95,7 +95,9 @@ private struct ResolverFixture {
     let container: CodexAccountPromotionTestContainer
 
     init() throws {
-        self.container = try CodexAccountPromotionTestContainer(suiteName: "live-resolver-\(UUID().uuidString)")
+        self.container = try CodexAccountPromotionTestContainer(
+            suiteName: "live-resolver-\(UUID().uuidString)",
+            liveHomeName: ".codex")
     }
 
     func mapping(

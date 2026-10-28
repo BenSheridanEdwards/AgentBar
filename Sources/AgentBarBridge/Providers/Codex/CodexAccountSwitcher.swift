@@ -29,10 +29,11 @@ public struct CodexAccountSwitcher: AccountSwitcher {
                 detail: "No Agent Bar adapter is available for this account")
         }
         do {
-            let liveHome = try CodexLiveAccountMatcher.liveHomeURL(homes: self.homes)
+            let liveHome = CodexLiveAccountMatcher.liveHomeURL(homes: self.homes)
             if plan.targetRef.source == .codexSystem, plan.targetRef.opaqueID == "live" {
                 try self.validateSystemCredentials(at: liveHome)
-                return plan.scope == .agent || plan.handoffRequired ? Self.defaultHomeOutcome : SwitchOutcome()
+                if plan.scope == .agent || plan.handoffRequired { return Self.defaultHomeOutcome(home: liveHome) }
+                return SwitchOutcome()
             }
             guard plan.targetRef.source == .codexManaged,
                   let id = UUID(uuidString: plan.targetRef.opaqueID),
@@ -47,7 +48,7 @@ public struct CodexAccountSwitcher: AccountSwitcher {
                     throw SwitchRefusal(code: .credential, detail: "Target account credentials are unavailable")
                 }
                 if try CodexLiveAccountMatcher(liveHomeURL: liveHome).isLive(account) {
-                    return Self.defaultHomeOutcome
+                    return Self.defaultHomeOutcome(home: liveHome)
                 }
                 return SwitchOutcome(env: SwitchEnvironment(
                     codexHome: account.managedHomePath, unset: ["OPENAI_API_KEY"]))
@@ -58,9 +59,9 @@ public struct CodexAccountSwitcher: AccountSwitcher {
         }
     }
 
-    private static var defaultHomeOutcome: SwitchOutcome {
+    private static func defaultHomeOutcome(home: URL) -> SwitchOutcome {
         SwitchOutcome(
-            env: SwitchEnvironment(unset: ["CODEX_HOME", "OPENAI_API_KEY"]),
+            env: SwitchEnvironment(codexHome: home.path, unset: ["OPENAI_API_KEY"]),
             warnings: ["uses-default-home"])
     }
 

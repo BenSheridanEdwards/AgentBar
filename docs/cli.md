@@ -199,12 +199,20 @@ Start account mappings and policy from [the Agent Bar example](agentbar-config.e
   - A six-hour Keychain-denial cooldown also applies to menu and settings Refresh actions; only that explicit acknowledgment flag bypasses it. The command shares one interactive browser read across its selected providers. Output never includes cookie values.
   - Classified provider failures distinguish rejected sessions, permissions, rate limits, outages, network errors, and unreadable responses. Missing credentials retain the browser sign-in hint; disabled or denied Keychain access takes precedence. Hints never echo raw provider error messages.
   - Providers configured for Manual or Off cookie sources are skipped.
-- `codexbar guard --provider <id>` gates automation on one provider's remaining quota.
+- `agentbar guard --provider <id> [--account <key>]` gates automation on remaining quota.
+  - `--account <key>` selects exactly that configured Agent Bar account. It checks the policy binding window
+    and enforces the policy floor, exhaustion, hysteresis latch and manual account restrictions
+    (exhausted, disabled or expired) in addition to `--min-remaining`. Credential failures return unknown
+    usage under the same unavailable/fail-open contract.
+    Named-account checks use the binding window even if `--window` is supplied.
+  - A provider with multiple configured accounts requires `--account`; omission exits 64 and lists the keys.
+    Unknown keys and keys belonging to another provider also exit 64. Unqualified single-account providers
+    retain the existing provider/window behavior.
   - `--min-remaining <percent>` sets the inclusive threshold (default: `10`; valid range: `0...100`).
   - `--window session|weekly` selects the primary/session window or secondary/weekly window (default: `session`).
   - `--timeout <seconds>` bounds the complete fetch (range: `0...86400`; default: `60`; `0` disables this guard-level deadline while provider-specific timeouts still apply).
-  - `--json` emits the provider, window, remaining quota, threshold, decision, unavailable reason, and exit code; add `--pretty` for formatted JSON.
-  - Stable guard exit codes: `0` means safe, `1` means below threshold, `64` (`EX_USAGE`) means invalid arguments, and `69` (`EX_UNAVAILABLE`) means the quota could not be checked or the selected window is unavailable. `--fail-open` changes only unavailable results from `69` to `0`; JSON still reports `decision: "unknown"` and the reason.
+  - `--json` emits the provider, window, remaining quota, threshold, decision, unavailable reason, and exit code; named checks also include `accountKey` and use `window: "binding"`. Add `--pretty` for formatted JSON.
+  - Stable guard exit codes: `0` means safe, `1` means below threshold or blocked by account policy, `64` (`EX_USAGE`) means invalid arguments, and `69` (`EX_UNAVAILABLE`) means the quota could not be checked or the selected window is unavailable. `--fail-open` changes only unavailable results from `69` to `0`; JSON still reports `decision: "unknown"` and the reason.
   - Guard fetches are read-only and use background interaction policy, matching `codexbar usage`; they never request interactive Keychain access.
 - `--provider <id|both|all>` (default: enabled providers in config; falls back to defaults when missing).
   - Accepts raw IDs from `codexbar config providers --format json` as well as CLI names and aliases. For example, `alibabatokenplan` and `alibaba-token-plan` select the same provider; existing CLI names and aliases take precedence if names overlap.
@@ -422,15 +430,25 @@ The CLI does not launch the destination agent or alter its parent shell. Existin
 environment. A Codex machine promotion that changes auth returns `codex-app-server-restart-recommended`;
 the CLI does not restart the app-server daemon.
 
-When an agent-scoped Codex/Grok target is the live account, the result keeps `scope: agent` but returns
-`env.unset` for `CODEX_HOME`/`GROK_HOME` and the provider's token override, plus `uses-default-home`.
+When an agent-scoped Codex/Grok target is the live account, CLI output keeps `scope: agent` and explicitly
+exports the live home while unsetting the provider's token override. HTTP/MCP agent-scoped Codex switches also
+return an explicit `CODEX_HOME`; Codex switches never unset it. The system Codex home is always
+`<user home>/.codex`, independent of any `CODEX_HOME` inherited by Agent Bar. Usage and status
+collection use that same system home, keeping the system and managed accounts separate.
 The lease uses `scope: machine` so that the live identity has one credential home rather than a refreshable copy.
 After policy and scope checks pass, a target equal to the resolved current account is a no-op:
 `applied: false`, without another lease.
 
-`--format sh` emits only quoted `export CODEX_HOME=…`, `export GROK_HOME=…` and allowlisted `unset` commands
-for a successful applied result with an environment. Dry runs, no-ops and refusals leave stdout empty;
-warnings, handoff notices and explanations go to stderr. Preserve the command's exit status before evaluation:
+`--format sh` emits quoted `export CODEX_HOME=…`, `export GROK_HOME=…` and allowlisted `unset` commands
+for every permitted target, including dry runs, already-on-target no-ops and `stay` recommendations.
+CLI JSON preserves the same complete `env` even when `applied` is false. System/live targets explicitly
+export their absolute home; launchers never have to infer the default login from an omitted variable.
+No-ops still avoid another switch or lease. Refusals leave shell stdout empty. If the environment cannot
+be resolved, the command exits 69 with an explanation on stderr. Providers such as Claude/claude-swap
+and OpenCode Go have no per-process environment; shell/JSON results report this and exit 69, so a
+launcher cannot mistake a machine switch or handoff for an isolated login. Unsupported process environments
+are refused before applying a machine switch. Text output remains available
+for those operations. Warnings and handoff notices go to stderr. Preserve the exit status before evaluation:
 
 ```sh
 if switch_env=$(agentbar accounts switch --agent worker-1 --target codex-2 --scope agent --apply --format sh); then
@@ -709,7 +727,7 @@ codexbar cost --days 90           # choose a 1...365 day cost window
 codexbar cost --provider codex --group-by project
 codexbar cost --provider codex --group-by session
 codexbar cost --provider claude --format json --pretty
-codexbar guard --provider codex --min-remaining 20 --window weekly --json
+agentbar guard --provider codex --account codex-1 --min-remaining 20 --json
 codexbar cost --provider cursor   # Cursor dashboard cost (API-rate + Cursor-metered)
 codexbar dashboard | jq '.providers[] | {id, windows, error}'
 agentbar serve --token-file /private/path/serve-token # Tailscale IPv4, port 8765; private file required

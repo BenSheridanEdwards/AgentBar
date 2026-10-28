@@ -1,11 +1,64 @@
 import AgentBarBridge
 import AgentBarKit
 import CodexBarCore
+import Commander
 import Foundation
 import Testing
 @testable import CodexBarCLI
 
 struct GrokHomeAccountCLITests {
+    @Test(arguments: ["system", "managed", "live"])
+    func `Grok no op switches export an explicit absolute home and scrub the token`(kind: String) async throws {
+        let fixture = try GrokUsageFixture()
+        defer { fixture.remove() }
+        let home = fixture.userHome.appendingPathComponent("managed")
+        try fixture.writeAuth(home: home, userID: "added", email: fixture.account.email)
+        let account = ManagedGrokAccount(
+            id: fixture.account.id,
+            email: fixture.account.email,
+            userID: "added",
+            managedHomePath: "~/managed",
+            createdAt: 1,
+            updatedAt: 1,
+            lastAuthenticatedAt: 1)
+        try fixture.store.storeAccounts(ManagedGrokAccountSet(version: 1, accounts: [account]))
+        if kind == "live" {
+            try fixture.writeAuth(home: fixture.liveHome, userID: "added", email: fixture.account.email)
+        }
+        let mapping = try AccountMapping(
+            accountKey: #require(AccountKey(rawValue: "grok-1")),
+            provider: .grok,
+            label: "Grok fixture",
+            source: .init(
+                kind: kind == "system" ? .grokSystem : .grokManaged,
+                id: kind == "system" ? "live" : account.id.uuidString))
+        let configURL = fixture.root.appendingPathComponent("config.json")
+        // Opt Grok back in for this test because work policy excludes it by default.
+        let config = AgentBarConfig(accounts: [mapping], accountPolicy: AccountPolicy(excludedProviders: []))
+        try AgentBarJSON.encoder().encode(config).write(to: configURL)
+        try AgentBarConfigFile(url: configURL).update {
+            $0["version"] = Data("1".utf8)
+            $0["providers"] = Data("[]".utf8)
+        }
+        let runtime = try AgentBarCLIRuntime.make(
+            paths: fixture.paths,
+            homes: AgentBarHomes(baseEnvironment: ["GROK_HOME": fixture.liveHome.path], userHome: fixture.userHome),
+            configURL: configURL,
+            usage: GrokCLISwitchUsage(mapping: mapping),
+            inUse: NoInUseProcesses())
+        let invocation = try Program(descriptors: CodexBarCLI.commandDescriptors()).resolve(argv: [
+            "accounts", "switch", "--agent", "fixture-agent", "--current", "grok-1", "--target", "grok-1",
+            "--apply", "--format", "sh",
+        ])
+        let output = try await CodexBarCLI.accountsSwitchOutput(
+            request: AccountsSwitchCommandRequest(path: invocation.path, values: invocation.parsedValues),
+            runtime: runtime)
+        let expected = kind == "managed" ? home.path : fixture.liveHome.path
+        #expect(output.exitCode == 0)
+        #expect(output.stdout.contains("export GROK_HOME='\(expected)'"))
+        #expect(output.stdout.contains("unset GROK_OAUTH_TOKEN"))
+    }
+
     @Test
     func `all accounts lists system then managed homes using the injected user home`() throws {
         let fixture = try GrokUsageFixture()
@@ -372,5 +425,17 @@ private struct GrokUsageFixture: Sendable {
                 strategyID: "fixture",
                 strategyKind: .oauth)),
             attempts: [])
+    }
+}
+
+private struct GrokCLISwitchUsage: UsageSource {
+    let mapping: AccountMapping
+
+    func observations() async throws -> [AccountUsageObservation] {
+        [AccountUsageObservation(
+            ref: self.mapping.ref,
+            credentialState: .ok,
+            windows: [WindowSample(kind: .credits, usedPercent: 25, resetsAt: nil, windowMinutes: nil)],
+            measuredAt: Date())]
     }
 }

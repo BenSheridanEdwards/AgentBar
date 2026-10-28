@@ -57,14 +57,31 @@ struct CodexAccountSwitcherTests {
         #expect(result.applied)
         #expect(result.scope == .agent)
         #expect(result.env != nil)
-        #expect(result.env?.CODEX_HOME == nil)
-        #expect(result.env?.unset == ["CODEX_HOME", "OPENAI_API_KEY"])
+        #expect(result.env?.CODEX_HOME == fixture.container.liveHomeURL.path)
+        #expect(result.env?.unset == ["OPENAI_API_KEY"])
         #expect(result.warnings.contains("uses-default-home"))
         #expect(try fixture.container.liveAuthData() == fixture.liveData)
         #expect(try fixture.container.managedAuthData(for: fixture.target) == fixture.targetData)
         #expect(try Data(contentsOf: fixture.container.managedStoreURL) == registry)
         #expect(await fixture.leases.leases(now: Fixture.now).first?.scope == .machine)
         #expect(await fixture.postChecks.load().isEmpty)
+    }
+
+    @Test(arguments: ["codex-1", "codex-2"])
+    func `shared switch env exports the target home despite inherited managed home`(target: String) async throws {
+        let fixture = try Fixture()
+        defer { fixture.container.tearDown() }
+        let result = try await fixture.service(baseEnvironment: [
+            "HOME": fixture.container.rootURL.path,
+            "CODEX_HOME": fixture.target.managedHomePath,
+        ]).switchAccount(
+            SwitchRequest(agentId: "fixture-agent", target: target, apply: true),
+            current: Self.key(target == "codex-1" ? "codex-2" : "codex-1"))
+        #expect(result.applied)
+        #expect(result.refusal == nil)
+        #expect(result.env?.CODEX_HOME == (target == "codex-1"
+                ? fixture.container.liveHomeURL.path : fixture.target.managedHomePath))
+        #expect(result.env?.unset == ["OPENAI_API_KEY"])
     }
 
     @Test(arguments: SwitchScope.allCases)
@@ -131,7 +148,7 @@ struct CodexAccountSwitcherTests {
     }
 
     @Test(arguments: [false, true])
-    func `machine promotion refuses a managed live home including a symlink alias`(alias: Bool) async throws {
+    func `machine promotion ignores inherited managed homes including a symlink alias`(alias: Bool) async throws {
         let fixture = try Fixture(managedLive: true)
         defer { fixture.container.tearDown() }
         let live = try #require(fixture.managedLive)
@@ -141,15 +158,13 @@ struct CodexAccountSwitcherTests {
             try FileManager.default.createSymbolicLink(at: home, withDestinationURL: managedHome)
         }
         let before = try fixture.container.managedAuthData(for: live)
-        let registry = try Data(contentsOf: fixture.container.managedStoreURL)
         let result = try await fixture.service(liveHome: home).switchAccount(
             SwitchRequest(agentId: "fixture-agent", target: "codex-2", scope: .machine, apply: true),
             current: Self.key("codex-1"))
 
-        try await fixture.expectRefusal(result, code: .adapterFailed)
+        try await fixture.expectPromotion(result)
         #expect(try fixture.container.managedAuthData(for: live) == before)
         #expect(try fixture.container.managedAuthData(for: fixture.target) == fixture.targetData)
-        #expect(try Data(contentsOf: fixture.container.managedStoreURL) == registry)
     }
 
     @Test
@@ -175,8 +190,8 @@ struct CodexAccountSwitcherTests {
         let result = try await fixture.apply(scope: .agent)
 
         #expect(result.applied)
-        #expect(result.env?.CODEX_HOME == nil)
-        #expect(result.env?.unset == ["CODEX_HOME", "OPENAI_API_KEY"])
+        #expect(result.env?.CODEX_HOME == fixture.container.liveHomeURL.path)
+        #expect(result.env?.unset == ["OPENAI_API_KEY"])
         #expect(result.warnings.contains("uses-default-home"))
         #expect(try fixture.container.liveAuthData() == fixture.liveData)
     }
@@ -185,13 +200,14 @@ struct CodexAccountSwitcherTests {
     func `missing or blank Codex home uses only the injected user home`(_ value: String?) async throws {
         let fixture = try Fixture()
         defer { fixture.container.tearDown() }
-        let fallback = fixture.container.rootURL.appendingPathComponent(".codex", isDirectory: true)
+        let userHome = fixture.container.rootURL.appendingPathComponent("fallback", isDirectory: true)
+        let fallback = userHome.appendingPathComponent(".codex", isDirectory: true)
         try FileManager.default.createDirectory(at: fallback, withIntermediateDirectories: true)
         let authURL = fallback.appendingPathComponent("auth.json")
         try fixture.liveData.write(to: authURL)
         var environment = ["HOME": fixture.container.rootURL.path]
         environment["CODEX_HOME"] = value
-        let result = try await fixture.service(baseEnvironment: environment).switchAccount(
+        let result = try await fixture.service(baseEnvironment: environment, userHome: userHome).switchAccount(
             SwitchRequest(agentId: "fixture-agent", target: "codex-2", scope: .machine, apply: true),
             current: Self.key("codex-1"))
 
@@ -291,7 +307,9 @@ private struct Fixture {
     let postChecks = InMemoryPostCheckStore()
 
     init(managedLive: Bool = false, targetIsLive: Bool = false, workspaceAccountID: String? = nil) throws {
-        self.container = try CodexAccountPromotionTestContainer(suiteName: "agentbar-codex-switch-\(UUID().uuidString)")
+        self.container = try CodexAccountPromotionTestContainer(
+            suiteName: "agentbar-codex-switch-\(UUID().uuidString)",
+            liveHomeName: ".codex")
         self.liveData = try self.container.writeLiveOAuthAuthFile(
             email: "original@example.com", accountID: "acct-original")
         self.target = try self.container.createManagedAccount(
@@ -308,7 +326,8 @@ private struct Fixture {
     func service(
         defaultScope: SwitchScope = .agent,
         liveHome: URL? = nil,
-        baseEnvironment: [String: String]? = nil) -> AgentBarService
+        baseEnvironment: [String: String]? = nil,
+        userHome: URL? = nil) -> AgentBarService
     {
         var policy = AccountPolicy.default
         policy.switching.defaultScope[.codex] = defaultScope
@@ -322,7 +341,7 @@ private struct Fixture {
                 "CODEX_HOME": (liveHome ?? self.container.liveHomeURL).path,
                 "OPENAI_API_KEY": "synthetic-environment-key",
             ],
-            userHome: self.container.rootURL)
+            userHome: userHome ?? self.container.rootURL)
         let switcher = CodexAccountSwitcher(
             store: self.container.fileStore,
             managedHomesRoot: self.container.managedHomesURL,
