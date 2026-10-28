@@ -219,12 +219,13 @@ zsh_releases_registration() { STEP_SHELL=/bin/zsh; self_registered_releases_afte
 empty_switch_refuses_inherited_home() {
     export MODE=empty CODEX_HOME="$TEST_HOME"
     step codex exec prompt
-    status_is 78 && no_child && contains "$CASE/stderr" CODEX_HOME
+    status_is 78 && no_child && contains "$CASE/stderr" CODEX_HOME &&
+        contains "$CASE/stderr" 'needs agentbar with PR #34' && registration_released
 }
 missing_env_refuses_inherited_home() {
     export MODE=missing-env CODEX_HOME="$TEST_HOME"
     step codex exec prompt
-    status_is 78 && no_child
+    status_is 78 && no_child && contains "$CASE/stderr" 'needs agentbar with PR #34' && registration_released
 }
 missing_directory_refuses() { export MODE=missing-dir; step codex exec prompt; status_is 78 && no_child; }
 relative_home_refuses() { export MODE=relative; step codex exec prompt; status_is 78 && no_child; }
@@ -241,12 +242,22 @@ guard_low_waits() {
     status_is 77 && no_child && contains "$CASE/stderr" 'codex-main resets at unknown (no reset reported)'
 }
 guard_unknown_waits() { export GUARD_CODE=69; step codex exec prompt; status_is 77 && no_child; }
-old_guard_uses_recommendation() {
+old_guard_refuses_before_registration() {
     export GUARD_ACCOUNT=no
     step codex exec prompt
-    status_is 0 && ! grep -q 'guard --account' "$CASE/agentbar.calls" && contains "$CASE/stderr" 'guard --account'
+    status_is 78 && no_child && count_is "$CASE/agentbar.calls" 1 &&
+        contains "$CASE/agentbar.calls" 'guard --help' && [[ ! -f "$CASE/registered" ]] &&
+        contains "$CASE/stderr" "ab_step: installed agentbar lacks 'guard --account'; needs agentbar with PR #34 (switch always exports CODEX_HOME, guard --account); install pending."
 }
-broken_guard_help_refuses() { export GUARD_ACCOUNT=broken; step codex exec prompt; status_is 78 && no_child; }
+broken_guard_help_refuses() {
+    export GUARD_ACCOUNT=broken
+    step codex exec prompt
+    status_is 78 && no_child && count_is "$CASE/agentbar.calls" 1 && [[ ! -f "$CASE/registered" ]]
+}
+guard_capability_is_probed_first() {
+    step codex exec prompt
+    status_is 0 && [[ $(head -1 "$CASE/agentbar.calls") == 'guard --help' ]]
+}
 switch_failure_refuses() { export MODE=switch-fails; step codex exec prompt; status_is 78 && no_child; }
 child_code_is_preserved() { export CHILD_CODE=42; step codex exec prompt; status_is 42; }
 floor_handoff_recommends_again() {
@@ -657,7 +668,7 @@ if [[ $# == 0 ]]; then
     stay_uses_emitted_home existing_agent_is_not_registered_again \
     empty_switch_refuses_inherited_home missing_env_refuses_inherited_home missing_directory_refuses relative_home_refuses \
     wait_reports_account_and_reset no_account_waits malformed_recommendation_refuses guard_low_waits guard_unknown_waits \
-    old_guard_uses_recommendation broken_guard_help_refuses switch_failure_refuses child_code_is_preserved \
+    old_guard_refuses_before_registration broken_guard_help_refuses guard_capability_is_probed_first switch_failure_refuses child_code_is_preserved \
     floor_handoff_recommends_again floor_handoff_caps_at_three heartbeat_stops_after_child \
     claude_other_login_refuses_without_switch claude_live_runs_without_switch claude_inherited_config_refuses \
     provider_mismatch_refuses zsh_sourcing_works sourcing_preserves_callers_environment_and_traps \
