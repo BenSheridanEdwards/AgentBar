@@ -63,6 +63,7 @@ public struct AgentBarAccountLabels: Sendable, Equatable {
     }
 
     public var hasClaudeSwapAccounts: Bool {
+        // Provider-specific by design: Claude swap labels join the claude-swap/tcr inventory by source identity.
         self.entries.contains { $0.ref.provider == .claude && $0.ref.source == .claudeSwap }
     }
 
@@ -90,6 +91,7 @@ public struct AgentBarAccountLabels: Sendable, Equatable {
                 sourceLabel: account.sourceLabel)
         }
         if includeMissing {
+            // Provider-specific by design: configured Claude swap slots remain visible before adapter discovery.
             for entry in self.entries where entry.ref.provider == .claude && entry.ref.source == .claudeSwap {
                 let id = ProviderAccountIdentity(source: "claude-swap", opaqueID: entry.ref.opaqueID)
                 guard !result.contains(where: { $0.id == id }) else { continue }

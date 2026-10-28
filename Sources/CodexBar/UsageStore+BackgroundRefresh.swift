@@ -49,6 +49,8 @@ extension UsageStore {
         self.tokenAccountLiveStateProviders.remove(provider.instanceID)
         self.mappedAmbientAccountRefreshTasks.removeValue(forKey: provider)?.cancel()
         self.mappedAmbientAccountSnapshots.removeValue(forKey: provider)
+        // Provider-specific by design: Codex profiles, Kilo scopes, Grok managed homes and Claude swap adapters
+        // each own transient account state that must be retired when their provider is disabled.
         if provider == .codex {
             self.codexAccountSnapshots = []
             self.lastCodexUsagePublicationGuard = nil

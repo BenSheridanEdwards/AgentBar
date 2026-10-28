@@ -40,6 +40,7 @@ enum CodexAccountSwitcherLabeling {
         for account: CodexVisibleAccount,
         accountLabels: AgentBarAccountLabels) -> String?
     {
+        // Provider-specific by design: Codex labels distinguish managed UUIDs from the live CLI auth slot.
         account.storedAccountID.flatMap {
             accountLabels.label(provider: .codex, source: .codexManaged, id: $0.uuidString)
         } ?? (account.storedAccountID == nil && account.isLive

@@ -11,6 +11,8 @@ extension SettingsStore {
            let label = self.agentBarAccountLabels.label(
                provider: mappedProvider, source: .tokenAccount, id: account.id.uuidString)
         { return label }
+        // Provider-specific by design: Codex labels use managed/live auth projections; Grok CLI homes and
+        // OpenCode Go ambient cookies have separate slots when no saved token account is selected.
         if provider == .codex,
            let projection = self.codexVisibleAccountProjectionForMenuDisplay,
            let account = projection.visibleAccounts.first(where: { $0.id == projection.activeVisibleAccountID })
@@ -61,6 +63,7 @@ extension SettingsStore {
 extension UsageStore {
     /// Presentation can precede discovery. Missing slots are neutral until the first discovery finishes.
     var claudeSwapPresentationAccounts: [ProviderAccountUsageSnapshot] {
+        // Provider-specific by design: Claude swap enablement controls its mapped slots before discovery completes.
         guard self.settings.configSnapshot.providerConfig(for: .claude)?.claudeSwapEnabled != false else { return [] }
         return self.settings.agentBarAccountLabels.claudeSwapAccounts(
             self.claudeSwapAccountSnapshots,

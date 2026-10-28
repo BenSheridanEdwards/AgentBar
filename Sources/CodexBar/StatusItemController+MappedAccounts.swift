@@ -3,7 +3,7 @@ import AppKit
 extension StatusItemController {
     func addMappedAccountMenuCards(to menu: NSMenu, context: MenuCardContext) -> Bool {
         guard self.settings.multiAccountMenuLayout == .stacked else { return false }
-        // Keep Codex's account interaction and capture-menu wiring on its established renderer.
+        // Provider-specific by design: Codex managed/live account actions and capture menus use its own renderer.
         if context.currentProvider == .codex, context.codexAccountDisplay != nil { return false }
         let mapped = self.store.mappedAccountMenuRows(for: context.currentProvider)
         guard !mapped.isEmpty else { return false }

@@ -12,6 +12,7 @@ extension UsageStore {
 
     /// The primary snapshot belongs to the selected saved account. Fetch the mapped ambient source separately.
     func scheduleMappedAmbientAccountRefresh(provider: UsageProvider, generation: UInt64?) {
+        // Provider-specific by design: Grok CLI homes and OpenCode Go ambient cookies coexist with saved-token usage.
         guard provider == .grok || provider == .opencodego else { return }
         self.mappedAmbientAccountRefreshTasks.removeValue(forKey: provider)?.cancel()
         let hasMapping = self.settings.agentBarAccountLabels.entries.contains {
@@ -64,6 +65,8 @@ extension UsageStore {
         let snapshot: ProviderSettingsSnapshot
         let source: ProviderSourceMode
         @ProcessEnvironment var environment: [String: String] = [:]
+        // Provider-specific by design: Grok ambient auth is CLI-home OAuth; OpenCode Go uses cookies/workspace
+        // settings without the selected saved-token override.
         switch provider {
         case .grok:
             // System Grok means its CLI home, never a selected bearer token or browser session.

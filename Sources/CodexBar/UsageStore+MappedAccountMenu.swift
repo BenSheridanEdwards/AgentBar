@@ -6,6 +6,7 @@ import Foundation
 extension UsageStore {
     /// Config order leads; mappings add presentation metadata without hiding the rest of the inventory.
     func mappedAccountMenuRows(for provider: UsageProvider) -> [MergedOverviewRow] {
+        // Provider-specific by design: Claude swap owns its rows; missing Codex slots use managed/live auth IDs.
         guard provider != .claude else { return [] }
         let entries = self.settings.agentBarAccountLabels.entries
             .filter { $0.ref.provider.rawValue == provider.rawValue }
@@ -126,6 +127,7 @@ extension UsageStore {
         entries: [AgentBarAccountLabels.Entry]) -> [MergedOverviewRow]
     {
         var rows: [MergedOverviewRow] = []
+        // Provider-specific by design: Codex managed/live auth profiles use the reconciled visible-account inventory.
         if provider == .codex, let projection = self.settings.codexVisibleAccountProjectionForMenuDisplay {
             let mappedIDs = Set(entries.compactMap { self.mappedCodexAccount($0)?.id })
             rows += projection.visibleAccounts.filter { !mappedIDs.contains($0.id) }.map { account in
@@ -149,6 +151,7 @@ extension UsageStore {
                 accountID: account.id.uuidString,
                 model: self.tokenAccountMenuCardModel(for: provider, accountSnapshot: record))
         }
+        // Provider-specific by design: Grok CLI-home and OpenCode Go ambient-cookie rows survive without saved tokens.
         let ambientSource: AccountSourceKind? = switch provider {
         case .grok: .grokSystem
         case .opencodego: .opencodegoAmbient

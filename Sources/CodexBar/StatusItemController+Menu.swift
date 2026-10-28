@@ -694,8 +694,8 @@ extension StatusItemController {
             return false
         }
 
-        // Eligible claude-swap rows take precedence over Claude token-account cards; otherwise
-        // the stacked token-account branch below would return before rendering the adapter rows.
+        // Provider-specific by design: the Claude swap adapter owns account rows when eligible, taking
+        // precedence over saved-token cards so the stacked branch cannot hide the adapter inventory.
         let claudeAccounts = context.currentProvider == .claude ? self.store.claudeSwapPresentationAccounts : []
         if ClaudeSwapMenuPrecedence.prefersClaudeSwap(
             provider: context.currentProvider,
