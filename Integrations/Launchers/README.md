@@ -25,14 +25,20 @@ ab_step --agent my-bot --provider codex --role executor --task 'Implement the ne
 code=$?
 [ "$code" -eq 0 ] || exit "$code"
 
-ab_step --agent my-bot --provider codex --role reviewer --task 'Review the changes' -- \
+ab_step --agent my-bot --role reviewer --task 'Review the changes' -- \
     codex exec 'Review the changes'
 ```
 
 Make each resumable step one `ab_step` call. Roles are `executor`, `planner`, and
-`reviewer`. A nonempty `--task` and explicit `--provider codex|claude` are required,
-including for commands run through `env`, `nice`, or wrapper scripts. The requested
-provider must match the recommendation before any command runs. Arguments,
+`reviewer`. A nonempty `--task` is required. `--provider codex|claude` is optional:
+the helper infers the provider from the command's basename, skipping `env`
+(assignments and options), `nice`, `nohup`, `timeout`/`gtimeout`, `caffeinate`, and
+`stdbuf` with their common options. For example, `env FOO=1 nice -n 5 codex exec`
+is inferred as Codex. Custom wrapper scripts require an explicit provider.
+An unknown command without one returns 78 with `could not infer the provider from
+'<word>'; pass --provider codex|claude`, before any Agent Bar calls. An explicit
+provider wins for custom wrappers, but a conflict with a recognized command is
+refused. The requested provider must match the recommendation before any command runs. Arguments,
 standard input, and the child's exit status are preserved.
 The helper registers the agent when its initial heartbeat fails, then sends
 heartbeats every 30 seconds until the step exits. `AB_HEARTBEAT_SECONDS` can
@@ -124,7 +130,7 @@ the selected account with CLI flags or environment overrides.
 | Child's code | The command ran; its result is returned. |
 | 76 | Reserved for floor handoff. Recommends and reruns the **entire step** up to three times after the initial launch (four launches maximum). If exhausted, returns 76; resume later through `ab_step`. Steps must tolerate replay. |
 | 77 | Wait/no eligible account, or account guard blocked/unavailable. Command did not run on that attempt. |
-| 78 | Unsafe or unverifiable environment, provider mismatch, missing task/provider, guard argument error, registration/switch failure, or shim refusal. |
+| 78 | Unsafe or unverifiable environment, provider mismatch, missing task or uninferable provider, guard argument error, registration/switch failure, or shim refusal. |
 | 129/130/143 | Helper received HUP/INT/TERM. |
 
 A child can itself return 77 or 78; those results are preserved too.

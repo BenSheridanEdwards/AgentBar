@@ -10,6 +10,40 @@ _ab_refuse() {
     return 78
 }
 
+# Peel only known wrapper syntax; unknown commands require an explicit provider.
+_ab_command_word() (
+    while [ "$#" -gt 0 ]; do
+        _ab_wrapper=${1##*/}
+        case "$_ab_wrapper" in
+            env|nice|nohup|timeout|gtimeout|caffeinate|stdbuf) shift ;;
+            *) printf '%s\n' "$1"; exit 0 ;;
+        esac
+        while [ "$#" -gt 0 ]; do
+            case "$_ab_wrapper:$1" in
+                *:--) shift; break ;;
+                env:-u|env:--unset|env:-C|env:--chdir|nice:-n|nice:--adjustment|\
+                timeout:-k|timeout:--kill-after|timeout:-s|timeout:--signal|\
+                gtimeout:-k|gtimeout:--kill-after|gtimeout:-s|gtimeout:--signal|\
+                caffeinate:-t|caffeinate:-w|stdbuf:-i|stdbuf:-o|stdbuf:-e|\
+                stdbuf:--input|stdbuf:--output|stdbuf:--error)
+                    [ "$#" -ge 2 ] || break
+                    shift 2 ;;
+                env:-i|env:--ignore-environment|env:-0|env:--null|env:-v|env:--debug|\
+                env:--unset=*|env:--chdir=*|nice:--adjustment=*|nice:-n?*|nice:-[0-9]*|\
+                nohup:-*|timeout:--*=*|timeout:--foreground|timeout:--preserve-status|\
+                timeout:--verbose|gtimeout:--*=*|gtimeout:--foreground|\
+                gtimeout:--preserve-status|gtimeout:--verbose|caffeinate:-[dimsu]*|\
+                stdbuf:-[ioe]?*|stdbuf:--input=*|stdbuf:--output=*|stdbuf:--error=*) shift ;;
+                env:*=*) shift ;;
+                *) break ;;
+            esac
+        done
+        case "$_ab_wrapper" in
+            timeout|gtimeout) [ "$#" -eq 0 ] || shift ;;
+        esac
+    done
+)
+
 _ab_live_claude() (
     _ab_list=$(agentbar accounts list --provider claude --json) || exit 78
     # plutil raw extraction of an array returns its length. Null keys are not sentinels.
@@ -64,16 +98,31 @@ ab_step() (
                 esac
                 shift 2 ;;
             --) shift; break ;;
-            *) _ab_refuse 'usage: ab_step --agent ID --provider codex|claude --role executor|planner|reviewer --task TEXT [--min-remaining N] -- command ...'; exit 78 ;;
+            *) _ab_refuse 'usage: ab_step --agent ID [--provider codex|claude] --role executor|planner|reviewer --task TEXT [--min-remaining N] -- command ...'; exit 78 ;;
         esac
     done
     case "$_ab_role" in executor|planner|reviewer) ;; *) _ab_refuse 'a valid --role is required'; exit 78 ;; esac
     case "$_ab_requested_provider" in
-        codex|claude) ;;
-        *) _ab_refuse '--provider codex|claude is required'; exit 78 ;;
+        ''|codex|claude) ;;
+        *) _ab_refuse '--provider must be codex|claude'; exit 78 ;;
     esac
     if [ -z "$_ab_agent" ] || [ -z "$_ab_task" ] || [ "$#" -eq 0 ]; then
         _ab_refuse 'nonempty --agent, --task and a command after -- are required'; exit 78
+    fi
+    _ab_word=$(_ab_command_word "$@")
+    _ab_inferred_provider=
+    case "${_ab_word##*/}" in
+        codex|claude) _ab_inferred_provider=${_ab_word##*/} ;;
+        opencode) _ab_refuse 'ab_step has no safe environment for OpenCode yet'; exit 78 ;;
+    esac
+    if [ -z "$_ab_requested_provider" ]; then
+        if [ -z "$_ab_inferred_provider" ]; then
+            _ab_refuse "could not infer the provider from '$_ab_word'; pass --provider codex|claude"
+            exit 78
+        fi
+        _ab_requested_provider=$_ab_inferred_provider
+    elif [ -n "$_ab_inferred_provider" ] && [ "$_ab_requested_provider" != "$_ab_inferred_provider" ]; then
+        _ab_refuse 'command does not match the declared provider'; exit 78
     fi
     case "$_ab_floor" in ''|*[!0-9]*|????*) _ab_refuse 'floor must be an integer from 15 through 100'; exit 78 ;; esac
     if [ "$_ab_floor" -lt 15 ] || [ "$_ab_floor" -gt 100 ]; then
@@ -145,9 +194,6 @@ ab_step() (
             _ab_refuse "requested provider $_ab_requested_provider does not match recommended provider $_ab_provider"
             exit 78
         fi
-        case "${1##*/}:$_ab_provider" in
-            codex:claude|claude:codex) _ab_refuse 'command does not match the declared provider'; exit 78 ;;
-        esac
         case "$_ab_provider" in
             codex)
                 # Clear inherited state: only a fresh switch result can authorize this step.
