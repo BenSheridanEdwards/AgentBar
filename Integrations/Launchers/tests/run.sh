@@ -887,10 +887,62 @@ opencode_key_runs() {
     step opencode run prompt
     opencode_ran
 }
-opencode_uppercase_key_runs() { opencode_key_runs OpenCodeGo-2; }
-opencode_dotted_key_runs() { opencode_key_runs opencodego.2; }
-opencode_underscored_key_runs() { opencode_key_runs opencodego_2; }
-opencode_hyphenated_key_runs() { opencode_key_runs -opencodego; }
+opencode_hyphenated_key_runs() { opencode_key_runs opencodego-2; }
+opencode_max_length_key_runs() { opencode_key_runs a1234567890123456789012345678901; }
+opencode_key_refuses() {
+    opencode_setup
+    export TEST_ACCOUNT=$1
+    provision_opencode "$TEST_ACCOUNT"
+    step opencode run prompt
+    opencode_refused && ! grep -q '^guard --account' "$CASE/agentbar.calls"
+}
+opencode_uppercase_key_refuses() { opencode_key_refuses OpenCodeGo-2; }
+opencode_dotted_key_refuses() { opencode_key_refuses opencodego.2; }
+opencode_underscored_key_refuses() { opencode_key_refuses opencodego_2; }
+opencode_leading_hyphen_key_refuses() { opencode_key_refuses -opencodego; }
+opencode_overlong_key_refuses() { opencode_key_refuses a12345678901234567890123456789012; }
+opencode_hardlinked_auth_refuses() {
+    opencode_setup
+    opencode_global_fixture
+    unlink "$AB_OPENCODE_HOMES/opencodego/opencode/auth.json"
+    ln "$HOME/.local/share/opencode/auth.json" "$AB_OPENCODE_HOMES/opencodego/opencode/auth.json"
+    step opencode run prompt
+    opencode_refused && contains "$CASE/stderr" 'link count'
+}
+opencode_writable_directory_refuses() {
+    opencode_setup
+    for mode in 720 730 760 770 702 703 706 707; do
+        chmod "$mode" "$AB_OPENCODE_HOMES/opencodego$1"
+        step opencode run prompt
+        opencode_refused && contains "$CASE/stderr" 'group/world writable' || return 1
+    done
+}
+opencode_writable_home_refuses() { opencode_writable_directory_refuses ''; }
+opencode_writable_data_dir_refuses() { opencode_writable_directory_refuses /opencode; }
+opencode_shim_hardlinked_auth_refuses() {
+    opencode_setup
+    opencode_global_fixture
+    export AGENTBAR_STEP_ACCOUNT=opencodego AGENTBAR_STEP_AGENT=bot-test AGENTBAR_STEP_PROVIDER=opencodego
+    export XDG_DATA_HOME="$AB_OPENCODE_HOMES/opencodego"
+    unlink "$XDG_DATA_HOME/opencode/auth.json"
+    ln "$HOME/.local/share/opencode/auth.json" "$XDG_DATA_HOME/opencode/auth.json"
+    opencode run prompt > "$CASE/stdout" 2> "$CASE/stderr"; ACTUAL=$?
+    status_is 78 && absent "$CASE/opencode.calls" && absent "$CASE/agentbar.calls" &&
+        no_auth_output && contains "$CASE/stderr" ab_step
+}
+opencode_shim_writable_directory_refuses() {
+    opencode_setup
+    export AGENTBAR_STEP_ACCOUNT=opencodego AGENTBAR_STEP_AGENT=bot-test AGENTBAR_STEP_PROVIDER=opencodego
+    export XDG_DATA_HOME="$AB_OPENCODE_HOMES/opencodego"
+    for mode in 720 730 760 770 702 703 706 707; do
+        chmod "$mode" "$XDG_DATA_HOME$1"
+        opencode run prompt > "$CASE/stdout" 2> "$CASE/stderr"; ACTUAL=$?
+        status_is 78 && absent "$CASE/opencode.calls" && absent "$CASE/agentbar.calls" &&
+            no_auth_output && contains "$CASE/stderr" ab_step || return 1
+    done
+}
+opencode_shim_writable_home_refuses() { opencode_shim_writable_directory_refuses ''; }
+opencode_shim_writable_data_dir_refuses() { opencode_shim_writable_directory_refuses /opencode; }
 opencode_unsafe_keys_refuse() {
     opencode_setup
     for key in .hidden .. one..two one/two 'one two'; do
@@ -1110,8 +1162,11 @@ if [[ $# == 0 ]]; then
     checker_flags_common_wrappers checker_accepts_non_session_subcommands checker_flags_redirected_launches \
     opencode_symlinked_auth_refuses opencode_symlinked_data_dir_refuses opencode_symlinked_marker_refuses \
     opencode_shim_symlinks_refuse opencode_writable_auth_refuses opencode_writable_marker_refuses \
-    opencode_readable_marker_runs opencode_uppercase_key_runs opencode_dotted_key_runs opencode_underscored_key_runs \
-    opencode_hyphenated_key_runs opencode_unsafe_keys_refuse opencode_empty_key_waits \
+    opencode_readable_marker_runs opencode_uppercase_key_refuses opencode_dotted_key_refuses opencode_underscored_key_refuses \
+    opencode_leading_hyphen_key_refuses opencode_overlong_key_refuses opencode_hyphenated_key_runs opencode_max_length_key_runs \
+    opencode_unsafe_keys_refuse opencode_empty_key_waits opencode_hardlinked_auth_refuses \
+    opencode_writable_home_refuses opencode_writable_data_dir_refuses opencode_shim_hardlinked_auth_refuses \
+    opencode_shim_writable_home_refuses opencode_shim_writable_data_dir_refuses \
     checker_flags_quoted_angle_prompts checker_accepts_quoted_redirection_targets
 fi
 for test in "$@"; do run "$test"; done
