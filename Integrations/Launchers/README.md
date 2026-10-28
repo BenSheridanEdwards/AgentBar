@@ -2,7 +2,15 @@
 
 `ab.sh` is a sourceable sh/bash/zsh helper for Ben's macOS bot launchers. It uses
 Agent Bar's account JSON and macOS's built-in `plutil`; no packages are needed.
-Use an installed `agentbar` on PATH. Do not start a server from the launcher.
+Use an installed `agentbar` on PATH. **Installed = #33 + #34**: this helper
+requires PR #34's switch behavior (always exports the target `CODEX_HOME`) and
+`guard --account`. Do not start a server from the launcher. Before registering or
+making any other Agent Bar request, it probes `agentbar guard --help`. If
+`--account` is absent, it returns 78 with:
+
+```text
+ab_step: installed agentbar lacks 'guard --account'; needs agentbar with PR #34 (switch always exports CODEX_HOME, guard --account); install pending.
+```
 
 Before (a guard on the default login does not select the recommended account):
 
@@ -71,29 +79,34 @@ For each launch, including a floor handoff, the helper:
    The helper clears inherited `CODEX_HOME`, applies the trusted local CLI's shell
    output, and requires a newly emitted, absolute, existing directory. Empty
    output from older builds is refused, even if the caller had a valid home.
+   Empty output or a missing `CODEX_HOME` returns 78 with `switch emitted no
+   CODEX_HOME; needs agentbar with PR #34 (switch always exports CODEX_HOME,
+   guard --account); install pending; refusing default login`.
 3. For Claude, verifies that the recommended key is active in `accounts list
    --provider claude --json`. It never invokes the machine-wide Claude switcher.
    A different or unverifiable live account, or an inherited `CLAUDE_CONFIG_DIR`,
    is refused. Inherited `CODEX_HOME` is cleared for Claude steps too. This version
    does not support per-process Claude config switching.
-4. If `agentbar guard --help` advertises `--account`, calls `guard --account KEY
-   --min-remaining 15` immediately before launch. Blocked and unavailable results
-   both return 77 with the account and recommendation reset time (or unknown).
-   Argument errors (2 or 64) return 78. With older Agent Bar builds it warns and
-   relies on the account recommendation and switch policy; it never calls a provider/default-login guard
-   or uses `--fail-open`. `--min-remaining N` raises the launch floor (integer
-   15–100); older builds cannot enforce this extra guard threshold.
+4. Calls `guard --account KEY --min-remaining 15` immediately before launch.
+   Blocked and unavailable results both return 77 with the account and
+   recommendation reset time (or unknown). Argument errors (2 or 64) return 78.
+   The helper never uses `--fail-open`. `--min-remaining N` raises the launch floor
+   (integer 15–100). Builds without account-specific guarding refuse at the initial
+   capability probe, before creating a registration.
 5. Exports `AGENTBAR_STEP_ACCOUNT`, `AGENTBAR_STEP_AGENT`, and
    `AGENTBAR_STEP_PROVIDER`, then runs the command.
 
 Only Codex and the verified live Claude account are supported. OpenCode Go steps
-always return 78 in this version, including `opencode run`. A provider fallback
+always return 78 in this version, including `opencode run`, with `ab_step has no
+safe environment for OpenCode yet`. A provider fallback
 requires a matching command. The shims refuse a command that conflicts with the
 helper's provider marker.
 
 A build launcher can try Claude after Codex when the recommendation selects Claude:
 
 ```sh
+# After sourcing ab.sh and setting the bot PATH as above:
+task='Implement the next step'
 ab_step --agent my-bot --provider codex --role executor --task "$task" -- \
     codex exec "$task"
 code=$?
@@ -139,7 +152,7 @@ the selected account with CLI flags or environment overrides.
 | Child's code | The command ran; its result is returned. |
 | 76 | Reserved for floor handoff. Recommends and reruns the **entire step** up to three times after the initial launch (four launches maximum). If exhausted, returns 76; resume later through `ab_step`. Steps must tolerate replay. |
 | 77 | Wait/no eligible account, or account guard blocked/unavailable. Command did not run on that attempt. |
-| 78 | Unsafe or unverifiable environment, provider mismatch, missing task or uninferable provider, guard argument error, registration/switch failure, or shim refusal. |
+| 78 | Unsafe or unverifiable environment, provider mismatch, missing task or uninferable provider, guard argument error, unavailable registry, registration/switch failure, missing PR #34 capability (`install pending`), or shim refusal. |
 | 129/130/143 | Helper received HUP/INT/TERM. |
 
 A child can itself return 77 or 78; those results are preserved too.

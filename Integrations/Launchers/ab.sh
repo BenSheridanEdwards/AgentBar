@@ -151,6 +151,15 @@ ab_step() (
     fi
     command -v plutil >/dev/null 2>&1 || { _ab_refuse 'macOS plutil is required'; exit 78; }
 
+    # PR #34 is required: probe before heartbeat/registration or account requests.
+    _ab_guard_help=$(agentbar guard --help 2>/dev/null) || {
+        _ab_refuse 'could not determine guard --account support; needs agentbar with PR #34; install pending.'; exit 78
+    }
+    if ! printf '%s\n' "$_ab_guard_help" | grep -Eq -- '(^|[[:space:],])--account([[:space:]=,]|$)'; then
+        _ab_refuse "installed agentbar lacks 'guard --account'; needs agentbar with PR #34 (switch always exports CODEX_HOME, guard --account); install pending."
+        exit 78
+    fi
+
     _ab_heartbeat_pid= _ab_child_pid= _ab_owns_registration=no
     trap 'trap "" HUP INT TERM
           if [ -n "$_ab_heartbeat_pid" ]; then
@@ -199,16 +208,6 @@ ab_step() (
     _ab_heartbeat "$_ab_agent" "$_ab_task" "$_ab_interval" "$_ab_step_pid" &
     _ab_heartbeat_pid=$!
 
-    _ab_guard_help=$(agentbar guard --help 2>/dev/null) || {
-        _ab_refuse 'could not determine guard --account support'; exit 78
-    }
-    _ab_guard_account=no
-    if printf '%s\n' "$_ab_guard_help" | grep -Eq -- '(^|[[:space:],])--account([[:space:]=,]|$)'; then
-        _ab_guard_account=yes
-    else
-        printf 'ab_step: installed Agent Bar lacks guard --account; relying on account recommendation and switch policy. Upgrade Agent Bar.\n' >&2
-    fi
-
     _ab_handoffs=0
     while :; do
         _ab_recommendation=$(agentbar accounts recommend --agent "$_ab_agent" --role "$_ab_role" --json) || {
@@ -244,12 +243,13 @@ ab_step() (
                     _ab_refuse 'account switch failed; refusing default login'; exit 78
                 }
                 if [ -z "$_ab_env" ]; then
-                    _ab_refuse 'switch emitted no CODEX_HOME; upgrade Agent Bar (refusing default login)'; exit 78
+                    _ab_refuse 'switch emitted no CODEX_HOME; needs agentbar with PR #34 (switch always exports CODEX_HOME, guard --account); install pending; refusing default login'; exit 78
                 fi
                 # Agent Bar is a trusted local executable; never print its shell output.
                 eval "$_ab_env" || { _ab_refuse 'could not apply switch environment'; exit 78; }
                 case "${CODEX_HOME:-}" in
                     /*) [ -d "$CODEX_HOME" ] || { _ab_refuse 'CODEX_HOME is not an existing directory'; exit 78; } ;;
+                    '') _ab_refuse 'switch emitted no CODEX_HOME; needs agentbar with PR #34 (switch always exports CODEX_HOME, guard --account); install pending; refusing default login'; exit 78 ;;
                     *) _ab_refuse 'switch must emit an absolute, existing CODEX_HOME'; exit 78 ;;
                 esac
                 export CODEX_HOME
@@ -267,16 +267,14 @@ ab_step() (
             *) _ab_refuse 'recommended provider has no safe launcher environment'; exit 78 ;;
         esac
         export AGENTBAR_STEP_ACCOUNT="$_ab_account" AGENTBAR_STEP_AGENT="$_ab_agent" AGENTBAR_STEP_PROVIDER="$_ab_provider"
-        if [ "$_ab_guard_account" = yes ]; then
-            agentbar guard --account "$_ab_account" --min-remaining "$_ab_floor"
-            _ab_guard_code=$?
-            case "$_ab_guard_code" in
-                0) ;;
-                64|2) _ab_refuse 'guard rejected arguments; upgrade/check Agent Bar'; exit 78 ;;
-                *) printf 'ab_step: guard blocked or unavailable; account %s resets at %s\n' "$_ab_account" "$_ab_reset" >&2
-                   exit 77 ;;
-            esac
-        fi
+        agentbar guard --account "$_ab_account" --min-remaining "$_ab_floor"
+        _ab_guard_code=$?
+        case "$_ab_guard_code" in
+            0) ;;
+            64|2) _ab_refuse 'guard rejected arguments; upgrade/check Agent Bar'; exit 78 ;;
+            *) printf 'ab_step: guard blocked or unavailable; account %s resets at %s\n' "$_ab_account" "$_ab_reset" >&2
+               exit 77 ;;
+        esac
         # With job control off, asynchronous commands inherit ignored INT/QUIT.
         # HUP/TERM cleanup above still forwards termination to the immediate child.
         "$@" <&0 &
