@@ -37,7 +37,7 @@ struct WorkedExampleTests {
             floor: 25,
             atFloor: false,
             rank: 3,
-            allowed: true),
+            allowed: false),
         ExecutorRow(
             account: "opencodego",
             binding: .weekly,
@@ -88,8 +88,8 @@ struct WorkedExampleTests {
             floorGrok: false,
             exhaustOpenCode: false,
             action: .switchProvider,
-            target: "grok-1",
-            rank: 3,
+            target: "opencodego",
+            rank: 4,
             reason: .currentAtFloor),
         ExecutorStep(
             current: "grok-1",
@@ -99,7 +99,7 @@ struct WorkedExampleTests {
             action: .switchProvider,
             target: "opencodego",
             rank: 4,
-            reason: .currentAtFloor),
+            reason: .currentProviderExcluded),
         ExecutorStep(
             current: "opencodego",
             floorCodex2: true,

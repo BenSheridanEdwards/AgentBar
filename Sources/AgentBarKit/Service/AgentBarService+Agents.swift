@@ -48,12 +48,13 @@ extension AgentBarService {
         let outcome = snapshot.recommend(role: record.role, current: record.current?.accountKey)
         // Missing observations can report credential-unknown before usage-unknown in the policy engine.
         let unknownUsage = outcome.current?.remainingPercentBinding == nil
+        let excluded = outcome.current?.reason == .excludedProvider
         var warnings = snapshot.warnings + pruneWarnings + outcome.warnings
         if unknownUsage { warnings.append(PolicyWarning("usage-unknown")) }
         var seen: Set<PolicyWarning> = []
         return HeartbeatResult(
             agent: snapshot.agentDTO(record),
-            shouldSwitch: conflict || (outcome.recommendation.action != .stay && !unknownUsage),
+            shouldSwitch: conflict || excluded || (outcome.recommendation.action != .stay && !unknownUsage),
             leaseConflict: conflict,
             warnings: warnings.filter { seen.insert($0).inserted })
     }

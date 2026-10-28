@@ -219,6 +219,7 @@ struct SwitchPlannerTests {
     @Test
     func `unrestricted exhaustion warns even without a warning threshold on another provider`() throws {
         var policy = AccountPolicy.default
+        policy.excludedProviders = [] // Exercise explicitly enabled Grok adapter policy.
         policy.providers[.grok] = ProviderPolicy(
             floor: .none,
             unrestricted: true,
@@ -388,7 +389,10 @@ struct SwitchPlannerTests {
             target: .account(key(account)),
             scope: .machine,
             from: key("codex-1"))
-        let plan = try SwitchPlanner.plan(intent, outcome: self.outcome(current: "codex-1"), policy: .default).get()
+        let policy = AccountPolicy(excludedProviders: [])
+        let outcome = AccountPolicyEngine(policy: policy).recommend(PolicyInput(
+            accounts: Fixtures.workedInventory, current: key("codex-1"), now: Fixtures.now))
+        let plan = try SwitchPlanner.plan(intent, outcome: outcome, policy: policy).get()
         #expect(plan.handoffRequired)
         #expect(plan.scope == .agent)
         #expect(plan.scopeSource == .request)
@@ -492,6 +496,7 @@ struct SwitchPlannerTests {
         _ code: SwitchRefusalCode) throws
     {
         let expected: [SwitchRefusalCode: (String, Int32)] = [
+            .excludedProvider: ("excluded-provider", 1),
             .atFloor: ("at-floor", 1),
             .usageUnknown: ("usage-unknown", 1),
             .leaseConflict: ("lease-conflict", 75),

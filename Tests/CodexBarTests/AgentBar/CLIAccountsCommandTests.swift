@@ -323,6 +323,69 @@ struct CLIAccountsCommandTests {
         #expect(!json.contains("private@example.com"))
     }
 
+    @Test(arguments: ["planner", "reviewer", "executor", "subagent"])
+    func `work commands refuse Grok and retain its usage`(role: String) async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let file = AgentBarConfigFile(url: fixture.configURL)
+        try file.update {
+            $0["accountPolicy"] = Data(#"""
+            {"roles":{
+              "executor":{"chain":[{"provider":"grok","accounts":"all"}]},
+              "subagent":{"chain":"executor"},
+              "planner":{"chain":"executor"},
+              "reviewer":{"chain":"executor"}
+            }}
+            """#.utf8)
+            var mappings = try AgentBarJSON.decoder().decode(
+                [AccountMapping].self,
+                from: #require($0["accounts"]))
+            mappings.append(AccountMapping(
+                accountKey: AccountKey(rawValue: "grok-2")!,
+                provider: .grok,
+                label: "Grok 2",
+                source: AccountSourceRef(kind: .grokManaged, id: "00000000-0000-4000-8000-000000000003")))
+            $0["accounts"] = try AgentBarJSON.encoder().encode(mappings)
+        }
+        let recommended = try await AgentBarJSON.decoder().decode(
+            RecommendationDocument.self,
+            from: fixture.run([
+                "recommend",
+                "--role",
+                role,
+                "--current",
+                "grok-1",
+            ]))
+        #expect(recommended.recommendedNext.action == .wait)
+        #expect(recommended.recommendedNext.accountKey == nil)
+        let chain = try await AgentBarJSON.decoder().decode(
+            ChainDocument.self,
+            from: fixture.run(["chain", "--role", role]))
+        #expect(chain.fallbackChain?.first?.allowedNow == false)
+        #expect(chain.fallbackChain?.first?.reason?.rawValue == "excluded-provider")
+        for target in ["grok-1", "grok-2", "recommended"] {
+            let invocation = try Program(descriptors: CodexBarCLI.commandDescriptors()).resolve(argv: [
+                "accounts", "switch", "--agent", "fixture-agent", "--target", target, "--role", role,
+                "--current", "grok-1", "--json", "--override-floor", "--allow-in-use", "--reason", "fixture",
+            ])
+            let output = try await CodexBarCLI.accountsSwitchOutput(
+                request: AccountsSwitchCommandRequest(path: invocation.path, values: invocation.parsedValues),
+                runtime: fixture.runtime())
+            #expect(output.exitCode == 1)
+            let result = try AgentBarJSON.decoder().decode(SwitchResult.self, from: Data(output.stdout.utf8))
+            #expect(result.refusal?.code
+                .rawValue == (target == "recommended" ? "no-recommendation" : "excluded-provider"))
+        }
+        let status = try await AgentBarJSON.decoder().decode(UsageDocument.self, from: fixture.run(["status"]))
+        let grok = try #require(status.accounts.first { $0.provider == .grok })
+        #expect(!grok.allowedNow)
+        #expect(grok.reason?.rawValue == "excluded-provider")
+        let encoded = try #require(String(bytes: AgentBarJSON.encoder().encode(grok), encoding: .utf8))
+        #expect(encoded.contains(#""remainingPercent":80"#))
+        let listed = try await AgentBarJSON.decoder().decode(AccountsDocument.self, from: fixture.run(["list"]))
+        #expect(listed.accounts.contains { $0.provider == .grok })
+    }
+
     private static func request(_ arguments: [String]) throws -> AccountsCommandRequest {
         let invocation = try Program(descriptors: CodexBarCLI.commandDescriptors())
             .resolve(argv: ["accounts"] + arguments)

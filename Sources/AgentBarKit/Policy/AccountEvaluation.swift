@@ -1,6 +1,7 @@
 import Foundation
 
 public enum IneligibilityReason: String, Codable, CaseIterable, Sendable {
+    case excludedProvider = "excluded-provider"
     case atFloor = "at-floor"
     case usageUnknown = "usage-unknown"
     case claimed, credential, exhausted, hysteresis

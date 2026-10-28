@@ -38,8 +38,12 @@ info:
     - Switches carry `scope: agent | machine`. When omitted, the provider default from config
       (`accountPolicy.switching.defaultScope`) applies: Codex and Grok default to `agent`, Claude to `machine`.
       OpenCode Go is a paid, unrestricted handoff target with no floor.
+    - Work selection excludes providers in `policy.excludedProviders` (default `["grok"]`; explicit `[]` re-enables Grok).
+      Excluded rows remain visible with usage and `allowedNow: false`, reason `excluded-provider`.
+      Explicit excluded switch targets are refused (CLI exit 1 / HTTP 422); floor overrides do not bypass this policy.
+      Planners and reviewers use Claude first, then Codex, then OpenCode Go.
     - The default floor is 25% of the tighter session/weekly window (Grok uses credits). Executor and subagent
-      fallback order is Codex 1, Codex 2, Grok, then OpenCode Go. Role policy is configurable.
+      fallback order is Codex 1, Codex 2, then OpenCode Go. Role policy is configurable.
     - Versioning: changes inside v1 are additive. Documents, results and errors carry `schemaVersion: 1`;
       the bare Agent record returned by registration follows its own schema. Clients must ignore unknown
       fields and treat unknown enum values as "other".
@@ -226,7 +230,7 @@ paths:
                 revision: 4182
                 role: executor
                 roleDefaulted: false
-                policy: { switchFloorPercent: 25, hysteresisPercent: 5, maxUsageAgeSeconds: 600, maxClaimsPerAccount: 2 }
+                policy: { excludedProviders: [grok], switchFloorPercent: 25, hysteresisPercent: 5, maxUsageAgeSeconds: 600, maxClaimsPerAccount: 2 }
                 accounts:
                   - accountKey: codex-1
                     accountId: codex-managed:6F0C2A1E-0000-4000-8000-000000000001
@@ -324,7 +328,7 @@ paths:
                 fallbackChain:
                   - { rank: 1, accountKey: codex-1, provider: codex, tier: codex, allowedNow: false, remainingPercentBinding: 22, reason: at-floor }
                   - { rank: 2, accountKey: codex-2, provider: codex, tier: codex, allowedNow: true, remainingPercentBinding: 40, reason: null }
-                  - { rank: 3, accountKey: grok-1, provider: grok, tier: grok, allowedNow: true, remainingPercentBinding: 80, reason: null }
+                  - { rank: 3, accountKey: grok-1, provider: grok, tier: grok, allowedNow: false, remainingPercentBinding: 80, reason: excluded-provider }
                   - { rank: 4, accountKey: opencodego, provider: opencodego, tier: opencodego, allowedNow: true, remainingPercentBinding: 70, reason: null }
         '304': { $ref: '#/components/responses/NotModified' }
         '400': { $ref: '#/components/responses/BadRequest' }
@@ -1070,7 +1074,13 @@ components:
         windowMinutes: { type: [integer, 'null'] }
     Policy:
       type: object
+      required: [excludedProviders]
       properties:
+        excludedProviders:
+          type: array
+          items: { $ref: '#/components/schemas/Provider' }
+          default: [grok]
+          description: Providers excluded from work recommendations, guard targets and switches. An explicit empty list allows all providers.
         switchFloorPercent: { type: number }
         hysteresisPercent: { type: number }
         maxUsageAgeSeconds: { type: integer }
@@ -1174,7 +1184,7 @@ components:
             allowedNow: { type: boolean }
             reason:
               type: [string, 'null']
-              description: 'Why allowedNow is false: at-floor, usage-unknown, claimed, credential, exhausted, hysteresis, account-disabled, account-expired, account-exhausted'
+              description: 'Why allowedNow is false: at-floor, usage-unknown, claimed, credential, exhausted, hysteresis, account-disabled, account-expired, account-exhausted, excluded-provider'
             unrestricted: { type: boolean }
             requiresApproval: { type: boolean }
             claims: { type: integer, minimum: 0 }
@@ -1238,7 +1248,7 @@ components:
           type: [string, 'null']
           description: |
             Why this hop is not usable now. Null when `allowedNow` is true. Manual restrictions use
-            `account-disabled`, `account-expired`, and `account-exhausted`.
+            `account-disabled`, `account-expired`, and `account-exhausted`. Provider exclusions use `excluded-provider`.
     ChainDocument:
       type: object
       required: [schemaVersion, machine]
@@ -1267,7 +1277,7 @@ components:
         urgency: { type: string, enum: [none, now, atNextBoundary] }
         reason:
           type: string
-          description: 'Machine-readable code, e.g. current-at-floor, chain-preferred, all-exhausted, current-account-disabled, current-account-expired, current-account-exhausted, planner-wait, planner-fallback (and <role>-wait / <role>-fallback for other roles). Annotation triggers stay specific when the target is a provider fallback.'
+          description: 'Machine-readable code, e.g. current-at-floor, chain-preferred, all-exhausted, current-account-disabled, current-account-expired, current-account-exhausted, current-provider-excluded, planner-wait, planner-fallback (and <role>-wait / <role>-fallback for other roles). Annotation and provider exclusion triggers stay specific when the target is a provider fallback.'
         detail: { type: string }
         waitUntil:
           type: [string, 'null']
@@ -1488,7 +1498,7 @@ components:
             detail: { type: string }
     SwitchRefusalCode:
       type: string
-      enum: [at-floor, usage-unknown, lease-conflict, gui-session-required, adapter-failed, lease-cap, lock-busy, live-account-in-use, handoff-target-not-live, scope-unsupported, unknown-target, no-recommendation, approval-required, override-reason-required, credential, switcher-unavailable, account-disabled, account-expired, account-exhausted]
+      enum: [at-floor, usage-unknown, lease-conflict, gui-session-required, adapter-failed, lease-cap, lock-busy, live-account-in-use, handoff-target-not-live, scope-unsupported, unknown-target, no-recommendation, approval-required, override-reason-required, credential, switcher-unavailable, account-disabled, account-expired, account-exhausted, excluded-provider]
       description: |
         `lease-conflict`, `lease-cap`, `lock-busy`, `live-account-in-use` and `handoff-target-not-live` are retryable
         (CLI exit 75). `handoff-target-not-live` means a Claude handoff target is not the live slot, or the live

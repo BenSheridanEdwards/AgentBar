@@ -3,6 +3,17 @@ import Foundation
 import Testing
 
 struct DTOEncodingTests {
+    @Test(arguments: [[AccountProvider.grok], [], [.codex, .opencodego]])
+    func `policy documents encode configured provider exclusions including an explicit empty list`(
+        excludedProviders: [AccountProvider]) throws
+    {
+        let policy = PolicyDTO(policy: AccountPolicy(excludedProviders: excludedProviders))
+        let object = try self.object(policy)
+        #expect(object["excludedProviders"] as? [String] == excludedProviders.map(\.rawValue))
+        let data = try AgentBarJSON.encoder().encode(policy)
+        #expect(try AgentBarJSON.decoder().decode(PolicyDTO.self, from: data) == policy)
+    }
+
     @Test func `recommendation warnings are deduplicated sorted and round trip`() throws {
         let outcome = self.outcome(current: "codex-1")
         let warning = PolicyWarning("registry-update-failed")

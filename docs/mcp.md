@@ -335,3 +335,8 @@ ACP quota or guard extension appears.
   or failed stdout write exits `74`. Tool errors do not terminate the process. See [CLI exit codes](cli.md#exit-codes).
 - Agent Bar's Claude usage probes use `--strict-mcp-config` and do not load this MCP server, avoiding
   recursive probing through the user's MCP setup.
+
+See the [work provider exclusion policy](configuration.md#work-provider-exclusions) for the default
+Grok exclusion, effective role order and explicit re-enablement.
+
+HTTP callers use `/api/v1/recommend`; there is no HTTP guard route. Both transports share the same policy.

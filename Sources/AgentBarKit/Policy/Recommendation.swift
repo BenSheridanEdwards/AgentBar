@@ -27,6 +27,7 @@ public struct ReasonCode: RawRepresentable, Hashable, Codable, Sendable {
     public static let currentAtFloor = Self("current-at-floor")
     public static let currentExhausted = Self("current-exhausted")
     public static let currentUnavailable = Self("current-unavailable")
+    public static let currentProviderExcluded = Self("current-provider-excluded")
     public static let currentAccountDisabled = Self("current-account-disabled")
     public static let currentAccountExpired = Self("current-account-expired")
     public static let currentAccountExhausted = Self("current-account-exhausted")

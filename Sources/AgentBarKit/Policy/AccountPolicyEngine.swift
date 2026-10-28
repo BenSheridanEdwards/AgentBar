@@ -98,7 +98,8 @@ public struct AccountPolicyEngine: Sendable {
             nil
         }
         // Manual restrictions have no predicted recovery. Measured exhaustion stays on `exhausted`.
-        let annotation = self.annotationReason(for: view, now: input.now)
+        let annotation: IneligibilityReason? = self.policy.excludedProviders.contains(view.provider)
+            ? .excludedProvider : self.annotationReason(for: view, now: input.now)
         let eligibleAt = annotation == nil ? quotaEligibleAt : nil
         let reason = annotation ?? self.ineligibilityReason(
             view: view,

@@ -209,7 +209,10 @@ private struct GrokSwitchFixture {
                 source: AccountSourceRef(kind: .grokManaged, id: self.target.id.uuidString)),
         ]
         let homes = self.homes(environment: environment)
-        let config = AgentBarConfig(machine: MachineConfig(id: machine), accounts: mappings)
+        let config = AgentBarConfig(
+            machine: MachineConfig(id: machine),
+            accounts: mappings,
+            accountPolicy: AccountPolicy(excludedProviders: []))
         let clock = GrokSwitchClock()
         let service = AgentBarService(config: config, dependencies: AgentBarServiceDependencies(
             usage: GrokSwitchUsage(mappings: mappings),

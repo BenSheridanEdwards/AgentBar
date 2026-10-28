@@ -68,9 +68,13 @@ See [account policy and switching](cli.md#account-policy-and-switching) for shel
 and the current `--current`/registry limitation.
 
 The default floor is 25% remaining in Grok's credits window. Unknown or stale usage cannot satisfy it.
-The default executor chain expands all mapped Grok accounts after Codex 1 and Codex 2, before the paid,
-unrestricted OpenCode Go fallback. With only one Grok account, the same chain remains valid. Applied
-switches share Agent Bar's lock, leases and audit; inspect claims with `agentbar leases list --json`.
+The default work policy excludes Grok for every role (`policy.excludedProviders` defaults to `["grok"]`).
+Builders use Codex 1 → Codex 2 → OpenCode Go; planners and reviewers use Claude first, then Codex,
+then OpenCode Go. Grok remains visible with usage, `allowedNow: false` and `reason: "excluded-provider"`.
+Explicit Grok switch requests above are refused unless config sets `policy.excludedProviders` to `[]`;
+floor overrides do not bypass this policy. Applied switches share Agent Bar's lock, leases and audit;
+inspect claims with `agentbar leases list --json`.
+
 Grok managed `auth.json` files remain CLI-owned credentials in private homes; `config migrate-secrets`
 covers pasted token accounts but does not migrate these files or validate CLI keyring support.
 

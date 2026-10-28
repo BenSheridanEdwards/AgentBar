@@ -47,6 +47,8 @@ struct RecommendationDetail: Sendable {
     func move(from current: AccountEvaluation?, to target: AccountEvaluation) -> String {
         guard let current else { return "Use \(target.view.label)" }
         switch current.reason {
+        case .excludedProvider:
+            return "\(current.view.label) is excluded from work; switch to \(target.view.label)"
         case .accountDisabled:
             return "\(current.view.label) is disabled; switch to \(target.view.label)"
         case .accountExpired:

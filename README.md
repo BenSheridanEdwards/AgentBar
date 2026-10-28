@@ -19,6 +19,9 @@ Also available as a [Linux desktop app](Integrations/Linux/README.md) with usage
 
 <img src="docs/codexbar.png" alt="CodexBar menu popover with provider tiles, usage bars, and reset countdowns" width="520" />
 
+See the [work provider exclusion policy](docs/configuration.md#work-provider-exclusions) for the default
+Grok exclusion, effective role order and explicit re-enablement.
+
 ## Why
 
 - **Plan around resets.** Per-provider session, weekly, and monthly windows with countdowns to the next reset — stop guessing whether to start that long task.

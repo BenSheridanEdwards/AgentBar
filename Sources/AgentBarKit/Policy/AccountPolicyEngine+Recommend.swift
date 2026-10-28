@@ -146,12 +146,16 @@ private struct RecommendationContext {
     func wait(for candidates: [AccountEvaluation], reason: ReasonCode) -> Recommendation {
         let target = Self.nextReset(in: candidates)
         let annotationOnly = !candidates.isEmpty && candidates.allSatisfy { annotationTrigger($0.reason) != nil }
-        let detail = annotationOnly && target == nil
-            ? "No eligible account until an annotation changes"
-            : self.detail.wait(
+        let detail: String = if annotationOnly, target == nil {
+            candidates.contains { $0.reason == .excludedProvider }
+                ? "No eligible account until provider exclusions or annotations change"
+                : "No eligible account until an annotation changes"
+        } else {
+            self.detail.wait(
                 until: target?.eligibleAt,
                 target: target,
                 bindingWindows: target.map { self.policy.bindingWindows(for: $0.provider) } ?? [])
+        }
         return Recommendation(
             action: .wait,
             provider: target?.provider,
@@ -181,6 +185,7 @@ private func annotationTrigger(_ reason: IneligibilityReason?) -> ReasonCode? {
     case .accountDisabled: .currentAccountDisabled
     case .accountExpired: .currentAccountExpired
     case .accountExhausted: .currentAccountExhausted
+    case .excludedProvider: .currentProviderExcluded
     case .atFloor, .usageUnknown, .claimed, .credential, .exhausted, .hysteresis, nil: nil
     }
 }

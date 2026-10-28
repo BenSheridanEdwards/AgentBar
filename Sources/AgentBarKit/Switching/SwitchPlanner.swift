@@ -1,6 +1,7 @@
 import Foundation
 
 public enum SwitchRefusalCode: String, Codable, CaseIterable, Sendable {
+    case excludedProvider = "excluded-provider"
     case atFloor = "at-floor"
     case usageUnknown = "usage-unknown"
     case leaseConflict = "lease-conflict"
@@ -28,7 +29,7 @@ public enum SwitchRefusalCode: String, Codable, CaseIterable, Sendable {
         case .unknownTarget: 64
         case .atFloor, .usageUnknown, .guiSessionRequired, .scopeUnsupported, .noRecommendation,
              .approvalRequired, .overrideReasonRequired, .credential, .accountDisabled, .accountExpired,
-             .accountExhausted: 1
+             .accountExhausted, .excludedProvider: 1
         }
     }
 
@@ -38,7 +39,7 @@ public enum SwitchRefusalCode: String, Codable, CaseIterable, Sendable {
         case .switcherUnavailable, .adapterFailed: 503
         case .atFloor, .usageUnknown, .guiSessionRequired, .scopeUnsupported, .unknownTarget, .noRecommendation,
              .approvalRequired, .overrideReasonRequired, .credential, .accountDisabled, .accountExpired,
-             .accountExhausted: 422
+             .accountExhausted, .excludedProvider: 422
         }
     }
 
@@ -187,6 +188,13 @@ public enum SwitchPlanner {
         intent: SwitchIntent,
         policy: AccountPolicy) throws(SwitchRefusal) -> [PolicyWarning]
     {
+        // A provider exclusion is a work prohibition, independent of floors, credentials or no-op targets.
+        if policy.excludedProviders.contains(target.provider) {
+            throw SwitchRefusal(
+                code: .excludedProvider,
+                detail: "Target provider \(target.provider.rawValue) "
+                    + "is excluded from work by policy.excludedProviders")
+        }
         if let refusal = annotationRefusal(target.reason) {
             throw refusal
         }
@@ -224,6 +232,10 @@ public enum SwitchPlanner {
 
     private static func annotationRefusal(_ reason: IneligibilityReason?) -> SwitchRefusal? {
         switch reason {
+        case .excludedProvider:
+            SwitchRefusal(
+                code: .excludedProvider,
+                detail: "Target provider is excluded from work by policy.excludedProviders")
         case .accountDisabled:
             SwitchRefusal(code: .accountDisabled, detail: "Target account is disabled")
         case .accountExpired:

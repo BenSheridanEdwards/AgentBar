@@ -79,9 +79,9 @@ struct SwitchApplyFlowTests {
         let result = try await fixture.service.switchAccount(
             SwitchRequest(agentId: ServiceFixture.id.rawValue, apply: true), current: key("codex-1"))
         #expect(result.applied)
-        #expect(result.to == key("grok-1"))
+        #expect(result.to == key("opencodego"))
         #expect(result.handoffRequired)
-        #expect(await fixture.switcher.plans.first?.to == key("grok-1"))
+        #expect(await fixture.switcher.plans.first?.to == key("opencodego"))
     }
 
     @Test
