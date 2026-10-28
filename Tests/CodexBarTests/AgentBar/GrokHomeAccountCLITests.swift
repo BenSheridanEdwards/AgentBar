@@ -33,7 +33,9 @@ struct GrokHomeAccountCLITests {
                 kind: kind == "system" ? .grokSystem : .grokManaged,
                 id: kind == "system" ? "live" : account.id.uuidString))
         let configURL = fixture.root.appendingPathComponent("config.json")
-        try AgentBarJSON.encoder().encode(AgentBarConfig(accounts: [mapping])).write(to: configURL)
+        // Opt Grok back in for this test because work policy excludes it by default.
+        let config = AgentBarConfig(accounts: [mapping], accountPolicy: AccountPolicy(excludedProviders: []))
+        try AgentBarJSON.encoder().encode(config).write(to: configURL)
         try AgentBarConfigFile(url: configURL).update {
             $0["version"] = Data("1".utf8)
             $0["providers"] = Data("[]".utf8)
