@@ -39,6 +39,11 @@ _ab_command_word() (
             esac
         done
         case "$_ab_wrapper" in
+            env)
+                # Assignments are valid after env's option separator too.
+                while [ "$#" -gt 0 ]; do
+                    case "$1" in *=*) shift ;; *) break ;; esac
+                done ;;
             timeout|gtimeout) [ "$#" -eq 0 ] || shift ;;
         esac
     done
