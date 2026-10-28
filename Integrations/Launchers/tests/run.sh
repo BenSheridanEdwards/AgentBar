@@ -786,6 +786,10 @@ opencode_missing_home_explains_provisioning() {
         contains "$CASE/stderr" 'OpenCode Go' && contains "$CASE/stderr" "printf '%s\\n' 'opencodego'" &&
         contains "$CASE/stderr" '/agentbar-account' && contains "$CASE/stderr" 'chmod 600'
 }
+opencode_missing_home_explains_directory_permissions() {
+    opencode_missing_home_explains_provisioning &&
+        contains "$CASE/stderr" "chmod 700 '$AB_OPENCODE_HOMES/opencodego' '$AB_OPENCODE_HOMES/opencodego/opencode'"
+}
 opencode_missing_auth_refuses() {
     opencode_setup
     unlink "$AB_OPENCODE_HOMES/opencodego/opencode/auth.json"
@@ -1154,7 +1158,8 @@ if [[ $# == 0 ]]; then
     provider_query_no_account_waits provider_query_invalid_json_refuses opencode_shim_refuses_without_marker \
     opencode_shim_passes_to_next_binary opencode_shim_requires_provider_home_and_no_key opencode_provider_marker_blocks_other_shims \
     opencode_concurrent_steps_keep_separate_homes opencode_global_switch_cannot_redirect_child opencode_clears_inherited_overrides \
-    opencode_missing_home_explains_provisioning opencode_missing_auth_refuses opencode_nonregular_auth_refuses \
+    opencode_missing_home_explains_provisioning opencode_missing_home_explains_directory_permissions \
+    opencode_missing_auth_refuses opencode_nonregular_auth_refuses \
     opencode_insecure_auth_refuses opencode_auth_without_go_entry_refuses opencode_invalid_auth_refuses_without_leaking \
     opencode_wrong_marker_refuses opencode_missing_marker_refuses opencode_relative_home_refuses \
     opencode_exhausted_waits_with_reset opencode_child_error_cleans_up_heartbeat opencode_handoff_reuses_private_home \
