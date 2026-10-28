@@ -3,6 +3,12 @@ import Foundation
 import Testing
 
 struct DTOEncodingTests {
+    @Test
+    func `default policy document allows all providers`() throws {
+        let object = try self.object(PolicyDTO(policy: .default))
+        #expect(object["excludedProviders"] as? [String] == [])
+    }
+
     @Test(arguments: [[AccountProvider.grok], [], [.codex, .opencodego]])
     func `policy documents encode configured provider exclusions including an explicit empty list`(
         excludedProviders: [AccountProvider]) throws

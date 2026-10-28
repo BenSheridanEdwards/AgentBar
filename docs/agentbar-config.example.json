@@ -1,5 +1,5 @@
 {
-  "_instructions": "Replace the example UUIDs with this Mac's account IDs. Remove grok-2 if only one Grok account is used. policy.excludedProviders defaults to [grok]; [] re-enables it. Grok selectors below are diagnostic excluded hops by default. OpenCode Go is a paid subscription, always allowed without a floor, and last in the executor chain. Optional status, expiresAt and note are key-owned. A date-only expiresAt lasts through that UTC date and expires at the following midnight UTC. HTTP and MCP return identity-redacted note text. agentbar accounts annotate JSON reports a present note as [redacted].",
+  "_instructions": "Replace the example UUIDs with this Mac's account IDs. Remove grok-2 if only one Grok account is used. policy.excludedProviders defaults to []; set [\"grok\"] to opt out. Builders use Codex 1, Codex 2, Grok (Proton, grok-1), OpenCode Go; planners/reviewers use Claude, Codex, Grok, OpenCode Go. Only grok-1 is in the default chains. OpenCode Go is a paid subscription, always allowed without a floor, and last in the executor chain. Optional status, expiresAt and note are key-owned. A date-only expiresAt lasts through that UTC date and expires at the following midnight UTC. HTTP and MCP return identity-redacted note text. agentbar accounts annotate JSON reports a present note as [redacted].",
   "version": 1,
   "providers": [],
   "secretStorage": "file",
@@ -52,7 +52,7 @@
       "source": { "kind": "token-account", "id": "6F0C2A1E-0000-4000-8000-000000000004" }
     }
   ],
-  "policy": { "excludedProviders": ["grok"] },
+  "policy": { "excludedProviders": [] },
   "accountPolicy": {
     "switchFloorPercent": 25,
     "hysteresisPercent": 5,
@@ -75,7 +75,7 @@
         "chain": [
           { "accountKey": "codex-1" },
           { "accountKey": "codex-2" },
-          { "provider": "grok", "accounts": "all" },
+          { "accountKey": "grok-1" },
           { "accountKey": "opencodego" }
         ],
         "onExhausted": "fallback"
@@ -84,7 +84,7 @@
         "chain": [
           { "accountKey": "codex-1" },
           { "accountKey": "codex-2" },
-          { "provider": "grok", "accounts": "all" },
+          { "accountKey": "grok-1" },
           { "accountKey": "opencodego" }
         ],
         "onExhausted": "fallback"

@@ -6,6 +6,7 @@ struct AccountEvaluationTests {
     struct Scenario: Sendable {
         let name: String
         var account = "codex-1"
+        var excludedProviders: [AccountProvider] = []
         var remaining: Double? = 40
         var confidence: UsageConfidence? = .exact
         var age: TimeInterval? = 0
@@ -72,8 +73,9 @@ struct AccountEvaluationTests {
             atFloor: true,
             exhausted: true),
         Scenario(
-            name: "E20 Grok unrestricted remains excluded",
+            name: "E20 explicitly excluded Grok remains excluded when unrestricted",
             account: "grok-1",
+            excludedProviders: [.grok],
             remaining: 0.5,
             floor: FloorSetting.none,
             unrestricted: true,
@@ -117,6 +119,7 @@ struct AccountEvaluationTests {
             dataConfidence: scenario.confidence,
             measuredAt: scenario.age.map { Fixtures.now.addingTimeInterval(-$0) })
         var policy = AccountPolicy.default
+        policy.excludedProviders = scenario.excludedProviders
         var providerPolicy = policy.providerPolicy(view.provider)
         if let floor = scenario.floor { providerPolicy.floor = floor }
         if let unrestricted = scenario.unrestricted { providerPolicy.unrestricted = unrestricted }
@@ -232,7 +235,12 @@ struct AccountEvaluationTests {
             Self.grokView("grok-1", remaining: scenario.remaining1),
             Fixtures.view("opencodego", windows: []),
         ]
-        let result = AccountPolicyEngine(policy: .default).evaluate(PolicyInput(accounts: views, now: Fixtures.now))
+        var policy = AccountPolicy.default
+        policy.roles[.executor]?.chain = .links([
+            .account(key("codex-1")), .account(key("codex-2")),
+            .allAccounts(of: .grok), .account(key("opencodego")),
+        ])
+        let result = AccountPolicyEngine(policy: policy).evaluate(PolicyInput(accounts: views, now: Fixtures.now))
         #expect(result.accounts.compactMap(\.accountKey) == views.compactMap(\.accountKey))
         #expect(result.chain.map(\.accountKey) == (["codex-1", "codex-2"] + scenario.expectedOrder + ["opencodego"])
             .map { key($0) })
@@ -275,8 +283,8 @@ struct AccountEvaluationTests {
         #expect(result.chain.map(\.accountKey) == [key("codex-2")])
         #expect(result.chain.map(\.rank) == [1])
         #expect(result.accounts[1].preferenceRank == nil)
-        #expect(!result.accounts[1].allowedNow)
-        #expect(result.accounts[1].reason == .excludedProvider)
+        #expect(result.accounts[1].allowedNow)
+        #expect(result.accounts[1].reason == nil)
     }
 
     @Test(arguments: [false, true])

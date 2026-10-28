@@ -4,11 +4,41 @@ import Testing
 
 struct ExcludedProviderTests {
     @Test(arguments: AgentRole.allCases)
-    func `default work policy excludes Grok even when it is current and the only healthy account`(
+    func `default work policy allows Grok when it is current and the only healthy account`(
         role: AgentRole) throws
     {
-        let inventory = Fixtures.workedInventory.filter { $0.provider == .grok }
         let outcome = AccountPolicyEngine(policy: .default).recommend(PolicyInput(
+            role: role,
+            accounts: Fixtures.workedInventory.filter { $0.provider == .grok },
+            current: key("grok-1"),
+            now: Fixtures.now))
+        #expect(AccountPolicy.default.excludedProviders.isEmpty)
+        #expect(outcome.recommendation.accountKey == key("grok-1"))
+        let grok = try #require(outcome.evaluation.evaluation(for: key("grok-1")))
+        #expect(grok.allowedNow)
+        #expect(grok.reason == nil)
+        let row = try #require(outcome.evaluation.chain.first { $0.provider == .grok })
+        #expect(row.allowedNow)
+        let plan = try SwitchPlanner.plan(
+            SwitchIntent(
+                agentID: ServiceFixture.id,
+                target: .account(key("grok-1")),
+                role: role,
+                allowInUse: true,
+                from: key("grok-1")),
+            outcome: outcome,
+            policy: .default).get()
+        #expect(plan.provider == .grok)
+        #expect(plan.to == key("grok-1"))
+    }
+
+    @Test(arguments: AgentRole.allCases)
+    func `explicit work exclusion refuses Grok even when it is current and the only healthy account`(
+        role: AgentRole) throws
+    {
+        let policy = AccountPolicy(excludedProviders: [.grok])
+        let inventory = Fixtures.workedInventory.filter { $0.provider == .grok }
+        let outcome = AccountPolicyEngine(policy: policy).recommend(PolicyInput(
             role: role, accounts: inventory, current: key("grok-1"), now: Fixtures.now))
         #expect(outcome.recommendation.accountKey == nil)
         #expect(outcome.recommendation.detail == "No eligible account until provider exclusions or annotations change")
@@ -30,7 +60,7 @@ struct ExcludedProviderTests {
                     allowInUse: true,
                     from: key("grok-1")),
                 outcome: outcome,
-                policy: .default)
+                policy: policy)
             guard case let .failure(refusal) = plan else {
                 Issue.record("Excluded target was accepted")
                 continue
@@ -39,19 +69,19 @@ struct ExcludedProviderTests {
             #expect(refusal.code.exitCode == 1)
         }
         let recommended = SwitchPlanner.plan(
-            SwitchIntent(agentID: ServiceFixture.id, role: role), outcome: outcome, policy: .default)
+            SwitchIntent(agentID: ServiceFixture.id, role: role), outcome: outcome, policy: policy)
         #expect(throws: SwitchRefusal.self) { try recommended.get() }
     }
 
-    @Test(arguments: [true, false])
-    func `config missing exclusion defaults safely and an empty list reenables Grok`(omitField: Bool) throws {
-        let field = omitField ? "" : #", "policy":{"excludedProviders":[]}"#
+    @Test(arguments: ["", #", "policy":{"excludedProviders":[]}"#, #", "policy":{"excludedProviders":["grok"]}"#])
+    func `config missing and empty exclusions allow Grok while an explicit list excludes it`(field: String) throws {
+        let excluded = field.contains("grok")
         let loaded = try AgentBarConfigLoader.decode(Data("{\"machine\":{\"id\":\"mini\"}\(field)}".utf8))
         let outcome = AccountPolicyEngine(policy: loaded.config.accountPolicy).recommend(PolicyInput(
             role: .executor, accounts: Fixtures.workedInventory.filter { $0.provider == .grok }, now: Fixtures.now))
-        #expect(outcome.recommendation.accountKey == (omitField ? nil : key("grok-1")))
-        #expect(outcome.evaluation.accounts.first?.allowedNow == !omitField)
-        if !omitField {
+        #expect(outcome.recommendation.accountKey == (excluded ? nil : key("grok-1")))
+        #expect(outcome.evaluation.accounts.first?.allowedNow == !excluded)
+        if !excluded {
             let plan = try SwitchPlanner.plan(
                 SwitchIntent(
                     agentID: ServiceFixture.id, target: .account(key("grok-1"))),
@@ -64,7 +94,7 @@ struct ExcludedProviderTests {
     }
 
     @Test
-    func `unknown excluded provider warns and retains the safe default`() throws {
+    func `unknown excluded provider warns and retains the fail-closed exclusion`() throws {
         let loaded = try AgentBarConfigLoader
             .decode(Data(#"{"machine":{"id":"mini"},"policy":{"excludedProviders":["typo"]}}"#.utf8))
         #expect(loaded.issues.contains { $0.path == "policy.excludedProviders[0]" && $0.code == .unknownValue })
@@ -76,7 +106,7 @@ struct ExcludedProviderTests {
     @Test(
         arguments: [#"["Grok","opencodego"]"#, #"["xai","codex"]"#, #"["codex",null]"#],
         ["policy", "accountPolicy"])
-    func `mixed invalid exclusions preserve valid exclusions and the safe default`(
+    func `mixed invalid exclusions preserve valid exclusions and the fail-closed exclusion`(
         list: String, section: String) throws
     {
         let data = Data("{\"machine\":{\"id\":\"mini\"},\"\(section)\":{\"excludedProviders\":\(list)}}".utf8)
@@ -92,7 +122,7 @@ struct ExcludedProviderTests {
     }
 
     @Test(arguments: [#""grok""#, "null"], ["policy", "accountPolicy"])
-    func `wrong exclusion types retain the safe default`(value: String, section: String) throws {
+    func `wrong exclusion types retain the fail-closed exclusion`(value: String, section: String) throws {
         let data = Data("{\"machine\":{\"id\":\"mini\"},\"\(section)\":{\"excludedProviders\":\(value)}}".utf8)
         let loaded = try AgentBarConfigLoader.decode(data)
         #expect(loaded.config.accountPolicy.excludedProviders == [.grok])
@@ -136,11 +166,26 @@ struct ExcludedProviderTests {
         #expect(loaded.issues.contains { $0.path == "policy" && $0.code == .invalidType })
     }
 
+    @Test(arguments: ["null", #""invalid""#])
+    func `malformed legacy policy retains the fail-closed exclusion`(value: String) throws {
+        let data = Data("{\"machine\":{\"id\":\"mini\"},\"accountPolicy\":\(value)}".utf8)
+        let loaded = try AgentBarConfigLoader.decode(data)
+        #expect(loaded.config.accountPolicy.excludedProviders == [.grok])
+        #expect(loaded.issues.contains { $0.path == "accountPolicy" && $0.code == .invalidType })
+    }
+
+    @Test(arguments: ["null", #""invalid""#])
+    func `malformed direct account policy retains the fail-closed exclusion`(value: String) throws {
+        let policy = try AgentBarJSON.decoder().decode(AccountPolicy.self, from: Data(value.utf8))
+        #expect(policy.excludedProviders == [.grok])
+    }
+
     @Test(arguments: AgentRole.allCases)
     func `excluded current provider requires an immediate handoff to an eligible Codex account`(
         role: AgentRole) async throws
     {
         var config = Fixtures.standardConfig
+        config.accountPolicy.excludedProviders = [.grok]
         config.accounts = config.accounts.filter { [.codex, .grok].contains($0.provider) }
         let fixture = ServiceFixture(config: config)
         try await fixture.register(ServiceFixture.request(current: "grok-1", role: role, provider: .grok))
@@ -164,7 +209,9 @@ struct ExcludedProviderTests {
         allUsageUnavailable: Bool) async throws
     {
         let usage = StubUsageSource(Fixtures.observations.filter { $0.ref.provider != .grok })
-        let fixture = ServiceFixture(usage: usage)
+        var config = Fixtures.standardConfig
+        config.accountPolicy.excludedProviders = [.grok]
+        let fixture = ServiceFixture(config: config, usage: usage)
         try await fixture.register(ServiceFixture.request(current: "grok-1", provider: .grok))
         await usage.setFailing(allUsageUnavailable)
         let result = try await fixture.service.heartbeat(HeartbeatRequest(agentId: ServiceFixture.id.rawValue))
@@ -198,6 +245,7 @@ struct ExcludedProviderTests {
         role: AgentRole) async throws
     {
         var config = Fixtures.standardConfig
+        config.accountPolicy.excludedProviders = [.grok]
         config.accounts = config.accounts.filter { $0.provider == .grok }
         config.accounts.append(AccountMapping(
             accountKey: key("grok-2"),

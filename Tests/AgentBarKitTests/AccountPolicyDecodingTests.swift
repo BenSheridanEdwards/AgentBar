@@ -148,6 +148,9 @@ struct AccountPolicyDecodingTests {
             key("codex-1"), key("codex-2"), key("claude-1"), key("claude-2"), key("grok-1"), key("opencodego"),
         ])
         #expect(config.accounts.last?.credentialRef?.keychainAccount == "opencodego")
+        #expect(config.accountPolicy.excludedProviders.isEmpty)
+        #expect(config.accountPolicy.resolvedRole(.executor).links == AccountPolicy.default.resolvedRole(.executor)
+            .links)
         #expect(config.accountPolicy.floorPercent(for: .codex) == 25)
         #expect(config.accountPolicy.floorPercent(for: .opencodego) == nil)
         #expect(config.accountPolicy.resolvedRole(.reviewer).fallbackSource == .executor)
@@ -470,7 +473,7 @@ struct AccountPolicyDecodingTests {
         """)
         #expect(loaded.config.machine.id.rawValue == "local")
         #expect(loaded.config.accounts.isEmpty)
-        #expect(loaded.config.accountPolicy == .default)
+        #expect(loaded.config.accountPolicy == AccountPolicy(excludedProviders: [.grok]))
         #expect(!loaded.issues.isEmpty)
     }
 
@@ -596,9 +599,9 @@ struct AccountPolicyDecodingTests {
         },
         "roles": {
           "executor": { "chain": [ { "accountKey": "codex-1" }, { "accountKey": "codex-2" },
-                                   { "provider": "grok", "accounts": "all" }, { "accountKey": "opencodego" } ] },
+                                   { "accountKey": "grok-1" }, { "accountKey": "opencodego" } ] },
           "subagent": { "chain": [ { "accountKey": "codex-1" }, { "accountKey": "codex-2" },
-                                   { "provider": "grok", "accounts": "all" }, { "accountKey": "opencodego" } ] },
+                                   { "accountKey": "grok-1" }, { "accountKey": "opencodego" } ] },
           "planner": { "chain": [ { "accountKey": "claude-1" }, { "accountKey": "claude-2" } ],
                        "onExhausted": "fallback", "fallbackChain": "executor", "maxWaitMinutes": null },
           "reviewer": { "chain": "planner" }

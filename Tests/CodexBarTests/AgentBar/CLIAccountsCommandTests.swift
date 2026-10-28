@@ -324,11 +324,12 @@ struct CLIAccountsCommandTests {
     }
 
     @Test(arguments: ["planner", "reviewer", "executor", "subagent"])
-    func `work commands refuse Grok and retain its usage`(role: String) async throws {
+    func `work commands refuse explicitly excluded Grok and retain its usage`(role: String) async throws {
         let fixture = try Fixture()
         defer { fixture.remove() }
         let file = AgentBarConfigFile(url: fixture.configURL)
         try file.update {
+            $0["policy"] = Data(#"{"excludedProviders":["grok"]}"#.utf8)
             $0["accountPolicy"] = Data(#"""
             {"roles":{
               "executor":{"chain":[{"provider":"grok","accounts":"all"}]},

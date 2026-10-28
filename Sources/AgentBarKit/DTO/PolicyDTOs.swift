@@ -1,6 +1,7 @@
 import Foundation
 
 public struct PolicyDTO: Codable, Hashable, Sendable {
+    /// Empty by default; configured exclusions block work selection across every surface.
     public let excludedProviders: [AccountProvider]
     public let switchFloorPercent: Double
     public let hysteresisPercent: Double

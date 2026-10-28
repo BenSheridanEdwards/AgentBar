@@ -7,7 +7,7 @@ struct ResolvedRolePolicyTests {
         let result = AccountPolicy.default.resolvedRole(role)
         let executor: [ChainLink] = [
             .account(key("codex-1")), .account(key("codex-2")),
-            .allAccounts(of: .grok), .account(key("opencodego")),
+            .account(key("grok-1")), .account(key("opencodego")),
         ]
         let planner: [ChainLink] = [.account(key("claude-1")), .account(key("claude-2"))]
         #expect(result.role == role)
@@ -23,6 +23,29 @@ struct ResolvedRolePolicyTests {
             #expect(result.fallbackLinks.isEmpty)
             #expect(result.fallbackSource == nil)
         }
+    }
+
+    @Test(arguments: AgentRole.allCases)
+    func `default effective order puts only Proton Grok after Codex and Claude before OpenCode Go`(
+        role: AgentRole)
+    {
+        let otherGrok = AccountUsageView(
+            ref: AccountRef(provider: .grok, source: .grokManaged, opaqueID: "grok-gmail"),
+            accountKey: key("grok-gmail"),
+            label: "Grok Gmail",
+            credentialState: .ok,
+            windows: [AccountWindowView(sample: Fixtures.sample(.credits, 100))],
+            dataConfidence: .exact,
+            measuredAt: Fixtures.now)
+        let inventory = Fixtures.workedInventory + [otherGrok]
+        let engine = AccountPolicyEngine(policy: .default)
+        let evaluated = engine.evaluate(PolicyInput(role: role, accounts: inventory, now: Fixtures.now))
+        let prefix = role == .planner || role == .reviewer ? ["claude-1", "claude-2"] : []
+        #expect(evaluated.chain.map(\.accountKey) ==
+            (prefix + ["codex-1", "codex-2", "grok-1", "opencodego"]).map(key))
+        #expect(evaluated.evaluation(for: key("grok-gmail"))?.preferenceRank == nil)
+        let outcome = engine.recommend(PolicyInput(role: role, accounts: [otherGrok], now: Fixtures.now))
+        #expect(outcome.recommendation.accountKey == nil)
     }
 
     @Test(arguments: [OnExhausted.wait, .fallback])

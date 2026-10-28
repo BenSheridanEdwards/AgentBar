@@ -24,7 +24,7 @@ extension CodexBarCLI {
     }
 
     static func accountsHelp(version: String) -> String {
-        // Provider-specific by design: help documents Ben's default Grok work exclusion and explicit re-enablement.
+        // Provider-specific by design: help documents Ben's approved Proton Grok fallback and configurable opt-out.
         """
         Agent Bar \(version)
 
@@ -60,10 +60,11 @@ extension CodexBarCLI {
           switch is a dry run by default; --apply executes it. Setting switching.dryRunByDefault=false
           also enables apply without the flag. Omit --target or use recommended to follow the role chain.
           A registered --agent supplies its current account; --current explicitly overrides it.
-          Work policy excludes Grok by default for every role (policy.excludedProviders defaults to ["grok"]).
-          Builders: Codex 1, Codex 2, OpenCode Go. Planners/reviewers: Claude, then Codex, then OpenCode Go.
+          Work policy allows Grok by default, last before OpenCode Go (policy.excludedProviders defaults to []).
+          Builders: Codex 1, Codex 2, Grok (Proton), OpenCode Go.
+          Planners/reviewers: Claude, Codex, Grok (Proton), OpenCode Go. Only grok-1 is in the default Grok chain.
           Excluded rows retain usage with allowedNow=false and excluded-provider. Explicit targets are refused.
-          Set policy.excludedProviders=[] to re-enable Grok; --override-floor cannot bypass exclusions.
+          Set policy.excludedProviders=["grok"] to opt out; --override-floor cannot bypass exclusions.
           Default scopes: Codex agent (CODEX_HOME), Claude machine (configured claude-swap), Grok agent
           (GROK_HOME). OpenCode Go is a paid, unrestricted final handoff with no floor or environment change.
           The default floor is 25% of the tighter session/weekly window (Grok uses credits).

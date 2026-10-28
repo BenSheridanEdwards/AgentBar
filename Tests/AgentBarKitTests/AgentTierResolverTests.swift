@@ -123,9 +123,11 @@ struct AgentTierResolverTests {
             Self.record(executor: .codex),
             Self.record(executor: .codex, currentKey: "codex-2"),
             Self.record(executor: .grok),
+            Self.record(executor: .grok, currentKey: "grok-1"),
+            Self.record(executor: .grok, currentKey: "grok-gmail"),
             Self.record(executor: .claude, currentKey: "claude-1"),
         ]
-        let tiers: [Tier] = [.offChain, .codex, .grok, .offChain]
+        let tiers: [Tier] = [.offChain, .codex, .offChain, .grok, .offChain, .offChain]
         for (record, tier) in zip(records, tiers) {
             let result = AgentTierResolver.resolve(record: record, policy: .default, evaluation: nil)
             #expect(result.tier == tier)

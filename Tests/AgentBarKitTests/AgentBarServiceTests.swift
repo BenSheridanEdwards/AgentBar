@@ -29,7 +29,7 @@ struct AgentBarServiceTests {
         let rows: [(String, QuotaWindowKind, Double, Bool)] = [
             ("codex-1", .session, 22, false),
             ("codex-2", .weekly, 40, true),
-            ("grok-1", .credits, 80, false),
+            ("grok-1", .credits, 80, true),
             ("opencodego", .weekly, 70, true),
         ]
         for (index, (account, window, remaining, allowed)) in rows.enumerated() {
@@ -636,7 +636,7 @@ struct AgentBarServiceTests {
             heldByCaller: held ? [key("codex-2")] : []))
         let fixture = ServiceFixture(claims: claims)
         let result = try await fixture.service.recommend(agentID: ServiceFixture.id, current: key("codex-1"))
-        #expect(result.recommendedNext.accountKey == key(held ? "codex-2" : "opencodego"))
+        #expect(result.recommendedNext.accountKey == key(held ? "codex-2" : "grok-1"))
         #expect(await claims.instants == [Fixtures.now])
         #expect(await claims.callers == [ServiceFixture.id])
     }

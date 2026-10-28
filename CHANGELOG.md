@@ -2,6 +2,10 @@
 
 ## 0.80.1 — Unreleased
 
+### Changed
+
+- Account policy: Grok (Proton, grok-1) is allowed for work again by default, ranked last after Codex and Claude and before OpenCode Go; set policy.excludedProviders to ["grok"] to opt out (Refs #16).
+
 ### Added
 
 - Bot launchers: add account-verified shell steps with optional provider inference, owned-registration cleanup, read-only provider selection, isolated OpenCode Go account homes with exhaustion-only guarding, opt-in Codex/Claude/OpenCode PATH shims, and a bare-launch checker to prevent accidental default-login use; reject invalid OpenCode account keys, hard-linked credentials, and group/world-writable account directories before launching; installation requires #33 + #34 (switch always exports CODEX_HOME and guard supports --account) (#26, #28).
