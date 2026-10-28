@@ -9,7 +9,17 @@ _ab_shim() {
     _ab_binary=$1
     shift
     [ -n "${AGENTBAR_STEP_ACCOUNT:-}" ] && [ -n "${AGENTBAR_STEP_AGENT:-}" ] || _ab_shim_refuse "$_ab_binary"
-    [ -z "${AGENTBAR_STEP_PROVIDER:-}" ] || [ "$AGENTBAR_STEP_PROVIDER" = "$_ab_binary" ] || _ab_shim_refuse "$_ab_binary"
+    _ab_expected_provider=$_ab_binary
+    [ "$_ab_binary" != opencode ] || _ab_expected_provider=opencodego
+    [ -z "${AGENTBAR_STEP_PROVIDER:-}" ] || [ "$AGENTBAR_STEP_PROVIDER" = "$_ab_expected_provider" ] || _ab_shim_refuse "$_ab_binary"
+    if [ "$_ab_binary" = opencode ]; then
+        [ "${AGENTBAR_STEP_PROVIDER:-}" = opencodego ] || _ab_shim_refuse opencode
+        [ "${OPENCODE_API_KEY+x}" != x ] || _ab_shim_refuse opencode
+        case "${XDG_DATA_HOME:-}" in
+            /*) [ -d "$XDG_DATA_HOME" ] && [ -f "$XDG_DATA_HOME/opencode/auth.json" ] || _ab_shim_refuse opencode ;;
+            *) _ab_shim_refuse opencode ;;
+        esac
+    fi
     if [ "$_ab_binary" = codex ]; then
         case "${CODEX_HOME:-}" in /*) [ -d "$CODEX_HOME" ] || _ab_shim_refuse codex ;; *) _ab_shim_refuse codex ;; esac
     fi

@@ -100,6 +100,101 @@ _ab_heartbeat() {
     done
 }
 
+# Sets the selected key/provider/reset in the caller's subshell; never applies it.
+_ab_recommend() {
+    _ab_recommendation=$(agentbar accounts recommend --agent "$_ab_agent" --role "$_ab_role" --json) || {
+        _ab_refuse 'account recommendation failed'; return 78
+    }
+    _ab_action=$(printf '%s' "$_ab_recommendation" | _ab_json recommendedNext.action) || {
+        _ab_refuse 'invalid account recommendation JSON'; return 78
+    }
+    _ab_account=$(printf '%s' "$_ab_recommendation" | _ab_json recommendedNext.accountKey) || _ab_account=
+    _ab_reset=$(printf '%s' "$_ab_recommendation" | _ab_json recommendedNext.waitUntil) || _ab_reset='unknown (no reset reported)'
+    if [ "$_ab_action" = wait ] || [ -z "$_ab_account" ]; then
+        if [ -n "$_ab_account" ]; then
+            printf 'ab_step: no eligible account; %s resets at %s\n' "$_ab_account" "$_ab_reset" >&2
+        else
+            printf 'ab_step: no eligible account; next reset at %s\n' "$_ab_reset" >&2
+        fi
+        return 77
+    fi
+    case "$_ab_action" in stay|switch-account|switch-provider) ;; *) _ab_refuse 'unknown recommendation action'; return 78 ;; esac
+    _ab_provider=$(printf '%s' "$_ab_recommendation" | _ab_json recommendedNext.provider) || {
+        _ab_refuse 'recommendation has no provider'; return 78
+    }
+}
+
+# Read-only command selection, before the launcher chooses which executable to run.
+ab_provider() (
+    set +e
+    set +u
+    set +x
+    _ab_agent= _ab_role=
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --agent|--role)
+                [ "$#" -ge 2 ] || { _ab_refuse "missing value for $1"; exit 78; }
+                case "$1" in --agent) _ab_agent=$2 ;; --role) _ab_role=$2 ;; esac
+                shift 2 ;;
+            *) _ab_refuse 'usage: ab_provider --agent ID --role executor|planner|reviewer'; exit 78 ;;
+        esac
+    done
+    [ -n "$_ab_agent" ] || { _ab_refuse 'a nonempty --agent is required'; exit 78; }
+    case "$_ab_role" in executor|planner|reviewer) ;; *) _ab_refuse 'a valid --role is required'; exit 78 ;; esac
+    _ab_recommend || exit $?
+    case "$_ab_provider" in
+        codex|claude|opencodego) printf '%s\n' "$_ab_provider" ;;
+        *) _ab_refuse "recommended provider $_ab_provider has no safe launcher environment"; exit 78 ;;
+    esac
+)
+
+_ab_quote() {
+    printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"
+}
+
+_ab_opencode_home() {
+    # Account keys are path components, never paths supplied by a recommendation.
+    case "$_ab_account" in
+        ''|*[!a-z0-9-]*|-*) _ab_refuse 'invalid OpenCode Go account key'; return 78 ;;
+    esac
+    XDG_DATA_HOME=${AB_OPENCODE_HOMES:-${HOME:-}/.local/share/agentbar-launchers/opencode}/$_ab_account
+    case "$XDG_DATA_HOME" in
+        /*) ;;
+        *) _ab_refuse 'OpenCode Go requires an absolute AB_OPENCODE_HOMES'; return 78 ;;
+    esac
+    if [ ! -d "$XDG_DATA_HOME" ]; then
+        _ab_refuse "missing OpenCode Go home for $_ab_account; provision it with:
+  XDG_DATA_HOME=$(_ab_quote "$XDG_DATA_HOME") opencode auth login
+  (pick OpenCode Go and paste that account's key), then:
+  printf '%s\\n' $(_ab_quote "$_ab_account") > $(_ab_quote "$XDG_DATA_HOME/agentbar-account"); chmod 600 $(_ab_quote "$XDG_DATA_HOME/opencode/auth.json")"
+        return 78
+    fi
+    _ab_auth=$XDG_DATA_HOME/opencode/auth.json
+    [ -f "$_ab_auth" ] || { _ab_refuse 'OpenCode Go home needs a regular opencode/auth.json'; return 78; }
+    _ab_mode=$(stat -f '%Lp' "$_ab_auth" 2>/dev/null) || {
+        _ab_refuse 'cannot verify OpenCode Go auth.json permissions'; return 78
+    }
+    case "$_ab_mode" in ''|*[!0-7]*) _ab_refuse 'invalid OpenCode Go auth.json permissions'; return 78 ;; esac
+    # Inspect the last two octal digits; zsh does not default to octal arithmetic.
+    case "$_ab_mode" in
+        *[4567][0-7]|*[4567])
+            _ab_refuse 'OpenCode Go auth.json must not be group/world readable; chmod 600 it'; return 78 ;;
+    esac
+    # Check presence only: never emit, copy or evaluate credentials.
+    plutil -extract opencode-go json -o /dev/null "$_ab_auth" >/dev/null 2>&1 || {
+        _ab_refuse 'OpenCode Go auth.json has no valid opencode-go entry'; return 78
+    }
+    _ab_marker=$XDG_DATA_HOME/agentbar-account
+    if ! [ -f "$_ab_marker" ] || ! {
+        printf '%s\n' "$_ab_account" | cmp -s - "$_ab_marker" ||
+            printf '%s' "$_ab_account" | cmp -s - "$_ab_marker"
+    }; then
+        _ab_refuse "OpenCode Go agentbar-account marker must contain exactly $_ab_account"; return 78
+    fi
+    unset OPENCODE_API_KEY ZEN_API_KEY OPENCODE_DB CODEX_HOME CLAUDE_CONFIG_DIR
+    export XDG_DATA_HOME
+}
+
 ab_step() (
     # Do not leak the caller's errexit/nounset/xtrace options into account handling.
     set +e
@@ -119,13 +214,14 @@ ab_step() (
                 esac
                 shift 2 ;;
             --) shift; break ;;
-            *) _ab_refuse 'usage: ab_step --agent ID [--provider codex|claude] --role executor|planner|reviewer --task TEXT [--min-remaining N] -- command ...'; exit 78 ;;
+            *) _ab_refuse 'usage: ab_step --agent ID [--provider codex|claude|opencodego] --role executor|planner|reviewer --task TEXT [--min-remaining N] -- command ...'; exit 78 ;;
         esac
     done
     case "$_ab_role" in executor|planner|reviewer) ;; *) _ab_refuse 'a valid --role is required'; exit 78 ;; esac
     case "$_ab_requested_provider" in
-        ''|codex|claude) ;;
-        *) _ab_refuse '--provider must be codex|claude'; exit 78 ;;
+        ''|codex|claude|opencodego) ;;
+        opencode) _ab_requested_provider=opencodego ;;
+        *) _ab_refuse '--provider must be codex|claude|opencodego (alias opencode)'; exit 78 ;;
     esac
     if [ -z "$_ab_agent" ] || [ -z "$_ab_task" ] || [ "$#" -eq 0 ]; then
         _ab_refuse 'nonempty --agent, --task and a command after -- are required'; exit 78
@@ -134,11 +230,11 @@ ab_step() (
     _ab_inferred_provider=
     case "${_ab_word##*/}" in
         codex|claude) _ab_inferred_provider=${_ab_word##*/} ;;
-        opencode) _ab_refuse 'ab_step has no safe environment for OpenCode yet'; exit 78 ;;
+        opencode) _ab_inferred_provider=opencodego ;;
     esac
     if [ -z "$_ab_requested_provider" ]; then
         if [ -z "$_ab_inferred_provider" ]; then
-            _ab_refuse "could not infer the provider from '$_ab_word'; pass --provider codex|claude"
+            _ab_refuse "could not infer the provider from '$_ab_word'; pass --provider codex|claude|opencodego"
             exit 78
         fi
         _ab_requested_provider=$_ab_inferred_provider
@@ -215,26 +311,7 @@ ab_step() (
 
     _ab_handoffs=0
     while :; do
-        _ab_recommendation=$(agentbar accounts recommend --agent "$_ab_agent" --role "$_ab_role" --json) || {
-            _ab_refuse 'account recommendation failed'; exit 78
-        }
-        _ab_action=$(printf '%s' "$_ab_recommendation" | _ab_json recommendedNext.action) || {
-            _ab_refuse 'invalid account recommendation JSON'; exit 78
-        }
-        _ab_account=$(printf '%s' "$_ab_recommendation" | _ab_json recommendedNext.accountKey) || _ab_account=
-        _ab_reset=$(printf '%s' "$_ab_recommendation" | _ab_json recommendedNext.waitUntil) || _ab_reset='unknown (no reset reported)'
-        if [ "$_ab_action" = wait ] || [ -z "$_ab_account" ]; then
-            if [ -n "$_ab_account" ]; then
-                printf 'ab_step: no eligible account; %s resets at %s\n' "$_ab_account" "$_ab_reset" >&2
-            else
-                printf 'ab_step: no eligible account; next reset at %s\n' "$_ab_reset" >&2
-            fi
-            exit 77
-        fi
-        case "$_ab_action" in stay|switch-account|switch-provider) ;; *) _ab_refuse 'unknown recommendation action'; exit 78 ;; esac
-        _ab_provider=$(printf '%s' "$_ab_recommendation" | _ab_json recommendedNext.provider) || {
-            _ab_refuse 'recommendation has no provider'; exit 78
-        }
+        _ab_recommend || exit $?
         if [ "$_ab_requested_provider" != "$_ab_provider" ]; then
             _ab_refuse "requested provider $_ab_requested_provider does not match recommended provider $_ab_provider"
             exit 78
@@ -269,10 +346,17 @@ ab_step() (
                     _ab_refuse 'recommended account is not the machine current live Claude account; refusing machine-wide switch'; exit 78
                 }
                 ;;
+            opencodego)
+                # Per-process homes avoid the global OpenCode account switch entirely.
+                _ab_opencode_home || exit $?
+                ;;
             *) _ab_refuse 'recommended provider has no safe launcher environment'; exit 78 ;;
         esac
         export AGENTBAR_STEP_ACCOUNT="$_ab_account" AGENTBAR_STEP_AGENT="$_ab_agent" AGENTBAR_STEP_PROVIDER="$_ab_provider"
-        agentbar guard --account "$_ab_account" --min-remaining "$_ab_floor"
+        _ab_guard_floor=$_ab_floor
+        # PR #34 accepts zero and independently rejects account.exhausted (remaining <= 0).
+        [ "$_ab_provider" != opencodego ] || _ab_guard_floor=0
+        agentbar guard --account "$_ab_account" --min-remaining "$_ab_guard_floor" --provider "$_ab_provider"
         _ab_guard_code=$?
         case "$_ab_guard_code" in
             0) ;;

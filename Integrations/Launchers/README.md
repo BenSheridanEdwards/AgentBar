@@ -25,7 +25,7 @@ After:
 #!/bin/sh
 LAUNCHERS='/absolute/path/to/AgentBar/Integrations/Launchers'
 . "$LAUNCHERS/ab.sh"
-# Set this only in the bot process, before the real codex/claude directories.
+# Set this only in the bot process, before the real codex/claude/opencode directories.
 export PATH="$LAUNCHERS/shims:$PATH"
 
 ab_step --agent my-bot --provider codex --role executor --task 'Implement the next step' -- \
@@ -38,13 +38,13 @@ ab_step --agent my-bot --role reviewer --task 'Review the changes' -- \
 ```
 
 Make each resumable step one `ab_step` call. Roles are `executor`, `planner`, and
-`reviewer`. A nonempty `--task` is required. `--provider codex|claude` is optional:
+`reviewer`. A nonempty `--task` is required. `--provider codex|claude|opencodego` (alias `opencode`) is optional:
 the helper infers the provider from the command's basename, skipping `env`
 (assignments and options), `nice`, `nohup`, `timeout`/`gtimeout`, `caffeinate`, and
 `stdbuf` with their common options. For example, `env FOO=1 nice -n 5 codex exec`
 is inferred as Codex. Custom wrapper scripts require an explicit provider.
 An unknown command without one returns 78 with `could not infer the provider from
-'<word>'; pass --provider codex|claude`, before any Agent Bar calls. An explicit
+'<word>'; pass --provider codex|claude|opencodego`, before any Agent Bar calls. An explicit
 provider wins for custom wrappers, but a conflict with a recognized command is
 refused. The requested provider must match the recommendation before any command runs. Arguments,
 standard input, and the child's exit status are preserved.
@@ -87,54 +87,94 @@ For each launch, including a floor handoff, the helper:
    A different or unverifiable live account, or an inherited `CLAUDE_CONFIG_DIR`,
    is refused. Inherited `CODEX_HOME` is cleared for Claude steps too. This version
    does not support per-process Claude config switching.
-4. Calls `guard --account KEY --min-remaining 15` immediately before launch.
+4. For OpenCode Go, verifies and exports a per-account `XDG_DATA_HOME` (see below),
+   without calling `accounts switch` or inspecting the global active login.
+5. Calls `guard --account KEY --min-remaining 15 --provider PROVIDER` immediately before launch.
+   OpenCode Go uses `--min-remaining 0`: PR #34 accepts 0–100 and independently
+   blocks exhausted accounts (`remaining <= 0`). It has no 15% floor; even 5% is usable.
    Blocked and unavailable results both return 77 with the account and
    recommendation reset time (or unknown). Argument errors (2 or 64) return 78.
-   The helper never uses `--fail-open`. `--min-remaining N` raises the launch floor
-   (integer 15–100). Builds without account-specific guarding refuse at the initial
+   The helper never uses `--fail-open`. `--min-remaining N` raises the Codex/Claude launch floor
+   (integer 15–100); OpenCode Go always uses 0. Builds without account-specific guarding refuse at the initial
    capability probe, before creating a registration.
-5. Exports `AGENTBAR_STEP_ACCOUNT`, `AGENTBAR_STEP_AGENT`, and
+6. Exports `AGENTBAR_STEP_ACCOUNT`, `AGENTBAR_STEP_AGENT`, and
    `AGENTBAR_STEP_PROVIDER`, then runs the command.
 
-Only Codex and the verified live Claude account are supported. OpenCode Go steps
-always return 78 in this version, including `opencode run`, with `ab_step has no
-safe environment for OpenCode yet`. A provider fallback
-requires a matching command. The shims refuse a command that conflicts with the
-helper's provider marker.
+## Choose the provider before choosing the command
 
-A build launcher can try Claude after Codex when the recommendation selects Claude:
+`ab_provider --agent ID --role ROLE` prints `codex`, `claude`, or `opencodego`
+and returns 0. It issues only `accounts recommend`: the helper never registers,
+switches, calls a guard, or starts a background heartbeat. The installed CLI may
+renew an existing registration as part of that request. Wait/no eligible account
+returns 77 with the account/reset message
+on stderr; invalid or unsupported recommendations return 78.
+
+Configure the executor chain in Agent Bar as `codex-1 → codex-2 → claude-2 →
+claude-1 → opencodego → opencodego-2`, excluding Grok. The helper follows that
+configured policy; it does not rewrite the installed policy's defaults.
 
 ```sh
 # After sourcing ab.sh and setting the bot PATH as above:
 task='Implement the next step'
-ab_step --agent my-bot --provider codex --role executor --task "$task" -- \
-    codex exec "$task"
+provider=$(ab_provider --agent my-bot --role executor)
 code=$?
-if [ "$code" -eq 78 ]; then
-    ab_step --agent my-bot --provider claude --role executor --task "$task" -- \
-        claude -p "$task"
-    code=$?
-fi
-exit "$code"
+[ "$code" -eq 0 ] || exit "$code"
+case "$provider" in
+    codex)      set -- codex exec "$task" ;;
+    claude)     set -- claude -p "$task" ;;
+    opencodego) set -- opencode run "$task" ;;
+esac
+ab_step --agent my-bot --provider "$provider" --role executor --task "$task" -- "$@"
+exit "$?"
 ```
 
-This fallback also runs if the command itself returns 78 after partial work, so
-steps must tolerate being replayed. For planner/reviewer steps, use the same
-pattern with `--role planner` or `--role reviewer`, trying `--provider claude`
-with `claude -p` first, then `--provider codex` with `codex exec` on 78.
+`ab_step` always reads a fresh recommendation. If it changed providers after the
+query (or during a 76 replay), the helper returns 78 and names the recommended
+provider. Select the matching command again with `ab_provider`; never force a
+fallback outside policy on 77. A child can itself return 78 after partial work,
+so steps must tolerate replay. Claude still requires the current live account.
 
-Each call reads a fresh recommendation. The Claude attempt runs only if Claude is
-recommended and its account is the machine's current live account; otherwise it
-refuses too. A 77 means wait: do not force a fallback outside Agent Bar's policy.
-A 76 replay that changes provider returns 78 so the launcher can select the matching
-command. Use explicit status handling as above; `set -e` would exit before fallback.
+## OpenCode Go per-account homes
+
+`opencode run` infers provider `opencodego`; `--provider opencode` is an alias.
+Each step uses `XDG_DATA_HOME=$AB_OPENCODE_HOMES/KEY`, defaulting to
+`$HOME/.local/share/agentbar-launchers/opencode/KEY`. Set `AB_OPENCODE_HOMES` to
+an absolute path to keep homes elsewhere. The existing directory must contain:
+
+- `opencode/auth.json`, a regular file with no group/world read permissions and
+  an `opencode-go` entry (checked only by `plutil` exit status).
+- `agentbar-account`, containing exactly the account key, with an optional final newline.
+
+Ben provisions each home manually, outside the bot shim PATH, using that account's key:
+
+```sh
+key=opencodego # Repeat with opencodego-2 and its own key.
+home="${AB_OPENCODE_HOMES:-$HOME/.local/share/agentbar-launchers/opencode}/$key"
+XDG_DATA_HOME="$home" opencode auth login
+# Choose OpenCode Go and paste that account's key.
+printf '%s\n' "$key" > "$home/agentbar-account"
+chmod 600 "$home/opencode/auth.json"
+```
+
+The helper never logs in, copies or prints credentials, or calls
+`accounts switch --provider opencodego`. OpenCode's auth and database stay under
+that step's `XDG_DATA_HOME/opencode`; concurrent steps and unrelated global login
+switches cannot select a different account home. Inherited `XDG_DATA_HOME` is
+replaced and `OPENCODE_API_KEY`, `ZEN_API_KEY`, `OPENCODE_DB`, `CODEX_HOME`, and
+`CLAUDE_CONFIG_DIR` are unset for the child. A missing or unverifiable home returns
+78 without launching; the missing-home message includes the provisioning commands.
+A guard failure returns 77 with the chosen account and reset time.
 
 ## Opt-in PATH shims
 
 Keep the shim directory and `dispatch.sh` together. Put the directory first on
-**bot processes' PATH only**; do not change global shell profiles. `codex` and
-`claude` refuse launches without nonempty step account and agent markers. Codex
-also requires an absolute, existing `CODEX_HOME`. Allowed calls `exec` the next
+**bot processes' PATH only**; do not change global shell profiles. `codex`,
+`claude`, and `opencode` refuse launches without nonempty step account and agent markers. Codex
+also requires an absolute, existing `CODEX_HOME`. OpenCode additionally requires
+`AGENTBAR_STEP_PROVIDER=opencodego`, an absolute, existing `XDG_DATA_HOME` with
+`opencode/auth.json`, and an unset `OPENCODE_API_KEY` (even an empty override is
+refused). Provider markers map `codex` to `codex`, `claude` to `claude`, and
+`opencode` to `opencodego`; conflicting binaries return 78. Allowed calls `exec` the next
 executable of the same name after the shim directory on PATH, preserving arguments
 and exit status. Repeated or symlinked entries for the shim are skipped. Missing
 real binaries return 78. Interactive shells without this PATH setup are unaffected.
@@ -182,5 +222,12 @@ shell strings need manual review; option arguments can look like Codex prompts.
 Tests use only temporary fake executables and synthetic account directories.
 They exercise bash, zsh, and `/bin/sh`, never launch the app/server, contact
 providers, or read account stores. Run them separately: the existing portable repository lint path
-also runs on Linux, where macOS `plutil` is unavailable. No Swift changes or tests
-are required for this integration.
+also runs on Linux, where macOS `plutil` is unavailable. The pure
+`ExecutorOpenCodeRecommendationTests` Swift suite characterises the configured
+executor chain at 0% and 5% OpenCode Go quota, including the exclusion of Grok:
+
+```sh
+nice -n 19 swift test -j 4 --filter ExecutorOpenCodeRecommendationTests
+```
+
+No Swift production changes are required for this integration.
