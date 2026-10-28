@@ -24,6 +24,10 @@ setup() {
     CASE="$SUITE/$TESTS"
     mkdir -p "$CASE/bin" "$CASE/home with space" "$CASE/other home" "$CASE/zsh"
     export ZDOTDIR="$CASE/zsh"
+    export HOME="$CASE/synthetic-home"
+    mkdir -p "$HOME"
+    export AB_OPENCODE_HOMES="$CASE/opencode homes" TEST_ACCOUNT=opencodego OPENCODE_REMAINING=5
+    unset OPENCODE_API_KEY ZEN_API_KEY OPENCODE_DB XDG_DATA_HOME
     export CASE TEST_HOME="$CASE/home with space"
     export PATH="$ROOT/shims:$CASE/bin:/usr/bin:/bin:/usr/sbin:/sbin"
     export INITIAL_HEARTBEAT_CODE=auto REGISTERED_ORIGIN=other-owner AGENTS_LIST_MODE=valid
@@ -68,7 +72,7 @@ case "$1 $2" in
         reset=null
         [[ "$MODE" != wait* && "$MODE" != guard-reset ]] || reset='"2026-10-28T10:00:00Z"'
         [[ "$MODE" != wait* ]] || action=wait
-        [[ "$MODE" != opencode ]] || { provider=opencode-go; key=opencode-main; }
+        [[ "$MODE" != opencode* ]] || { provider=opencodego; key=$TEST_ACCOUNT; reset='"2026-11-03T10:00:00Z"'; }
         [[ "$MODE" != malformed ]] || { printf 'invalid json\n'; exit 0; }
         if [[ "$MODE" == handoff* && -s "$CASE/child.calls" ]]; then key=codex-next; fi
         provider="\"$provider\""; key="\"$key\""
@@ -96,7 +100,14 @@ case "$1 $2" in
         [[ "$GUARD_ACCOUNT" != broken ]] || exit 69
         [[ "$GUARD_ACCOUNT" != yes ]] || printf '  --account <key>\n'
         ;;
-    guard*) exit "$GUARD_CODE" ;;
+    guard*)
+        # PR #34 requires an explicit provider, accepts zero, and independently blocks exhaustion.
+        [[ "$*" == *"--provider "* ]] || exit 64
+        if [[ "$MODE" == opencode* ]]; then
+            [[ "$*" == *"--min-remaining 0"* ]] || exit 1
+            [[ "$OPENCODE_REMAINING" != 0 ]] || exit 1
+        fi
+        exit "$GUARD_CODE" ;;
     *) exit 64 ;;
 esac
 FAKE
@@ -128,6 +139,12 @@ if [[ "$MODE" == handoff-once && $(wc -l < "$CASE/child.calls") -eq 1 ]]; then e
 exit "$CHILD_CODE"
 FAKE
     cp "$CASE/bin/codex" "$CASE/bin/claude"
+    cat > "$CASE/bin/opencode" <<'FAKE'
+#!/bin/bash
+printf '%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s\n' "${XDG_DATA_HOME-}" "${AGENTBAR_STEP_ACCOUNT-}" "${AGENTBAR_STEP_AGENT-}" "${AGENTBAR_STEP_PROVIDER-}" "${OPENCODE_API_KEY-unset}" "${ZEN_API_KEY-unset}" "${OPENCODE_DB-unset}" "${CODEX_HOME-unset}" "${CLAUDE_CONFIG_DIR-unset}" "$*" "${OPENCODE_API_KEY+set}" >> "$CASE/opencode.calls"
+exit "$CHILD_CODE"
+FAKE
+    chmod +x "$CASE/bin/opencode"
     chmod +x "$CASE/bin/agentbar" "$CASE/bin/codex" "$CASE/bin/claude"
 }
 
@@ -540,11 +557,11 @@ inferred_common_wrapper_options() {
         status_is 77 && no_child || return 1
     done
 }
-inferred_opencode_refuses() {
+inferred_opencode_runs() {
+    opencode_setup
     export TEST_PROVIDER=infer
     step env FOO=1 opencode run prompt
-    status_is 78 && no_child && absent "$CASE/agentbar.calls" &&
-        contains "$CASE/stderr" 'ab_step has no safe environment for OpenCode yet'
+    opencode_ran
 }
 explicit_inferred_conflict_refuses() {
     export TEST_PROVIDER=claude MODE=claude
@@ -577,10 +594,121 @@ guard_wait_reports_reset() {
     step codex exec prompt
     status_is 77 && no_child && contains "$CASE/stderr" 'codex-main resets at 2026-10-28T10:00:00Z'
 }
-opencode_refuses() {
-    export MODE=opencode
+opencode_setup() {
+    export MODE=opencode TEST_PROVIDER=opencodego
+    provision_opencode opencodego
+}
+provision_opencode() {
+    local home="$AB_OPENCODE_HOMES/$1"
+    mkdir -p "$home/opencode"
+    printf '{"opencode-go":{"type":"api","key":"AUTH_SENTINEL_NEVER_PRINT"}}\n' > "$home/opencode/auth.json"
+    chmod 600 "$home/opencode/auth.json"
+    printf '%s\n' "$1" > "$home/agentbar-account"
+}
+no_opencode_switch() { ! grep -q '^accounts switch' "$CASE/agentbar.calls"; }
+no_auth_output() { ! grep -q 'AUTH_SENTINEL_NEVER_PRINT' "$CASE/stdout" "$CASE/stderr"; }
+opencode_ran() {
+    status_is 0 && count_is "$CASE/opencode.calls" 1 &&
+        contains "$CASE/opencode.calls" "$AB_OPENCODE_HOMES/$TEST_ACCOUNT|$TEST_ACCOUNT|bot-test|opencodego|unset|unset|unset|unset|unset|run prompt|" &&
+        contains "$CASE/agentbar.calls" "guard --account $TEST_ACCOUNT --min-remaining 0 --provider opencodego" &&
+        no_opencode_switch && no_auth_output
+}
+opencode_uses_private_home() {
+    opencode_setup
     step opencode run prompt
-    status_is 78 && no_child
+    opencode_ran
+}
+opencode_alias_runs() {
+    opencode_setup
+    export TEST_PROVIDER=opencode
+    step opencode run prompt
+    opencode_ran
+}
+opencode_default_home_runs() {
+    opencode_setup
+    export AB_OPENCODE_HOMES="$HOME/.local/share/agentbar-launchers/opencode"
+    provision_opencode opencodego
+    unset AB_OPENCODE_HOMES
+    step opencode run prompt
+    AB_OPENCODE_HOMES="$HOME/.local/share/agentbar-launchers/opencode" opencode_ran
+}
+opencode_mismatch_names_recommended_provider() {
+    opencode_setup
+    export TEST_PROVIDER=codex
+    step codex exec prompt
+    status_is 78 && no_child && contains "$CASE/stderr" 'recommended provider opencodego' && no_opencode_switch
+}
+sh_opencode_runs() { STEP_SHELL=/bin/sh; opencode_uses_private_home; }
+zsh_opencode_runs() { STEP_SHELL=/bin/zsh; opencode_uses_private_home; }
+provider_query() {
+    /bin/sh -c '. "$1/ab.sh"; ab_provider --agent bot-test --role executor' query "$ROOT" > "$CASE/stdout" 2> "$CASE/stderr"
+    ACTUAL=$?
+}
+provider_query_is_read_only() {
+    for mode in stay claude opencode; do
+        export MODE=$mode
+        : > "$CASE/agentbar.calls"
+        provider_query
+        status_is 0 && count_is "$CASE/agentbar.calls" 1 &&
+            contains "$CASE/agentbar.calls" 'accounts recommend --agent bot-test --role executor --json' || return 1
+        case "$mode" in stay) expected=codex ;; claude) expected=claude ;; *) expected=opencodego ;; esac
+        [[ $(cat "$CASE/stdout") == "$expected" ]] || return 1
+    done
+}
+provider_query_wait_reports_reset() {
+    export MODE=wait
+    provider_query
+    status_is 77 && absent "$CASE/stdout" && count_is "$CASE/agentbar.calls" 1 &&
+        contains "$CASE/stderr" 'codex-main resets at 2026-10-28T10:00:00Z'
+}
+provider_query_no_account_waits() {
+    export MODE=no-account
+    provider_query
+    status_is 77 && absent "$CASE/stdout" && count_is "$CASE/agentbar.calls" 1
+}
+provider_query_invalid_json_refuses() {
+    export MODE=malformed
+    provider_query
+    status_is 78 && absent "$CASE/stdout"
+}
+opencode_shim_refuses_without_marker() {
+    opencode run prompt > "$CASE/stdout" 2> "$CASE/stderr"; ACTUAL=$?
+    status_is 78 && absent "$CASE/opencode.calls" && contains "$CASE/stderr" ab_step
+}
+opencode_shim_passes_to_next_binary() {
+    opencode_setup
+    export AGENTBAR_STEP_ACCOUNT=opencodego AGENTBAR_STEP_AGENT=bot-test AGENTBAR_STEP_PROVIDER=opencodego
+    export XDG_DATA_HOME="$AB_OPENCODE_HOMES/opencodego" PATH="$ROOT/shims:$ROOT/shims:$PATH"
+    opencode run 'two words' > "$CASE/stdout" 2> "$CASE/stderr"; ACTUAL=$?
+    status_is 0 && count_is "$CASE/opencode.calls" 1 && contains "$CASE/opencode.calls" 'run two words'
+}
+opencode_shim_requires_provider_home_and_no_key() {
+    opencode_setup
+    export AGENTBAR_STEP_ACCOUNT=opencodego AGENTBAR_STEP_AGENT=bot-test XDG_DATA_HOME="$AB_OPENCODE_HOMES/opencodego"
+    for fault in no-provider wrong-provider relative-home missing-home missing-auth key empty-key; do
+        (
+            export AGENTBAR_STEP_PROVIDER=opencodego
+            case "$fault" in
+                no-provider) unset AGENTBAR_STEP_PROVIDER ;;
+                wrong-provider) export AGENTBAR_STEP_PROVIDER=codex ;;
+                relative-home) export XDG_DATA_HOME=relative ;;
+                missing-home) export XDG_DATA_HOME="$CASE/missing" ;;
+                missing-auth) export XDG_DATA_HOME="$TEST_HOME" ;;
+                key) export OPENCODE_API_KEY=synthetic-override ;;
+                empty-key) export OPENCODE_API_KEY= ;;
+            esac
+            opencode run prompt > "$CASE/stdout" 2> "$CASE/stderr"; ACTUAL=$?
+            status_is 78 && absent "$CASE/opencode.calls" && contains "$CASE/stderr" ab_step
+        ) || return 1
+    done
+}
+opencode_provider_marker_blocks_other_shims() {
+    opencode_setup
+    export AGENTBAR_STEP_ACCOUNT=opencodego AGENTBAR_STEP_AGENT=bot-test AGENTBAR_STEP_PROVIDER=opencodego CODEX_HOME="$TEST_HOME"
+    for binary in codex claude; do
+        "$binary" prompt > "$CASE/stdout" 2> "$CASE/stderr"; ACTUAL=$?
+        status_is 78 && no_child || return 1
+    done
 }
 heartbeat_stops_on_kill() {
     export MODE=signal-kill
@@ -688,9 +816,13 @@ if [[ $# == 0 ]]; then
     claude_list_skips_null_key claude_list_skips_missing_key claude_clears_inherited_codex_home \
     wrapped_provider_mismatch_refuses_without_shims claude_wrapper_cannot_run_codex claude_fallback_rechecks_recommendation \
     inferred_codex_runs inferred_claude_runs inferred_wrapped_codex_runs inferred_env_separator_assignments_runs inferred_common_wrapper_options \
-    inferred_opencode_refuses explicit_inferred_conflict_refuses explicit_provider_allows_custom_wrapper \
+    inferred_opencode_runs explicit_inferred_conflict_refuses explicit_provider_allows_custom_wrapper \
     sh_inferred_wrapper_runs zsh_inferred_wrapper_runs \
-    missing_provider_refuses empty_task_refuses guard_argument_errors_refuse guard_wait_reports_reset opencode_refuses \
+    missing_provider_refuses empty_task_refuses guard_argument_errors_refuse guard_wait_reports_reset \
+    opencode_uses_private_home opencode_alias_runs opencode_default_home_runs opencode_mismatch_names_recommended_provider \
+    sh_opencode_runs zsh_opencode_runs provider_query_is_read_only provider_query_wait_reports_reset \
+    provider_query_no_account_waits provider_query_invalid_json_refuses opencode_shim_refuses_without_marker \
+    opencode_shim_passes_to_next_binary opencode_shim_requires_provider_home_and_no_key opencode_provider_marker_blocks_other_shims \
     heartbeat_stops_on_kill zsh_heartbeat_stops_on_kill sh_heartbeat_stops_on_kill \
     checker_flags_common_wrappers checker_accepts_non_session_subcommands checker_flags_redirected_launches
 fi
