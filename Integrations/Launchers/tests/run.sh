@@ -1,6 +1,8 @@
 #!/bin/bash
 # Behavioural tests: every provider and Agent Bar call goes to a temporary fake.
 set -u
+# Keep synthetic account permissions stable under the caller's umask.
+umask 022
 unset BASH_ENV ENV
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SUITE=$(mktemp -d "${TMPDIR:?}/agentbar-launchers.XXXXXX")
