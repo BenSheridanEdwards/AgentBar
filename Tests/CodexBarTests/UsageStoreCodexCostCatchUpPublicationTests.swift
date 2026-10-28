@@ -22,7 +22,7 @@ struct UsageStoreCodexCostCatchUpPublicationTests {
 
             """)
         for index in 0..<1600 {
-            _ = try env.writeCodexSessionFile(
+            _ = try env.seedCodexSessionFile(
                 day: now.addingTimeInterval(-86400),
                 filename: "rollout-history-\(index).jsonl",
                 contents: "{\"type\":\"session_meta\",\"payload\":{\"session_id\":\"history-\(index)\"}}\n")

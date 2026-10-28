@@ -314,9 +314,9 @@ struct UsageStoreLocalLedgerPublicationTests {
             settings.openAIWebAccessEnabled = false
             settings.providerDetectionCompleted = true
             for provider in UsageProvider.allCases {
-                let metadata = try #require(ProviderRegistry.shared.metadata[provider])
-                settings.setProviderEnabled(provider: provider, metadata: metadata, enabled: provider == .codex)
+                _ = try #require(ProviderRegistry.shared.metadata[provider])
             }
+            enableTestProviders([.codex], settings: settings)
             let environment = ["HOME": self.root.path, "CODEX_HOME": self.root.appendingPathComponent("codex").path]
             self.store = UsageStore(
                 fetcher: UsageFetcher(environment: environment),
