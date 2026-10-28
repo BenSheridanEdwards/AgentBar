@@ -9,6 +9,7 @@ import os
 /// The CLI composition root. Tests supply all paths and a fixture usage source.
 struct AgentBarCLIRuntime: Sendable {
     let service: AgentBarService
+    let switchAdapters: AgentBarCLISwitchAdapters
     let configFile: AgentBarConfigFile
     let config: AgentBarConfig
     let registry: any AgentRegistryStoring
@@ -79,6 +80,7 @@ struct AgentBarCLIRuntime: Sendable {
             inUse: processes)
         return Self(
             service: AgentBarService(config: loaded.config, issues: loaded.issues, dependencies: dependencies),
+            switchAdapters: adapters,
             configFile: file,
             config: loaded.config,
             registry: registry,

@@ -1,3 +1,4 @@
+import AgentBarKit
 import CodexBarCore
 import Commander
 import Foundation
@@ -30,6 +31,7 @@ extension CodexBarCLI {
 
     enum GuardFetchOutcome: Sendable {
         case available(Double)
+        case policyBlocked(Double?)
         case unavailable(GuardUnavailableReason)
     }
 
@@ -57,6 +59,10 @@ extension CodexBarCLI {
         minimumRemainingPercent: Double,
         failOpen: Bool) -> GuardEvaluation
     {
+        if case let .policyBlocked(remaining) = outcome {
+            return GuardEvaluation(
+                decision: .blocked, exitCode: 1, remainingPercent: remaining, unavailableReason: nil)
+        }
         guard case let .available(remainingPercent) = outcome else {
             guard case let .unavailable(reason) = outcome else { preconditionFailure("Unhandled guard outcome") }
             return GuardEvaluation(
@@ -126,6 +132,24 @@ extension CodexBarCLI {
             Self.exitGuardArgumentError(error.localizedDescription, output: output)
         }
         let config = Self.loadConfig(output: output)
+        do {
+            if try self.guardAccountRoute(values: values, config: config) != nil {
+                let runtime = try AgentBarCLIRuntime.production(cached: false)
+                guard let result = await self.accountGuardOutput(values: values, runtime: runtime) else {
+                    Self.exit(
+                        code: .unavailable,
+                        message: "Account configuration changed; retry guard.",
+                        output: output)
+                }
+                if !result.stdout.isEmpty { print(result.stdout) }
+                if !result.stderr.isEmpty { Self.writeStderr(result.stderr + "\n") }
+                Self.platformExit(result.exitCode)
+            }
+        } catch let error as CLIArgumentError {
+            Self.exitGuardArgumentError(error.localizedDescription, output: output)
+        } catch {
+            Self.exit(code: .unavailable, message: "Account quota is unavailable.", output: output)
+        }
 
         let outcome = await Self.runGuardFetch(timeout: timeout) {
             await ProviderInteractionContext.$current.withValue(.background) {
@@ -382,7 +406,7 @@ extension CodexBarCLI {
             + "\(verdict) (minimum \(Self.guardPercentString(minimumRemainingPercent))\(reasonText))"
     }
 
-    private static func guardPercentString(_ value: Double) -> String {
+    static func guardPercentString(_ value: Double) -> String {
         let rounded = value.rounded()
         if abs(value - rounded) < 0.05 {
             return "\(Int(rounded))%"

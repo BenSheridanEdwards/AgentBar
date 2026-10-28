@@ -20,13 +20,14 @@ final class CodexAccountPromotionTestContainer {
 
     init(
         suiteName: String,
+        liveHomeName: String = "liveHome",
         workspaceIdentities: [String: CodexOpenAIWorkspaceIdentity] = [:]) throws
     {
         self.suiteName = suiteName
         self.rootURL = CodexCredentialFixtures.root
             .appendingPathComponent("codex-account-promotion-tests", isDirectory: true)
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        self.liveHomeURL = self.rootURL.appendingPathComponent("liveHome", isDirectory: true)
+        self.liveHomeURL = self.rootURL.appendingPathComponent(liveHomeName, isDirectory: true)
         self.managedHomesURL = self.rootURL.appendingPathComponent("managed-codex-homes", isDirectory: true)
         self.managedStoreURL = self.rootURL.appendingPathComponent("managed-codex-accounts.json", isDirectory: false)
         self.widgetSnapshotURL = self.rootURL.appendingPathComponent("widget-snapshot.json", isDirectory: false)

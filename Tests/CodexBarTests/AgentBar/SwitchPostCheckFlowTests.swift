@@ -65,7 +65,9 @@ private struct Fixture {
     let clock = MutableClock()
 
     init() throws {
-        self.container = try CodexAccountPromotionTestContainer(suiteName: "agentbar-post-check-\(UUID().uuidString)")
+        self.container = try CodexAccountPromotionTestContainer(
+            suiteName: "agentbar-post-check-\(UUID().uuidString)",
+            liveHomeName: ".codex")
         self.paths = AgentBarStatePaths(root: self.container.rootURL)
         self.configURL = self.container.rootURL.appendingPathComponent("config.json")
         self.previousData = try self.container.writeLiveOAuthAuthFile(

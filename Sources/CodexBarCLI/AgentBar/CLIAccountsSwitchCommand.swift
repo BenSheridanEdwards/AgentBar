@@ -8,6 +8,24 @@ struct AccountsSwitchOutput: Sendable {
     let exitCode: Int32
 }
 
+enum SwitchEnvironmentResolutionError: Error {
+    case unavailable
+}
+
+/// Preserve the shared result shape while supplying the CLI's complete launch environment.
+private struct CLISwitchPayload: Encodable {
+    let result: SwitchResult
+    let env: SwitchEnvDTO?
+
+    private enum CodingKeys: String, CodingKey { case env }
+
+    func encode(to encoder: any Encoder) throws {
+        try self.result.encode(to: encoder)
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(self.env, forKey: .env)
+    }
+}
+
 extension CodexBarCLI {
     static func runAccountsSwitch(path: [String], values: ParsedValues) async {
         let signalMonitor = CLITerminationSignalMonitor { signalNumber in
@@ -35,41 +53,78 @@ extension CodexBarCLI {
         runtime: AgentBarCLIRuntime) async -> AccountsSwitchOutput
     {
         do {
+            if request.format != .text {
+                var previewRequest = request.request
+                previewRequest.apply = false
+                let preview = try await runtime.service.switchAccount(
+                    previewRequest, current: request.current, surface: .cli, auditsDryRun: false)
+                let environment = try await self.accountsSwitchEnvironment(result: preview, runtime: runtime)
+                if preview.refusal == nil, environment == nil {
+                    return try self.accountsSwitchResult(
+                        preview, environment: environment, format: request.format, pretty: request.pretty)
+                }
+            }
             let result = try await runtime.service.switchAccount(
                 request.request, current: request.current, surface: .cli, impliedHeartbeat: true)
-            return try self.accountsSwitchResult(result, format: request.format, pretty: request.pretty)
+            let environment: SwitchEnvDTO? = if request.format != .text {
+                try await self.accountsSwitchEnvironment(result: result, runtime: runtime)
+            } else {
+                nil
+            }
+            return try self.accountsSwitchResult(
+                result, environment: environment, format: request.format, pretty: request.pretty)
         } catch {
             return self.accountsSwitchError(error, format: request.format, pretty: request.pretty)
         }
     }
 
+    private static func accountsSwitchEnvironment(
+        result: SwitchResult,
+        runtime: AgentBarCLIRuntime) async throws -> SwitchEnvDTO?
+    {
+        guard result.refusal == nil else { return nil }
+        do {
+            guard let mapping = runtime.config.accounts.first(where: { $0.accountKey == result.to })
+            else { throw SwitchEnvironmentResolutionError.unavailable }
+            let scope: SwitchScope = result.applied && result.scope == .machine ? .machine : .agent
+            return try await runtime.switchAdapters.environment(for: mapping, scope: scope).map {
+                SwitchEnvDTO(outcome: SwitchOutcome(env: $0))
+            }
+        } catch {
+            throw SwitchEnvironmentResolutionError.unavailable
+        }
+    }
+
     private static func accountsSwitchResult(
         _ result: SwitchResult,
+        environment: SwitchEnvDTO?,
         format: AccountsSwitchFormat,
         pretty: Bool) throws -> AccountsSwitchOutput
     {
-        let code = result.refusal?.code.exitCode ?? 0
+        let missingEnvironment = result.refusal == nil && format != .text && environment == nil
+        let note = missingEnvironment
+            ? "Agent Bar: \(result.provider?.rawValue ?? "target") has no per-process environment; "
+            + "use --format text for machine switches or handoffs." : ""
+        let code = result.refusal?.code.exitCode ?? (missingEnvironment ? 69 : 0)
         switch format {
         case .json:
             let data = try AgentBarJSON.encodeRedacted(
-                result,
-                policy: .init(preservesSwitchEnvironment: result.applied && result.refusal == nil),
+                CLISwitchPayload(result: result, env: environment),
+                policy: .init(preservesSwitchEnvironment: result.refusal == nil),
                 pretty: pretty)
             guard let json = String(bytes: data, encoding: .utf8) else {
                 throw CocoaError(.fileReadInapplicableStringEncoding)
             }
-            return AccountsSwitchOutput(stdout: json, stderr: "", exitCode: code)
+            return AccountsSwitchOutput(stdout: json, stderr: note, exitCode: code)
         case .sh:
-            let commands = try result.applied && result.refusal == nil
-                ? result.env.map(SwitchShellFormatter.format) ?? "" : ""
+            let commands = try result.refusal == nil ? environment.map(SwitchShellFormatter.format) ?? "" : ""
             var notes = result.warnings.map { "# Agent Bar warning: \($0)" }
             if let refusal = result.refusal {
                 notes.append("# Agent Bar refused: \(refusal.code.rawValue)")
             } else if !result.applied {
                 notes.append("# Agent Bar did not apply a switch (dry run or already current).")
-            } else if commands.isEmpty {
-                notes.append("# Agent Bar applied the switch; no shell environment changes are required.")
             }
+            if !note.isEmpty { notes.append("# " + note) }
             if result.handoffRequired { notes.append("# Agent Bar requires a provider handoff.") }
             return AccountsSwitchOutput(stdout: commands, stderr: notes.joined(separator: "\n"), exitCode: code)
         case .text:
@@ -93,7 +148,12 @@ extension CodexBarCLI {
     {
         let code: Int32
         let dto: ErrorDTO
-        if let error = error as? AgentBarServiceError {
+        if error is SwitchEnvironmentResolutionError {
+            code = 69
+            dto = ErrorDTO(
+                error: "environment-unavailable",
+                detail: "Target account environment is unavailable; cannot safely launch the provider.")
+        } else if let error = error as? AgentBarServiceError {
             dto = error.dto
             switch error {
             case .invalidRequest, .payloadTooLarge, .unknownAgent: code = 64
@@ -111,7 +171,10 @@ extension CodexBarCLI {
             if let data = try? AgentBarJSON.encodeRedacted(dto, pretty: pretty),
                let json = String(bytes: data, encoding: .utf8)
             {
-                return AccountsSwitchOutput(stdout: json, stderr: "", exitCode: code)
+                return AccountsSwitchOutput(
+                    stdout: json,
+                    stderr: error is SwitchEnvironmentResolutionError ? dto.detail ?? dto.error : "",
+                    exitCode: code)
             }
         }
         return AccountsSwitchOutput(

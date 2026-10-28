@@ -73,9 +73,9 @@ extension CLIAgentBarUsageSource {
     private func scopedEnvironment() -> [String: String] {
         var environment = self.homes.baseEnvironment
         environment["HOME"] = self.homes.userHome.path
+        environment["CODEX_HOME"] = CodexLiveAccountMatcher.liveHomeURL(homes: self.homes).path
         // Provider-specific by design: explicit homes prevent upstream default-root discovery.
         for (key, directory) in [
-            ("CODEX_HOME", ".codex"),
             ("GROK_HOME", ".grok"),
             ("CLAUDE_CONFIG_DIR", ".claude"),
         ] {
