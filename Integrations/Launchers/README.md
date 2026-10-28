@@ -139,18 +139,20 @@ so steps must tolerate replay. Claude still requires the current live account.
 `opencode run` infers provider `opencodego`; `--provider opencode` is an alias.
 Each step uses `XDG_DATA_HOME=$AB_OPENCODE_HOMES/KEY`, defaulting to
 `$HOME/.local/share/agentbar-launchers/opencode/KEY`. Set `AB_OPENCODE_HOMES` to
-an absolute path to keep homes elsewhere. Account keys use only `A–Z`, `a–z`,
-`0–9`, `.`, `_`, and `-`; empty keys, `/`, a leading `.`, and any `..` are rejected.
+an absolute path to keep homes elsewhere. Account keys follow Agent Bar's rule:
+lowercase letters (`a–z`), digits (`0–9`), and `-`, starting with a letter or digit,
+up to 32 characters. Invalid keys return 78.
 An empty recommendation returns 77 (no eligible account). The existing directory
 must contain:
 
-- `opencode/auth.json`, a regular file with no group/world read or write permissions
-  and an `opencode-go` entry (checked only by `plutil` exit status).
+- `opencode/auth.json`, a regular file with link count 1, no group/world read or
+  write permissions, and an `opencode-go` entry (checked only by `plutil` exit status).
 - `agentbar-account`, a regular file containing exactly the account key, with an
   optional final newline and no group/world write permissions.
 
 The `opencode` directory and both files must not be symlinks. The directory must
 also resolve physically inside the account's `XDG_DATA_HOME`; unsafe homes return 78.
+Neither `XDG_DATA_HOME` nor its `opencode` directory may be group/world writable.
 
 Ben provisions each home manually, outside the bot shim PATH, using that account's key:
 
@@ -161,6 +163,7 @@ XDG_DATA_HOME="$home" opencode auth login
 # Choose OpenCode Go and paste that account's key.
 printf '%s\n' "$key" > "$home/agentbar-account"
 chmod 600 "$home/opencode/auth.json" "$home/agentbar-account"
+chmod 700 "$home" "$home/opencode"
 ```
 
 The helper never logs in, copies or prints credentials, or calls
@@ -181,11 +184,14 @@ also requires an absolute, existing `CODEX_HOME`. OpenCode additionally requires
 `AGENTBAR_STEP_PROVIDER=opencodego`, an absolute, existing `XDG_DATA_HOME` with
 `opencode/auth.json`, and an unset `OPENCODE_API_KEY` (even an empty override is
 refused). Its `opencode` directory and `auth.json` must not be symlinks, and the
-directory must resolve physically inside `XDG_DATA_HOME`. Provider markers map
-`codex` to `codex`, `claude` to `claude`, and `opencode` to `opencodego`; conflicting binaries return 78. Allowed calls `exec` the next
-executable of the same name after the shim directory on PATH, preserving arguments
-and exit status. Repeated or symlinked entries for the shim are skipped. Missing
-real binaries return 78. Interactive shells without this PATH setup are unaffected.
+directory must resolve physically inside `XDG_DATA_HOME`. Both directories must
+have no group/world write permissions, and `auth.json` must have link count 1.
+Provider markers map `codex` to `codex`, `claude` to `claude`, and `opencode` to
+`opencodego`; conflicting binaries return 78. Allowed calls `exec` the next
+executable of the same name after the shim directory on PATH, preserving
+arguments and exit status. Repeated or symlinked entries for the shim are skipped.
+Missing real binaries return 78. Interactive shells without this PATH setup are
+unaffected.
 
 The markers prevent accidental bypasses; shell code can forge or remove them.
 Wrappers passed to `ab_step` must use the declared provider; install the shims on

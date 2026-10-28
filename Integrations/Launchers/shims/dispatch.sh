@@ -23,6 +23,12 @@ _ab_shim() {
         _ab_home_physical=$(CDPATH= cd -P "$XDG_DATA_HOME" 2>/dev/null && pwd -P) || _ab_shim_refuse opencode
         _ab_data_physical=$(CDPATH= cd -P "$XDG_DATA_HOME/opencode" 2>/dev/null && pwd -P) || _ab_shim_refuse opencode
         case "$_ab_data_physical" in "$_ab_home_physical"/*) ;; *) _ab_shim_refuse opencode ;; esac
+        for _ab_directory in "$XDG_DATA_HOME" "$XDG_DATA_HOME/opencode"; do
+            _ab_mode=$(stat -f '%Lp' "$_ab_directory" 2>/dev/null) || _ab_shim_refuse opencode
+            case "$_ab_mode" in ''|*[!0-7]*|*[2367][0-7]|*[2367]) _ab_shim_refuse opencode ;; esac
+        done
+        _ab_links=$(stat -f '%l' "$XDG_DATA_HOME/opencode/auth.json" 2>/dev/null) || _ab_shim_refuse opencode
+        [ "$_ab_links" = 1 ] || _ab_shim_refuse opencode
     fi
     if [ "$_ab_binary" = codex ]; then
         case "${CODEX_HOME:-}" in /*) [ -d "$CODEX_HOME" ] || _ab_shim_refuse codex ;; *) _ab_shim_refuse codex ;; esac

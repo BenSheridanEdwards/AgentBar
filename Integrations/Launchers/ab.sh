@@ -153,10 +153,11 @@ _ab_quote() {
 }
 
 _ab_opencode_home() {
-    # Account keys are path components, never paths supplied by a recommendation.
+    # Match Agent Bar's IdentifierPattern before using the key as a path or CLI argument.
     case "$_ab_account" in
-        ''|*[!A-Za-z0-9._-]*|.*|*..*) _ab_refuse 'invalid OpenCode Go account key'; return 78 ;;
+        ''|-*|*[!a-z0-9-]*) _ab_refuse 'invalid OpenCode Go account key'; return 78 ;;
     esac
+    [ "${#_ab_account}" -le 32 ] || { _ab_refuse 'OpenCode Go account key exceeds 32 characters'; return 78; }
     XDG_DATA_HOME=${AB_OPENCODE_HOMES:-${HOME:-}/.local/share/agentbar-launchers/opencode}/$_ab_account
     case "$XDG_DATA_HOME" in
         /*) ;;
@@ -184,7 +185,21 @@ _ab_opencode_home() {
         "$_ab_home_physical"/*) ;;
         *) _ab_refuse 'OpenCode Go opencode directory must resolve inside XDG_DATA_HOME'; return 78 ;;
     esac
+    for _ab_directory in "$XDG_DATA_HOME" "$XDG_DATA_HOME/opencode"; do
+        _ab_mode=$(stat -f '%Lp' "$_ab_directory" 2>/dev/null) || {
+            _ab_refuse 'cannot verify OpenCode Go directory permissions'; return 78
+        }
+        case "$_ab_mode" in ''|*[!0-7]*) _ab_refuse 'invalid OpenCode Go directory permissions'; return 78 ;; esac
+        case "$_ab_mode" in
+            *[2367][0-7]|*[2367])
+                _ab_refuse 'OpenCode Go XDG_DATA_HOME and opencode directory must not be group/world writable; chmod 700 them'; return 78 ;;
+        esac
+    done
     [ -f "$_ab_auth" ] || { _ab_refuse 'OpenCode Go home needs a regular opencode/auth.json'; return 78; }
+    _ab_links=$(stat -f '%l' "$_ab_auth" 2>/dev/null) || {
+        _ab_refuse 'cannot verify OpenCode Go auth.json link count'; return 78
+    }
+    [ "$_ab_links" = 1 ] || { _ab_refuse 'OpenCode Go auth.json link count must be 1'; return 78; }
     _ab_mode=$(stat -f '%Lp' "$_ab_auth" 2>/dev/null) || {
         _ab_refuse 'cannot verify OpenCode Go auth.json permissions'; return 78
     }
