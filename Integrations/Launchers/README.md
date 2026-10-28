@@ -40,15 +40,24 @@ An unknown command without one returns 78 with `could not infer the provider fro
 provider wins for custom wrappers, but a conflict with a recognized command is
 refused. The requested provider must match the recommendation before any command runs. Arguments,
 standard input, and the child's exit status are preserved.
-The helper registers the agent when its initial heartbeat fails, then sends
-heartbeats every 30 seconds until the step exits. `AB_HEARTBEAT_SECONDS` can
-change that interval to a positive integer. Existing registrations are reused;
-registrations remain available after the step. Step environment and signal traps
+The helper reuses an existing registration when the initial heartbeat exits 0.
+Only heartbeat exit 1 (unknown agent) triggers a single registration with
+`--origin launcher` and the step's `--pid`. Other heartbeat errors return 78 with
+`agent registry unavailable (heartbeat exit N); not registering a duplicate`.
+An existing registration is adopted only when `agents list --include-stale --json`
+identifies that agent's origin as `launcher`; other or unverifiable registrations
+remain their owner's responsibility. The helper unregisters its own or adopted
+registration exactly once on every exit, including child errors, 76/77/78, and
+HUP/INT/TERM. Cleanup stops the heartbeat, stops the immediate child, then
+unregisters to release claims. It never unregisters another owner's registration.
+
+Heartbeats run every 30 seconds until the step exits. `AB_HEARTBEAT_SECONDS` can
+change that interval to a positive integer. Step environment and signal traps
 are confined to a subshell, so sourcing does not change the caller's environment
-or traps. HUP/INT/TERM stop the heartbeat and terminate the immediate child.
-After SIGKILL, the heartbeat detects the missing step process after its next sleep
-and exits (normally within one interval). SIGKILL cannot clean up the command;
-supervisors should terminate its process group too.
+or traps. After SIGKILL, the heartbeat detects the missing step process after its
+next sleep and exits (normally within one interval). SIGKILL cannot run traps or
+unregister: the registration's `--pid` lets Agent Bar treat it as stale.
+Supervisors should terminate the command's process group too.
 
 For each launch, including a floor handoff, the helper:
 

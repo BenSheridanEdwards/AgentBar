@@ -61,6 +61,22 @@ _ab_live_claude() (
     exit 78
 )
 
+_ab_launcher_registration() (
+    _ab_agents=$(agentbar agents list --include-stale --json) || exit 1
+    _ab_count=$(printf '%s' "$_ab_agents" | _ab_json agents) || exit 1
+    case "$_ab_count" in ''|*[!0-9]*) exit 1 ;; esac
+    _ab_i=0
+    while [ "$_ab_i" -lt "$_ab_count" ]; do
+        _ab_id=$(printf '%s' "$_ab_agents" | _ab_json "agents.$_ab_i.id") || exit 1
+        _ab_origin=$(printf '%s' "$_ab_agents" | _ab_json "agents.$_ab_i.origin") || exit 1
+        if [ "$_ab_id" = "$1" ]; then
+            [ "$_ab_origin" = launcher ]; exit $?
+        fi
+        _ab_i=$((_ab_i + 1))
+    done
+    exit 1
+)
+
 _ab_heartbeat() {
     _ab_pending=
     trap 'if [ -n "$_ab_pending" ]; then kill "$_ab_pending" 2>/dev/null; wait "$_ab_pending" 2>/dev/null; fi' 0
@@ -135,12 +151,17 @@ ab_step() (
     fi
     command -v plutil >/dev/null 2>&1 || { _ab_refuse 'macOS plutil is required'; exit 78; }
 
-    _ab_heartbeat_pid= _ab_child_pid=
-    trap 'if [ -n "$_ab_heartbeat_pid" ]; then
+    _ab_heartbeat_pid= _ab_child_pid= _ab_owns_registration=no
+    trap 'trap "" HUP INT TERM
+          if [ -n "$_ab_heartbeat_pid" ]; then
               kill "$_ab_heartbeat_pid" 2>/dev/null; wait "$_ab_heartbeat_pid" 2>/dev/null
           fi
           if [ -n "$_ab_child_pid" ]; then
               kill "$_ab_child_pid" 2>/dev/null; wait "$_ab_child_pid" 2>/dev/null
+          fi
+          if [ "$_ab_owns_registration" = yes ]; then
+              _ab_owns_registration=no
+              agentbar agents unregister --agent "$_ab_agent" >/dev/null 2>&1
           fi' 0
     trap 'exit 129' HUP
     trap 'exit 130' INT
@@ -149,12 +170,32 @@ ab_step() (
     # $$ still identifies the sourcing shell in POSIX subshells. Exec inside the
     # substitution lets this tiny child's PPID identify the actual step process.
     _ab_step_pid=$(exec /bin/sh -c 'printf "%s\n" "$PPID"') || exit 78
-    if ! agentbar agents heartbeat --agent "$_ab_agent" --task "$_ab_task" >/dev/null 2>&1; then
-        agentbar agents register --id "$_ab_agent" --name "$_ab_agent" --origin launcher \
-            --role "$_ab_role" --task "$_ab_task" --pid "$_ab_step_pid" >/dev/null || {
-            _ab_refuse 'could not register agent'; exit 78
-        }
-    fi
+    # Defer signals during ownership acquisition so cleanup cannot miss a successful register.
+    _ab_signal=0
+    trap '_ab_signal=129' HUP
+    trap '_ab_signal=130' INT
+    trap '_ab_signal=143' TERM
+    agentbar agents heartbeat --agent "$_ab_agent" --task "$_ab_task" >/dev/null 2>&1
+    _ab_initial_heartbeat=$?
+    case "$_ab_initial_heartbeat" in
+        0)
+            if _ab_launcher_registration "$_ab_agent"; then _ab_owns_registration=yes; fi
+            ;;
+        1)
+            agentbar agents register --id "$_ab_agent" --name "$_ab_agent" --origin launcher \
+                --role "$_ab_role" --task "$_ab_task" --pid "$_ab_step_pid" >/dev/null || {
+                _ab_refuse 'could not register agent'; exit 78
+            }
+            _ab_owns_registration=yes
+            ;;
+        *)
+            _ab_refuse "agent registry unavailable (heartbeat exit $_ab_initial_heartbeat); not registering a duplicate"
+            exit 78 ;;
+    esac
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    [ "$_ab_signal" -eq 0 ] || exit "$_ab_signal"
     _ab_heartbeat "$_ab_agent" "$_ab_task" "$_ab_interval" "$_ab_step_pid" &
     _ab_heartbeat_pid=$!
 
