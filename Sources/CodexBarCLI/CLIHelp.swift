@@ -24,6 +24,7 @@ extension CodexBarCLI {
     }
 
     static func accountsHelp(version: String) -> String {
+        // Provider-specific by design: help documents Ben's default Grok work exclusion and explicit re-enablement.
         """
         Agent Bar \(version)
 
