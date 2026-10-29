@@ -9,6 +9,7 @@ extension SettingsStore {
             let document = try self.configSnapshot.encodedData()
             let loaded = try AgentBarConfigLoader.decode(document)
             guard let mapping = loaded.config.accounts.first(where: { $0.ref.source == .codexSystem }) else { return }
+            // Provider-specific by design: Codex system labels must follow the displaced owner into managed storage.
             let existing = loaded.config.accounts.contains {
                 $0.ref == AccountRef(provider: .codex, source: .codexManaged, opaqueID: managedAccountID.uuidString)
             }

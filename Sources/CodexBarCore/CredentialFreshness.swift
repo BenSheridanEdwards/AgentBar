@@ -46,6 +46,7 @@ package enum CredentialFreshness {
             throw ManagedPrivateDirectoryError.unsafe
         }
         let value: [String: Any]
+        // Provider-specific by design: Codex nests tokens; Grok selects credentials by its parsed scope.
         switch format {
         case .codex: value = root["tokens"] as? [String: Any] ?? root
         case .grok:

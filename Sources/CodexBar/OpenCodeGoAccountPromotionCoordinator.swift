@@ -9,6 +9,7 @@ struct OpenCodeGoAccountPromotionCoordinator: Sendable {
     @ProcessEnvironment var environment: [String: String] = [:]
 
     static func disabledReason(account: ProviderTokenAccount) -> String? {
+        // Provider-specific by design: Only Go CLI API keys can be promoted; usage cookies cannot authenticate the CLI.
         TokenAccountSupportCatalog.envOverride(for: .opencodego, token: account.token) == nil
             ? "This account contains a usage cookie, not an OpenCode Go CLI API key." : nil
     }
@@ -56,6 +57,7 @@ struct OpenCodeGoAccountPromotionCoordinator: Sendable {
                 }
             }
         } catch {
+            // Provider-specific by design: Go audits token-account UUIDs and reports CLI restarts.
             await self.audit.record(
                 provider: .opencodego,
                 targetID: account.id.uuidString,

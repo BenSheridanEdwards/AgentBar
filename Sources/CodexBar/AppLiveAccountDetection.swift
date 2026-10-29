@@ -93,6 +93,7 @@ final class AppLiveAccountDetection {
             do {
                 // Read one SQLite/JSON snapshot, rather than one read and busy timeout for each row.
                 let key = try context.go.currentKey()
+                // Provider-specific by design: Go live identity matches CLI API keys, excluding usage cookies.
                 result.goIDs = Set(goAccounts.filter {
                     TokenAccountSupportCatalog
                         .envOverride(for: .opencodego, token: $0.token)?["OPENCODE_API_KEY"] == key

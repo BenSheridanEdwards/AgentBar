@@ -36,6 +36,7 @@ extension StatusItemController {
     }
 
     func addLiveAccountSwitcher(to menu: NSMenu, provider: UsageProvider, captureMenu: NSMenu) {
+        // Provider-specific by design: Grok and Go use this menu; Codex and Claude have their own account switchers.
         guard [.grok, .opencodego].contains(provider),
               self.settings.agentBarAccountLabels.entries
                   .contains(where: { $0.ref.provider.rawValue == provider.rawValue })
@@ -71,6 +72,7 @@ extension StatusItemController {
     func liveAccountMenuModel(for provider: UsageProvider) throws -> AppLiveAccountMenuModel {
         let entries = self.settings.agentBarAccountLabels.entries
             .filter { $0.ref.provider.rawValue == provider.rawValue }
+        // Provider-specific by design: Codex options come from its reconciled live and managed account projection.
         switch provider {
         case .codex:
             let accounts = self.settings.codexVisibleAccountProjectionForMenuDisplay?.visibleAccounts ?? []
@@ -90,6 +92,7 @@ extension StatusItemController {
                 let result = await self.codexAccountPromotionCoordinator.promote(managedAccountID: uuid)
                 if case let .failure(error) = result { throw error }
             }
+        // Provider-specific by design: Grok live identity and promotion use managed-home ownership, not token rows.
         case .grok:
             guard let context = self.liveAccountDetection.context else {
                 throw AppAccountPromotionError(message: "Checking the live account…")
@@ -107,7 +110,7 @@ extension StatusItemController {
             }) { [weak self] id in
                 guard let uuid = UUID(uuidString: id) else { return }
                 let warning = try await coordinator.promote(managedAccountID: uuid)
-                // The CLI must follow default .grok after an app promotion, rather than its old managed selection.
+                // Provider-specific by design: Grok CLI selection must follow live after app promotion.
                 self?.settings.updateProviderConfig(provider: .grok) { $0.grokActiveSource = .liveSystem }
                 self?.lastLiveAccountSwitchNote = warning
             }
@@ -128,6 +131,7 @@ extension StatusItemController {
                         ?? self.liveAccountDetection.goError)
             }
             let mappedIDs = Set(options.map(\.id))
+            // Provider-specific by design: Go API-key rows use token-account labels and retain the selected Go index.
             options += accounts.filter { !mappedIDs.contains($0.id.uuidString.lowercased()) }.map { account in
                 .init(
                     id: account.id.uuidString.lowercased(),
@@ -177,6 +181,7 @@ extension StatusItemController {
             let result = await coordinator.promote(managedAccountID: id)
             if case let .failure(error) = result { throw error }
         }
+        // Provider-specific by design: Codex promotion uses the managed UUID and its live-switch confirmation flow.
         self.startLiveAccountSwitch(model: model, id: id.uuidString, provider: .codex, menu: menu)
     }
 
@@ -210,6 +215,7 @@ extension StatusItemController {
             defer { self.loginTask = nil }
             do {
                 try await model.select(id: id)
+                // Provider-specific by design: Codex refreshes itself; Go and Grok need a usage refresh.
                 if provider != .codex {
                     await ProviderInteractionContext.$current.withValue(.userInitiated) {
                         await self.store.refreshProvider(provider)

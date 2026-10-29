@@ -10,6 +10,7 @@ struct ClaudeAccountPromotionCoordinator {
         do {
             try await activate()
         } catch {
+            // Provider-specific by design: Claude delegates credential switching and audits its own account IDs.
             await self.audit.record(
                 provider: .claude,
                 targetID: accountID,

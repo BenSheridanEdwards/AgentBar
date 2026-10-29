@@ -44,6 +44,7 @@ final class CodexAccountPromotionCoordinator {
         async -> Result<CodexAccountPromotionResult, CodexSystemAccountPromotionUserFacingError>
     {
         guard !self.isInteractionBlocked() else {
+            // Provider-specific by design: Blocked Codex promotions audit the managed account UUID before returning.
             await self.audit.record(
                 provider: .codex,
                 targetID: managedAccountID.uuidString,
@@ -62,6 +63,7 @@ final class CodexAccountPromotionCoordinator {
             case let .alreadyManaged(id), let .imported(id): id.uuidString
             case .none: nil
             }
+            // Provider-specific by design: Codex audits displaced owners and reports daemon restarts.
             let audited = await self.audit.record(
                 provider: .codex, targetID: managedAccountID.uuidString, fromID: fromID, succeeded: true)
             self.daemonRestartNote = AppAccountSwitchAudit.restartWarning(

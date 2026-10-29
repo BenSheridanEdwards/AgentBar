@@ -44,6 +44,7 @@ public enum CodexHomeScope {
         fileManager: FileManager = .default)
         -> URL
     {
+        // Provider-specific by design: Invalid ambient Codex overrides fall back to the native .codex home.
         self.homeURL(env: env, userHome: fileManager.homeDirectoryForCurrentUser)
             ?? fileManager.homeDirectoryForCurrentUser.appendingPathComponent(".codex", isDirectory: true)
     }

@@ -127,6 +127,7 @@ extension UsageStore {
     }
 
     private func isMappedAccountLive(_ entry: AgentBarAccountLabels.Entry) -> Bool {
+        // Provider-specific by design: Live IDs use Codex reconciliation or Grok and Go credentials.
         if entry.ref.provider == .codex { return self.mappedCodexAccount(entry)?.isLive == true }
         switch entry.ref.source {
         case .grokManaged:

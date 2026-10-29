@@ -16,6 +16,7 @@ public struct AgentBarHomes: Sendable {
 extension AgentBarHomes {
     public func grokLiveHome() throws -> URL {
         let raw = self.baseEnvironment["GROK_HOME"]?.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Provider-specific by design: Grok uses GROK_HOME; OpenCode uses its native XDG data subdirectory.
         guard let raw, !raw.isEmpty else { return self.userHome.appendingPathComponent(".grok", isDirectory: true) }
         guard let path = GrokHomeScope.normalizedHomePath(raw, userHome: self.userHome) else {
             throw SwitchRefusal(code: .adapterFailed, detail: "Agent Bar requires an absolute Grok home path")

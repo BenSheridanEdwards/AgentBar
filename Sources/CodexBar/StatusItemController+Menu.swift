@@ -523,6 +523,7 @@ extension StatusItemController {
         captureMenu: NSMenu? = nil)
     {
         guard let display, display.showSwitcher else { return }
+        // Provider-specific by design: Mapped Go accounts use the live switcher instead of duplicate token controls.
         if display.provider == .opencodego,
            self.settings.agentBarAccountLabels.entries.contains(where: { $0.ref.provider == .opencodego }) { return }
         let switcherItem = self.makeTokenAccountSwitcherItem(

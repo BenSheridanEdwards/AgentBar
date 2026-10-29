@@ -25,6 +25,7 @@ struct GrokAccountPromotionCoordinator: Sendable {
         do {
             try self.store.withLock { try self.promoteLocked(id: managedAccountID) }
         } catch {
+            // Provider-specific by design: Grok audits managed UUIDs and warns about linked homes.
             await self.audit.record(
                 provider: .grok,
                 targetID: managedAccountID.uuidString,
@@ -76,6 +77,7 @@ struct GrokAccountPromotionCoordinator: Sendable {
             guard owners.count == 1, let owner = owners.first else { throw self.refusal }
             if owner.id == target.id {
                 if !targetLinked {
+                    // Provider-specific by design: Grok refresh evidence orders credentials for the target owner.
                     let newest = try CredentialFreshness.newest(
                         live: original, managed: targetData, format: .grok, accountName: target.email)
                     try AppLiveCredentialFile.backup(original, beside: liveAuth)
@@ -103,6 +105,7 @@ struct GrokAccountPromotionCoordinator: Sendable {
                 else { throw self.refusal }
                 try AppLiveCredentialFile.backup(previous, beside: previousURL)
             }
+            // Provider-specific by design: Preserving a displaced Grok owner requires Grok refresh evidence.
             let preserved = try previous
                 .map {
                     try CredentialFreshness.newest(
@@ -197,6 +200,7 @@ struct GrokAccountPromotionCoordinator: Sendable {
               let identity = try? GrokCredentialsStore.parse(data: current),
               let owner = previousIdentity.userId, !owner.isEmpty, identity.userId == owner
         else { throw ManagedLiveCredentialHomeError.repairNeeded }
+        // Provider-specific by design: Relinking a Grok owner must preserve its newest refresh material.
         let newest = try CredentialFreshness.newest(
             live: original,
             managed: current,

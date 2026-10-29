@@ -42,6 +42,7 @@ struct AppAccountSwitchAudit: Sendable {
                 accountKeys[account.ref] = account.accountKey
             }
         }
+        // Provider-specific by design: Audit references must retain each CLI credential store's account source.
         let source: AccountSourceKind = switch provider {
         case .codex: .codexManaged
         case .grok: .grokManaged
@@ -94,6 +95,7 @@ struct AppAccountSwitchAudit: Sendable {
 
     static func restartWarning(provider: String, audited: Bool, daemonNote: String? = nil) -> String {
         var notes = ["Restart any running \(provider) CLI sessions to use the new live account."]
+        // Provider-specific by design: Only Codex and Grok promotion link managed homes to live credentials.
         if provider == "codex" || provider == "grok" {
             notes.append(
                 "Restart bots that already hold a managed home path. Linked homes use the live configuration, " +
