@@ -334,12 +334,34 @@ enum CLICardsRenderer {
             }
         }
 
-        for infoLine in card.infoLines.flatMap({ Self.wrapPlainText($0, width: innerWidth) }) {
+        for infoLine in card.infoLines {
+            let plain = TextParsing.stripANSICodes(Self.normalizeGlyphs(infoLine))
+            let parts = plain.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
+            guard parts.count == 2 else {
+                for line in Self.wrapPlainText(plain, width: innerWidth) {
+                    lines.append(Self.contentLine(
+                        line,
+                        innerWidth: innerWidth,
+                        useColor: useColor,
+                        enhanced: enhanced))
+                }
+                continue
+            }
+            let label = parts[0].trimmingCharacters(in: .whitespacesAndNewlines) + ":"
+            let indent = String(repeating: " ", count: Self.visibleLength(label) + 1)
+            let values = Self.wrapPlainText(String(parts[1]), width: max(1, innerWidth - indent.count))
             lines.append(Self.detailLine(
-                infoLine,
+                label + " " + (values.first ?? ""),
                 innerWidth: innerWidth,
                 useColor: useColor,
                 enhanced: enhanced))
+            for value in values.dropFirst() {
+                lines.append(Self.contentLine(
+                    indent + value,
+                    innerWidth: innerWidth,
+                    useColor: useColor,
+                    enhanced: enhanced))
+            }
         }
 
         if !card.metrics.isEmpty, !card.infoLines.isEmpty {

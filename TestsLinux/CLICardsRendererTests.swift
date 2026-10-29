@@ -658,6 +658,58 @@ struct CLICardsRendererTests {
         #expect(brief.split(separator: "\n", omittingEmptySubsequences: false).allSatisfy { $0.count <= 40 })
     }
 
+    @Test(arguments: [false, true])
+    func `card notes wrap values without splitting times or ANSI codes`(useColor: Bool) throws {
+        let note = "API-key account; subscription usage is unavailable. Last known usage; retrying at 14:05."
+        let infoLines = CLIRenderer.collectCardInfoLines(
+            provider: .claude,
+            snapshot: UsageSnapshot(primary: nil, secondary: nil, updatedAt: Date(timeIntervalSince1970: 0)),
+            credits: nil,
+            notes: [note],
+            useColor: useColor,
+            now: Date(timeIntervalSince1970: 0))
+        let card = CLICardModel(
+            provider: .claude,
+            title: "Claude",
+            sourceLabel: "oauth",
+            planBadge: nil,
+            accountLine: nil,
+            infoLines: infoLines,
+            metrics: [],
+            extraLines: [],
+            statusLine: nil)
+        let rows = CLICardsRenderer.renderCard(card, width: 42, useColor: useColor)
+        let plainRows = rows.map(TextParsing.stripANSICodes)
+        let noteIndex = try #require(plainRows.firstIndex { $0.contains("Note:") })
+        let noteRows = plainRows[noteIndex..<plainRows.count - 1]
+        let words = noteRows.flatMap { $0.dropFirst(2).dropLast(2).split(whereSeparator: \.isWhitespace) }
+
+        #expect(noteRows.count > 1)
+        #expect(words.joined(separator: " ") == "Note: " + note)
+        #expect(noteRows.contains { $0.contains("unavailable.") })
+        #expect(noteRows.dropFirst().contains { $0.contains("at 14:05") })
+        #expect(noteRows.dropFirst().allSatisfy { $0.hasPrefix("│      ") })
+        #expect(plainRows.allSatisfy { $0.count == 42 })
+        #expect(useColor == rows.contains { $0.contains("\u{1B}[") })
+
+        let ansi = try NSRegularExpression(pattern: "\u{1B}\\[[0-9;]*m")
+        for row in rows {
+            var styled = false
+            for match in ansi.matches(in: row, range: NSRange(row.startIndex..., in: row)) {
+                let code = (row as NSString).substring(with: match.range)
+                if code == "\u{1B}[0m" {
+                    #expect(styled)
+                    styled = false
+                } else {
+                    #expect(!styled)
+                    styled = true
+                }
+            }
+            #expect(!styled)
+            #expect(!TextParsing.stripANSICodes(row).contains("\u{1B}"))
+        }
+    }
+
     @Test
     func `claude swap sentinel text survives full and brief projections`() {
         let account = ProviderAccountUsageSnapshot(
