@@ -21,20 +21,20 @@ struct CLIServeAccountsTests {
     @Test
     func `projects managed and token accounts across providers with stable opaque ids`() throws {
         let managedID = try #require(UUID(uuidString: "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE"))
-        let firstClaudeID = try #require(UUID(uuidString: "11111111-2222-3333-4444-555555555555"))
-        let secondClaudeID = try #require(UUID(uuidString: "66666666-7777-8888-9999-AAAAAAAAAAAA"))
+        let firstGeminiID = try #require(UUID(uuidString: "11111111-2222-3333-4444-555555555555"))
+        let secondGeminiID = try #require(UUID(uuidString: "66666666-7777-8888-9999-AAAAAAAAAAAA"))
         let openAIID = try #require(UUID(uuidString: "BBBBBBBB-CCCC-DDDD-EEEE-FFFFFFFFFFFF"))
         var codex = ProviderConfig(id: .codex, enabled: true)
         codex.codexActiveSource = .managedAccount(id: managedID)
         let config = CodexBarConfig(providers: [
             ProviderConfig(
-                id: .claude,
+                id: .gemini,
                 enabled: true,
                 tokenAccounts: ProviderTokenAccountData(
                     version: 1,
                     accounts: [
-                        Self.tokenAccount(id: firstClaudeID, label: "Claude One", token: "claude-secret-one"),
-                        Self.tokenAccount(id: secondClaudeID, label: "Claude Two", token: "claude-secret-two"),
+                        Self.tokenAccount(id: firstGeminiID, label: "Gemini One", token: "gemini-secret-one"),
+                        Self.tokenAccount(id: secondGeminiID, label: "Gemini Two", token: "gemini-secret-two"),
                     ],
                     activeIndex: 1)),
             codex,
@@ -54,23 +54,24 @@ struct CLIServeAccountsTests {
             identityMode: .full)
 
         #expect(payload.accounts.count == 4)
-        #expect(payload.accounts.map(\.provider) == ["claude", "claude", "codex", "openai"])
+        #expect(payload.accounts.map(\.provider) == ["codex", "gemini", "gemini", "openai"])
         #expect(payload.accounts.map(\.id) == [
-            "token-account:claude:\(firstClaudeID.uuidString.lowercased())",
-            "token-account:claude:\(secondClaudeID.uuidString.lowercased())",
             "codex-managed:\(managedID.uuidString.lowercased())",
+            "token-account:gemini:\(firstGeminiID.uuidString.lowercased())",
+            "token-account:gemini:\(secondGeminiID.uuidString.lowercased())",
             "token-account:openai:\(openAIID.uuidString.lowercased())",
         ])
-        #expect(payload.accounts.map(\.active) == [false, true, true, true])
-        #expect(payload.accounts[2].label == "Example Workspace")
-        #expect(payload.accounts[2].identity?.accountEmail == "managed@example.com")
+        #expect(payload.accounts.map(\.active) == [true, false, true, true])
+        let managedRow = try #require(payload.accounts.first { $0.provider == "codex" })
+        #expect(managedRow.label == "Example Workspace")
+        #expect(managedRow.identity?.accountEmail == "managed@example.com")
     }
 
     @Test
     func `token account ids remain distinct across providers sharing a stored uuid`() throws {
         let sharedID = UUID()
         let token = Self.tokenAccount(id: sharedID, label: "Shared label", token: "synthetic-token")
-        let config = CodexBarConfig(providers: [UsageProvider.claude, .openai].map { provider in
+        let config = CodexBarConfig(providers: [UsageProvider.gemini, .openai].map { provider in
             ProviderConfig(
                 id: provider.instanceID,
                 tokenAccounts: ProviderTokenAccountData(version: 1, accounts: [token], activeIndex: 0))
@@ -103,7 +104,7 @@ struct CLIServeAccountsTests {
             seatCreditEntitlement: "private-entitlement")
         let config = CodexBarConfig(providers: [
             ProviderConfig(
-                id: .claude,
+                id: .gemini,
                 apiKey: "TOP-SECRET-API-KEY",
                 secretKey: "TOP-SECRET-SECRET-KEY",
                 cookieHeader: "TOP-SECRET-COOKIE",
@@ -142,7 +143,7 @@ struct CLIServeAccountsTests {
         let managedID = UUID()
         let config = CodexBarConfig(providers: [
             ProviderConfig(
-                id: .claude,
+                id: .gemini,
                 tokenAccounts: ProviderTokenAccountData(
                     version: 1,
                     accounts: [Self.tokenAccount(id: tokenID, label: "token.user@example.com", token: "secret")],
@@ -155,7 +156,7 @@ struct CLIServeAccountsTests {
             managedCodexAccounts: [managed],
             identityMode: .redacted)
 
-        #expect(payload.accounts.first { $0.provider == "claude" }?
+        #expect(payload.accounts.first { $0.provider == "gemini" }?
             .label == "Account \(tokenID.uuidString.lowercased())")
         let codex = try #require(payload.accounts.first { $0.provider == "codex" })
         #expect(codex.label == "Account \(managedID.uuidString.lowercased())")
@@ -171,7 +172,7 @@ struct CLIServeAccountsTests {
         let managedID = try #require(UUID(uuidString: "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE"))
         let config = CodexBarConfig(providers: [
             ProviderConfig(
-                id: .claude,
+                id: .gemini,
                 tokenAccounts: ProviderTokenAccountData(
                     version: 1,
                     accounts: [
@@ -190,13 +191,13 @@ struct CLIServeAccountsTests {
             managedCodexAccounts: [managed],
             identityMode: .full)
 
-        #expect(redacted.accounts.first { $0.id == "token-account:claude:\(tokenID.uuidString.lowercased())" }?.label
+        #expect(redacted.accounts.first { $0.id == "token-account:gemini:\(tokenID.uuidString.lowercased())" }?.label
             == "Account \(tokenID.uuidString.lowercased())")
         #expect(redacted.accounts.first { $0.id == "codex-managed:\(managedID.uuidString.lowercased())" }?.label
             == "Account \(managedID.uuidString.lowercased())")
         #expect(!redacted.accounts
             .contains { $0.label.contains("Alice Smith") || $0.label.contains("Personal Workspace") })
-        #expect(full.accounts.first { $0.id == "token-account:claude:\(tokenID.uuidString.lowercased())" }?
+        #expect(full.accounts.first { $0.id == "token-account:gemini:\(tokenID.uuidString.lowercased())" }?
             .label == "Alice Smith")
         #expect(full.accounts.first { $0.id == "codex-managed:\(managedID.uuidString.lowercased())" }?
             .label == "Personal Workspace")
@@ -207,17 +208,17 @@ struct CLIServeAccountsTests {
         let accountID = UUID()
         let config = CodexBarConfig(providers: [
             ProviderConfig(
-                id: .claude,
+                id: .gemini,
                 tokenAccounts: ProviderTokenAccountData(
                     version: 1,
-                    accounts: [Self.tokenAccount(id: accountID, label: "Claude", token: "secret")],
+                    accounts: [Self.tokenAccount(id: accountID, label: "Gemini", token: "secret")],
                     activeIndex: 0)),
         ])
         let payload = CLIServeAccountDiscovery.makePayload(
             config: config,
             managedCodexAccounts: [],
             identityMode: .full)
-        let wireID = "token-account:claude:\(accountID.uuidString.lowercased())"
+        let wireID = "token-account:gemini:\(accountID.uuidString.lowercased())"
 
         let found = CLIServeAccountDiscovery.response(payload: payload, requestedID: wireID)
         #expect(found.status == .ok)
@@ -228,6 +229,29 @@ struct CLIServeAccountsTests {
         #expect(missing.status == .notFound)
         let missingObject = try #require(JSONSerialization.jsonObject(with: missing.body) as? [String: Any])
         #expect(missingObject["error"] as? String == "account not found")
+    }
+
+    @Test
+    func `Claude discovery uses native rows instead of legacy token accounts`() {
+        let token = Self.tokenAccount(id: UUID(), label: "Legacy", token: "synthetic")
+        let config = CodexBarConfig(providers: [ProviderConfig(
+            id: .claude,
+            tokenAccounts: ProviderTokenAccountData(version: 1, accounts: [token], activeIndex: 0))])
+        let native = ProviderAccountUsageSnapshot(
+            id: .init(source: "claude-code", opaqueID: "fixture"),
+            provider: .claude,
+            displayLabel: "Native Claude",
+            isActive: true,
+            snapshot: nil,
+            error: nil,
+            sourceLabel: nil)
+        let payload = CLIServeAccountDiscovery.makePayload(
+            config: config, managedCodexAccounts: [], identityMode: .full, nativeClaudeAccounts: [native])
+        #expect(payload.accounts.map(\.id) == ["claude-code:fixture"])
+        #expect(payload.accounts.first?.active == true)
+        #expect(payload.accounts.first?.source == "Claude Code")
+        #expect(CLIServeAccountDiscovery.makePayload(
+            config: config, managedCodexAccounts: [], identityMode: .full).accounts.isEmpty)
     }
 
     private static func containsKey(_ key: String, in value: Any) -> Bool {

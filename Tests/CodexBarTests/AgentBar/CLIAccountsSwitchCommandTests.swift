@@ -272,14 +272,20 @@ struct CLIAccountsSwitchCommandTests {
     }
 
     @Test(arguments: ["sh", "json"])
-    func `unresolvable Claude process env refuses before swapping`(format: String) async throws {
+    func `Claude launcher refuses with manual login before any adapter runs`(format: String) async throws {
         let fixture = try SwitchCommandFixture()
         defer { fixture.tearDown() }
         try fixture.installClaudeSwitcher()
         let output = try await fixture.run(
             ["--apply", "--format", format], target: "claude-2", current: "claude-1")
         #expect(output.exitCode == 69)
-        #expect(output.stderr.contains("no per-process environment"))
+        if format == "sh" {
+            #expect(output.stderr.contains("manual-login-required"))
+            #expect(output.stdout.isEmpty)
+        } else {
+            #expect(try Self.result(output).refusal?.code == .manualLoginRequired)
+            #expect(output.stderr.isEmpty)
+        }
         #expect(!FileManager.default
             .fileExists(atPath: fixture.container.rootURL.appendingPathComponent("switched").path))
         #expect(try await fixture.leases().isEmpty)
@@ -326,14 +332,20 @@ struct CLIAccountsSwitchCommandTests {
     }
 
     @Test(arguments: ["sh", "json"])
-    func `providers without per process env report it and fail the launcher`(format: String) async throws {
+    func `Claude launcher requires manual login even when already on target`(format: String) async throws {
         let fixture = try SwitchCommandFixture()
         defer { fixture.tearDown() }
         try fixture.installClaudeSwitcher()
         let output = try await fixture.run(
             ["--apply", "--format", format], target: "claude-1", current: "claude-1")
         #expect(output.exitCode == 69)
-        #expect(output.stderr.contains("no per-process environment"))
+        if format == "sh" {
+            #expect(output.stderr.contains("manual-login-required"))
+            #expect(output.stdout.isEmpty)
+        } else {
+            #expect(try Self.result(output).refusal?.code == .manualLoginRequired)
+            #expect(output.stderr.isEmpty)
+        }
         if format == "sh" { #expect(output.stdout.isEmpty) }
     }
 
