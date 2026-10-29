@@ -101,6 +101,7 @@ final class CodexAccountSwitcherView: NSView {
                     target: self,
                     action: #selector(self.handleSelect))
                 button.identifier = NSUserInterfaceItemIdentifier(account.id)
+                if account.isLive, self.configuredAccountIDs.contains(account.id) { button.title += " · Live" }
                 button.toolTip = self.resolvedLabel(for: account)
                 button.isBordered = false
                 button.setButtonType(.toggle)

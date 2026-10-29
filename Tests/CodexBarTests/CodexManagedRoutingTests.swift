@@ -850,3 +850,130 @@ private final class InMemorySyntheticTokenStore: SyntheticTokenStoring, @uncheck
 
     func storeToken(_: String?) throws {}
 }
+
+extension CodexManagedRoutingTests {
+    @Test(arguments: [false, true])
+    func `linked managed usage refuses external login and logout`(logout: Bool) throws {
+        let container = try CodexAccountPromotionTestContainer(suiteName: UUID().uuidString)
+        defer { container.tearDown() }
+        let account = try container.createManagedAccount(
+            persistedEmail: "owner@example.com", authAccountID: "shared-workspace")
+        try container.persistAccounts([account])
+        let original = try container.managedAuthData(for: account)
+        try container.writeLiveOAuthAuthFile(email: "owner@example.com", accountID: "shared-workspace")
+        try ManagedLiveCredentialHome(
+            home: URL(fileURLWithPath: account.managedHomePath), live: container.liveHomeURL)
+            .attach(expectedAuth: original)
+        if logout {
+            try FileManager.default.removeItem(at: container.liveHomeURL.appendingPathComponent("auth.json"))
+        } else {
+            try container.writeLiveOAuthAuthFile(email: "foreign@example.com", accountID: "shared-workspace")
+        }
+        let settings = self.makeSettingsStore(suite: UUID().uuidString)
+        settings._test_managedCodexAccountStoreURL = container.managedStoreURL
+        settings._test_codexReconciliationEnvironment = ["CODEX_HOME": container.liveHomeURL.path]
+        defer {
+            settings._test_managedCodexAccountStoreURL = nil
+            settings._test_codexReconciliationEnvironment = nil
+        }
+        let environment = ProviderRegistry.makeEnvironment(
+            base: ["CODEX_HOME": container.liveHomeURL.path],
+            provider: .codex,
+            settings: settings,
+            tokenOverride: nil,
+            codexActiveSourceOverride: .managedAccount(id: account.id))
+        #expect(environment["CODEX_HOME"] != account.managedHomePath)
+        #expect(environment["CODEX_HOME"] != container.liveHomeURL.path)
+        #expect(UsageFetcher(environment: environment).loadAccountInfo().email == nil)
+        let fileStore = container.fileStore
+        let snapshot = DefaultCodexAccountReconciler(
+            storeLoader: { try fileStore.loadAccountMetadata() },
+            activeSource: .managedAccount(id: account.id),
+            baseEnvironment: ["CODEX_HOME": container.liveHomeURL.path]).loadSnapshot()
+        #expect(snapshot.runtimeEmail(for: account) != "foreign@example.com")
+        #expect(CodexActiveSourceResolver.resolve(from: snapshot).resolvedSource == .managedAccount(id: account.id))
+    }
+
+    @Test
+    func `managed usage rechecks the linked owner after its fetch context was created`() throws {
+        let container = try CodexAccountPromotionTestContainer(suiteName: UUID().uuidString)
+        defer { container.tearDown() }
+        let account = try container.createManagedAccount(
+            persistedEmail: "owner@example.com", authAccountID: "shared-workspace")
+        try container.persistAccounts([account])
+        let original = try container.managedAuthData(for: account)
+        try container.writeLiveOAuthAuthFile(email: "owner@example.com", accountID: "shared-workspace")
+        try ManagedLiveCredentialHome(
+            home: URL(fileURLWithPath: account.managedHomePath), live: container.liveHomeURL)
+            .attach(expectedAuth: original)
+        let environment = ProviderRegistry.makeEnvironment(
+            base: ["CODEX_HOME": container.liveHomeURL.path],
+            provider: .codex,
+            settings: container.settings,
+            tokenOverride: nil,
+            codexActiveSourceOverride: .managedAccount(id: account.id))
+        #expect(UsageFetcher(environment: environment).loadAccountInfo().email == "owner@example.com")
+        try container.writeLiveOAuthAuthFile(email: "foreign@example.com", accountID: "shared-workspace")
+        #expect(UsageFetcher(environment: environment).loadAccountInfo().email == nil)
+        #expect(throws: (any Error).self) {
+            try CodexOAuthCredentialsStore.loadOAuthTokens(env: environment)
+        }
+    }
+
+    @Test
+    func `linked owner is rechecked before the native usage process is resolved`() async throws {
+        let container = try CodexAccountPromotionTestContainer(suiteName: UUID().uuidString)
+        defer { container.tearDown() }
+        let account = try container.createManagedAccount(
+            persistedEmail: "owner@example.com", authAccountID: "shared-workspace")
+        try container.persistAccounts([account])
+        let original = try container.managedAuthData(for: account)
+        try container.writeLiveOAuthAuthFile(email: "owner@example.com", accountID: "shared-workspace")
+        try ManagedLiveCredentialHome(
+            home: URL(fileURLWithPath: account.managedHomePath), live: container.liveHomeURL)
+            .attach(expectedAuth: original)
+        let environment = ProviderRegistry.makeEnvironment(
+            base: container.baseEnvironment,
+            provider: .codex,
+            settings: container.settings,
+            tokenOverride: nil,
+            codexActiveSourceOverride: .managedAccount(id: account.id))
+        try container.writeLiveOAuthAuthFile(email: "foreign@example.com", accountID: "shared-workspace")
+        let fetcher = UsageFetcher(
+            environment: environment,
+            initializeTimeoutSeconds: 8,
+            requestTimeoutSeconds: 3,
+            codexExecutableResolver: { _, _ in
+                Issue.record("Foreign linked credentials must be refused before resolving or starting the native CLI")
+                return nil
+            })
+        await #expect(throws: ManagedCodexLinkedHomeOwner.Refusal.self) {
+            try await fetcher.loadLatestCLIAccountSnapshot()
+        }
+    }
+
+    @Test
+    func `retained linked usage context still reads its owner after a healthy detach`() throws {
+        let container = try CodexAccountPromotionTestContainer(suiteName: UUID().uuidString)
+        defer { container.tearDown() }
+        let account = try container.createManagedAccount(
+            persistedEmail: "owner@example.com", authAccountID: "shared-workspace")
+        try container.persistAccounts([account])
+        let original = try container.managedAuthData(for: account)
+        try container.writeLiveOAuthAuthFile(email: "owner@example.com", accountID: "shared-workspace")
+        let link = ManagedLiveCredentialHome(
+            home: URL(fileURLWithPath: account.managedHomePath), live: container.liveHomeURL)
+        try link.attach(expectedAuth: original)
+        let environment = ProviderRegistry.makeEnvironment(
+            base: container.baseEnvironment,
+            provider: .codex,
+            settings: container.settings,
+            tokenOverride: nil,
+            codexActiveSourceOverride: .managedAccount(id: account.id))
+        try link.detach(auth: original)
+        try container.writeLiveOAuthAuthFile(email: "foreign@example.com", accountID: "shared-workspace")
+        #expect(UsageFetcher(environment: environment).loadAccountInfo().email == "owner@example.com")
+        #expect(try CodexOAuthCredentialsStore.loadOAuthTokens(env: environment).accountId == "shared-workspace")
+        try ManagedCodexLinkedHomeOwner.validateBeforeNativeLaunch(environment: environment)
+    }
+}

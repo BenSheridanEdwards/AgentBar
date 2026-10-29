@@ -8,6 +8,11 @@ extension StatusItemController {
         captureMenu: NSMenu,
         context: MenuCardContext)
     {
+        if let warning = self.store.claudeSwapTransientState.lastWarning {
+            let notice = NSMenuItem(title: warning, action: nil, keyEquivalent: "")
+            notice.isEnabled = false
+            menu.addItem(notice)
+        }
         let display = ClaudeSwapAccountMenuDisplay(
             accounts: accounts,
             layout: self.settings.multiAccountMenuLayout,

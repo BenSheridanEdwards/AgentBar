@@ -191,16 +191,17 @@ public struct FileManagedCodexAccountStore: ManagedCodexAccountStoring, ManagedC
 
     private func migrateLegacyAccounts(_ accounts: ManagedCodexAccountSet) -> ManagedCodexAccountSet {
         let migratedAccounts = accounts.accounts.map { account in
-            let hydratedProviderAccountID = account.providerAccountID ?? self.hydrateProviderAccountID(for: account)
+            let runtimeAuth = self.hydratedRuntimeAuth(for: account)
+            let hydratedProviderAccountID = account.providerAccountID ?? self
+                .hydrateProviderAccountID(from: runtimeAuth)
             return ManagedCodexAccount(
                 id: account.id,
                 email: account.email,
                 providerAccountID: hydratedProviderAccountID,
                 workspaceLabel: account.workspaceLabel,
                 workspaceAccountID: account.workspaceAccountID,
-                authFingerprint: account.authFingerprint ?? CodexAuthFingerprint.fingerprint(
-                    homePath: account.managedHomePath,
-                    fileManager: self.fileManager),
+                authFingerprint: account.authFingerprint ?? runtimeAuth
+                    .map { CodexAuthFingerprint.fingerprint(data: $0) },
                 managedHomePath: account.managedHomePath,
                 createdAt: account.createdAt,
                 updatedAt: account.updatedAt,
@@ -210,12 +211,18 @@ public struct FileManagedCodexAccountStore: ManagedCodexAccountStoring, ManagedC
         return ManagedCodexAccountSet(version: Self.currentVersion, accounts: migratedAccounts)
     }
 
-    private func hydrateProviderAccountID(for account: ManagedCodexAccount) -> String? {
-        guard let credentials = try? CodexOAuthCredentialsStore.load(
-            env: ["CODEX_HOME": account.managedHomePath])
-        else {
-            return nil
-        }
+    private func hydratedRuntimeAuth(for account: ManagedCodexAccount) -> Data? {
+        let home = URL(fileURLWithPath: account.managedHomePath, isDirectory: true)
+        let binding = ManagedCodexLinkedHomeOwner.environment(base: [:], account: account)
+        do {
+            guard let data = try DefaultCodexAuthMaterialReader().readAuthData(homeURL: home) else { return nil }
+            try ManagedCodexLinkedHomeOwner.validateRead(data, home: home, environment: binding)
+            return data
+        } catch { return nil }
+    }
+
+    private func hydrateProviderAccountID(from data: Data?) -> String? {
+        guard let data, let credentials = try? CodexOAuthCredentialsStore.parse(data: data) else { return nil }
         let payload = credentials.idToken.flatMap(UsageFetcher.parseJWT)
         let authDict = payload?["https://api.openai.com/auth"] as? [String: Any]
         let providerAccountID = credentials.accountId

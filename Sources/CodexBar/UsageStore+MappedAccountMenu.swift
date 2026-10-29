@@ -112,6 +112,10 @@ extension UsageStore {
         case .claudeSwap:
             break
         }
+        if self.isMappedAccountLive(entry) {
+            context.plan = .label("Live")
+            context.planEmphasis = .active
+        }
         if context.snapshot == nil, context.error == nil {
             if awaitingRefresh {
                 context.subtitle = L("No usage fetched yet")
@@ -120,6 +124,18 @@ extension UsageStore {
             }
         }
         return context
+    }
+
+    private func isMappedAccountLive(_ entry: AgentBarAccountLabels.Entry) -> Bool {
+        // Provider-specific by design: Live IDs use Codex reconciliation or Grok and Go credentials.
+        if entry.ref.provider == .codex { return self.mappedCodexAccount(entry)?.isLive == true }
+        switch entry.ref.source {
+        case .grokManaged:
+            return self.appLiveAccountDetection.liveGrokID == entry.ref.opaqueID
+        case .tokenAccount where entry.ref.provider == .opencodego:
+            return self.appLiveAccountDetection.liveGoIDs.contains(entry.ref.opaqueID)
+        default: return false
+        }
     }
 
     private func unmappedAccountMenuRows(

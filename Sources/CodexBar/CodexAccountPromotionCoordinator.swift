@@ -2,14 +2,18 @@ import CodexBarCore
 import Foundation
 import Observation
 
-struct CodexSystemAccountPromotionUserFacingError: Error, Equatable {
+struct CodexSystemAccountPromotionUserFacingError: LocalizedError, Equatable {
     let title: String
     let message: String
+    var errorDescription: String? {
+        self.message
+    }
 }
 
 @MainActor
 @Observable
 final class CodexAccountPromotionCoordinator {
+    private let audit: AppAccountSwitchAudit
     let service: CodexAccountPromotionService
     weak var managedAccountCoordinator: ManagedCodexAccountCoordinator?
     private(set) var isAuthenticatingLiveAccount = false
@@ -18,8 +22,10 @@ final class CodexAccountPromotionCoordinator {
 
     init(
         service: CodexAccountPromotionService,
-        managedAccountCoordinator: ManagedCodexAccountCoordinator? = nil)
+        managedAccountCoordinator: ManagedCodexAccountCoordinator? = nil,
+        audit: AppAccountSwitchAudit = .production())
     {
+        self.audit = audit
         self.service = service
         self.managedAccountCoordinator = managedAccountCoordinator
     }
@@ -38,6 +44,12 @@ final class CodexAccountPromotionCoordinator {
         async -> Result<CodexAccountPromotionResult, CodexSystemAccountPromotionUserFacingError>
     {
         guard !self.isInteractionBlocked() else {
+            // Provider-specific by design: Blocked Codex promotions audit the managed account UUID before returning.
+            await self.audit.record(
+                provider: .codex,
+                targetID: managedAccountID.uuidString,
+                succeeded: false,
+                refusal: .lockBusy)
             return .failure(Self.interactionBlockedError())
         }
 
@@ -47,9 +59,22 @@ final class CodexAccountPromotionCoordinator {
 
         do {
             let result = try await self.service.promoteManagedAccount(id: managedAccountID)
-            self.daemonRestartNote = result.daemonRestartNote
+            let fromID: String? = switch result.displacedLiveDisposition {
+            case let .alreadyManaged(id), let .imported(id): id.uuidString
+            case .none: nil
+            }
+            // Provider-specific by design: Codex audits displaced owners and reports daemon restarts.
+            let audited = await self.audit.record(
+                provider: .codex, targetID: managedAccountID.uuidString, fromID: fromID, succeeded: true)
+            self.daemonRestartNote = AppAccountSwitchAudit.restartWarning(
+                provider: "codex", audited: audited, daemonNote: result.daemonRestartNote)
             return .success(result)
         } catch {
+            await self.audit.record(
+                provider: .codex,
+                targetID: managedAccountID.uuidString,
+                succeeded: false,
+                refusal: AppAccountSwitchAudit.refusal(for: error))
             return .failure(Self.mapUserFacingError(error))
         }
     }

@@ -123,10 +123,22 @@ extension SettingsStore {
         do {
             let accounts = try self.loadManagedCodexAccounts()
             // A selected managed source must never fall back to ambient ~/.codex.
-            return accounts.account(id: id)?.managedHomePath ?? Self.failClosedManagedCodexHomePath()
+            guard let account = accounts.account(id: id) else { return Self.failClosedManagedCodexHomePath() }
+            try ManagedCodexLinkedHomeOwner.validate(account)
+            return account.managedHomePath
         } catch {
             return Self.failClosedManagedCodexHomePath()
         }
+    }
+
+    func managedCodexRemoteEnvironment(base: [String: String], forActiveSource source: CodexActiveSource)
+        -> [String: String]?
+    {
+        guard let path = self.managedCodexRemoteHomePath(forActiveSource: source) else { return nil }
+        guard case let .managedAccount(id) = source,
+              let account = try? self.loadManagedCodexAccounts().account(id: id), account.managedHomePath == path
+        else { return CodexHomeScope.scopedEnvironment(base: base, codexHome: path) }
+        return ManagedCodexLinkedHomeOwner.environment(base: base, account: account)
     }
 
     var activeManagedCodexCookieCacheScope: CookieHeaderCache.Scope? {
@@ -326,6 +338,11 @@ extension SettingsStore {
         return previousProjection == projection ? .unchanged : .updated
     }
 
+    func loadPromotionReconciliationSnapshot() async -> CodexAccountReconciliationSnapshot {
+        let loader = self.codexAccountSnapshotLoader(activeSource: self.codexPersistedActiveSource)
+        return await Self.loadCodexAccountSnapshot(loader)
+    }
+
     @concurrent
     private nonisolated static func loadCodexAccountSnapshot(
         _ loader: @escaping @Sendable () -> CodexAccountReconciliationSnapshot)
@@ -401,7 +418,7 @@ extension SettingsStore {
                 baseEnvironment: baseEnvironment,
                 profileHomePaths: self.codexProfileHomePaths,
                 managedEnvironmentBuilder: { environment, account in
-                    CodexHomeScope.scopedEnvironment(base: environment, codexHome: account.managedHomePath)
+                    ManagedCodexLinkedHomeOwner.environment(base: environment, account: account)
                 })
         }
 
@@ -432,7 +449,7 @@ extension SettingsStore {
             baseEnvironment: baseEnvironment,
             profileHomePaths: self.codexProfileHomePaths,
             managedEnvironmentBuilder: { environment, account in
-                CodexHomeScope.scopedEnvironment(base: environment, codexHome: account.managedHomePath)
+                ManagedCodexLinkedHomeOwner.environment(base: environment, account: account)
             })
         #else
         return DefaultCodexAccountReconciler(
@@ -440,7 +457,7 @@ extension SettingsStore {
             baseEnvironment: baseEnvironment,
             profileHomePaths: self.codexProfileHomePaths,
             managedEnvironmentBuilder: { environment, account in
-                CodexHomeScope.scopedEnvironment(base: environment, codexHome: account.managedHomePath)
+                ManagedCodexLinkedHomeOwner.environment(base: environment, account: account)
             })
         #endif
     }

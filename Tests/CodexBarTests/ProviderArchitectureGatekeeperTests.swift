@@ -2610,7 +2610,7 @@ struct ProviderArchitectureGatekeeperTests {
             expectedReferenceFingerprint: ["mistral@0"],
             reason: "This exact app-runtime bridge coordinates provider-owned state through the shared controller."),
         AllowedProviderConstruct(
-            path: "Sources/CodexBar/StatusItemController.swift",
+            path: "Sources/CodexBar/StatusItemController+SwitcherMetrics.swift",
             anchor: "if provider == .codex, !self.menuBarUsageSource(for: provider).isFleet {",
             expectedProviderIDs: ["codex"],
             expectedReferenceCount: 1,

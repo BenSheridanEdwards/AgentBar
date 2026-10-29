@@ -102,6 +102,14 @@ struct GrokAccountsCommandRuntime: Sendable {
             let account = try Self.resolve(selector: selector, accounts: current.accounts)
             let home = URL(fileURLWithPath: account.managedHomePath, isDirectory: true)
             try self.validateManagedHome(home)
+            if let link = try ManagedLiveCredentialHome.linkedHomeForRemoval(home) {
+                let result = try link.commitRemoval {
+                    try self.store.storeAccounts(ManagedGrokAccountSet(
+                        version: current.version, accounts: current.accounts.filter { $0.id != account.id }))
+                }
+                guard result != .cleanupFailed else { throw GrokAccountsCommandError.unsafeHome }
+                return GrokAccountListRow(account)
+            }
             return try GrokManagedHomeFiles.withRoot(self.paths.managedGrokHomes) { directory in
                 let quarantine = ".removing-\(UUID().uuidString)"
                 let exists = try GrokManagedHomeFiles.quarantine(
@@ -183,6 +191,7 @@ struct GrokAccountsCommandRuntime: Sendable {
         guard home.deletingLastPathComponent() == root, UUID(uuidString: home.lastPathComponent) != nil
         else { throw GrokAccountsCommandError.unsafeHome }
         do {
+            if try ManagedLiveCredentialHome.linkedHomeForRemoval(home) != nil { return }
             if let descriptor = try GrokStoreFile.openDirectory(home, create: false) { _ = close(descriptor) }
         } catch { throw GrokAccountsCommandError.unsafeHome }
     }

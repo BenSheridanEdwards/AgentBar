@@ -1,3 +1,4 @@
+import AgentBarKit
 import Foundation
 import Testing
 @testable import CodexBar
@@ -72,13 +73,21 @@ struct CodexAppServerDaemonTests {
             }
             return Self.version(home: container.liveHomeURL)
         })
-        let coordinator = CodexAccountPromotionCoordinator(service: container.makeService(daemon: daemon))
+        let coordinator = CodexAccountPromotionCoordinator(
+            service: container.makeService(daemon: daemon),
+            audit: .init(log: InMemorySwitchAuditLog()))
         let result = try await coordinator.promote(managedAccountID: target.id).get()
         #expect(result.outcome == .promoted)
         #expect(result.didMutateLiveAuth)
         #expect(container.settings.codexActiveSource == .liveSystem)
         #expect(result.daemonRestartNote == "Account switched; restart the Codex background server manually.")
-        #expect(coordinator.daemonRestartNote == result.daemonRestartNote)
+        let expectedRestartNote = [
+            "Restart any running codex CLI sessions to use the new live account.",
+            "Restart bots that already hold a managed home path. Linked homes use the live configuration, " +
+                "sessions and MCP settings; an external login or logout also changes their credentials.",
+            "Account switched; restart the Codex background server manually.",
+        ].joined(separator: "\n\n")
+        #expect(coordinator.daemonRestartNote == expectedRestartNote)
         let menu = MenuDescriptor.build(
             provider: .codex,
             store: container.usageStore,
@@ -87,7 +96,7 @@ struct CodexAppServerDaemonTests {
             codexAccountPromotionCoordinator: coordinator,
             updateReady: false)
         #expect(menu.sections.flatMap(\.entries).contains {
-            if case let .text(text, _) = $0 { return text == result.daemonRestartNote }
+            if case let .text(text, _) = $0 { return text == expectedRestartNote }
             return false
         })
         #expect(calls == (failure == "version" ? ["version"] : ["version", "restart"]))

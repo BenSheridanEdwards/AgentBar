@@ -8,6 +8,45 @@ import Testing
 @Suite(.serialized, CodexCredentialFixtures())
 @MainActor
 struct CodexAccountSwitcherTests {
+    @Test(arguments: [false, true])
+    func `linked managed bot target refuses an external login by a different owner`(logout: Bool) async throws {
+        let fixture = try Fixture()
+        defer { fixture.container.tearDown() }
+        let home = URL(fileURLWithPath: fixture.target.managedHomePath)
+        try fixture.targetData.write(to: fixture.container.liveHomeURL.appendingPathComponent("auth.json"))
+        try ManagedLiveCredentialHome(home: home, live: fixture.container.liveHomeURL)
+            .attach(expectedAuth: fixture.targetData)
+        if logout {
+            try FileManager.default.removeItem(at: fixture.container.liveHomeURL.appendingPathComponent("auth.json"))
+        } else {
+            // Shared workspace IDs do not establish which person owns the credential.
+            try fixture.container.writeLiveOAuthAuthFile(email: "foreign@example.com", accountID: "acct-target")
+        }
+        let result = try await fixture.apply(scope: .agent)
+        #expect(!result.applied)
+        #expect(result.refusal?.code == .credential)
+        #expect(result.env == nil)
+        #expect(await fixture.leases.leases(now: Fixture.now).isEmpty)
+    }
+
+    @Test
+    func `machine switching refuses a linked target whose owner changed externally`() async throws {
+        let fixture = try Fixture()
+        defer { fixture.container.tearDown() }
+        try fixture.targetData.write(to: fixture.container.liveHomeURL.appendingPathComponent("auth.json"))
+        try ManagedLiveCredentialHome(
+            home: URL(fileURLWithPath: fixture.target.managedHomePath), live: fixture.container.liveHomeURL)
+            .attach(expectedAuth: fixture.targetData)
+        let external = try fixture.container.writeLiveOAuthAuthFile(
+            email: "foreign@example.com", accountID: "acct-target")
+        let result = try await fixture.apply(scope: .machine)
+        #expect(!result.applied)
+        #expect(result.refusal?.code == .credential)
+        #expect(result.env == nil)
+        #expect(try fixture.container.liveAuthData() == external)
+        #expect(await fixture.leases.leases(now: Fixture.now).isEmpty)
+    }
+
     @Test(arguments: CodexSwitchScopeCase.allCases)
     func `default and requested scopes select isolated homes or preserve and promote`(
         _ scope: CodexSwitchScopeCase) async throws

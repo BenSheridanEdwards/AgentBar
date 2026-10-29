@@ -4,6 +4,11 @@ import Foundation
 @MainActor
 protocol CodexActiveSourceWriting {
     func writeCodexActiveSource(_ source: CodexActiveSource)
+    func preserveCodexSystemAccountMapping(managedAccountID: UUID)
+}
+
+extension CodexActiveSourceWriting {
+    func preserveCodexSystemAccountMapping(managedAccountID _: UUID) {}
 }
 
 @MainActor
@@ -11,9 +16,9 @@ protocol CodexAccountScopedRefreshing {
     func refreshCodexAccountScopedState(allowDisabled: Bool) async
 }
 
-extension SettingsStore: CodexAccountReconciliationSnapshotLoading, CodexActiveSourceWriting {
-    func loadSnapshot() -> CodexAccountReconciliationSnapshot {
-        self.codexAccountReconciliationSnapshot
+extension SettingsStore: CodexActiveSourceWriting {
+    func loadSnapshot() async -> CodexAccountReconciliationSnapshot {
+        await self.loadPromotionReconciliationSnapshot()
     }
 
     func writeCodexActiveSource(_ source: CodexActiveSource) {
@@ -87,6 +92,11 @@ final class CodexAccountPromotionService {
 
     func promoteManagedAccount(id: UUID) async throws -> CodexAccountPromotionResult {
         var result = try await self.transaction.promoteManagedAccount(id: id)
+        switch result.displacedLiveDisposition {
+        case let .alreadyManaged(id), let .imported(id):
+            self.activeSourceWriter.preserveCodexSystemAccountMapping(managedAccountID: id)
+        case .none: break
+        }
         self.activeSourceWriter.writeCodexActiveSource(result.resultingActiveSource)
         if result.didMutateLiveAuth {
             let home = CodexHomeScope.ambientHomeURL(env: self.baseEnvironment, fileManager: self.fileManager)

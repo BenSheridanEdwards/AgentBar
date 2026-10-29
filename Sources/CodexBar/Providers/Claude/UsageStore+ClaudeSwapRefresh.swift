@@ -10,6 +10,7 @@ enum ClaudeSwapSwitchPhase: Equatable, Sendable {
 /// cancel the subprocess halfway through a claude-swap transaction.
 struct ClaudeSwapTransientState {
     var lastError: String?
+    var lastWarning: String?
     var lastErrorAccountID: ProviderAccountIdentity?
     var switchingAccountID: ProviderAccountIdentity?
     var switchPhase: ClaudeSwapSwitchPhase?
@@ -181,6 +182,7 @@ extension UsageStore {
     /// are serialized so two credential transactions can never overlap.
     func switchClaudeSwapAccount(
         _ accountID: ProviderAccountIdentity,
+        audit: AppAccountSwitchAudit = .production(),
         progressDidChange: (@MainActor () -> Void)? = nil)
     {
         guard self.claudeSwapTransientState.task == nil,
@@ -200,15 +202,22 @@ extension UsageStore {
         self.claudeSwapTransientState.switchingAccountID = accountID
         self.claudeSwapTransientState.switchPhase = .activating
         self.claudeSwapTransientState.lastError = nil
+        self.claudeSwapTransientState.lastWarning = nil
         self.claudeSwapTransientState.lastErrorAccountID = nil
         self.claudeSwapRevision &+= 1
 
+        let fromID = self.claudeSwapAccountSnapshots.first(where: \.isActive)?.id.opaqueID
         self.claudeSwapTransientState.task = Task { @MainActor [weak self] in
             var switchError: String?
+            var switchWarning: String?
             do {
-                _ = try await ClaudeSwapAccountReader.switchAccount(
-                    executablePath: executablePath,
-                    accountNumber: accountNumber)
+                switchWarning = try await ClaudeAccountPromotionCoordinator(audit: audit).promote(
+                    accountID: accountID.opaqueID, fromID: fromID)
+                {
+                    _ = try await ClaudeSwapAccountReader.switchAccount(
+                        executablePath: executablePath,
+                        accountNumber: accountNumber)
+                }
             } catch {
                 switchError = (error as? LocalizedError)?.errorDescription
                     ?? error.localizedDescription
@@ -220,6 +229,7 @@ extension UsageStore {
                 source: .claudeSwap,
                 configurationGeneration: configurationGeneration)
             {
+                self.claudeSwapTransientState.lastWarning = switchWarning
                 self.claudeSwapTransientState.lastError = switchError
                 self.claudeSwapTransientState.lastErrorAccountID = switchError == nil ? nil : accountID
                 self.claudeSwapTransientState.switchPhase = .reconciling
@@ -260,6 +270,7 @@ extension UsageStore {
             self.claudeSwapTransientState.task = nil
             self.claudeSwapTransientState.switchingAccountID = nil
             self.claudeSwapTransientState.switchPhase = nil
+            self.claudeSwapTransientState.lastWarning = isCurrent ? switchWarning : nil
             self.claudeSwapTransientState.lastError = currentError
             self.claudeSwapTransientState.lastErrorAccountID = currentError == nil ? nil : accountID
             self.claudeSwapRevision &+= 1

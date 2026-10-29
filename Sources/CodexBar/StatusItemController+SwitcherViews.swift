@@ -116,7 +116,7 @@ final class ProviderSwitcherView: NSView {
         self.layer?.masksToBounds = false
 
         func makeButton(index: Int, segment: Segment) -> NSButton {
-            let button: NSButton
+            let button: ProviderSwitcherButton
             if self.stackedIcons {
                 let stacked = StackedToggleButton(
                     title: segment.title,
@@ -141,6 +141,7 @@ final class ProviderSwitcherView: NSView {
                     action: #selector(self.handleSelection(_:)))
             }
             button.tag = index
+            button.onAccessibilityPress = { [weak self] in self?.applySelection(at: index) }
             if self.showsIcons {
                 if self.stackedIcons {
                     // StackedToggleButton manages its own image view.

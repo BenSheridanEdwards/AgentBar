@@ -145,6 +145,7 @@ extension StatusItemController {
             self.store.refreshStorageFootprintsForOverview()
         }
 
+        self.refreshLiveAccountDetectionIfNeeded(menu: menu, provider: provider ?? .codex)
         let menuWasFreshBeforeOpen = !self.menuNeedsRefresh(menu)
         self.refreshMenuForOpenIfNeeded(menu, provider: provider)
         self.scheduleCodexAccountMenuProjectionRevalidationIfNeeded(
@@ -437,6 +438,9 @@ extension StatusItemController {
             {
                 return
             }
+            if contentSelection == .provider(context.currentProvider.instanceID) {
+                self.addLiveAccountSwitcher(to: menu, provider: context.currentProvider, captureMenu: menu)
+            }
             self.addCodexAccountSwitcherIfNeeded(
                 to: menu,
                 display: context.codexAccountDisplay,
@@ -519,6 +523,9 @@ extension StatusItemController {
         captureMenu: NSMenu? = nil)
     {
         guard let display, display.showSwitcher else { return }
+        // Provider-specific by design: Mapped Go accounts use the live switcher instead of duplicate token controls.
+        if display.provider == .opencodego,
+           self.settings.agentBarAccountLabels.entries.contains(where: { $0.ref.provider == .opencodego }) { return }
         let switcherItem = self.makeTokenAccountSwitcherItem(
             display: display,
             menu: captureMenu ?? menu,
@@ -1088,30 +1095,8 @@ extension StatusItemController {
         return item
     }
 
-    private func makeCodexAccountSwitcherItem(
-        display: CodexAccountMenuDisplay,
-        menu: NSMenu,
-        width: CGFloat) -> NSMenuItem
-    {
-        let view = CodexAccountSwitcherView(
-            accounts: display.accounts,
-            selectedAccountID: display.activeVisibleAccountID,
-            width: width,
-            hidePersonalInfo: self.settings.hidePersonalInfo,
-            accountLabels: self.settings.agentBarAccountLabels,
-            onSelect: { [weak self, weak menu] account in
-                guard let self else { return }
-                self.handleCodexVisibleAccountSelection(account, menu: menu)
-            })
-        let item = NSMenuItem()
-        item.title = ""
-        item.view = view
-        item.isEnabled = false
-        return item
-    }
-
     @discardableResult
-    private func handleCodexVisibleAccountSelection(_ account: CodexVisibleAccount, menu: NSMenu?) -> Bool {
+    func handleCodexVisibleAccountSelection(_ account: CodexVisibleAccount, menu: NSMenu?) -> Bool {
         // Provider-specific by design: managed Codex selection rebuilds after account-scoped reconciliation.
         let visibleAccountID = account.id
         self.advanceMenuInteraction(for: menu)

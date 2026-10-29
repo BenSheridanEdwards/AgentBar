@@ -52,6 +52,13 @@ package struct ManagedCodexHomeFilesystem: ManagedCodexHomeOperating, Sendable {
     }
 
     package func removeUncommittedHome(_ home: URL, root: URL, protected: [URL]) throws -> Bool {
+        try ManagedPrivateDirectory.requireDirectUUIDChild(home, root: root)
+        guard !protected.contains(where: { $0.standardizedFileURL == home.standardizedFileURL }) else {
+            throw ManagedPrivateDirectoryError.unsafe
+        }
+        if let link = try ManagedLiveCredentialHome.linkedHomeForRemoval(home) {
+            return try link.commitRemoval(mutate: {}) == .removed
+        }
         try self.validateRemoval(home, root: root, protected: protected)
         return try ManagedPrivateDirectory.withRoot(root) { directory in
             try self.removeChild(home.lastPathComponent, directory: directory)
@@ -64,6 +71,13 @@ package struct ManagedCodexHomeFilesystem: ManagedCodexHomeOperating, Sendable {
         protected: [URL],
         mutate: () throws -> Void) throws -> ManagedHomeCommitResult
     {
+        try ManagedPrivateDirectory.requireDirectUUIDChild(home, root: root)
+        guard !protected.contains(where: { $0.standardizedFileURL == home.standardizedFileURL }) else {
+            throw ManagedPrivateDirectoryError.unsafe
+        }
+        if let link = try ManagedLiveCredentialHome.linkedHomeForRemoval(home) {
+            return try link.commitRemoval(mutate: mutate)
+        }
         try self.validateRemoval(home, root: root, protected: protected)
         return try ManagedPrivateDirectory.withRoot(root) { directory in
             try self.commit(home.lastPathComponent, directory: directory, mutate: mutate)

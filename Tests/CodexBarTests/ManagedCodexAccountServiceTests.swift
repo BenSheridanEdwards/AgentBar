@@ -7,34 +7,6 @@ import Testing
 @MainActor
 struct ManagedCodexAccountServiceTests {
     @Test
-    func `upsert preserves uuid for matching canonical email`() async throws {
-        let root = CodexCredentialFixtures.root.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        defer { try? FileManager.default.removeItem(at: root) }
-
-        let fileURL = root.appendingPathComponent("managed.json", isDirectory: false)
-        let store = FileManagedCodexAccountStore(fileURL: fileURL, fileManager: .default)
-        let service = ManagedCodexAccountService(
-            store: store,
-            homeFactory: TestManagedCodexHomeFactory(root: root),
-            loginRunner: StubManagedCodexLoginRunner.success,
-            identityReader: StubManagedCodexIdentityReader.accounts([
-                .init(identity: .providerAccount(id: "account-live"), email: "user@example.com", plan: "Pro"),
-                .init(identity: .providerAccount(id: "account-live"), email: "user@example.com", plan: "Pro"),
-            ]),
-            workspaceResolver: StubManagedCodexWorkspaceResolver())
-
-        let first = try await service.authenticateManagedAccount()
-        let second = try await service.authenticateManagedAccount()
-        let snapshot = try store.loadAccounts()
-
-        #expect(first.id == second.id)
-        #expect(second.email == "user@example.com")
-        #expect(second.providerAccountID == "account-live")
-        #expect(snapshot.accounts.count == 1)
-        #expect(second.managedHomePath.hasPrefix(root.standardizedFileURL.path + "/"))
-    }
-
-    @Test
     func `new authentication appends managed account without implicit selection side effect`() async throws {
         let root = CodexCredentialFixtures.root.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -1053,5 +1025,72 @@ private struct StubManagedCodexWorkspaceSelector: ManagedCodexWorkspaceSelecting
         workspaces: [CodexOpenAIWorkspaceIdentity]) async -> CodexOpenAIWorkspaceIdentity?
     {
         workspaces.first { $0.workspaceAccountID == self.selectedWorkspaceID }
+    }
+}
+
+extension ManagedCodexAccountServiceTests {
+    @Test(arguments: [false, true])
+    func `reauthentication never passes a linked managed home to the login runner`(logout: Bool) async throws {
+        let container = try CodexAccountPromotionTestContainer(suiteName: UUID().uuidString)
+        defer { container.tearDown() }
+        let original = try container.createManagedAccount(
+            persistedEmail: "owner@example.com", authAccountID: "owner-workspace")
+        try container.persistAccounts([original])
+        let originalData = try container.managedAuthData(for: original)
+        try container.writeLiveOAuthAuthFile(email: "owner@example.com", accountID: "owner-workspace")
+        try ManagedLiveCredentialHome(
+            home: URL(fileURLWithPath: original.managedHomePath), live: container.liveHomeURL)
+            .attach(expectedAuth: originalData)
+        let liveAuth = container.liveHomeURL.appendingPathComponent("auth.json")
+        let external: Data?
+        if logout {
+            try FileManager.default.removeItem(at: liveAuth)
+            external = nil
+        } else {
+            external = try container.writeLiveOAuthAuthFile(
+                email: "foreign@example.com", accountID: "foreign-workspace")
+        }
+        let service = try ManagedCodexAccountService(
+            store: container.fileStore,
+            homeFactory: TestManagedCodexHomeFactory(root: container.managedHomesURL),
+            loginRunner: WritingManagedCodexLoginRunner(
+                credentials: CodexOAuthCredentialsStore.parse(data: originalData)),
+            identityReader: StubManagedCodexIdentityReader.accounts([
+                .init(identity: .providerAccount(id: "owner-workspace"), email: "owner@example.com", plan: "Pro"),
+            ]),
+            workspaceResolver: StubManagedCodexWorkspaceResolver())
+        let updated = try await service.authenticateManagedAccount(existingAccountID: original.id)
+        #expect(updated.id == original.id)
+        #expect(updated.managedHomePath != original.managedHomePath)
+        #expect((try? Data(contentsOf: liveAuth)) == external)
+        #expect(FileManager.default.fileExists(atPath: updated.managedHomePath))
+    }
+
+    @Test
+    func `upsert preserves uuid for matching canonical email`() async throws {
+        let root = CodexCredentialFixtures.root.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let fileURL = root.appendingPathComponent("managed.json", isDirectory: false)
+        let store = FileManagedCodexAccountStore(fileURL: fileURL, fileManager: .default)
+        let service = ManagedCodexAccountService(
+            store: store,
+            homeFactory: TestManagedCodexHomeFactory(root: root),
+            loginRunner: StubManagedCodexLoginRunner.success,
+            identityReader: StubManagedCodexIdentityReader.accounts([
+                .init(identity: .providerAccount(id: "account-live"), email: "user@example.com", plan: "Pro"),
+                .init(identity: .providerAccount(id: "account-live"), email: "user@example.com", plan: "Pro"),
+            ]),
+            workspaceResolver: StubManagedCodexWorkspaceResolver())
+
+        let first = try await service.authenticateManagedAccount()
+        let second = try await service.authenticateManagedAccount()
+        let snapshot = try store.loadAccounts()
+
+        #expect(first.id == second.id)
+        #expect(second.email == "user@example.com")
+        #expect(second.providerAccountID == "account-live")
+        #expect(snapshot.accounts.count == 1)
+        #expect(second.managedHomePath.hasPrefix(root.standardizedFileURL.path + "/"))
     }
 }

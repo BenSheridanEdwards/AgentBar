@@ -96,19 +96,21 @@ public struct GrokLiveAccountMatcher: Sendable {
     }
 
     private func liveHome() throws(SwitchRefusal) -> URL {
-        if let raw = self.homes.baseEnvironment["GROK_HOME"]?.trimmingCharacters(in: .whitespacesAndNewlines),
-           !raw.isEmpty
-        {
-            guard let path = GrokHomeScope.normalizedHomePath(raw, userHome: self.homes.userHome) else {
-                throw SwitchRefusal(code: .adapterFailed, detail: "Agent Bar requires an absolute Grok home path")
-            }
-            return URL(fileURLWithPath: path, isDirectory: true)
-        }
-        return self.homes.userHome.appendingPathComponent(".grok", isDirectory: true)
+        do {
+            return try self.homes.grokLiveHome().resolvingSymlinksInPath()
+        } catch let refusal as SwitchRefusal {
+            throw refusal
+        } catch { throw Self.credentialRefusal }
     }
 
     private func targetIdentity(_ account: ManagedGrokAccount) throws(SwitchRefusal) -> Identity {
-        guard let identity = try self.identity(at: self.managedHome(account)),
+        let home = try self.managedHome(account)
+        let live = try self.liveHome()
+        let linked: Bool
+        do {
+            linked = try ManagedLiveCredentialHome(home: home, live: live).isLinked()
+        } catch { throw Self.credentialRefusal }
+        guard let identity = try self.identity(at: linked ? live : home),
               account.matchesOwner(userID: identity.userID, email: identity.email)
         else { throw Self.credentialRefusal }
         return identity

@@ -3,6 +3,33 @@ import CodexBarCore
 import Foundation
 
 extension SettingsStore {
+    /// A system mapping names an account, not whichever principal happens to occupy the default home later.
+    func preserveCodexSystemAccountMapping(managedAccountID: UUID) {
+        do {
+            let document = try self.configSnapshot.encodedData()
+            let loaded = try AgentBarConfigLoader.decode(document)
+            guard let mapping = loaded.config.accounts.first(where: { $0.ref.source == .codexSystem }) else { return }
+            // Provider-specific by design: Codex system labels must follow the displaced owner into managed storage.
+            let existing = loaded.config.accounts.contains {
+                $0.ref == AccountRef(provider: .codex, source: .codexManaged, opaqueID: managedAccountID.uuidString)
+            }
+            let rawAccounts = try AccountConfigEditor.accountsValue(in: document) ?? Data("[]".utf8)
+            let accounts = try existing ? AccountConfigEditor.removingAccount(in: rawAccounts, key: mapping.accountKey)
+                : AccountConfigEditor.mapAccount(
+                    in: rawAccounts,
+                    key: mapping.accountKey,
+                    provider: .codex,
+                    source: .init(kind: .codexManaged, id: managedAccountID.uuidString),
+                    label: nil)
+            self.updateConfig(reason: "codex-system-owner", affectsBackgroundWork: false) {
+                $0.setOpaqueSection("accounts", data: accounts)
+            }
+            self.agentBarAccountLabels = .load(config: self.configSnapshot)
+        } catch {
+            CodexBarLog.logger("account-switch").warning("Could not preserve the system account label mapping")
+        }
+    }
+
     func selectedAgentBarAccountLabel(for provider: UsageProvider) -> String? {
         guard self.agentBarAccountLabels.entries.contains(where: { $0.ref.provider.rawValue == provider.rawValue })
         else { return nil }
