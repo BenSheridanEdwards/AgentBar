@@ -54,6 +54,16 @@ class StudioWorkflowTests(unittest.TestCase):
         labels = re.findall(r'(?m)^    - (\S+)$', config)
         self.assertEqual(sorted(labels), ['agentbar', 'agentbar-macos', 'cua-linux', 'cua-macos', 'xcode-27'])
 
+    def test_macos_space_jobs_put_a_modern_python_first(self):
+        # The VM image only has Xcode's Python 3.9, which lacks os.waitid for test containment.
+        for name, first_use in [('lint', 'run: ./Scripts/lint.sh lint'),
+                                ('swift-test-macos', 'run: python3 Scripts/ci_select_xcode.py')]:
+            with self.subTest(job=name):
+                job = self.job('ci.yml', name)
+                self.assertIn('/opt/homebrew/bin/brew install -q python@3.14', job)
+                self.assertIn('"$(/opt/homebrew/bin/brew --prefix python@3.14)/libexec/bin" >> "$GITHUB_PATH"', job)
+                self.assertLess(job.index('brew install -q python@3.14'), job.index(first_use))
+
     def test_linux_jobs_require_explicit_hosted_opt_in(self):
         for workflow, name, path_gate in [
             ('ci.yml', 'build-linux-cli', 'linux-cli-build'),

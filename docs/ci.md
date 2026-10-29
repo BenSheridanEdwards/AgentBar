@@ -12,7 +12,8 @@ controller creates a Space (macOS VMs are cloned from its golden image), registe
 just-in-time runner in it, and deletes the Space when the job ends. Nothing runs
 on the Studio host: the windows, menus and synthetic events the Swift tests create stay
 inside the VM. Each pool runs one job at a time. The macOS image has Homebrew at `/opt/homebrew`,
-`python3`, Node.js (for the JavaScript/TypeScript lint tools) and the lint tools on `PATH`;
+Node.js (for the JavaScript/TypeScript lint tools) and the lint tools on `PATH`, but only
+Xcode's Python 3.9, so `lint` and `swift-test-macos` first install Homebrew's `python@3.14`;
 its runner user has no Accessibility, Input Monitoring or Screen Recording grants, and no
 repository credentials beyond the job's own token. CI does not launch the app. The Swift test job exports the existing test-process,
 Keychain suppression, and session/file isolation controls; `Scripts/test.sh` and

@@ -116,6 +116,15 @@ jobs:
       - name: Clean workspace while preserving SwiftPM products
         run: git -C "$GITHUB_WORKSPACE" clean -ffdx -e .build/ -- .
 
+      - name: Put Python 3.14 first on PATH
+        # The Space image only has Xcode's Python 3.9; the test scripts need os.waitid.
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+          HOMEBREW_NO_ANALYTICS: '1'
+        run: |
+          /opt/homebrew/bin/brew install -q python@3.14
+          echo "$(/opt/homebrew/bin/brew --prefix python@3.14)/libexec/bin" >> "$GITHUB_PATH"
+
       - name: Install lint tools
         run: ./Scripts/install_lint_tools.sh all
 
@@ -140,6 +149,15 @@ jobs:
 
       - name: Clean workspace while preserving SwiftPM products
         run: git -C "$GITHUB_WORKSPACE" clean -ffdx -e .build/ -- .
+
+      - name: Put Python 3.14 first on PATH
+        # The Space image only has Xcode's Python 3.9; the test scripts need os.waitid.
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+          HOMEBREW_NO_ANALYTICS: '1'
+        run: |
+          /opt/homebrew/bin/brew install -q python@3.14
+          echo "$(/opt/homebrew/bin/brew --prefix python@3.14)/libexec/bin" >> "$GITHUB_PATH"
 
       - name: Clear stale test timestamp
         run: rm -f -- "$RUNNER_TEMP/codexbar-tests-started"
