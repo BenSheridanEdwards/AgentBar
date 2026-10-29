@@ -171,29 +171,28 @@ struct AgentBarLiveSwitchRegressionTests {
 
     @Test
     func `Codex managed bot path follows one live credential across atomic refresh and switch back`() async throws {
-        let fixture = try CodexAccountPromotionTestContainer(suiteName: "canonical-bot-home")
+        let fixture = try CodexAccountPromotionTestContainer(
+            suiteName: "canonical-bot-home", liveHomeName: ".codex")
         defer { fixture.tearDown() }
         let first = try fixture.createManagedAccount(persistedEmail: "first@example.com", authAccountID: "first")
         let second = try fixture.createManagedAccount(persistedEmail: "second@example.com", authAccountID: "second")
         try fixture.persistAccounts([first, second])
         _ = try fixture.writeLiveOAuthAuthFile(email: "first@example.com", accountID: "first")
         let service = fixture.makeService()
-        let nativeHome = fixture.rootURL.appendingPathComponent("native-user")
-        try FileManager.default.createDirectory(at: nativeHome, withIntermediateDirectories: true)
-        let nativeCodexHome = nativeHome.appendingPathComponent(".codex")
-        try FileManager.default.createSymbolicLink(at: nativeCodexHome, withDestinationURL: fixture.liveHomeURL)
+        // The bridge always uses <userHome>/.codex, independently of CODEX_HOME.
         let botSwitcher = CodexAccountSwitcher(
             store: fixture.fileStore,
             managedHomesRoot: fixture.managedHomesURL,
             homes: .init(
                 baseEnvironment: fixture.baseEnvironment,
-                userHome: nativeHome))
+                userHome: fixture.rootURL))
         let plan = Self.botPlan(provider: .codex, id: second.id)
         let beforeBot = try await botSwitcher.perform(plan)
         #expect(beforeBot.env?.codexHome == second.managedHomePath)
         _ = try await service.promoteManagedAccount(id: second.id)
         let afterBot = try await botSwitcher.perform(plan)
-        let afterHome = afterBot.env?.codexHome.map { URL(fileURLWithPath: $0) } ?? nativeCodexHome
+        #expect(afterBot.env?.codexHome == fixture.liveHomeURL.path)
+        let afterHome = afterBot.env?.codexHome.map { URL(fileURLWithPath: $0) } ?? fixture.liveHomeURL
         let identity = try PreparedPromotionContextBuilder
             .runtimeAccount(from: Data(contentsOf: afterHome.appendingPathComponent("auth.json")))
         #expect(identity.email == second.email)
