@@ -418,22 +418,24 @@ reserved commands are rejected. Reserved combinations are `cmd+r`, `cmd+,`, `cmd
 
 ## Work provider exclusions
 
-Work account policy defaults to `policy.excludedProviders: ["grok"]` (Ben, 25 Oct 2026, 17:00 GMT).
-The effective order for builders (executor and subagent) is Codex 1 → Codex 2 → OpenCode Go. Planners and
-reviewers use Claude first, then Codex, then OpenCode Go. Grok remains visible with usage but is excluded from work
-recommendations, guard targets and switches, including explicit targets. `--override-floor` and
-`--allow-in-use` do not bypass exclusions. Set `policy.excludedProviders` to `[]` explicitly to re-enable Grok.
+Work account policy defaults to `policy.excludedProviders: []`. Ben re-allowed Grok on 28 Oct 2026.
+Builders (executor and subagent) use Codex 1 → Codex 2 → Grok (Proton, `grok-1`) → OpenCode Go.
+Planners and reviewers use Claude 1 → Claude 2 first, then the builder chain: Codex, Grok, OpenCode Go.
+Only `grok-1` is in the default chain; other Grok accounts, such as `grok-gmail`, are never picked by default.
+Grok ranks after Codex and Claude because it shares a weekly pool with Ben's Grok Bot.
+Set `policy.excludedProviders` to `["grok"]` to opt out. If an older config still has `{"provider":"grok","accounts":"all"}` in a chain, replace it with `{"accountKey":"grok-1"}` when re-enabling Grok, or every Grok account joins. Exclusions block recommendations, guard targets
+and switches, including explicit targets; `--override-floor` and `--allow-in-use` do not bypass them.
 
-In the shared Agent Bar JSON config, add `"policy": {"excludedProviders": ["grok"]}` alongside
+To opt out in the shared Agent Bar JSON config, add `"policy": {"excludedProviders": ["grok"]}` alongside
 `accountPolicy`. Exclusions are stored internally with account policy; direct `AccountPolicy` JSON also
 accepts `excludedProviders`. In a shared config, `policy.excludedProviders` takes precedence over
 `accountPolicy.excludedProviders`; config encoding writes the canonical `policy` field. Provider ids are
-`claude`, `codex`, `grok`, and `opencodego`. If neither field is configured, the default is `["grok"]`;
+`claude`, `codex`, `grok`, and `opencodego`. If neither field is configured, the default is `[]`;
 an absent canonical field preserves a configured legacy value. Malformed lists use `["grok"]`, and an explicit
-empty list is valid. Unknown ids produce a field warning, and any invalid entry retains the default Grok
+empty list is valid. Unknown ids produce a field warning, and any invalid entry retains the fail-closed Grok
 exclusion alongside valid entries. For example, `["Grok", "opencodego"]` excludes both `grok` and
 `opencodego`. An invalid `policy.excludedProviders` still takes precedence over a valid value under
-`accountPolicy`; a malformed `policy` object also restores the default Grok exclusion. Existing chains cannot
+`accountPolicy`; a malformed policy object also restores the fail-closed Grok exclusion. Existing chains cannot
 override exclusions. Excluded chain/status rows keep measured usage, show `allowedNow: false` and
 `reason: "excluded-provider"`, and have no predicted recovery time. If an eligible replacement is available,
 an excluded current provider requires an immediate handoff with reason `current-provider-excluded`.

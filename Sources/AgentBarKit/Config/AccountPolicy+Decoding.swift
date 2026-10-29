@@ -156,6 +156,9 @@ struct ConfigParser {
         }
         if let policy = self.object(object["accountPolicy"], path: "accountPolicy") {
             result.accountPolicy = self.policy(policy)
+        } else if object["accountPolicy"] != nil {
+            // Provider-specific by design: malformed policy keeps the fail-closed Grok exclusion.
+            result.accountPolicy.excludedProviders = [.grok]
         }
         if let policy = self.object(object["policy"], path: "policy") {
             if let excluded = policy["excludedProviders"] {
@@ -164,7 +167,8 @@ struct ConfigParser {
                     path: "policy.excludedProviders")
             }
         } else if object["policy"] != nil {
-            result.accountPolicy.excludedProviders = AccountPolicy.default.excludedProviders
+            // Provider-specific by design: malformed canonical policy must still exclude Grok.
+            result.accountPolicy.excludedProviders = [.grok]
         }
         if let serve = self.object(object["serve"], path: "serve") {
             result.serve = self.serve(serve)
@@ -496,7 +500,9 @@ extension AccountPolicy {
     public init(from decoder: any Decoder) throws {
         let tree = try ConfigJSON(from: decoder)
         var parser = ConfigParser()
-        let parsed = parser.object(tree, path: "accountPolicy").map { parser.policy($0) } ?? .default
+        // Provider-specific by design: malformed direct policy keeps the fail-closed Grok exclusion.
+        let parsed = parser.object(tree, path: "accountPolicy").map { parser.policy($0) }
+            ?? AccountPolicy(excludedProviders: [.grok])
         var config = AgentBarConfig.default
         config.accountPolicy = parsed
         self = AgentBarConfigLoader.validate(config).config.accountPolicy

@@ -180,7 +180,7 @@ enum Fixtures {
         if subagentFirst {
             policy.roles[.subagent]?.chain = .links([
                 .account(key("opencodego")), .account(key("codex-1")),
-                .account(key("codex-2")), .allAccounts(of: .grok),
+                .account(key("codex-2")), .account(key("grok-1")),
             ])
         }
         policy.roles[.planner]?.onExhausted = plannerMode

@@ -391,9 +391,11 @@ provider credentials and local caches even during a switch dry run.
 The default floor is **25% remaining in the tighter of the session and weekly windows** for Codex and Claude;
 Grok uses its credits window. An account at or below the floor is ineligible. A persisted hysteresis latch
 keeps it out of automatic recommendations until a reset or fresh headroom above floor + 5 points. The stored
-executor/subagent chain is **Codex 1 → Codex 2 → all mapped Grok accounts (excluded by default) → OpenCode Go**.
-The effective fallback order is **Codex 1 → Codex 2 → OpenCode Go**. Excluded rows retain their ranks, so with
-one mapped Grok account OpenCode Go has `preferenceRank: 4`. OpenCode Go is a paid subscription with no floor
+executor/subagent chain is **Codex 1 → Codex 2 → Grok (Proton, `grok-1`) → OpenCode Go**.
+Planners and reviewers use Claude 1 → Claude 2, then fall back to that chain. Only `grok-1` is picked by default;
+other Grok accounts stay off chain. `policy.excludedProviders` defaults to `[]`; set it to `["grok"]` to opt out.
+With `grok-1` mapped, OpenCode Go has `preferenceRank: 4`; excluded rows keep their ranks.
+OpenCode Go is a paid subscription with no floor
 or claim cap and is last in the default chain. Exhausted accounts are skipped by automatic recommendations,
 but an explicit OpenCode Go handoff remains allowed with `opencodego-exhausted`; credentials still need to be
 usable.
