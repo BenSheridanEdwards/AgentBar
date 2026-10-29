@@ -346,7 +346,7 @@ final class CodexAccountPromotionTestContainer {
             "email": email,
             "chatgpt_plan_type": plan,
             "https://api.openai.com/auth": authClaims,
-        ])) ?? Data()
+        ], options: [.sortedKeys])) ?? Data()
 
         func base64URL(_ data: Data) -> String {
             data.base64EncodedString()

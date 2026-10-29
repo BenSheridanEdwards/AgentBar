@@ -191,7 +191,7 @@ struct SettingsWindowAppearanceTests {
     }
 
     @Test
-    func `settings window style enables minimization`() {
+    func `settings window style enables minimization`() throws {
         let bridge = SettingsWindowAppearanceView()
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
@@ -203,7 +203,10 @@ struct SettingsWindowAppearanceTests {
 
         #expect(window.styleMask.contains(.miniaturizable))
         #expect(window.isMiniaturizable)
-        #expect(window.standardWindowButton(.miniaturizeButton)?.isEnabled == true)
+        // Not `isEnabled`: AppKit disables the button whenever the frontmost app hides the Dock,
+        // which is system state another process owns, not this window's style.
+        let button = try #require(window.standardWindowButton(.miniaturizeButton))
+        #expect(!button.isHidden)
     }
 
     @Test
