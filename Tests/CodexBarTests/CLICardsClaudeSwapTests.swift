@@ -4,6 +4,58 @@ import Testing
 @testable import CodexBarCLI
 
 struct CLICardsClaudeSwapTests {
+    @Test
+    func `CLI retry deadline has a stable UTC date and time`() throws {
+        let deadline = try #require(ISO8601DateFormatter().date(from: "2026-07-26T12:34:00Z"))
+        #expect(CLIClaudeUsageBackoff.retryDescription(deadline, hasUsage: true) ==
+            "Stale · retrying at 2026-07-26 12:34 UTC")
+        #expect(CLIClaudeUsageBackoff.retryDescription(deadline, hasUsage: false) ==
+            "Rate limited · retrying at 2026-07-26 12:34 UTC")
+    }
+
+    @Test
+    func `backoff without retained usage renders a neutral retry message`() async {
+        let output = await CLIClaudeSwapCards.fetch(
+            eligible: true,
+            executablePath: "/fixture/must-not-run",
+            renderOptions: self.renderOptions(),
+            ambientFetch: { self.ambientOutput() },
+            accountListReader: { _ in
+                throw ClaudeOAuthFetchError.rateLimited(retryAfter: self.renderOptions().now.addingTimeInterval(2975))
+            })
+        #expect(output.cards.count == 1)
+        #expect(output.cards.first?.accountLine == nil)
+        #expect(output.cards.first?.infoLines.first?.contains("Rate limited") == true)
+        #expect(output.cardFailures.isEmpty)
+    }
+
+    @Test
+    func `backoff renders retained cards without invoking ambient fetch or claiming a live account`() async {
+        let counter = InvocationCounter()
+        let retained = ClaudeSwapAccountProjection.accountSnapshots(
+            from: ClaudeSwapAccountList(activeAccountNumber: 1, accounts: [self.row(number: 1, active: true)]),
+            now: self.renderOptions().now)
+        let output = await CLIClaudeSwapCards.fetch(
+            eligible: true,
+            executablePath: "/fixture/must-not-run",
+            showSingleAccount: true,
+            renderOptions: self.renderOptions(),
+            ambientFetch: {
+                await counter.increment()
+                return self.ambientOutput()
+            },
+            accountListReader: { _ in
+                throw ClaudeOAuthFetchError.rateLimited(retryAfter: self.renderOptions().now.addingTimeInterval(2975))
+            },
+            previousAccounts: retained)
+        #expect(await counter.value == 0)
+        #expect(output.cards.count == 1)
+        #expect(output.cards.first?.metrics.first?.remainingPercent == 90)
+        #expect(output.cards.first?.usesLastKnownUsage == true)
+        #expect(output.cards.first?.isActive == false)
+        #expect(output.cardFailures.isEmpty)
+    }
+
     private actor InvocationCounter {
         private(set) var value = 0
 

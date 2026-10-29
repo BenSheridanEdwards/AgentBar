@@ -2729,3 +2729,7 @@
 "Grok account ownership changed. Re-authenticate this account." = "Grok account ownership changed. Re-authenticate this account.";
 
 "Stale · reset elapsed" = "Stale · reset elapsed";
+
+"Stale · retrying at %@" = "Stale · retrying at %@";
+
+"Rate limited · retrying at %@" = "Rate limited · retrying at %@";

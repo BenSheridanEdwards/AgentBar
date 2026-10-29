@@ -64,6 +64,8 @@ extension UsageStore {
             self.grokManagedAccountSnapshots = [:]
         }
         if provider == .claude {
+            self.claudeUsageRetryAt = nil
+            self.claudeUsageRetryTokenAccountID = nil
             self.widgetUsagePreservationBlockedProviders.insert(provider.instanceID)
             self.clearClaudeSwapAccountState()
         }

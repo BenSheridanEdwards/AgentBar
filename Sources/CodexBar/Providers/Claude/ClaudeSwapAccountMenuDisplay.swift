@@ -7,9 +7,15 @@ struct ClaudeSwapAccountMenuDisplay {
     let switchingAccountID: ProviderAccountIdentity?
     let errorAccountID: ProviderAccountIdentity?
     var inspectedAccountID: ProviderAccountIdentity?
+    var now: Date = .init()
 
     var showsSwitcher: Bool {
         self.layout == .segmented && self.accounts.count > 1
+    }
+
+    var showsNoActiveAccount: Bool {
+        !self.accounts.contains { ClaudeSwapAccountSource(identitySource: $0.id.source) == .tcr } &&
+            !self.accounts.contains(where: \.isActive)
     }
 
     var displayedAccount: ProviderAccountUsageSnapshot? {
@@ -20,6 +26,7 @@ struct ClaudeSwapAccountMenuDisplay {
             }
         }
         return self.accounts.first(where: \.isActive)
+            ?? self.accounts.first { $0.usageRetryAt.map { $0 > self.now } == true }
     }
 
     static func label(for account: ProviderAccountUsageSnapshot, hidePersonalInfo: Bool) -> String {
@@ -53,10 +60,9 @@ struct ClaudeSwapAccountMenuDisplay {
         switchError: String?,
         historySelection: PlanUtilizationHistorySelection? = nil) -> UsageMenuCardContext
     {
-        // The adapter normalizes both unavailable and http-429 to this temporary status.
-        // Authentication, schema, executable and switch failures still need attention.
+        // Source status carries the suppression policy; translated error text never decides it.
         let suppressUsageError = account.usesLastKnownUsage && account.snapshot != nil &&
-            account.error == "Usage unavailable."
+            account.usageIsTemporarilyUnavailable
         return .account(.init(
             snapshot: account.snapshot,
             error: ClaudeSwapAccountProjection.displayError(
@@ -69,6 +75,7 @@ struct ClaudeSwapAccountMenuDisplay {
             plan: .label(planLabel),
             planEmphasis: account.isActive ? .active : .none,
             lastKnownUsageCapturedAt: account.usesLastKnownUsage ? account.snapshot?.updatedAt : nil,
+            usageRetryAt: account.usageRetryAt,
             sourceLabel: ClaudeSwapAccountSource(identitySource: account.id.source)?.label
                 ?? ClaudeSwapAccountProjection.sourceLabel))
     }

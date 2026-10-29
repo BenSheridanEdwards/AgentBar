@@ -2721,3 +2721,7 @@
 "Grok account ownership changed. Re-authenticate this account." = "De eigenaar van het Grok-account is gewijzigd. Authenticeer dit account opnieuw.";
 
 "Stale · reset elapsed" = "Verouderd · resetmoment verstreken";
+
+"Stale · retrying at %@" = "Verouderd · nieuwe poging om %@";
+
+"Rate limited · retrying at %@" = "Aanvraaglimiet bereikt · nieuwe poging om %@";

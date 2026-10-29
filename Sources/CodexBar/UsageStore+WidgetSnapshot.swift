@@ -103,7 +103,8 @@ extension UsageStore {
                 deviceID: deviceID,
                 accountIdentity: identity,
                 displayLabel: label,
-                usage: usage)
+                usage: usage,
+                usageRetryAt: instanceID == .claude ? self.currentClaudeUsageRetryAt() : nil)
             payloads[payload.recordName] = payload
         }
 
@@ -120,7 +121,8 @@ extension UsageStore {
                     deviceID: deviceID,
                     accountIdentity: identity,
                     displayLabel: accountSnapshot.account.displayName,
-                    usage: usage)
+                    usage: usage,
+                    usageRetryAt: accountSnapshot.usageRetryAt)
                 payloads[payload.recordName] = payload
             }
         }
@@ -135,7 +137,8 @@ extension UsageStore {
                 deviceID: deviceID,
                 accountIdentity: identity,
                 displayLabel: accountSnapshot.accountEmail ?? "Account \(accountSnapshot.id.opaqueID)",
-                usage: usage)
+                usage: usage,
+                usageRetryAt: accountSnapshot.usageRetryAt)
             payloads[payload.recordName] = payload
         }
 

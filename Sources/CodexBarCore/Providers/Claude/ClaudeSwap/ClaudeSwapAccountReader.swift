@@ -43,8 +43,16 @@ public enum ClaudeSwapAccountReader {
         executablePath: String,
         source: ClaudeSwapAccountSource = .claudeSwap,
         timeout: TimeInterval = ClaudeSwapAccountReader.defaultTimeout,
-        environment: [String: String]) async throws -> ClaudeSwapAccountList
+        environment: [String: String],
+        backoffStore: ClaudeUsageBackoffStore? = .current,
+        now: Date = Date()) async throws -> ClaudeSwapAccountList
     {
+        try Task.checkCancellation()
+        // The external list command may collect every account. Until it returns, there is no safe way to
+        // restrict it to accounts outside backoff, so defer the whole invocation during any known deadline.
+        if let retryAt = try backoffStore?.latestRetryAt(now: now) {
+            throw ClaudeOAuthFetchError.rateLimited(retryAfter: retryAt)
+        }
         // Handled claude-swap failures print a schema-v1 error envelope to stdout
         // and exit non-zero, so non-zero exits still parse; the parser surfaces
         // the envelope as `ClaudeSwapListParserError.reportedError`.
@@ -55,7 +63,32 @@ public enum ClaudeSwapAccountReader {
             acceptsNonZeroExit: true,
             label: "\(source.label) list",
             environment: environment)
-        return try ClaudeSwapListParser.parse(Data(result.utf8))
+        return try self.parseAndRecordAccountList(
+            Data(result.utf8), backoffStore: backoffStore, now: now)
+    }
+
+    package static func parseAndRecordAccountList(
+        _ data: Data,
+        backoffStore: ClaudeUsageBackoffStore?,
+        now: Date,
+        jitter: Double = Double.random(in: 0...1)) throws -> ClaudeSwapAccountList
+    {
+        let list = try ClaudeSwapListParser.parse(data)
+        let accounts = try list.accounts.map { original in
+            var row = original
+            row.usageRetryAt = ClaudeUsageBackoffStore.validatedDeadline(row.usageRetryAt, now: now)
+            guard row.usageRetryAt != nil || row.usageRateLimited else { return row }
+            let email = row.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let accountID = email.isEmpty ? "unidentified:claude" : "email:\(email)"
+            // A 429 with a past, relative, or rejected deadline still needs the bounded fallback delay.
+            row.usageRetryAt = try backoffStore?.record(
+                accountID: accountID, retryAt: row.usageRetryAt, now: now, jitter: jitter) ?? row.usageRetryAt
+            return row
+        }
+        return ClaudeSwapAccountList(
+            activeAccountNumber: list.activeAccountNumber,
+            accounts: accounts,
+            supportsAccountSwitching: list.supportsAccountSwitching)
     }
 
     /// Activates one source-issued numeric slot through claude-swap.

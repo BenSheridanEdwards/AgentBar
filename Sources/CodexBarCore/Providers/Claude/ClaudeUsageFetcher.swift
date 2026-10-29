@@ -294,9 +294,7 @@ public struct ClaudeUsageFetcher: ClaudeUsageFetching, Sendable {
                     throw ClaudeUsageError.oauthFailed(error.localizedDescription)
                 }
             } catch let error as ClaudeOAuthFetchError {
-                if case .rateLimited = error {
-                    throw ClaudeUsageError.oauthFailed(error.localizedDescription)
-                }
+                if case .rateLimited = error { throw error }
                 // Explicit OAuth is an authority boundary. Retain a credential that reached the
                 // service but failed so a later retry cannot reinterpret it as absence and fall
                 // through to the ambient CLI. Auto retains its existing invalidation behavior.
@@ -437,6 +435,10 @@ public struct ClaudeUsageFetcher: ClaudeUsageFetching, Sendable {
             let credentials = credentialRecord.credentials
 
             try self.validateRequiredOAuthScope(credentials)
+            if let store = ClaudeUsageBackoffStore.current {
+                try ClaudeUsageBackoffIdentity.register(
+                    record: credentialRecord, environment: self.fetcher.environment, store: store)
+            }
             if !self.fetcher.includeAccountIdentity {
                 _ = await ClaudeUsageFetcher.displayProfileCache.email(
                     accessToken: credentials.accessToken, fetch: ClaudeUsageFetcher.fetchOAuthProfile)
@@ -511,7 +513,9 @@ public struct ClaudeUsageFetcher: ClaudeUsageFetching, Sendable {
                 do {
                     return try await self.execute(step: step, model: model)
                 } catch {
-                    if Task.isCancelled || ClaudeOAuthFetchError.isCancellation(error) {
+                    if Task.isCancelled || ClaudeOAuthFetchError.isCancellation(error)
+                        || ClaudeUsageError.isClaudeOAuthUsageRateLimit(error)
+                    {
                         throw error
                     }
                     if index < executionSteps.count - 1 {
@@ -626,6 +630,9 @@ public struct ClaudeUsageFetcher: ClaudeUsageFetching, Sendable {
                         timeout: Self.directCLIUsageTimeout(for: timeout))
                 } catch let directError {
                     if directError is CancellationError {
+                        throw directError
+                    }
+                    if ClaudeUsageError.isClaudeOAuthUsageRateLimit(directError) {
                         throw directError
                     }
                     if ClaudeUsageFetcher.isCLIRateLimitError(directError) {
@@ -1153,6 +1160,7 @@ extension ClaudeUsageFetcher {
     // MARK: - PTY-based probe (no tmux)
 
     private func loadViaPTY(model: String, timeout: TimeInterval = 10) async throws -> ClaudeUsageSnapshot {
+        try ClaudeUsageBackoffIdentity.checkCLI(environment: self.environment)
         guard let claudeBinary = ClaudeCLIResolver.resolvedBinaryPath(environment: self.environment)
         else {
             throw ClaudeUsageError.claudeNotInstalled
@@ -1162,12 +1170,15 @@ extension ClaudeUsageFetcher {
             timeout: timeout,
             keepCLISessionsAlive: self.keepCLISessionsAlive,
             environment: self.environment)
-        let snap = try await probe.fetch()
-
-        return try Self.makeSnapshot(from: snap)
+        do {
+            return try await Self.makeSnapshot(from: probe.fetch())
+        } catch {
+            throw ClaudeUsageBackoffIdentity.recordingCLIRateLimit(error)
+        }
     }
 
     private func loadViaDirectCLI(timeout: TimeInterval) async throws -> ClaudeUsageSnapshot {
+        try ClaudeUsageBackoffIdentity.checkCLI(environment: self.environment)
         guard let claudeBinary = ClaudeCLIResolver.resolvedBinaryPath(environment: self.environment)
         else {
             throw ClaudeUsageError.claudeNotInstalled
@@ -1182,15 +1193,19 @@ extension ClaudeUsageFetcher {
                 environment: environment)
         }
 
-        let result = try await SubprocessRunner.run(
-            binary: claudeBinary,
-            arguments: ["--strict-mcp-config"] + ClaudeCLISession.probeSettingsArguments + ["/usage"],
-            environment: environment,
-            timeout: timeout,
-            standardInput: FileHandle.nullDevice,
-            currentDirectoryURL: workingDirectory,
-            label: "claude-direct-usage")
-        return try Self.makeSnapshot(from: ClaudeStatusProbe.parse(text: result.stdout))
+        do {
+            let result = try await SubprocessRunner.run(
+                binary: claudeBinary,
+                arguments: ["--strict-mcp-config"] + ClaudeCLISession.probeSettingsArguments + ["/usage"],
+                environment: environment,
+                timeout: timeout,
+                standardInput: FileHandle.nullDevice,
+                currentDirectoryURL: workingDirectory,
+                label: "claude-direct-usage")
+            return try Self.makeSnapshot(from: ClaudeStatusProbe.parse(text: result.stdout))
+        } catch {
+            throw ClaudeUsageBackoffIdentity.recordingCLIRateLimit(error)
+        }
     }
 
     static func makeSnapshot(

@@ -2727,3 +2727,7 @@
 "Grok account ownership changed. Re-authenticate this account." = "Właściciel konta Grok uległ zmianie. Uwierzytelnij to konto ponownie.";
 
 "Stale · reset elapsed" = "Nieaktualne · minął termin resetu";
+
+"Stale · retrying at %@" = "Nieaktualne dane · ponowna próba o %@";
+
+"Rate limited · retrying at %@" = "Limit żądań · ponowna próba o %@";

@@ -845,8 +845,9 @@ struct ClaudeOAuthUpgradeCompatibilityTests {
             }
         }
 
-        #expect(outcome.attempts.map(\.strategyID) == ["claude.oauth", "claude.cli", "claude.web"])
-        #expect(outcome.attempts.map(\.wasAvailable) == [true, false, false])
+        // Backoff is terminal before fallback availability probes can launch another reader.
+        #expect(outcome.attempts.map(\.strategyID) == ["claude.oauth"])
+        #expect(outcome.attempts.map(\.wasAvailable) == [true])
         switch outcome.result {
         case let .failure(error):
             #expect(error.localizedDescription.contains("rate limited"))

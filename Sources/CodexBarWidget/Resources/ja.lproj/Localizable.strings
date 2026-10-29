@@ -192,3 +192,6 @@
 "spent" = "クォータ が枯渇しました";
 "under pace" = "計画されたペースを下回る使用量";
 "used" = "使用済み";
+"No usage fetched yet" = "使用状況はまだ取得されていません";
+"Stale · retrying at %@" = "古いデータ · %@ に再試行";
+"Rate limited · retrying at %@" = "リクエスト制限中 · %@ に再試行";

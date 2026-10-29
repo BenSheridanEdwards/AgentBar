@@ -59,7 +59,8 @@ extension UsageStore {
                     .first { $0.id == account.id }
                 awaitingRefresh = record == nil
                 context.snapshot = record?.snapshot
-                context.error = record?.error
+                context.error = record?.error ?? (record == nil ? self.errors[provider.instanceID] : nil)
+                context.usageRetryAt = record?.usageRetryAt
                 context.sourceLabel = record?.sourceLabel
                 context.tokenAccountID = account.id
                 context.historySelection = self.planUtilizationHistorySelection(for: provider, account: account)
@@ -67,6 +68,7 @@ extension UsageStore {
         case .codexManaged, .codexSystem:
             let projection = self.settings.codexVisibleAccountProjectionForMenuDisplay
             awaitingRefresh = projection == nil
+            if awaitingRefresh { context.error = self.errors[provider.instanceID] }
             if let account = self.mappedCodexAccount(entry) {
                 found = true
                 let record = self.codexAccountSnapshots.first {
@@ -75,6 +77,9 @@ extension UsageStore {
                 awaitingRefresh = record == nil
                 context.snapshot = record?.snapshot
                 context.error = CodexAccountHealth.status(for: account, error: record?.error).label
+                if record == nil, let providerError = self.errors[provider.instanceID] {
+                    context.error = providerError
+                }
                 context.privacyOrdinal = projection.flatMap {
                     CodexAccountSwitcherLabeling.ordinals(for: $0.visibleAccounts)[account.id]
                 }.flatMap { PersonalInfoRedactor.AccountOrdinal($0) }

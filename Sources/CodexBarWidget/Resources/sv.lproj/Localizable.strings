@@ -192,3 +192,6 @@
 "spent" = "Kvot utarmat";
 "under pace" = "användning under planerad takt";
 "used" = "använt";
+"No usage fetched yet" = "Ingen användning har hämtats än";
+"Stale · retrying at %@" = "Inaktuella data · nytt försök kl. %@";
+"Rate limited · retrying at %@" = "Anropsgräns nådd · nytt försök kl. %@";

@@ -2725,3 +2725,7 @@
 "Grok account ownership changed. Re-authenticate this account." = "Владелец учётной записи Grok изменился. Повторно войдите в эту учётную запись.";
 
 "Stale · reset elapsed" = "Устаревшие данные · время сброса прошло";
+
+"Stale · retrying at %@" = "Устаревшие данные · повтор в %@";
+
+"Rate limited · retrying at %@" = "Лимит запросов · повтор в %@";

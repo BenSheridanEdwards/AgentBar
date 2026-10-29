@@ -2716,3 +2716,7 @@
 "Grok account ownership changed. Re-authenticate this account." = "Grok 账户的所有者已更改。请重新验证此账户。";
 
 "Stale · reset elapsed" = "数据已过时 · 重置时间已过";
+
+"Stale · retrying at %@" = "数据已过时 · %@ 重试";
+
+"Rate limited · retrying at %@" = "请求受限 · %@ 重试";

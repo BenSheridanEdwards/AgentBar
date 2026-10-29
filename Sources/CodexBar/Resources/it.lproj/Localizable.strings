@@ -2728,3 +2728,7 @@
 "Grok account ownership changed. Re-authenticate this account." = "Il proprietario dell’account Grok è cambiato. Autentica di nuovo questo account.";
 
 "Stale · reset elapsed" = "Dati obsoleti · ripristino trascorso";
+
+"Stale · retrying at %@" = "Dati non aggiornati · nuovo tentativo alle %@";
+
+"Rate limited · retrying at %@" = "Limite di richieste · nuovo tentativo alle %@";

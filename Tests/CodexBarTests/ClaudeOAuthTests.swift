@@ -545,16 +545,17 @@ struct ClaudeOAuthTests {
                     })
             }
             Issue.record("Expected OAuth rate limit to fail with guidance")
-        } catch let error as ClaudeUsageError {
-            guard case let .oauthFailed(message) = error else {
-                Issue.record("Expected ClaudeUsageError.oauthFailed, got \(error)")
+        } catch let error as ClaudeOAuthFetchError {
+            guard case .rateLimited = error else {
+                Issue.record("Expected a typed rate limit, got \(error)")
                 return
             }
+            let message = error.localizedDescription
             #expect(message.contains("rate limited"))
             #expect(message.contains("claude logout && claude login"))
             #expect(!message.contains("rate_limit_error"))
         } catch {
-            Issue.record("Expected ClaudeUsageError, got \(error)")
+            Issue.record("Expected ClaudeOAuthFetchError, got \(error)")
         }
     }
 
@@ -585,7 +586,7 @@ struct ClaudeOAuthTests {
             ClaudeOAuthUsageRateLimitGate.blockedUntil(
                 accessToken: accountA,
                 interaction: .userInitiated,
-                now: now) == nil)
+                now: now) == retryAfter)
         #expect(
             ClaudeOAuthUsageRateLimitGate.currentBlockedUntil(
                 accessToken: accountA,
@@ -655,7 +656,7 @@ struct ClaudeOAuthTests {
     }
 
     @Test
-    func `O auth transport cooldown is isolated and user recovery clears one account`() async throws {
+    func `O auth transport cooldown is isolated and manual recovery waits for the deadline`() async throws {
         ClaudeOAuthUsageRateLimitGate.resetForTesting()
         defer { ClaudeOAuthUsageRateLimitGate.resetForTesting() }
 
@@ -717,22 +718,25 @@ struct ClaudeOAuthTests {
         }
         #expect(await recorder.requestCount(token: accountB) == 1)
 
-        _ = try await ProviderInteractionContext.$current.withValue(.userInitiated) {
-            try await ClaudeOAuthUsageFetcher.fetchUsage(
-                accessToken: accountA,
-                detectClaudeVersion: false,
-                transport: transport)
+        await #expect(throws: ClaudeOAuthFetchError.self) {
+            try await ProviderInteractionContext.$current.withValue(.userInitiated) {
+                try await ClaudeOAuthUsageFetcher.fetchUsage(
+                    accessToken: accountA,
+                    detectClaudeVersion: false,
+                    transport: transport)
+            }
         }
-        #expect(await recorder.requestCount(token: accountA) == 2)
-        #expect(ClaudeOAuthUsageRateLimitGate.currentBlockedUntil(accessToken: accountA) == nil)
-
+        #expect(await recorder.requestCount(token: accountA) == 1)
+        let afterDeadline = Date().addingTimeInterval(301)
         _ = try await ProviderInteractionContext.$current.withValue(.background) {
             try await ClaudeOAuthUsageFetcher.fetchUsage(
                 accessToken: accountA,
                 detectClaudeVersion: false,
-                transport: transport)
+                transport: transport,
+                now: { afterDeadline })
         }
-        #expect(await recorder.requestCount(token: accountA) == 3)
+        #expect(await recorder.requestCount(token: accountA) == 2)
+        #expect(ClaudeOAuthUsageRateLimitGate.currentBlockedUntil(accessToken: accountA, now: afterDeadline) == nil)
     }
 
     @Test

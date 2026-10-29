@@ -2723,3 +2723,7 @@
 "Grok account ownership changed. Re-authenticate this account." = "Ägaren till Grok-kontot har ändrats. Autentisera kontot igen.";
 
 "Stale · reset elapsed" = "Inaktuellt · återställningstiden har passerat";
+
+"Stale · retrying at %@" = "Inaktuella data · nytt försök kl. %@";
+
+"Rate limited · retrying at %@" = "Anropsgräns nådd · nytt försök kl. %@";

@@ -299,6 +299,34 @@ struct AccountEvaluationTests {
         #expect(result.evaluation(for: key("codex-1"))?.preferenceRank == (hasLimit ? 3 : nil))
     }
 
+    @Test(arguments: [60.0, 601.0])
+    func `Claude retry pauses collection without invalidating recent quota for routing`(age: TimeInterval) throws {
+        let original = Fixtures.view(
+            "claude-1",
+            windows: [Fixtures.sample(.session, 80)],
+            measuredAt: Fixtures.now.addingTimeInterval(-age))
+        var json = try #require(JSONSerialization.jsonObject(
+            with: AgentBarJSON.encoder().encode(original)) as? [String: Any])
+        json["usageRetryAt"] = "2026-10-23T14:51:35Z"
+        let view = try AgentBarJSON.decoder().decode(
+            AccountUsageView.self, from: JSONSerialization.data(withJSONObject: json))
+        let engine = AccountPolicyEngine(policy: .default)
+        let result = engine.evaluate(PolicyInput(accounts: [view], now: Fixtures.now))
+        let evaluation = try #require(result.evaluation(for: key("claude-1")))
+        #expect(evaluation.allowedNow == (age <= 600))
+        #expect(evaluation.reason == (age <= 600 ? nil : .usageUnknown))
+        #expect(evaluation.remainingPercentBinding == (age <= 600 ? 80 : nil))
+        #expect(view.usageRetryAt == utc("2026-10-23T14:51:35Z"))
+        let latch = FloorLatch(
+            accountKey: key("claude-1"),
+            window: .session,
+            releaseAt: view.window(.session)?.resetsAt,
+            latchedAt: Fixtures.now.addingTimeInterval(-120))
+        let updated = engine.updatedLatches(
+            previous: [key("claude-1"): latch], accounts: [view], now: Fixtures.now)
+        #expect((updated[key("claude-1")] == nil) == (age <= 600))
+    }
+
     private static func grokView(_ account: String, remaining: Double?) -> AccountUsageView {
         AccountUsageView(
             ref: AccountRef(provider: .grok, source: .grokManaged, opaqueID: account),

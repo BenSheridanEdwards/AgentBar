@@ -214,6 +214,7 @@ public struct AccountSnapshotSyncPayload: Codable, Sendable {
     public let fetchedAt: Date
     public let displayLabel: String
     public let usage: UsageSnapshot
+    public let usageRetryAt: Date?
 
     public init(
         provider: ProviderInstanceID,
@@ -221,6 +222,7 @@ public struct AccountSnapshotSyncPayload: Codable, Sendable {
         accountIdentity: String?,
         displayLabel: String,
         usage: UsageSnapshot,
+        usageRetryAt: Date? = nil,
         schemaVersion: Int = CodexBarSyncSchema.currentVersion)
     {
         self.schemaVersion = schemaVersion
@@ -230,6 +232,7 @@ public struct AccountSnapshotSyncPayload: Codable, Sendable {
         self.fetchedAt = usage.updatedAt
         self.displayLabel = displayLabel
         self.usage = usage
+        self.usageRetryAt = usageRetryAt
     }
 
     public init(
@@ -239,6 +242,7 @@ public struct AccountSnapshotSyncPayload: Codable, Sendable {
         fetchedAt: Date,
         displayLabel: String,
         usage: UsageSnapshot,
+        usageRetryAt: Date? = nil,
         schemaVersion: Int = CodexBarSyncSchema.currentVersion)
     {
         self.schemaVersion = schemaVersion
@@ -248,6 +252,7 @@ public struct AccountSnapshotSyncPayload: Codable, Sendable {
         self.fetchedAt = fetchedAt
         self.displayLabel = displayLabel
         self.usage = usage
+        self.usageRetryAt = usageRetryAt
     }
 
     public var recordName: String {

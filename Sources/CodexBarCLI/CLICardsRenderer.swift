@@ -194,6 +194,9 @@ enum CLICardsRenderer {
         let problem = account.error.map(CLIClaudeSwapText.sanitizeDiagnostic)
         if let snapshot = account.snapshot {
             var notes: [String] = []
+            if let retryAt = account.usageRetryAt, retryAt > renderOptions.now {
+                notes.append(CLIClaudeUsageBackoff.retryDescription(retryAt, hasUsage: true))
+            }
             if account.usesLastKnownUsage {
                 let updated = UsageFormatter.updatedString(from: snapshot.updatedAt, now: renderOptions.now)
                 notes.append("Last known usage captured \(snapshot.updatedAt.ISO8601Format()). \(updated)")
