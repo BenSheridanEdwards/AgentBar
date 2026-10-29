@@ -4,6 +4,7 @@
 
 ### Added
 
+- Bot launchers: add account-verified shell steps with optional provider inference, owned-registration cleanup, read-only provider selection, isolated OpenCode Go account homes with exhaustion-only guarding, opt-in Codex/Claude/OpenCode PATH shims, and a bare-launch checker to prevent accidental default-login use; reject invalid OpenCode account keys, hard-linked credentials, and group/world-writable account directories before launching; installation requires #33 + #34 (switch always exports CODEX_HOME and guard supports --account) (#26, #28).
 - Plugins: support custom usage-window titles, shared reset text, and existing external usage/quota hooks for installed providers (#4722, #4723, #4724). Thanks @coygeek!
 
 ### Fixed
