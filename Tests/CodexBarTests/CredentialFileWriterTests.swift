@@ -96,8 +96,17 @@ struct CredentialFileWriterTests {
             }
         }
         #expect(try Data(contentsOf: url) == original)
-        let expectedFiles = kind == "config" ? ["auth.json", "auth.json.lock"] : ["auth.json"]
-        #expect(try FileManager.default.contentsOfDirectory(atPath: root.path).sorted() == expectedFiles)
+        let files = try FileManager.default.contentsOfDirectory(atPath: root.path).sorted()
+        var expectedFiles = kind == "config" ? ["auth.json", "auth.json.lock"] : ["auth.json"]
+        if kind == "live-auth" {
+            // Recovery copies survive a failed publication; temporary staging must still be removed.
+            let backup = try #require(files.first { $0.hasPrefix("auth.json.agentbar-backup-") })
+            let backupURL = root.appendingPathComponent(backup)
+            #expect(try Data(contentsOf: backupURL) == original)
+            #expect(try Self.mode(backupURL) == 0o600)
+            expectedFiles.append(backup)
+        }
+        #expect(files == expectedFiles.sorted())
     }
 
     private static func mode(_ url: URL) throws -> Int {
