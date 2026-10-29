@@ -402,14 +402,7 @@ struct UsageStoreDisabledProviderCleanupTests {
         settings.refreshFrequency = .manual
         settings.statusChecksEnabled = false
 
-        let metadata = ProviderRegistry.shared.metadata
-        for provider in UsageProvider.allCases {
-            try settings.setProviderEnabled(
-                provider: provider,
-                metadata: #require(metadata[provider]),
-                enabled: false)
-        }
-        try settings.setProviderEnabled(provider: .codex, metadata: #require(metadata[.codex]), enabled: true)
+        try Self.setOnlyProvider(.codex, enabled: true, settings: settings)
 
         let store = Self.makeUsageStore(settings: settings)
         let staleSnapshot = UsageSnapshot(
@@ -511,14 +504,7 @@ struct UsageStoreDisabledProviderCleanupTests {
         settings.refreshFrequency = .manual
         settings.statusChecksEnabled = false
 
-        let metadata = ProviderRegistry.shared.metadata
-        for provider in UsageProvider.allCases {
-            try settings.setProviderEnabled(
-                provider: provider,
-                metadata: #require(metadata[provider]),
-                enabled: false)
-        }
-        try settings.setProviderEnabled(provider: .claude, metadata: #require(metadata[.claude]), enabled: true)
+        try Self.setOnlyProvider(.claude, enabled: true, settings: settings)
 
         let store = Self.makeUsageStore(settings: settings)
         let account = CodexVisibleAccount(
@@ -563,14 +549,7 @@ struct UsageStoreDisabledProviderCleanupTests {
         settings.claudeSwapEnabled = true
         settings.claudeSwapExecutablePath = "/tmp/cswap-fixture"
 
-        let metadata = ProviderRegistry.shared.metadata
-        for provider in UsageProvider.allCases {
-            try settings.setProviderEnabled(
-                provider: provider,
-                metadata: #require(metadata[provider]),
-                enabled: false)
-        }
-        try settings.setProviderEnabled(provider: .codex, metadata: #require(metadata[.codex]), enabled: true)
+        try Self.setOnlyProvider(.codex, enabled: true, settings: settings)
 
         let store = Self.makeUsageStore(settings: settings)
         store.claudeSwapAccountSnapshots = [
@@ -601,14 +580,7 @@ struct UsageStoreDisabledProviderCleanupTests {
         settings.refreshFrequency = .manual
         settings.statusChecksEnabled = false
 
-        let metadata = ProviderRegistry.shared.metadata
-        for provider in UsageProvider.allCases {
-            try settings.setProviderEnabled(
-                provider: provider,
-                metadata: #require(metadata[provider]),
-                enabled: false)
-        }
-        try settings.setProviderEnabled(provider: .kilo, metadata: #require(metadata[.kilo]), enabled: true)
+        try Self.setOnlyProvider(.kilo, enabled: true, settings: settings)
 
         let store = Self.makeUsageStore(settings: settings)
         let staleSnapshot = UsageSnapshot(
@@ -685,11 +657,9 @@ struct UsageStoreDisabledProviderCleanupTests {
     {
         let metadata = ProviderRegistry.shared.metadata
         for candidate in UsageProvider.allCases {
-            try settings.setProviderEnabled(
-                provider: candidate,
-                metadata: #require(metadata[candidate]),
-                enabled: candidate == provider && enabled)
+            _ = try #require(metadata[candidate])
         }
+        enableTestProviders(enabled ? [provider] : [], settings: settings)
     }
 
     private static func setProvider(

@@ -359,11 +359,7 @@ struct UsageStoreCachedTokenHydrationTests {
         settings.codexCookieSource = .off
         settings.providerDetectionCompleted = true
 
-        let registry = ProviderRegistry.shared
-        for provider in UsageProvider.allCases {
-            guard let metadata = registry.metadata[provider] else { continue }
-            settings.setProviderEnabled(provider: provider, metadata: metadata, enabled: provider == .codex)
-        }
+        enableTestProviders([.codex], settings: settings)
         return settings
     }
 

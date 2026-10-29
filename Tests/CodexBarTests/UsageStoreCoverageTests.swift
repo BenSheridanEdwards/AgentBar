@@ -577,14 +577,7 @@ struct UsageStoreCoverageTests {
         settings.refreshFrequency = .manual
         settings.statusChecksEnabled = false
 
-        let metadata = ProviderRegistry.shared.metadata
-        for provider in UsageProvider.allCases {
-            try settings.setProviderEnabled(
-                provider: provider,
-                metadata: #require(metadata[provider]),
-                enabled: false)
-        }
-        try settings.setProviderEnabled(provider: .codex, metadata: #require(metadata[.codex]), enabled: true)
+        try Self.enableOnly(.codex, settings: settings)
 
         let store = Self.makeUsageStore(settings: settings)
         let staleSnapshot = UsageSnapshot(
@@ -614,17 +607,7 @@ struct UsageStoreCoverageTests {
         settings.refreshFrequency = .manual
         settings.statusChecksEnabled = false
 
-        let metadata = ProviderRegistry.shared.metadata
-        for provider in UsageProvider.allCases {
-            try settings.setProviderEnabled(
-                provider: provider,
-                metadata: #require(metadata[provider]),
-                enabled: false)
-        }
-        try settings.setProviderEnabled(
-            provider: .synthetic,
-            metadata: #require(metadata[.synthetic]),
-            enabled: true)
+        try Self.enableOnly(.synthetic, settings: settings)
 
         let store = Self.makeUsageStore(settings: settings)
         let staleSnapshot = UsageSnapshot(
@@ -651,17 +634,7 @@ struct UsageStoreCoverageTests {
         settings.refreshFrequency = .manual
         settings.statusChecksEnabled = false
 
-        let metadata = ProviderRegistry.shared.metadata
-        for provider in UsageProvider.allCases {
-            try settings.setProviderEnabled(
-                provider: provider,
-                metadata: #require(metadata[provider]),
-                enabled: false)
-        }
-        try settings.setProviderEnabled(
-            provider: .synthetic,
-            metadata: #require(metadata[.synthetic]),
-            enabled: true)
+        try Self.enableOnly(.synthetic, settings: settings)
 
         let store = Self.makeUsageStore(settings: settings)
 
@@ -676,17 +649,7 @@ struct UsageStoreCoverageTests {
         settings.refreshFrequency = .manual
         settings.statusChecksEnabled = false
 
-        let metadata = ProviderRegistry.shared.metadata
-        for provider in UsageProvider.allCases {
-            try settings.setProviderEnabled(
-                provider: provider,
-                metadata: #require(metadata[provider]),
-                enabled: false)
-        }
-        try settings.setProviderEnabled(
-            provider: .synthetic,
-            metadata: #require(metadata[.synthetic]),
-            enabled: true)
+        try Self.enableOnly(.synthetic, settings: settings)
 
         let store = Self.makeUsageStore(settings: settings)
 
@@ -705,13 +668,7 @@ extension UsageStoreCoverageTests {
         settings.refreshFrequency = .manual
         settings.statusChecksEnabled = false
 
-        let metadata = ProviderRegistry.shared.metadata
-        for provider in UsageProvider.allCases {
-            try settings.setProviderEnabled(
-                provider: provider,
-                metadata: #require(metadata[provider]),
-                enabled: provider == .sub2api)
-        }
+        try Self.enableOnly(.sub2api, settings: settings)
 
         let store = Self.makeUsageStore(settings: settings)
         #expect(store.unavailableMessage(for: .sub2api) == Sub2APISettingsReader.missingCredentialsMessage)
@@ -726,17 +683,7 @@ extension UsageStoreCoverageTests {
         settings.refreshFrequency = .manual
         settings.statusChecksEnabled = false
 
-        let metadata = ProviderRegistry.shared.metadata
-        for provider in UsageProvider.allCases {
-            try settings.setProviderEnabled(
-                provider: provider,
-                metadata: #require(metadata[provider]),
-                enabled: false)
-        }
-        try settings.setProviderEnabled(
-            provider: .synthetic,
-            metadata: #require(metadata[.synthetic]),
-            enabled: true)
+        try Self.enableOnly(.synthetic, settings: settings)
 
         let store = Self.makeUsageStore(settings: settings)
         let cachedSnapshot = UsageSnapshot(
@@ -780,17 +727,7 @@ extension UsageStoreCoverageTests {
         settings.refreshFrequency = .manual
         settings.statusChecksEnabled = false
 
-        let metadata = ProviderRegistry.shared.metadata
-        for provider in UsageProvider.allCases {
-            try settings.setProviderEnabled(
-                provider: provider,
-                metadata: #require(metadata[provider]),
-                enabled: false)
-        }
-        try settings.setProviderEnabled(
-            provider: .synthetic,
-            metadata: #require(metadata[.synthetic]),
-            enabled: true)
+        try Self.enableOnly(.synthetic, settings: settings)
 
         let store = Self.makeUsageStore(settings: settings)
         store._setErrorForTesting("stale", provider: .synthetic)
@@ -867,18 +804,7 @@ extension UsageStoreCoverageTests {
         settings.refreshFrequency = .manual
         settings.statusChecksEnabled = true
 
-        let metadata = ProviderRegistry.shared.metadata
-
-        for provider in UsageProvider.allCases {
-            try settings.setProviderEnabled(
-                provider: provider,
-                metadata: #require(metadata[provider]),
-                enabled: false)
-        }
-        try settings.setProviderEnabled(
-            provider: .synthetic,
-            metadata: #require(metadata[.synthetic]),
-            enabled: true)
+        try Self.enableOnly(.synthetic, settings: settings)
 
         let store = Self.makeUsageStore(settings: settings)
         store.statuses[.synthetic] = ProviderStatus(indicator: .major, description: "Outage", updatedAt: Date())
@@ -1310,11 +1236,9 @@ extension UsageStoreCoverageTests {
     private static func enableOnly(_ enabledProvider: UsageProvider, settings: SettingsStore) throws {
         let metadata = ProviderRegistry.shared.metadata
         for provider in UsageProvider.allCases {
-            try settings.setProviderEnabled(
-                provider: provider,
-                metadata: #require(metadata[provider]),
-                enabled: provider == enabledProvider)
+            _ = try #require(metadata[provider])
         }
+        enableTestProviders([enabledProvider], settings: settings)
     }
 }
 
