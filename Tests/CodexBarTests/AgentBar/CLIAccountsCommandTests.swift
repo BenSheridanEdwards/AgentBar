@@ -108,7 +108,7 @@ struct CLIAccountsCommandTests {
         let rows = try #require(root["accounts"] as? [[String: Any]])
         #expect(try Set(#require(rows.first).keys) == [
             "accountKey", "accountId", "provider", "label", "isActive", "credentialState", "canSwitchTo",
-            "status", "expiresAt", "note",
+            "usageRetryAt", "status", "expiresAt", "note",
         ])
         let text = try #require(String(bytes: data, encoding: .utf8))
         #expect(!text.contains(fixture.root.path))
