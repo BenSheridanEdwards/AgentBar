@@ -40,9 +40,9 @@ read_when:
 
 ## Swift Toolchain Compatibility
 
-CI builds and tests on the self-hosted Mac Studio. It prefers an installed `Xcode_27*.app`,
+CI builds and tests in a Cua macOS Space on the Mac Studio. It prefers an installed `Xcode_27*.app`,
 otherwise selects the newest installed Xcode via `DEVELOPER_DIR`, without sudo.
-Xcode 26 and newer are accepted (currently 26.3). The package manifest declares Swift tools 6.2.
+Xcode 26 and newer are accepted (the Space image has 27.0). The package manifest declares Swift tools 6.2.
 See [CI runner configuration](ci.md) for runner requirements and hosted Linux controls.
 
 Keep large initializer and `#expect` expressions simple: bind intermediate values

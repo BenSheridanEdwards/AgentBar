@@ -18,7 +18,7 @@ env:
 jobs:
   changes:
     if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
-    runs-on: [self-hosted, macOS, ARM64, agentbar]
+    runs-on: [self-hosted, Linux, ARM64, cua-linux, agentbar]
     timeout-minutes: 5
     outputs:
       macos-tests: ${{ steps.macos-tests.outputs.macos-tests }}
@@ -106,7 +106,7 @@ jobs:
 
   lint:
     if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
-    runs-on: [self-hosted, macOS, ARM64, agentbar]
+    runs-on: [self-hosted, macOS, ARM64, cua-macos, agentbar-macos]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -125,7 +125,7 @@ jobs:
   swift-test-macos:
     needs: changes
     if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.changes.outputs.macos-tests == 'true' && needs.changes.outputs.macos-tests-deferred != 'true' }}
-    runs-on: [self-hosted, macOS, ARM64, agentbar]
+    runs-on: [self-hosted, macOS, ARM64, cua-macos, agentbar-macos]
     timeout-minutes: 90
     env:
       # Existing test-process safety controls; the runner has a Background session, no Dock.
@@ -246,7 +246,7 @@ jobs:
   prune-swiftpm-caches:
     needs: [swift-test-macos]
     if: ${{ always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-    runs-on: [self-hosted, macOS, ARM64, agentbar]
+    runs-on: [self-hosted, macOS, ARM64, cua-macos, agentbar-macos]
     timeout-minutes: 5
     permissions:
       contents: read
@@ -265,7 +265,7 @@ jobs:
         run: python3 Scripts/ci_prune_swiftpm_cache.py --repository "$GITHUB_REPOSITORY"
 
   lint-build-test:
-    runs-on: [self-hosted, macOS, ARM64, agentbar]
+    runs-on: [self-hosted, Linux, ARM64, cua-linux, agentbar]
     timeout-minutes: 5
     needs:
       - changes

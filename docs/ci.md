@@ -1,13 +1,20 @@
 # CI runner configuration
 
-The `changes`, `lint`, `swift-test-macos`, `prune-swiftpm-caches`, and `lint-build-test`
-jobs run on Ben's Mac Studio with labels `[self-hosted, macOS, ARM64, agentbar]`.
-Release policy checks and the portable upstream monitor use the same runner.
-Existing workflow permissions remain unchanged.
+CI runs in throwaway Cua Spaces on Ben's Mac Studio, one job per Space:
 
-The runner uses an isolated `HOME`, Homebrew at `/opt/homebrew`, and Python 3.14
-and Node.js (for the JavaScript/TypeScript lint tools) on `PATH`. Its launchd session is Background, with no WindowServer or Dock.
-CI does not launch the app. The Swift test job exports the existing test-process,
+- `lint`, `swift-test-macos` and `prune-swiftpm-caches` run in a macOS VM with labels
+  `[self-hosted, macOS, ARM64, cua-macos, agentbar-macos]`.
+- The light jobs (`changes`, `lint-build-test`, release policy checks and the upstream
+  monitor) run in an Ubuntu container with labels `[self-hosted, Linux, ARM64, cua-linux, agentbar]`.
+
+Existing workflow permissions remain unchanged. For each queued job the Studio's Space
+controller creates a Space (macOS VMs are cloned from its golden image), registers a
+just-in-time runner in it, and deletes the Space when the job ends. Nothing runs
+on the Studio host: the windows, menus and synthetic events the Swift tests create stay
+inside the VM. Each pool runs one job at a time. The macOS image has Homebrew at `/opt/homebrew`,
+`python3`, Node.js (for the JavaScript/TypeScript lint tools) and the lint tools on `PATH`;
+its runner user has no Accessibility, Input Monitoring or Screen Recording grants, and no
+repository credentials beyond the job's own token. CI does not launch the app. The Swift test job exports the existing test-process,
 Keychain suppression, and session/file isolation controls; `Scripts/test.sh` and
 the plugin engine tests also source `Scripts/test_environment.sh`.
 Do not set `CODEXBAR_DISABLE_KEYCHAIN_ACCESS` in the runner environment: it switches
@@ -18,7 +25,7 @@ assert against. The test harness already sets `CODEXBAR_SUPPRESS_TEST_KEYCHAIN_A
 when present, otherwise the newest installed `/Applications/Xcode*.app`, comparing
 actual Xcode version numbers. It sets `DEVELOPER_DIR` for subsequent steps without
 sudo or changing the machine's default `xcode-select`. Xcode 26 or newer is required;
-the Studio currently has `/Applications/Xcode-26.3.0.app`.
+the Space image currently has `/Applications/Xcode_27.0.app`.
 
 Lint uses the full macOS `lint` mode, including all former portable Linux lint
 checks, SwiftLint, SwiftFormat, localization, and JavaScript/TypeScript checks.
@@ -31,7 +38,8 @@ restore/save and metadata validation remain enabled. Cache keys include the actu
 Xcode, Swift, SDK and build inputs, so the retained `xcode27-arm64` lane name does
 not allow products from different toolchains to be reused. Validated persistent
 products take precedence over downloading a cache archive, avoiding overlays on
-existing build products. Invalid local metadata still forces a clean build. The path detector and test
+existing build products. Each Space starts from a clean image, so the compiled cache
+supplies earlier builds. Invalid local metadata still forces a clean build. The path detector and test
 job remove their stale `$RUNNER_TEMP` path list and test-start marker before use.
 See [the direct-test and cache contracts](DEVELOPMENT.md#macos-direct-test-groups).
 
@@ -64,7 +72,7 @@ existing condition:
 if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
 ```
 
-Only same-repository pull requests may execute on the Studio. Push, schedule, and
+Only same-repository pull requests may execute in a Studio Space. Push, schedule, and
 manual events retain their existing triggers. This guard does not sandbox trusted
 repository code; keep runner access limited to trusted maintainers. No additional
 secrets or token permissions are required.
