@@ -2,8 +2,10 @@ import Crypto
 import Foundation
 #if canImport(Darwin)
 import Darwin
-#else
+#elseif canImport(Glibc)
 import Glibc
+#elseif canImport(Musl)
+import Musl
 #endif
 
 package enum ManagedLiveCredentialHomeError: Error, Equatable, Sendable, LocalizedError {
