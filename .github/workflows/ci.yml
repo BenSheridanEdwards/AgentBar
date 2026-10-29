@@ -18,7 +18,7 @@ env:
 jobs:
   changes:
     if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
-    runs-on: [self-hosted, macOS, ARM64, agentbar]
+    runs-on: [self-hosted, Linux, ARM64, cua-linux, agentbar]
     timeout-minutes: 5
     outputs:
       macos-tests: ${{ steps.macos-tests.outputs.macos-tests }}
@@ -106,7 +106,7 @@ jobs:
 
   lint:
     if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
-    runs-on: [self-hosted, macOS, ARM64, agentbar]
+    runs-on: [self-hosted, macOS, ARM64, cua-macos, agentbar-macos]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -115,6 +115,15 @@ jobs:
 
       - name: Clean workspace while preserving SwiftPM products
         run: git -C "$GITHUB_WORKSPACE" clean -ffdx -e .build/ -- .
+
+      - name: Put Python 3.14 first on PATH
+        # The Space image only has Xcode's Python 3.9; the test scripts need os.waitid.
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+          HOMEBREW_NO_ANALYTICS: '1'
+        run: |
+          /opt/homebrew/bin/brew install -q python@3.14
+          echo "$(/opt/homebrew/bin/brew --prefix python@3.14)/libexec/bin" >> "$GITHUB_PATH"
 
       - name: Install lint tools
         run: ./Scripts/install_lint_tools.sh all
@@ -125,7 +134,7 @@ jobs:
   swift-test-macos:
     needs: changes
     if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.changes.outputs.macos-tests == 'true' && needs.changes.outputs.macos-tests-deferred != 'true' }}
-    runs-on: [self-hosted, macOS, ARM64, agentbar]
+    runs-on: [self-hosted, macOS, ARM64, cua-macos, agentbar-macos]
     timeout-minutes: 90
     env:
       # Existing test-process safety controls; the runner has a Background session, no Dock.
@@ -140,6 +149,15 @@ jobs:
 
       - name: Clean workspace while preserving SwiftPM products
         run: git -C "$GITHUB_WORKSPACE" clean -ffdx -e .build/ -- .
+
+      - name: Put Python 3.14 first on PATH
+        # The Space image only has Xcode's Python 3.9; the test scripts need os.waitid.
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+          HOMEBREW_NO_ANALYTICS: '1'
+        run: |
+          /opt/homebrew/bin/brew install -q python@3.14
+          echo "$(/opt/homebrew/bin/brew --prefix python@3.14)/libexec/bin" >> "$GITHUB_PATH"
 
       - name: Clear stale test timestamp
         run: rm -f -- "$RUNNER_TEMP/codexbar-tests-started"
@@ -246,7 +264,7 @@ jobs:
   prune-swiftpm-caches:
     needs: [swift-test-macos]
     if: ${{ always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-    runs-on: [self-hosted, macOS, ARM64, agentbar]
+    runs-on: [self-hosted, macOS, ARM64, cua-macos, agentbar-macos]
     timeout-minutes: 5
     permissions:
       contents: read
@@ -265,7 +283,7 @@ jobs:
         run: python3 Scripts/ci_prune_swiftpm_cache.py --repository "$GITHUB_REPOSITORY"
 
   lint-build-test:
-    runs-on: [self-hosted, macOS, ARM64, agentbar]
+    runs-on: [self-hosted, Linux, ARM64, cua-linux, agentbar]
     timeout-minutes: 5
     needs:
       - changes
