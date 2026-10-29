@@ -147,6 +147,17 @@ struct CodexAccountSwitcherTests {
         #expect(try fixture.container.managedAuthData(for: fixture.target) == fixture.targetData)
     }
 
+    @Test
+    func `fixture auth files for one identity are byte identical`() throws {
+        // Promotion copies live auth into the matching managed home, so the tests compare bytes.
+        for _ in 0..<20 {
+            let fixture = try Fixture(managedLive: true)
+            defer { fixture.container.tearDown() }
+            let live = try #require(fixture.managedLive)
+            #expect(try fixture.container.managedAuthData(for: live) == fixture.liveData)
+        }
+    }
+
     @Test(arguments: [false, true])
     func `machine promotion ignores inherited managed homes including a symlink alias`(alias: Bool) async throws {
         let fixture = try Fixture(managedLive: true)

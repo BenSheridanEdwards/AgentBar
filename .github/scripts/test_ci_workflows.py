@@ -12,6 +12,8 @@ ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location('ci_select_xcode', ROOT / 'Scripts/ci_select_xcode.py')
 xcode = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(xcode)
+MACOS_SPACE = '[self-hosted, macOS, ARM64, cua-macos, agentbar-macos]'
+LINUX_SPACE = '[self-hosted, Linux, ARM64, cua-linux, agentbar]'
 GUARD = "github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository"
 
 
@@ -24,17 +26,43 @@ class StudioWorkflowTests(unittest.TestCase):
 
     def test_every_studio_job_has_a_job_level_same_repository_guard(self):
         for workflow, jobs in {
-            'ci.yml': ['changes', 'lint', 'swift-test-macos', 'prune-swiftpm-caches', 'lint-build-test'],
-            'release-policy.yml': ['policy'],
-            'upstream-monitor.yml': ['check-upstreams'],
+            'ci.yml': {'changes': LINUX_SPACE, 'lint': MACOS_SPACE, 'swift-test-macos': MACOS_SPACE,
+                       'prune-swiftpm-caches': MACOS_SPACE, 'lint-build-test': LINUX_SPACE},
+            'release-policy.yml': {'policy': LINUX_SPACE},
+            'upstream-monitor.yml': {'check-upstreams': LINUX_SPACE},
         }.items():
-            for name in jobs:
+            for name, runs_on in jobs.items():
                 with self.subTest(workflow=workflow, job=name):
                     job = self.job(workflow, name)
-                    self.assertIn('    runs-on: [self-hosted, macOS, ARM64, agentbar]\n', job)
+                    self.assertIn(f'    runs-on: {runs_on}\n', job)
                     condition = re.search(r'(?m)^    if: (.*)$', job)
                     self.assertIsNotNone(condition)
                     self.assertIn(GUARD, condition[1])
+
+    def test_no_workflow_targets_the_retired_studio_host_runner(self):
+        # Self-hosted jobs run in a throwaway Cua Space (a macOS VM per job), never on the Studio host.
+        for path in sorted((ROOT / '.github/workflows').glob('*.yml')):
+            for runs_on in re.findall(r'(?m)^\s*runs-on:\s*\[(.*)\]', path.read_text()):
+                labels = {label.strip() for label in runs_on.split(',')}
+                with self.subTest(workflow=path.name, runs_on=runs_on):
+                    self.assertFalse(labels & {'local-ci', 'chief-mac-studio'})
+                    if 'self-hosted' in labels:
+                        self.assertIn(f'[{runs_on}]', [MACOS_SPACE, LINUX_SPACE])
+
+    def test_actionlint_knows_the_space_labels_only(self):
+        config = (ROOT / '.github/actionlint.yaml').read_text()
+        labels = re.findall(r'(?m)^    - (\S+)$', config)
+        self.assertEqual(sorted(labels), ['agentbar', 'agentbar-macos', 'cua-linux', 'cua-macos', 'xcode-27'])
+
+    def test_macos_space_jobs_put_a_modern_python_first(self):
+        # The VM image only has Xcode's Python 3.9, which lacks os.waitid for test containment.
+        for name, first_use in [('lint', 'run: ./Scripts/lint.sh lint'),
+                                ('swift-test-macos', 'run: python3 Scripts/ci_select_xcode.py')]:
+            with self.subTest(job=name):
+                job = self.job('ci.yml', name)
+                self.assertIn('/opt/homebrew/bin/brew install -q python@3.14', job)
+                self.assertIn('"$(/opt/homebrew/bin/brew --prefix python@3.14)/libexec/bin" >> "$GITHUB_PATH"', job)
+                self.assertLess(job.index('brew install -q python@3.14'), job.index(first_use))
 
     def test_linux_jobs_require_explicit_hosted_opt_in(self):
         for workflow, name, path_gate in [

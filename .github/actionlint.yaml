@@ -1,4 +1,7 @@
 self-hosted-runner:
   labels:
     - xcode-27
+    - cua-macos
+    - agentbar-macos
+    - cua-linux
     - agentbar
