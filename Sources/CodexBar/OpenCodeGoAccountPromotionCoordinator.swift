@@ -6,7 +6,7 @@ struct OpenCodeGoAccountPromotionCoordinator: Sendable {
     let authURL: URL
     let databaseURL: URL
     let audit: AppAccountSwitchAudit
-    var environment: [String: String] = [:]
+    @ProcessEnvironment var environment: [String: String] = [:]
 
     static func disabledReason(account: ProviderTokenAccount) -> String? {
         TokenAccountSupportCatalog.envOverride(for: .opencodego, token: account.token) == nil
