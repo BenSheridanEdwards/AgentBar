@@ -100,7 +100,15 @@ struct ClaudeOAuthTransportIdentityTests {
     @Test(arguments: [429, 500])
     func `explicit OAuth preserves nontransport response errors`(statusCode: Int) async {
         let (error, _) = await Self.failure(statusCode: statusCode)
-        #expect(error is ClaudeUsageError)
+        if statusCode == 429 {
+            guard case let ClaudeOAuthFetchError.rateLimited(retryAfter) = error else {
+                Issue.record("Usage backoff must preserve its typed retry deadline")
+                return
+            }
+            #expect(retryAfter != nil)
+        } else {
+            #expect(error is ClaudeUsageError)
+        }
         #expect(!UsageStore.isStartupConnectivityRetryableError(error))
         #expect(UsageStore.refreshFailureHookStatus(error) == "error")
         #expect(!ClaudeOAuthFetchStrategy().shouldFallback(on: error, context: Self.context()))

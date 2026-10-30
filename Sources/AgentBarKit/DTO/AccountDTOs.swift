@@ -8,6 +8,7 @@ public struct AccountSummaryDTO: Codable, Hashable, Sendable {
     public let isActive: Bool
     public let credentialState: CredentialState
     public let canSwitchTo: Bool
+    public let usageRetryAt: Date?
     /// Manual restriction. Nil means none; it is not the live `isActive` selection.
     public let status: AccountStatus?
     public let expiresAt: AccountExpiry?
@@ -22,13 +23,14 @@ public struct AccountSummaryDTO: Codable, Hashable, Sendable {
         self.isActive = view.isActive
         self.credentialState = view.credentialState
         self.canSwitchTo = view.canSwitchTo
+        self.usageRetryAt = view.usageRetryAt
         self.status = view.status
         self.expiresAt = view.expiresAt
         self.note = view.note
     }
 
     private enum CodingKeys: String, CodingKey {
-        case accountKey, accountId, provider, label, isActive, credentialState, canSwitchTo
+        case accountKey, accountId, provider, label, isActive, credentialState, canSwitchTo, usageRetryAt
         case status, expiresAt, note
     }
 
@@ -41,6 +43,7 @@ public struct AccountSummaryDTO: Codable, Hashable, Sendable {
         try container.encode(self.isActive, forKey: .isActive)
         try container.encode(self.credentialState, forKey: .credentialState)
         try container.encode(self.canSwitchTo, forKey: .canSwitchTo)
+        try container.encodeNullable(self.usageRetryAt, forKey: .usageRetryAt)
         try container.encodeNullable(self.status, forKey: .status)
         try container.encodeNullable(self.expiresAt, forKey: .expiresAt)
         try container.encodeNullable(self.note, forKey: .note)
@@ -97,6 +100,7 @@ public struct AccountUsageDTO: Codable, Hashable, Sendable {
     public let isActive: Bool
     public let credentialState: CredentialState
     public let canSwitchTo: Bool
+    public let usageRetryAt: Date?
     public let tier: Tier
     public let windows: [QuotaWindowKind: WindowDTO]
     public let bindingWindow: QuotaWindowKind?
@@ -130,6 +134,7 @@ public struct AccountUsageDTO: Codable, Hashable, Sendable {
         self.isActive = view.isActive
         self.credentialState = view.credentialState
         self.canSwitchTo = view.canSwitchTo
+        self.usageRetryAt = view.usageRetryAt
         self.tier = evaluation.tier
         self.windows = view.windows.reduce(into: [:]) { windows, window in
             // Match AccountUsageView.window: the first observation of a kind wins.
@@ -161,7 +166,7 @@ public struct AccountUsageDTO: Codable, Hashable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case accountKey, accountId, provider, label, isActive, credentialState, canSwitchTo
+        case accountKey, accountId, provider, label, isActive, credentialState, canSwitchTo, usageRetryAt
         case tier, windows, bindingWindow, remainingPercentBinding, floorPercent, atOrBelowFloor, exhausted
         case eligibleAt, preferenceRank, allowedNow, reason, unrestricted, requiresApproval, claims, inUseBy
         case dataConfidence, measuredAt, measuredBy, usageFresh, error
@@ -177,6 +182,7 @@ public struct AccountUsageDTO: Codable, Hashable, Sendable {
         try container.encode(self.isActive, forKey: .isActive)
         try container.encode(self.credentialState, forKey: .credentialState)
         try container.encode(self.canSwitchTo, forKey: .canSwitchTo)
+        try container.encodeNullable(self.usageRetryAt, forKey: .usageRetryAt)
         try container.encode(self.tier, forKey: .tier)
         try container.encode(self.windows, forKey: .windows)
         try container.encodeNullable(self.bindingWindow, forKey: .bindingWindow)

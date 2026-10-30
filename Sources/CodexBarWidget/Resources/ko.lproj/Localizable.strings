@@ -192,3 +192,6 @@
 "spent" = "할당량 고갈";
 "under pace" = "계획된 속도보다 사용량이 적음";
 "used" = "사용됨";
+"No usage fetched yet" = "아직 가져온 사용량이 없습니다.";
+"Stale · retrying at %@" = "이전 데이터 · %@에 재시도";
+"Rate limited · retrying at %@" = "요청 제한 중 · %@에 재시도";

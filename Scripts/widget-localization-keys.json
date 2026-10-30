@@ -191,5 +191,8 @@
   "over pace",
   "spent",
   "under pace",
-  "used"
+  "used",
+  "No usage fetched yet",
+  "Stale · retrying at %@",
+  "Rate limited · retrying at %@"
 ]

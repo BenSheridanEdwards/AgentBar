@@ -192,3 +192,6 @@
 "spent" = "Limite esaurito";
 "under pace" = "utilizzo inferiore al ritmo pianificato";
 "used" = "utilizzato";
+"No usage fetched yet" = "Nessun utilizzo ancora recuperato";
+"Stale · retrying at %@" = "Dati non aggiornati · nuovo tentativo alle %@";
+"Rate limited · retrying at %@" = "Limite di richieste · nuovo tentativo alle %@";

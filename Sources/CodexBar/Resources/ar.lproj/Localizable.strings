@@ -2728,3 +2728,7 @@
 "Grok account ownership changed. Re-authenticate this account." = "تغيّرت ملكية حساب Grok. أعد المصادقة لهذا الحساب.";
 
 "Stale · reset elapsed" = "بيانات قديمة · انقضى موعد إعادة التعيين";
+
+"Stale · retrying at %@" = "بيانات قديمة · إعادة المحاولة في %@";
+
+"Rate limited · retrying at %@" = "تم بلوغ حد الطلبات · إعادة المحاولة في %@";

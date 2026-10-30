@@ -192,3 +192,6 @@
 "spent" = "Kuota habis";
 "under pace" = "penggunaan di bawah kecepatan yang direncanakan";
 "used" = "terpakai";
+"No usage fetched yet" = "Belum ada penggunaan yang diambil";
+"Stale · retrying at %@" = "Data lama · mencoba lagi pukul %@";
+"Rate limited · retrying at %@" = "Batas permintaan tercapai · mencoba lagi pukul %@";

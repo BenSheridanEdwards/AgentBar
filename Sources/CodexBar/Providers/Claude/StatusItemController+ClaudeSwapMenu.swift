@@ -38,7 +38,7 @@ extension StatusItemController {
             item.isEnabled = false
             menu.addItem(item)
             menu.addItem(.separator())
-            if !readsFromTcr, !accounts.contains(where: \.isActive) {
+            if display.showsNoActiveAccount {
                 let notice = NSMenuItem(title: L("No active account"), action: nil, keyEquivalent: "")
                 notice.isEnabled = false
                 menu.addItem(notice)

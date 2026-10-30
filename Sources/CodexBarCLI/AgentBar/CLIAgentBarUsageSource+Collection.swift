@@ -156,13 +156,20 @@ extension CLIAgentBarUsageSource {
         }
         let snapshot: UsageSnapshot?
         let error: String?
+        let retryAt: Date?
         switch outcome.result {
         case let .success(result):
             snapshot = result.usage.scoped(to: provider)
             error = nil
+            retryAt = nil
         case let .failure(failure):
             snapshot = nil
             error = failure.localizedDescription
+            if case let ClaudeOAuthFetchError.rateLimited(deadline) = failure {
+                retryAt = deadline
+            } else {
+                retryAt = nil
+            }
         }
         // Provider-specific by design: Codex switches require a readable auth file in the resolved home.
         let canActivate = grokHome != nil || (provider == .codex && environment["CODEX_HOME"].map {
@@ -175,6 +182,8 @@ extension CLIAgentBarUsageSource {
             displayLabel: "",
             isActive: isActive,
             canActivate: canActivate,
+            usageRetryAt: retryAt,
+            usageIsTemporarilyUnavailable: retryAt != nil,
             snapshot: snapshot,
             error: error,
             sourceLabel: nil)

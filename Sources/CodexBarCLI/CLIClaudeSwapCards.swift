@@ -137,6 +137,26 @@ enum CLIClaudeSwapCards {
                     renderOptions: renderOptions)
             }
             return output
+        } catch let ClaudeOAuthFetchError.rateLimited(retryAt) {
+            let accounts = CLIClaudeUsageBackoff.retainedAccounts(
+                ClaudeSwapRetainedUsageStore.previousAccounts(inMemory: previousAccounts), retryAt: retryAt)
+            var output = UsageCommandOutput()
+            output.cards = accounts.map {
+                CLICardsRenderer.makeClaudeSwapCard(account: $0, renderOptions: renderOptions)
+            }
+            if output.cards.isEmpty {
+                output.cards = [CLICardModel(
+                    provider: .claude,
+                    title: ProviderDescriptorRegistry.descriptor(for: .claude).metadata.displayName,
+                    sourceLabel: source.label,
+                    planBadge: nil,
+                    accountLine: nil,
+                    infoLines: [CLIClaudeUsageBackoff.retryDescription(retryAt, hasUsage: false)],
+                    metrics: [],
+                    extraLines: [],
+                    statusLine: nil)]
+            }
+            return output
         } catch {
             var output = await ambientFetch()
             let diagnostic = CLIClaudeSwapText.sanitizeDiagnostic(error.localizedDescription)

@@ -1013,15 +1013,17 @@ final class CloudSyncEngine: CKSyncEngineDelegate {
               let displayLabel = record.encryptedValues["displayLabel"] as? String,
               let usagePayload = record.encryptedValues["usagePayload"] as? String
         else { return }
-        let usage = try CanonicalSyncJSON.decode(UsageSnapshot.self, from: usagePayload)
+        let syncedUsage = try CanonicalSyncJSON.decode(AccountSnapshotSyncUsage.self, from: usagePayload)
         let payload = AccountSnapshotSyncPayload(
             provider: provider,
             deviceID: deviceID,
             accountKey: accountKey,
             fetchedAt: fetchedAt,
             displayLabel: displayLabel,
-            usage: usage,
+            usage: syncedUsage.usage,
+            usageRetryAt: syncedUsage.usageRetryAt,
             schemaVersion: self.schemaVersion(record))
+        try payload.importClaudeUsageBackoff(store: ClaudeUsageBackoffStore.current, now: Date())
         self.persistenceEnvelope.fleetSnapshots[record.recordID.recordName] = payload
         self.state.fleetSnapshots[record.recordID.recordName] = payload
     }
@@ -1195,6 +1197,13 @@ final class CloudSyncEngine: CKSyncEngineDelegate {
         self.didRehydrateFleetState = true
         self.state.fleetDevices = self.persistenceEnvelope.fleetDevices
         self.state.fleetSnapshots = self.persistenceEnvelope.fleetSnapshots
+        for snapshot in self.persistenceEnvelope.fleetSnapshots.values {
+            do {
+                try snapshot.importClaudeUsageBackoff(store: ClaudeUsageBackoffStore.current, now: Date())
+            } catch {
+                self.record(error: error)
+            }
+        }
     }
 
     private func record(type: SyncRecordType, id: CKRecord.ID) -> CKRecord {
@@ -1485,7 +1494,8 @@ extension CloudSyncEngine {
                 record["accountKey"] = payload.accountKey as CKRecordValue
                 record["fetchedAt"] = payload.fetchedAt as CKRecordValue
                 record.encryptedValues["displayLabel"] = payload.displayLabel as CKRecordValue
-                record.encryptedValues["usagePayload"] = try CanonicalSyncJSON.string(payload.usage) as CKRecordValue
+                record.encryptedValues["usagePayload"] = try CanonicalSyncJSON.string(AccountSnapshotSyncUsage(
+                    usage: payload.usage, usageRetryAt: payload.usageRetryAt)) as CKRecordValue
                 self.desiredRecords[recordID] = record
                 self.persistenceEnvelope.fleetSnapshots[payload.recordName] = payload
                 self.skippedTerminalReplacementHashes.removeValue(forKey: payload.recordName)

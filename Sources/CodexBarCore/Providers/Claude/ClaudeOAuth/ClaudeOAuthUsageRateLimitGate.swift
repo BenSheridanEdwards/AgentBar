@@ -8,11 +8,10 @@ enum ClaudeOAuthUsageRateLimitGate {
 
     static func blockedUntil(
         accessToken: String,
-        interaction: ProviderInteraction = ProviderInteractionContext.current,
+        interaction _: ProviderInteraction = ProviderInteractionContext.current,
         now: Date = Date()) -> Date?
     {
-        guard interaction != .userInitiated else { return nil }
-        return self.currentBlockedUntil(accessToken: accessToken, now: now)
+        self.currentBlockedUntil(accessToken: accessToken, now: now)
     }
 
     static func currentBlockedUntil(accessToken: String, now: Date = Date()) -> Date? {
@@ -30,11 +29,8 @@ enum ClaudeOAuthUsageRateLimitGate {
         self.lock.withLock {
             let defaults = self.purgedDefaults(now: now)
             let key = self.blockedUntilKey(accessToken: accessToken)
-            let candidate = if let retryAfter, retryAfter > now {
-                retryAfter
-            } else {
-                now.addingTimeInterval(self.defaultCooldown)
-            }
+            let candidate = ClaudeUsageBackoffStore.validatedDeadline(retryAfter, now: now)
+                ?? now.addingTimeInterval(self.defaultCooldown)
             let existing = (defaults.object(forKey: key) as? Double)
                 .map(Date.init(timeIntervalSince1970:))
             let blockedUntil = max(existing ?? candidate, candidate)
@@ -60,7 +56,7 @@ enum ClaudeOAuthUsageRateLimitGate {
             where key.hasPrefix(self.blockedUntilKeyPrefix)
         {
             guard let timestamp = value as? Double,
-                  Date(timeIntervalSince1970: timestamp) > now
+                  ClaudeUsageBackoffStore.validatedDeadline(Date(timeIntervalSince1970: timestamp), now: now) != nil
             else {
                 defaults.removeObject(forKey: key)
                 continue

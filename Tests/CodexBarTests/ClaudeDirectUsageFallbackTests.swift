@@ -170,6 +170,44 @@ struct ClaudeDirectUsageFallbackTests {
         try fixture.expectProbeInvocations()
     }
 
+    @Test
+    func `direct CLI rate limits publish a shared cooldown`() async throws {
+        defer { ClaudeCLIRateLimitGate.resetForTesting() }
+        let fixture = try Self.makeClaudeCLI(name: "claude-direct-rate-limit", scriptBody: """
+        if [ "$MODE" = "direct" ]; then
+          printf 'direct-usage\\n' >> "$LOG_FILE"
+          printf '%s\\n' 'Failed to load usage data: rate_limit_error'
+          exit 0
+        fi
+        while IFS= read -r line; do
+          case "$line" in
+            *"/usage"*)
+              printf 'pty-usage\\n' >> "$LOG_FILE"
+              printf '%s\\n' 'Failed to load usage data'
+              ;;
+          esac
+        done
+        """)
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        let store = ClaudeUsageBackoffStore(root: fixture.directory.appendingPathComponent("backoff"))
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let clock: @Sendable () -> Date = { now }
+        try await ClaudeUsageBackoffIdentity.$clockOverrideForTesting.withValue(clock) {
+            try await ClaudeUsageBackoffStore.$overrideForTesting.withValue(store) {
+                let error = await #expect(throws: ClaudeOAuthFetchError.self) { try await fixture.loadUsage() }
+                let deadline = try #require(try store.latestRetryAt(now: now))
+                #expect(deadline >= now.addingTimeInterval(60))
+                #expect(deadline <= now.addingTimeInterval(3600))
+                guard case let .rateLimited(retryAt) = error else {
+                    Issue.record("Direct usage must retain the terminal throttle error")
+                    return
+                }
+                #expect(retryAt == deadline)
+            }
+        }
+        try fixture.expectProbeInvocations()
+    }
+
     private static func makeDirectFallbackClaudeCLI(includeInsights: Bool = false) throws -> Fixture {
         let insights = #"""
         printf '%s\n' "What's contributing to your limits usage?" 'Top MCP servers: Claude Browser 10%'

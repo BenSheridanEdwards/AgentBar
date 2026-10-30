@@ -2702,3 +2702,7 @@
 "Grok account ownership changed. Re-authenticate this account." = "Grok 帳戶的擁有者已變更。請重新驗證此帳戶。";
 
 "Stale · reset elapsed" = "資料已過時 · 重設時間已過";
+
+"Stale · retrying at %@" = "資料已過時 · %@ 重試";
+
+"Rate limited · retrying at %@" = "請求受限 · %@ 重試";
