@@ -18,7 +18,9 @@ struct ClaudeOAuthRateLimitResilienceTests {
         await self.refreshWithStableClaudeCredentials(store)
 
         let formatter = DateFormatter()
-        formatter.dateFormat = "HH:mm"
+        // Match the app: the system short time style, not a fixed 24-hour clock.
+        formatter.timeStyle = .short
+        formatter.dateStyle = .none
         let expected = L(
             hasUsage ? "Stale · retrying at %@" : "Rate limited · retrying at %@",
             formatter.string(from: retryAt))
