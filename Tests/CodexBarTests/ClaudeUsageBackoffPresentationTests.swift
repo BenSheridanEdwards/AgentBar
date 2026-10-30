@@ -128,12 +128,18 @@ struct ClaudeUsageBackoffPresentationTests {
     func `retry text uses the supplied local timezone and ends when the deadline expires`() throws {
         let deadline = try #require(ISO8601DateParser.parse("2026-10-26T12:34:00Z"))
         let timezone = try #require(TimeZone(secondsFromGMT: 7200))
+        // Match the app: the system short time style in the supplied zone, not a fixed 24-hour clock.
+        let formatter = DateFormatter()
+        formatter.timeZone = timezone
+        formatter.timeStyle = .short
+        formatter.dateStyle = .none
+        let expectedTime = formatter.string(from: deadline)
         #expect(ClaudeUsageBackoffPresentation.message(
             retryAt: deadline, hasUsage: true, now: deadline.addingTimeInterval(-1), timeZone: timezone) ==
-            L("Stale · retrying at %@", "14:34"))
+            L("Stale · retrying at %@", expectedTime))
         #expect(ClaudeUsageBackoffPresentation.message(
             retryAt: deadline, hasUsage: false, now: deadline.addingTimeInterval(-1), timeZone: timezone) ==
-            L("Rate limited · retrying at %@", "14:34"))
+            L("Rate limited · retrying at %@", expectedTime))
         #expect(ClaudeUsageBackoffPresentation.message(
             retryAt: deadline, hasUsage: true, now: deadline, timeZone: timezone) == nil)
     }

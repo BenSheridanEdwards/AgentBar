@@ -47,7 +47,9 @@ struct ClaudeSwapAccountMenuDisplayTests {
         let account = try #require(store.claudeSwapAccountSnapshots.first)
         let retryAt = try #require(ISO8601DateParser.parse("2061-10-26T12:00:00Z"))
         let formatter = DateFormatter()
-        formatter.dateFormat = "HH:mm"
+        // Match the app: the system short time style, not a fixed 24-hour clock.
+        formatter.timeStyle = .short
+        formatter.dateStyle = .none
         let expected = L(
             hasUsage ? "Stale · retrying at %@" : "Rate limited · retrying at %@",
             formatter.string(from: retryAt))
