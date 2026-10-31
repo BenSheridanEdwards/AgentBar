@@ -214,7 +214,7 @@ Every default here is configurable (see [Configuration](#configuration)).
 
 Ben re-allowed Grok for work on 28 Oct 2026. `policy.excludedProviders` defaults to `[]`;
 set it to `["grok"]` to opt out. Builders use Codex 1 → Codex 2 → Grok (Proton, `grok-1`) →
-OpenCode Go; planners and reviewers use Claude first, then the builder chain. Only `grok-1` is in the
+OpenCode Go; planners and reviewers use Claude first, then OpenCode Go 1 → 2. Only `grok-1` is in the
 default Grok chain, because it shares a weekly pool with Ben's Grok Bot. Other Grok accounts stay off chain.
 Exclusions still block recommendations and switches; floor overrides never bypass them.
 See [Work provider exclusions](configuration.md#work-provider-exclusions) for configuration and precedence.

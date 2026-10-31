@@ -62,8 +62,7 @@ extension CodexBarCLI {
           A registered --agent supplies its current account; --current explicitly overrides it.
           Work policy allows Grok by default, last before OpenCode Go (policy.excludedProviders defaults to []).
           Builders: Codex 1, Codex 2, Grok (Proton), OpenCode Go.
-          Plan/review/verify: Claude, then OpenCode Go. Experiment: OpenCode Go.
-          planner/executor/reviewer remain accepted; JSON emits those names for plan/build/review.
+          Plan/review/verify: Claude, then OpenCode Go. Experiment: OpenCode Go. JSON keeps planner/executor/reviewer.
           Excluded rows retain usage with allowedNow=false and excluded-provider. Explicit targets are refused.
           Set policy.excludedProviders=["grok"] to opt out; --override-floor cannot bypass exclusions.
           Default scopes: Codex agent (CODEX_HOME), Grok agent
