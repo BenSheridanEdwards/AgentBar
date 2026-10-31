@@ -3,7 +3,7 @@ import Testing
 @testable import AgentBarKit
 
 struct ExcludedProviderTests {
-    @Test(arguments: AgentRole.allCases)
+    @Test(arguments: [AgentRole.executor, .subagent])
     func `default work policy allows Grok when it is current and the only healthy account`(
         role: AgentRole) throws
     {
@@ -36,7 +36,8 @@ struct ExcludedProviderTests {
     func `explicit work exclusion refuses Grok even when it is current and the only healthy account`(
         role: AgentRole) throws
     {
-        let policy = AccountPolicy(excludedProviders: [.grok])
+        var policy = AccountPolicy(excludedProviders: [.grok])
+        policy.roles[role] = RolePolicy(chain: .links([.account(key("grok-1"))]))
         let inventory = Fixtures.workedInventory.filter { $0.provider == .grok }
         let outcome = AccountPolicyEngine(policy: policy).recommend(PolicyInput(
             role: role, accounts: inventory, current: key("grok-1"), now: Fixtures.now))
@@ -185,6 +186,7 @@ struct ExcludedProviderTests {
         role: AgentRole) async throws
     {
         var config = Fixtures.standardConfig
+        config.accountPolicy.roles[role] = config.accountPolicy.roles[.executor]
         config.accountPolicy.excludedProviders = [.grok]
         config.accounts = config.accounts.filter { [.codex, .grok].contains($0.provider) }
         let fixture = ServiceFixture(config: config)
@@ -233,7 +235,7 @@ struct ExcludedProviderTests {
             .decode(Data(#"{"machine":{"id":"mini"},"policy":{"excludedProviders":["codex","claude","opencodego"]}}"#
                     .utf8))
         let outcome = AccountPolicyEngine(policy: loaded.config.accountPolicy).recommend(PolicyInput(
-            role: .planner, accounts: Fixtures.workedInventory, now: Fixtures.now))
+            role: .executor, accounts: Fixtures.workedInventory, now: Fixtures.now))
         #expect(outcome.recommendation.provider == .grok)
         #expect(outcome.evaluation.accounts.filter { $0.provider != .grok }.allSatisfy {
             !$0.allowedNow && $0.reason?.rawValue == "excluded-provider" && $0.eligibleAt == nil

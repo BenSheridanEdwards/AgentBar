@@ -68,7 +68,7 @@ struct ClaudeNativePolicyTests {
             windows: Self.view(.signedIn).windows,
             measuredAt: Self.now)
         let outcome = try AccountPolicyEngine(policy: .default).recommend(.init(
-            role: .planner,
+            role: .executor,
             accounts: [
                 Self.view(.notSignedInHere),
                 codex,

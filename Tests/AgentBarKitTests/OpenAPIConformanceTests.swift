@@ -296,8 +296,8 @@ struct OpenAPIConformanceTests {
             avatar: "https://example.com/fixture.png",
             currentTask: "Validate wire contracts",
             planner: ModelSlot(model: "fixture-planner", provider: .claude, accountKey: key("claude-1")),
-            executor: ModelSlot(model: "fixture-executor", provider: .codex, accountKey: key("codex-2")),
-            current: CurrentAccount(provider: .codex, accountKey: key("codex-2"), accountId: "codex-managed:fixture"),
+            executor: ModelSlot(model: "fixture-executor", provider: .opencodego, accountKey: key("opencodego")),
+            current: CurrentAccount(provider: .opencodego, accountKey: key("opencodego"), accountId: "token-account:x"),
             pid: 12345,
             handoffFrom: "studio/fixture-parent")
         let record = try AgentRecord(

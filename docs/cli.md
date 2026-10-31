@@ -348,9 +348,8 @@ agentbar accounts map --key codex-2 --account codex-system:live --label "Codex 2
 ```
 
 `list` and `status` accept `--provider`; `status` and `recommend` accept `--agent`; `chain`, `status` and
-`recommend` accept `--role plan|build|review|verify|experiment|subagent`. JSON uses the shared
-[Agent Bar v1 schemas](openapi/agentbar-v1.yaml). `planner`, `executor` and `reviewer` remain accepted aliases;
-JSON and saved config emit those names for plan, build and review. Text is the default; `--format json`, `--json` and
+`recommend` accept `--role planner|reviewer|executor|subagent`. JSON uses the shared
+[Agent Bar v1 schemas](openapi/agentbar-v1.yaml). Text is the default; `--format json`, `--json` and
 `--pretty` are supported. Machine-local account IDs come from `list`; shared keys such as `codex-1` name the
 same subscription across Macs. `map` previews one `accounts[]` entry and requires `--apply` to save it.
 
@@ -383,8 +382,8 @@ Other providers retain their existing refresh behavior.
 The default floor is **25% remaining in the tighter of the session and weekly windows** for Codex and Claude;
 Grok uses its credits window. An account at or below the floor is ineligible. A persisted hysteresis latch
 keeps it out of automatic recommendations until a reset or fresh headroom above floor + 5 points. The stored
-build chain is **codex-1 → codex-2 → grok-1 → opencodego → opencodego-2**; subagent omits the last account.
-Plan/review/verify use claude-1 → claude-2, then opencodego → opencodego-2; experiment uses opencodego → opencodego-2. Only `grok-1` is picked by default;
+executor/subagent chain is **Codex 1 → Codex 2 → Grok (Proton, `grok-1`) → OpenCode Go**.
+Planners and reviewers use Claude 1 → Claude 2, then fall back to that chain. Only `grok-1` is picked by default;
 other Grok accounts stay off chain. `policy.excludedProviders` defaults to `[]`; set it to `["grok"]` to opt out.
 With `grok-1` mapped, OpenCode Go has `preferenceRank: 4`; excluded rows keep their ranks.
 OpenCode Go is a paid subscription with no floor
@@ -491,7 +490,7 @@ agentbar agents heartbeat --agent worker-1 --clear-task --json
 agentbar agents unregister --agent worker-1 --json
 ```
 
-`register` requires `--name`, `--origin` and `--role plan|build|review|verify|experiment|subagent`. Origin is a display
+`register` requires `--name`, `--origin` and `--role planner|reviewer|executor|subagent`. Origin is a display
 label, such as GrokBot, Claude Code, Codex, Hermes or T3 Code. The machine comes from Agent Bar configuration.
 Omit `--id` to generate an `agt-…` ID, or supply an ID matching `^[a-z0-9][a-z0-9._-]{0,47}$`.
 Re-registering an existing local ID replaces its fields while preserving `registeredAt` until it is pruned.

@@ -41,9 +41,9 @@ info:
     - Work selection excludes providers in `policy.excludedProviders` (default `[]`; set `["grok"]` to opt out).
       Excluded rows remain visible with usage and `allowedNow: false`, reason `excluded-provider`.
       Explicit excluded switch targets are refused (CLI exit 1 / HTTP 422); floor overrides do not bypass this policy.
-      Plan, review and verify use Claude 1, Claude 2, then OpenCode Go 1 and 2; experiment uses OpenCode Go 1 and 2.
+      Planners and reviewers use Claude first, then Codex, then OpenCode Go.
     - The default floor is 25% of the tighter session/weekly window (Grok uses credits). Executor and subagent
-      order is Codex 1, Codex 2, Grok (Proton), OpenCode Go; executor adds OpenCode Go 2. Role policy is configurable.
+      fallback order is Codex 1, Codex 2, then OpenCode Go. Role policy is configurable.
     - Versioning: changes inside v1 are additive. Documents, results and errors carry `schemaVersion: 1`;
       the bare Agent record returned by registration follows its own schema. Clients must ignore unknown
       fields and treat unknown enum values as "other".

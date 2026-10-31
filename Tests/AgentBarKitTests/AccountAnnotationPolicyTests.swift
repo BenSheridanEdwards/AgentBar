@@ -288,23 +288,23 @@ struct AccountAnnotationPolicyTests {
     func `provider fallback keeps the annotation trigger instead of the role fallback code`() throws {
         let first = try self.mapping("claude-1", status: .disabled, note: "sk-fallback-secret")
         let second = try self.mapping("claude-2", status: .disabled)
-        let codex = try self.mapping("codex-1")
-        let views = self.inventory([first, second, codex], observations: [
+        let fallback = try self.mapping("opencodego")
+        let views = self.inventory([first, second, fallback], observations: [
             self.observation(first, remaining: 95),
             self.observation(second, remaining: 95),
-            self.observation(codex, remaining: 95),
+            self.observation(fallback, remaining: 95),
         ])
         let outcome = self.engine().recommend(PolicyInput(
             role: .planner, accounts: views, current: key("claude-1"), now: Fixtures.now))
         let recommendation = outcome.recommendation
         #expect(recommendation.action == .switchProvider)
-        #expect(recommendation.provider == .codex)
-        #expect(recommendation.accountKey == key("codex-1"))
+        #expect(recommendation.provider == .opencodego)
+        #expect(recommendation.accountKey == key("opencodego"))
         #expect(recommendation.urgency == .now)
         #expect(recommendation.reason.rawValue == "current-account-disabled")
         #expect(recommendation.handoffRequired)
         #expect(recommendation.waitUntil == nil)
-        #expect(recommendation.detail == "Claude 1 is disabled; switch to Codex 1")
+        #expect(recommendation.detail == "Claude 1 is disabled; switch to OpenCode Go")
         #expect(!recommendation.detail.contains("sk-fallback-secret"))
         #expect(outcome.evaluation.evaluation(for: key("claude-1"))?.eligibleAt == nil)
         #expect(outcome.evaluation.chain.map(\.accountKey.rawValue).contains("claude-1"))

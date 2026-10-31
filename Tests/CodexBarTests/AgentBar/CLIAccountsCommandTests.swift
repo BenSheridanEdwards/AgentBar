@@ -324,7 +324,7 @@ struct CLIAccountsCommandTests {
         #expect(!json.contains("private@example.com"))
     }
 
-    @Test(arguments: ["planner", "reviewer", "executor", "subagent"])
+    @Test(arguments: AgentRole.allCases.map(\.rawValue))
     func `work commands refuse explicitly excluded Grok and retain its usage`(role: String) async throws {
         let fixture = try Fixture()
         defer { fixture.remove() }
@@ -336,7 +336,8 @@ struct CLIAccountsCommandTests {
               "executor":{"chain":[{"provider":"grok","accounts":"all"}]},
               "subagent":{"chain":"executor"},
               "planner":{"chain":"executor"},
-              "reviewer":{"chain":"executor"}
+              "reviewer":{"chain":"executor"},
+              "verify":{"chain":"executor"}, "experiment":{"chain":"executor"}
             }}
             """#.utf8)
             var mappings = try AgentBarJSON.decoder().decode(

@@ -90,13 +90,7 @@ struct ModelRoleTests {
 
     @Test
     func `build waits when only Claude is available`() {
-        let inventory = Self.inventory.map { view in
-            view.provider == .claude ? view : AccountUsageView(
-                ref: view.ref,
-                accountKey: view.accountKey,
-                label: view.label,
-                credentialState: .expired)
-        }
+        let inventory = Self.inventory.filter { $0.provider == .claude }
         let outcome = AccountPolicyEngine(policy: .default).recommend(
             PolicyInput(role: .executor, accounts: inventory, now: Fixtures.now))
         #expect(outcome.recommendation.action == .wait)
