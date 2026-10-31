@@ -26,7 +26,9 @@ enum T3StateReader {
         var db: OpaquePointer?, stmt: OpaquePointer?
         // Avoid creating WAL sidecars when reading a checkpointed database.
         let immutable = immutable || !FileManager.default.fileExists(atPath: url.path + "-wal")
-        let uri = url.absoluteString + "?mode=ro" + (immutable ? "&immutable=1" : "")
+        let real = realpath(url.deletingLastPathComponent().path, nil); defer { free(real) } // NOFOLLOW rejects /var
+        let file = real.map { URL(filePath: String(cString: $0)).appending(path: url.lastPathComponent) } ?? url
+        let uri = file.absoluteString + "?mode=ro" + (immutable ? "&immutable=1" : "")
         let opened = sqlite3_open_v2(uri, &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_URI | SQLITE_OPEN_NOFOLLOW, nil)
         defer { sqlite3_finalize(stmt); sqlite3_close(db) }
         func failure(_ code: Int32, reason: String) -> T3ReadResult {
