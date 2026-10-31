@@ -55,8 +55,8 @@ extension CodexBarCLI {
             usageHelp(version: version)
         case "codex-accounts":
             codexAccountsHelp(version: version)
-        case "accounts":
-            accountsHelp(version: version)
+        case "accounts", "t3":
+            (command == "t3" ? t3Help : accountsHelp)(version)
         case "leases":
             leasesHelp(version: version)
         case "agents":

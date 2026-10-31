@@ -63,7 +63,31 @@ public struct AgentBarConfigFile: Sendable {
         return committed
     }
 
-    private func accountsJSON() throws -> Data? {
+    public func t3Instances() throws -> (T3InstanceMap, [PolicyIssue]) {
+        try T3InstanceMap.parse(self.rawValue("t3Instances"))
+    }
+
+    public func previewT3Instance(id: T3InstanceID, target: T3InstanceTarget?) throws -> T3InstanceChange {
+        let old = try self.rawValue("t3Instances")
+        let edit = try T3InstanceEditor.edit(old, id: id, target: target)
+        return T3InstanceChange(id: id, applied: false, changed: old != edit.json, from: edit.before, to: target)
+    }
+
+    public func applyT3Instance(id: T3InstanceID, target: T3InstanceTarget?) throws -> T3InstanceChange {
+        var change: T3InstanceChange?
+        try self.update { values in
+            let old = values["t3Instances"]
+            let edit = try T3InstanceEditor.edit(old, id: id, target: target)
+            change = T3InstanceChange(id: id, applied: true, changed: old != edit.json, from: edit.before, to: target)
+            values["t3Instances"] = edit.json
+        }
+        guard let change else { throw AccountConfigEditError.malformedAccounts }
+        return change
+    }
+
+    private func accountsJSON() throws -> Data? { try self.rawValue("accounts") }
+
+    private func rawValue(_ key: String) throws -> Data? {
         let data: Data
         do {
             data = try Data(contentsOf: self.url)
@@ -71,7 +95,7 @@ public struct AgentBarConfigFile: Sendable {
             return nil
         }
         if data.allSatisfy(Self.isJSONWhitespace) { return nil }
-        return try AccountConfigEditor.accountsValue(in: data)
+        return try AccountConfigEditor.value(forKey: key, in: data)
     }
 
     private static func isJSONWhitespace(_ byte: UInt8) -> Bool {

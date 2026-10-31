@@ -23,6 +23,15 @@ extension CodexBarCLI {
         """
     }
 
+    static func t3Help(version _: String) -> String {
+        """
+          agentbar t3 map [--json] [--pretty]
+          agentbar t3 map --instance <id> (--account <key> | --follows-login codex|claude | --remove) [--apply] [--json]
+        Maps T3 Code provider instances to Agent Bar account keys on this machine. Preview by default; --apply saves.
+        --follows-login means the instance uses whichever account Agent Bar last switched the machine login to.
+        """
+    }
+
     static func accountsHelp(version: String) -> String {
         // Provider-specific by design: help documents Ben's approved Proton Grok fallback and configurable opt-out.
         """
@@ -733,6 +742,7 @@ extension CodexBarCLI {
           agentbar sessions [--json|--json-v2] [--pretty]
           agentbar sessions focus <id>
           agentbar codex-accounts <list|add|promote|remove> [--json] [--pretty]
+          agentbar t3 map [--json] [--pretty]
           agentbar grok-accounts <list|add|remove> [--json] [--pretty]
           agentbar accounts <list|status|chain|recommend|map|annotate|switch> [--json]
           agentbar leases <list|renew|release> [--agent <id>] [--account <key>] [--json]

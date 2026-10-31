@@ -49,7 +49,7 @@ enum CodexBarCLI {
                 await self.runUsageDisplay(path: invocation.path, values: invocation.parsedValues)
             case let path where path.first == "codex-accounts":
                 await self.runCodexAccounts(path: path, values: invocation.parsedValues)
-            case let path where ["accounts", "leases", "agents", "tokens"].contains(path.first ?? ""):
+            case let path where ["accounts", "leases", "agents", "tokens", "t3"].contains(path.first ?? ""):
                 await self.runAgentBarManagement(path: path, values: invocation.parsedValues)
             case let path where path.first == "grok-accounts":
                 await self.runGrokAccounts(path: path, values: invocation.parsedValues)
@@ -104,7 +104,7 @@ enum CodexBarCLI {
     {
         if path.first == "codex-accounts", ["add", "remove"].contains(path.dropFirst().first) { return }
         if path == ["accounts", "annotate"] { return }
-        if !["tokens", "mcp"].contains(path.first ?? "") { refresh() }
+        if !["tokens", "mcp", "t3"].contains(path.first ?? "") { refresh() }
     }
 
     static func mcpParserError(stderr: (String) -> Void) -> Int32 {
@@ -141,7 +141,7 @@ enum CodexBarCLI {
     }
 
     static func commandParserErrorExitCode(argv: [String]) -> ExitCode {
-        ["guard", "accounts", "grok-accounts", "leases", "agents", "tokens", "mcp", "codex-accounts"]
+        ["guard", "accounts", "grok-accounts", "leases", "agents", "tokens", "mcp", "codex-accounts", "t3"]
             .contains(argv.first ?? "") ? .usage : .failure
     }
 
@@ -157,7 +157,9 @@ enum CodexBarCLI {
     }
 
     private static func runAgentBarManagement(path: [String], values: ParsedValues) async {
-        if path.first == "agents" {
+        if path.first == "t3" {
+            self.runT3(path: path, values: values)
+        } else if path.first == "agents" {
             await self.runAgents(path: path, values: values)
         } else if path.first == "tokens" {
             await self.runTokens(path: path, values: values)
@@ -254,6 +256,7 @@ enum CodexBarCLI {
         var descriptors = [
             Self.codexAccountsCommandDescriptor(),
             Self.accountsCommandDescriptor(),
+            Self.t3CommandDescriptor(),
             Self.leasesCommandDescriptor(),
             Self.agentsCommandDescriptor(),
             Self.tokensCommandDescriptor(),
