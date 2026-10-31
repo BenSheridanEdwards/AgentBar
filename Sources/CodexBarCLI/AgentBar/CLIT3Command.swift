@@ -76,8 +76,9 @@ extension CodexBarCLI {
         return (try? self.accountOutput(document, output: output) {
             if let reason = document.unavailable { return "UNVERIFIED (\(reason))" }
             return document.runs.map { row in
-                let ids = [row.runId, row.instanceId ?? "-", "expected=\(row.expectedAccountKey?.rawValue ?? "-")",
-                           "seen=\(row.seenAccountKey?.rawValue ?? row.seenId ?? "-")"].map(AgentBarRedaction.scrub)
+                let expected = "expected=\(row.expectedAccountKey?.rawValue ?? "-")"
+                let seen = "seen=\(row.seenAccountKey?.rawValue ?? row.seenId ?? "-")"
+                let ids = [row.runId, row.instanceId ?? "-", expected, seen].map(AgentBarRedaction.scrub)
                 return "#\(row.ordinal) " + ids.joined(separator: " ") + " \(row.verdict.rawValue)"
                     + (row.reason.map { " (\($0))" } ?? "")
             }.joined(separator: "\n")

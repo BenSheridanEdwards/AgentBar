@@ -46,8 +46,8 @@ enum T3Verifier {
             if expected.source.kind == .codexSystem { return unknown("system-login-not-compared") }
             guard let instance = settings?[raw], let driver = instance["driver"]
             else { return unknown("instance-settings-missing") }
-            let providers: [String: AccountProvider] = ["codex": .codex, "claudeAgent": .claude,
-                                                        "grok": .grok, "opencode": .opencodego]
+            var providers: [String: AccountProvider] = ["codex": .codex, "claudeAgent": .claude, "grok": .grok]
+            providers["opencode"] = .opencodego
             guard providers[driver] == expected.provider else { return unknown("driver-provider-mismatch") }
             guard expected.provider == .codex else {
                 return unknown(expected.provider == .opencodego ? "label-only" : "provider-check-pending")

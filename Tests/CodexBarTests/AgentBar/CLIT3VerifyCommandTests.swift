@@ -112,8 +112,8 @@ private struct Fixture {
             let kind = provider == "codex" ? (system && index == 0 ? "codex-system" : "codex-managed")
                 : ["claude": "claude-code", "grok": "grok-system"][provider] ?? "opencodego-ambient"
             let id = system && index == 0 || provider != "codex" ? "live" : account.id.uuidString
-            return ["accountKey": "codex-\(index + 1)", "provider": provider,
-                    "source": ["kind": kind, "id": id]] as [String: Any]
+            let source = ["kind": kind, "id": id]
+            return ["accountKey": "codex-\(index + 1)", "provider": provider, "source": source] as [String: Any]
         }
         let target = mode == "follows" ? ["followsLogin": "codex"]
             : ["accountKey": mode == "account" ? "codex-9" : "codex-1"]
