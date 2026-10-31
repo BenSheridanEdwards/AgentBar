@@ -235,8 +235,6 @@ private struct ConfigValidator {
             path: "\(path).agents.maxAgents")
         result.leases.ttlSeconds = self.integer(
             policy.leases.ttlSeconds, minimum: 30, default: 600, path: "\(path).leases.ttlSeconds")
-        result.leases.maxClaimsPerAccount = self.integer(
-            policy.leases.maxClaimsPerAccount, minimum: 1, default: 1000, path: "\(path).leases.maxClaimsPerAccount")
         return result
     }
 

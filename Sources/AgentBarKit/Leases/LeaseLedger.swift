@@ -10,7 +10,7 @@ public enum LeaseLedger {
         _ request: LeaseClaim,
         in leases: [Lease],
         policy: AccountPolicy = .default,
-        provider: AccountProvider,
+        provider _: AccountProvider,
         now: Date,
         newID: LeaseID) -> Result<(leases: [Lease], granted: Lease), SwitchRefusal>
     {
@@ -19,10 +19,6 @@ public enum LeaseLedger {
             $0.agentId == request.agentId && $0.machine == request.machine && $0.accountKey == request.accountKey
         }
         let others = live.filter { $0.agentId != request.agentId || $0.machine != request.machine }
-        let claims = others.filter { $0.accountKey == request.accountKey }.count
-        guard policy.providerPolicy(provider).unrestricted || claims < policy.leases.maxClaimsPerAccount else {
-            return .failure(SwitchRefusal(code: .leaseCap, detail: "Target account has reached its claim limit"))
-        }
         let leaseID = previous?.leaseId ?? newID
         guard !others.contains(where: { $0.leaseId == leaseID }) else {
             return .failure(SwitchRefusal(code: .leaseConflict, detail: "Agent Bar lease identity is already in use"))
@@ -52,24 +48,13 @@ public enum LeaseLedger {
         leases.filter { $0.agentId != agent || (accountKey != nil && $0.accountKey != accountKey) }
     }
 
-    /// Pass live leases only. For each capped account, earliest claim wins, then machine ID, then lease ID.
+    /// Compatibility API: concurrent claims on one account are unrestricted and never conflict.
     public static func conflicts(
-        _ leases: [Lease],
-        policy: AccountPolicy,
-        providerOf: (AccountKey) -> AccountProvider?) -> Set<LeaseID>
+        _: [Lease],
+        policy _: AccountPolicy,
+        providerOf _: (AccountKey) -> AccountProvider?) -> Set<LeaseID>
     {
-        let groups = Dictionary(grouping: leases, by: \.accountKey)
-        var conflicts: Set<LeaseID> = []
-        for (key, claims) in groups {
-            guard let provider = providerOf(key), !policy.providerPolicy(provider).unrestricted else { continue }
-            let ordered = claims.sorted { left, right in
-                if left.claimedAt != right.claimedAt { return left.claimedAt < right.claimedAt }
-                if left.machine != right.machine { return left.machine.rawValue < right.machine.rawValue }
-                return left.leaseId.rawValue < right.leaseId.rawValue
-            }
-            conflicts.formUnion(ordered.dropFirst(max(0, policy.leases.maxClaimsPerAccount)).map(\.leaseId))
-        }
-        return conflicts
+        []
     }
 
     public static func claimSnapshot(_ leases: [Lease], caller: AgentID?, now: Date) -> ClaimSnapshot {
