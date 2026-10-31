@@ -365,7 +365,7 @@
 "Stores local Codex usage history (8 weeks) to personalize Pace predictions." = "จัดเก็บประวัติการใช้งาน Codex ในพื้นที่ (8 สัปดาห์) เพื่อปรับแต่งการคาดการณ์ Pace ในแบบของคุณ";
 "Surprise me" = "ทําให้ฉันประหลาดใจ";
 "Switcher shows icons" = "ตัวสลับแสดงไอคอน";
-"Install the Agent Bar CLI as agentbar." = "Symlink Agent Bar CLI เป็น /usr/local/bin และ /opt/homebrew/bin เป็น codexbar";
+"Install the Agent Bar CLI as agentbar." = "Symlink Agent Bar CLI เป็น /usr/local/bin และ /opt/homebrew/bin เป็น agentbar";
 "System" = "ระบบ";
 "Temporarily shows the loading animation after the next refresh." = "แสดงภาพเคลื่อนไหวการโหลดชั่วคราวหลังจากการรีเฟรชครั้งถัดไป";
 "terminal_app_subtitle" = "เทอร์มินัลที่ใช้โดยการดําเนินการ Open Terminal";
@@ -1924,7 +1924,6 @@
 "Paste the Cookie header from a billing-page request." = "วางส่วนหัว Cookie จากคำขอหน้าการเรียกเก็บเงิน";
 "Paste the Cookie header from a billing-page request. It must contain sessionid." = "วางส่วนหัว Cookie จากคำขอหน้าการเรียกเก็บเงิน จะต้องมี sessionid";
 "Paste z.ai / GLM API key…" = "วางคีย์ z.ai / GLM API...";
-"Path to the cswap executable (github.com/realiti4/claude-swap)." = "พาธไปยังไฟล์เรียกทำงาน cswap (github.com/realiti4/claude-swap)";
 "Path to the tcr executable (github.com/dhkts1/teamclaude-rs)." = "พาธไปยังไฟล์เรียกทำงาน tcr (github.com/dhkts1/teamclaude-rs)";
 "Peak %@" = "พีค %@";
 "Percent left" = "เปอร์เซ็นต์ที่เหลืออยู่";
@@ -1932,7 +1931,6 @@
 "Pick another Codex account before refreshing OpenAI web data." = "เลือกบัญชี Codex อื่นก่อนที่จะรีเฟรชข้อมูลเว็บ OpenAI";
 "Plan expires: %@" = "แผนหมดอายุ: %@";
 "Portable preferences" = "การตั้งค่าแบบพกพา";
-"Prefer claude-swap over the ambient Claude account presentation." = "ต้องการ claude-swap มากกว่าการนำเสนอบัญชี Claude โดยรอบ";
 "Preferences could not be transferred" = "ไม่สามารถโอนการตั้งค่าได้";
 "Preferred for Go usage limits. Also reads OPENCODE_API_KEY." = "ที่ต้องการสำหรับการจำกัดการใช้งาน Go อ่าน OPENCODE_API_KEY ด้วย";
 "Prevent idle system sleep while a local agent process is running, even when idle. Uses battery power; does not prevent lid-close or display sleep." = "ป้องกันการนอนหลับของระบบที่ไม่ได้ใช้งานในขณะที่กระบวนการตัวแทนในเครื่องกำลังทำงานอยู่ แม้ว่าจะไม่ได้ใช้งานก็ตาม ใช้พลังงานแบตเตอรี่ ไม่ป้องกันการปิดฝาหรือเข้าสู่โหมดสลีป";
@@ -1949,7 +1947,6 @@
 "Quota from the selected dev.meta.ai browser team" = "โควต้า จากทีมเบราว์เซอร์ dev.meta.ai ที่เลือก";
 "Quota usage source" = "แหล่งที่มาการใช้งาน โควต้า";
 "Ran out" = "โควต้า หมดลง";
-"Read accounts from claude-swap" = "อ่านบัญชีจาก claude-swap";
 "Reduce monitoring requests" = "ลดการร้องขอการตรวจสอบ";
 "Refresh Muse Code to load teams when the login omits quotas. Choose the web team's quota to display, then refresh." = "รีเฟรช Muse Code เพื่อโหลดทีมเมื่อการเข้าสู่ระบบละเว้น โควต้า เลือก โควต้า ของทีมเว็บที่จะแสดง จากนั้นรีเฟรช";
 "Refresh budgets" = "รีเฟรชงบประมาณ";
@@ -1980,7 +1977,6 @@
 "Select the provider to display." = "เลือกผู้ให้บริการที่จะแสดง";
 "Session (5-hour)" = "เซสชั่น (5 ชั่วโมง)";
 "Session and weekly usage with credits and costs." = "การใช้งานเซสชันและรายสัปดาห์กับ เครดิต และค่าใช้จ่าย";
-"Set the cswap executable path below." = "ตั้งค่าพาธไฟล์เรียกทำงาน cswap ด้านล่าง";
 "Set the tcr executable path below." = "ตั้งค่าพาธไฟล์เรียกทำงาน tcr ด้านล่าง";
 "Settings unavailable." = "การตั้งค่าไม่พร้อมใช้งาน";
 "Show account card when only one account is available" = "แสดงบัตรบัญชีเมื่อมีบัญชีเดียวเท่านั้น";
@@ -1988,7 +1984,6 @@
 "Show workspace spend" = "แสดงการใช้จ่ายในพื้นที่ทำงาน";
 "Shows model-specific Claude quotas, such as Fable, in desktop widgets." = "แสดง Claude โควต้า เฉพาะรุ่น เช่น Fable ในวิดเจ็ตเดสก์ท็อป";
 "Shows the hidden accounts" = "แสดงบัญชีที่ซ่อนอยู่";
-"Shows usage and lets you switch accounts through `cswap`. Credentials stay managed by claude-swap; Agent Bar never reads them." = "แสดงการใช้งานและให้คุณสลับบัญชีผ่าน `cswap` ข้อมูลรับรองจะได้รับการจัดการโดย claude-swap Agent Bar ไม่เคยอ่านเลย";
 "Shows usage from `tcr`; it does not switch accounts, because tcr picks the account for each request. Credentials stay managed by tcr; Agent Bar never reads them." = "แสดงการใช้งานจาก `tcr` และไม่สลับบัญชี เพราะ tcr เลือกบัญชีให้แต่ละคำขอเอง ข้อมูลรับรองจะได้รับการจัดการโดย tcr Agent Bar ไม่เคยอ่านเลย";
 "Stay Awake" = "ตื่นตัวอยู่เสมอ";
 "Stored in the Agent Bar config file. Reads monthly budget and routed usage from /v1/usage." = "เก็บไว้ในไฟล์กำหนดค่า Agent Bar อ่านงบประมาณรายเดือนและการใช้งานที่กำหนดเส้นทางจาก /v1/usage";
@@ -2045,7 +2040,6 @@
 "budget spent" = "งบประมาณ โควต้า หมดลง";
 "cb_..." = "cb_...";
 "claude auth login exited with status %d." = "claude auth login ออกโดยมีสถานะ %d";
-"claude-swap executable" = "ปฏิบัติการ claude-swap ได้";
 "connected" = "เชื่อมต่อแล้ว";
 "conserving" = "อนุรักษ์ โควต้า";
 "cpk-..." = "cpk-...";
@@ -2092,7 +2086,6 @@
 "x0mh0x" = "x0mh0x";
 "~%@ est" = "~%@ โดยประมาณ";
 "~%@ tracked tokens (partial)" = "~%@ โทเค็นที่บันทึกไว้ (บางส่วน)";
-"~/.local/bin/cswap" = "~/.local/bin/cswap";
 "/Applications/TcrBar.app/Contents/MacOS/tcr" = "/Applications/TcrBar.app/Contents/MacOS/tcr";
 "~/Library/Application Support/JetBrains/IntelliJIdea2024.3" = "~/Library/Application Support/JetBrains/IntelliJIdea2024.3";
 "00000000-0000-0000-0000-000000000000" = "00000000-0000-0000-0000-000000000000";
@@ -2758,3 +2751,5 @@
 "Usage from saved token" = "Usage from saved token";
 "Usage from saved token · as of %dm ago" = "Usage from saved token · as of %dm ago";
 "Claude Code usage is unavailable." = "Claude Code usage is unavailable.";
+
+"Based on an open-source project (MIT)" = "Based on an open-source project (MIT)";

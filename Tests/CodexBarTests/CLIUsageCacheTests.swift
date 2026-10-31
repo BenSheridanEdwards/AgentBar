@@ -273,7 +273,7 @@ struct CLIUsageCacheTests {
             failure: ClaudeWebAPIFetcher.FetchError.noSessionKeyFound))
 
         #expect(output.exitCode == .success)
-        #expect(output.payload.first?.source == "codexbar-app")
+        #expect(output.payload.first?.source == "agentbar-app")
         #expect((output.payload.first?.ageSeconds ?? -1) >= 0)
         #expect(output.payload.first?.usage?.identity == nil)
         #expect(output.payload.first?.credits == nil)

@@ -837,7 +837,6 @@ struct LocalizationLanguageCatalogTests {
             "xai-...",
             "xi-...",
             "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx",
-            "~/.local/bin/cswap",
             "~/Library/Application Support/JetBrains/IntelliJIdea2024.3",
             // Measurement units and numeric formats are shared with English.
             "spend_performance_percent",

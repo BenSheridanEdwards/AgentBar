@@ -365,7 +365,7 @@
 "Stores local Codex usage history (8 weeks) to personalize Pace predictions." = "تاریخچه استفاده Codex محلی (۸ هفته) را برای شخصی سازی پیش بینی های سرعت ذخیره می کند.";
 "Surprise me" = "سورپرایزم کن";
 "Switcher shows icons" = "سوئیچر آیکون ها را نشان می دهد";
-"Install the Agent Bar CLI as agentbar." = "Symlink Agent Bar CLI به /usr/local/bin و /opt/homebrew/bin به عنوان codexbar.";
+"Install the Agent Bar CLI as agentbar." = "Symlink Agent Bar CLI به /usr/local/bin و /opt/homebrew/bin به عنوان agentbar.";
 "System" = "سیستم";
 "Temporarily shows the loading animation after the next refresh." = "انیمیشن بارگذاری پس از تازه سازی بعدی به طور موقت نمایش داده می شود.";
 "terminal_app_subtitle" = "ترمینال مورد استفاده در عملکرد ترمینال باز";
@@ -1924,7 +1924,6 @@
 "Paste the Cookie header from a billing-page request." = "هدر Cookie را از یک درخواست صفحه صورتحساب جای‌گذاری کنید.";
 "Paste the Cookie header from a billing-page request. It must contain sessionid." = "هدر Cookie را از یک درخواست صفحه صورتحساب جای‌گذاری کنید. باید حاوی sessionid باشد.";
 "Paste z.ai / GLM API key…" = "کلید z.ai / GLM API را بچسبانید…";
-"Path to the cswap executable (github.com/realiti4/claude-swap)." = "مسیری به فایل اجرایی cswap (github.com/realiti4/claude-swap).";
 "Path to the tcr executable (github.com/dhkts1/teamclaude-rs)." = "مسیری به فایل اجرایی tcr (github.com/dhkts1/teamclaude-rs).";
 "Peak %@" = "پیک %@";
 "Percent left" = "درصد باقی مانده است";
@@ -1932,7 +1931,6 @@
 "Pick another Codex account before refreshing OpenAI web data." = "قبل از بازخوانی داده های وب OpenAI، یک حساب دیگر Codex انتخاب کنید.";
 "Plan expires: %@" = "طرح منقضی می شود: %@";
 "Portable preferences" = "تنظیمات قابل حمل";
-"Prefer claude-swap over the ambient Claude account presentation." = "claude-swap را به ارائه حساب کاربری Claude ترجیح دهید.";
 "Preferences could not be transferred" = "تنظیمات برگزیده قابل انتقال نیست";
 "Preferred for Go usage limits. Also reads OPENCODE_API_KEY." = "برای محدودیت‌های استفاده Go ترجیح داده می‌شود. همچنین OPENCODE_API_KEY را می خواند.";
 "Prevent idle system sleep while a local agent process is running, even when idle. Uses battery power; does not prevent lid-close or display sleep." = "از خواب سیستم بیکار در حین اجرای فرآیند عامل محلی، حتی در حالت بیکار جلوگیری کنید. از انرژی باتری استفاده می کند. مانع از بسته شدن درب یا نمایش خواب نمی شود.";
@@ -1949,7 +1947,6 @@
 "Quota from the selected dev.meta.ai browser team" = "سهمیه از تیم منتخب مرورگر dev.meta.ai";
 "Quota usage source" = "منبع استفاده سهمیه";
 "Ran out" = "سهمیه تخلیه شد";
-"Read accounts from claude-swap" = "اکانت ها را از claude-swap بخوانید";
 "Reduce monitoring requests" = "کاهش درخواست های نظارت";
 "Refresh Muse Code to load teams when the login omits quotas. Choose the web team's quota to display, then refresh." = "زمانی که ورود به سیستم سهمیه را حذف کرد، Muse Code را بازخوانی کنید تا تیم ها بارگیری شوند. سهمیه تیم وب را برای نمایش انتخاب کنید، سپس بازخوانی کنید.";
 "Refresh budgets" = "بودجه ها را تازه کنید";
@@ -1980,7 +1977,6 @@
 "Select the provider to display." = "ارائه دهنده را برای نمایش انتخاب کنید.";
 "Session (5-hour)" = "جلسه (5 ساعت)";
 "Session and weekly usage with credits and costs." = "جلسه و استفاده هفتگی با اعتبارات و هزینه ها.";
-"Set the cswap executable path below." = "مسیر فایل اجرایی cswap را در زیر تنظیم کنید.";
 "Set the tcr executable path below." = "مسیر فایل اجرایی tcr را در زیر تنظیم کنید.";
 "Settings unavailable." = "تنظیمات در دسترس نیست.";
 "Show account card when only one account is available" = "نمایش کارت حساب زمانی که فقط یک حساب در دسترس است";
@@ -1988,7 +1984,6 @@
 "Show workspace spend" = "نمایش هزینه فضای کاری";
 "Shows model-specific Claude quotas, such as Fable, in desktop widgets." = "Claude سهمیه برای مدل خاص مانند Fable را در ویجت های دسکتاپ نشان می دهد.";
 "Shows the hidden accounts" = "اکانت های مخفی را نشان می دهد";
-"Shows usage and lets you switch accounts through `cswap`. Credentials stay managed by claude-swap; Agent Bar never reads them." = "استفاده را نشان می دهد و به شما امکان می دهد حساب ها را از طریق `cswap` تغییر دهید. اعتبارنامه ها توسط claude-swap مدیریت می شوند. Agent Bar هرگز آنها را نمی خواند.";
 "Shows usage from `tcr`; it does not switch accounts, because tcr picks the account for each request. Credentials stay managed by tcr; Agent Bar never reads them." = "استفاده را از `tcr` نشان می دهد؛ حساب ها را تغییر نمی دهد، زیرا tcr برای هر درخواست حساب را انتخاب می کند. اعتبارنامه ها توسط tcr مدیریت می شوند. Agent Bar هرگز آنها را نمی خواند.";
 "Stay Awake" = "بیدار بمان";
 "Stored in the Agent Bar config file. Reads monthly budget and routed usage from /v1/usage." = "در فایل پیکربندی Agent Bar ذخیره می شود. بودجه ماهانه و استفاده مسیریابی شده را از /v1/usage می خواند.";
@@ -2045,7 +2040,6 @@
 "budget spent" = "بودجه سهمیه تمام شده است";
 "cb_..." = "cb_...";
 "claude auth login exited with status %d." = "claude auth login با وضعیت %d خارج شد.";
-"claude-swap executable" = "claude-swap قابل اجرا";
 "connected" = "متصل است";
 "conserving" = "حفظ سهمیه";
 "cpk-..." = "cpk-...";
@@ -2092,7 +2086,6 @@
 "x0mh0x" = "x0mh0x";
 "~%@ est" = "~%@ تخمین زده شده است";
 "~%@ tracked tokens (partial)" = "~%@ توکن‌های ثبت‌شده (جزئی)";
-"~/.local/bin/cswap" = "~/.local/bin/cswap";
 "/Applications/TcrBar.app/Contents/MacOS/tcr" = "/Applications/TcrBar.app/Contents/MacOS/tcr";
 "~/Library/Application Support/JetBrains/IntelliJIdea2024.3" = "~/Library/Application Support/JetBrains/IntelliJIdea2024.3";
 "00000000-0000-0000-0000-000000000000" = "00000000-0000-0000-0000-000000000000";
@@ -2760,3 +2753,5 @@
 "Usage from saved token" = "Usage from saved token";
 "Usage from saved token · as of %dm ago" = "Usage from saved token · as of %dm ago";
 "Claude Code usage is unavailable." = "Claude Code usage is unavailable.";
+
+"Based on an open-source project (MIT)" = "Based on an open-source project (MIT)";

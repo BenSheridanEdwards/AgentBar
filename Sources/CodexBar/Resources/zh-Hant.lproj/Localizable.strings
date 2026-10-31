@@ -392,7 +392,7 @@
 "Stores local Codex usage history (8 weeks) to personalize Pace predictions." = "儲存本機 Codex 使用量歷史（8 週），用於個人化進度預測。";
 "Surprise me" = "給我驚喜";
 "Switcher shows icons" = "切換器顯示圖示";
-"Install the Agent Bar CLI as agentbar." = "將 Agent Bar CLI 作為 codexbar 符號連結到 /usr/local/bin 和 /opt/homebrew/bin。";
+"Install the Agent Bar CLI as agentbar." = "將 Agent Bar CLI 作為 agentbar 符號連結到 /usr/local/bin 和 /opt/homebrew/bin。";
 "System" = "系統";
 "Temporarily shows the loading animation after the next refresh." = "下次重新整理後暫時顯示載入動畫。";
 "Tertiary (\\(label))" = "第三（\\(label)）";
@@ -1916,12 +1916,10 @@
 "Paste the Cookie header from a billing-page request." = "粘貼帳單頁面請求中的 Cookie 請求頭。";
 "Paste the Cookie header from a billing-page request. It must contain sessionid." = "粘貼帳單頁面請求中的 Cookie 請求頭，其中必須包含 sessionid。";
 "Paste z.ai / GLM API key…" = "粘貼 z.ai / GLM API 密鑰…";
-"Path to the cswap executable (github.com/realiti4/claude-swap)." = "cswap 執行檔的路徑 (github.com/realiti4/claude-swap)。";
 "Path to the tcr executable (github.com/dhkts1/teamclaude-rs)." = "tcr 執行檔的路徑 (github.com/dhkts1/teamclaude-rs)。";
 "Peak %@" = "峰值%@";
 "Plan expires: %@" = "計劃到期：%@";
 "Portable preferences" = "可遷移的偏好設置";
-"Prefer claude-swap over the ambient Claude account presentation." = "優先顯示 claude-swap 的帳戶信息，而非當前環境中的 Claude 帳戶信息。";
 "Preferences could not be transferred" = "無法遷移偏好設置";
 "Preferred for Go usage limits. Also reads OPENCODE_API_KEY." = "Go 使用限制的首選。也讀取 OPENCODE_API_KEY。";
 "Prevent idle system sleep while a local agent process is running, even when idle. Uses battery power; does not prevent lid-close or display sleep." = "本地 agent 進程運行時，即使沒有活動也保持系統喚醒。會消耗電量，不阻止合蓋睡眠或顯示器休眠。";
@@ -1938,7 +1936,6 @@
 "Quota from the selected dev.meta.ai browser team" = "所選 dev.meta.ai 網頁團隊的配額";
 "Quota usage source" = "配額用量來源";
 "Ran out" = "配額 已耗盡";
-"Read accounts from claude-swap" = "從 claude-swap 讀取帳戶";
 "Reduce monitoring requests" = "減少監控請求";
 "Refresh Muse Code to load teams when the login omits quotas. Choose the web team's quota to display, then refresh." = "如果登入信息不包含配額，請刷新 Muse Code 以加載團隊。選擇要顯示配額的網頁團隊，然後再次刷新。";
 "Refresh budgets" = "重新整理預算";
@@ -1966,14 +1963,12 @@
 "Select the provider to display." = "選擇要顯示的提供者。";
 "Session (5-hour)" = "五小時配額";
 "Session and weekly usage with credits and costs." = "顯示會話及每周用量、額度和費用。";
-"Set the cswap executable path below." = "請在下方設定 cswap 執行檔的路徑。";
 "Set the tcr executable path below." = "請在下方設定 tcr 執行檔的路徑。";
 "Show account card when only one account is available" = "只有一個帳戶可用時顯示帳戶卡";
 "Show model-specific weekly usage in widgets" = "在小工具中顯示各模型的每周用量";
 "Show workspace spend" = "顯示工作空間支出";
 "Shows model-specific Claude quotas, such as Fable, in desktop widgets." = "在桌面小工具中顯示各 Claude 模型的配額，例如 Fable。";
 "Shows the hidden accounts" = "顯示隱藏帳戶";
-"Shows usage and lets you switch accounts through `cswap`. Credentials stay managed by claude-swap; Agent Bar never reads them." = "顯示用量，並通過 `cswap` 切換帳戶。憑據由 claude-swap 管理，Agent Bar 不會讀取。";
 "Shows usage from `tcr`; it does not switch accounts, because tcr picks the account for each request. Credentials stay managed by tcr; Agent Bar never reads them." = "顯示來自 `tcr` 的用量；不會切換帳戶，因為 tcr 會為每個請求選擇帳戶。憑據由 tcr 管理，Agent Bar 不會讀取。";
 "Stay Awake" = "保持喚醒";
 "Stored in the Agent Bar config file. Reads monthly budget and routed usage from /v1/usage." = "儲存在 Agent Bar 設定檔中。從 /v1/usage 讀取每月預算和路由使用量。";
@@ -2023,7 +2018,6 @@
 "budget spent" = "額度已耗盡";
 "cb_..." = "cb_...";
 "claude auth login exited with status %d." = "claude auth login 退出，狀態為 %d。";
-"claude-swap executable" = "claude-swap 執行檔";
 "connected" = "已連接";
 "conserving" = "節省額度";
 "cpk-..." = "cpk-...";
@@ -2070,7 +2064,6 @@
 "x0mh0x" = "x0mh0x";
 "~%@ est" = "~%@ 估計";
 "~%@ tracked tokens (partial)" = "約 %@ 個已記錄 token（部分數據）";
-"~/.local/bin/cswap" = "~/.local/bin/cswap";
 "/Applications/TcrBar.app/Contents/MacOS/tcr" = "/Applications/TcrBar.app/Contents/MacOS/tcr";
 "~/Library/Application Support/JetBrains/IntelliJIdea2024.3" = "~/Library/Application Support/JetBrains/IntelliJIdea2024.3";
 "00000000-0000-0000-0000-000000000000" = "00000000-0000-0000-0000-000000000000";
@@ -2734,3 +2727,5 @@
 "Usage from saved token" = "Usage from saved token";
 "Usage from saved token · as of %dm ago" = "Usage from saved token · as of %dm ago";
 "Claude Code usage is unavailable." = "Claude Code usage is unavailable.";
+
+"Based on an open-source project (MIT)" = "Based on an open-source project (MIT)";

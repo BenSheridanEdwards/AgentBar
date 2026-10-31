@@ -27,17 +27,18 @@ public enum ClaudeSwapSwitchParserError: LocalizedError, Equatable, Sendable {
     public var errorDescription: String? {
         switch self {
         case .notJSONObject:
-            "claude-swap returned switch output that is not a JSON object."
+            "Claude account adapter returned switch output that is not a JSON object."
         case .missingSchemaVersion:
-            "claude-swap switch output has no schemaVersion field."
+            "Claude account adapter switch output has no schemaVersion field."
         case let .unsupportedSchemaVersion(version):
-            "claude-swap switch output uses unsupported schema version \(version); Agent Bar supports version 1."
+            "Claude account adapter switch output uses unsupported schema version \(version); "
+                + "Agent Bar supports version 1."
         case let .reportedError(type, message):
-            "claude-swap reported \(type): \(message)"
+            "Claude account adapter reported \(type): \(message)"
         case let .malformedShape(details):
-            "claude-swap switch output is malformed: \(details)"
+            "Claude account adapter switch output is malformed: \(details)"
         case let .mismatchedTarget(expected, actual):
-            "claude-swap reported account slot \(actual) after Agent Bar requested slot \(expected)."
+            "Claude account adapter reported account slot \(actual) after Agent Bar requested slot \(expected)."
         }
     }
 }

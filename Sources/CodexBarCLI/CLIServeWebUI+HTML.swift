@@ -902,7 +902,7 @@ extension CLIServeWebUI {
             card.append(identity);
           }
 
-          // At-limit claude-swap cards carry both a deferred/limit note and retained
+          // At-limit Claude account cards carry both a deferred/limit note and retained
           // windows; keep those bars visible instead of returning after the note.
           if (account.error) {
             card.append(node("p", "error-message", account.error));

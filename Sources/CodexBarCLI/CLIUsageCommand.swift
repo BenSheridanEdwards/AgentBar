@@ -420,7 +420,7 @@ extension CodexBarCLI {
               let hit = command.usageCacheFallback?(provider, lockedKeychainObserved, error) else { return nil }
         var output = UsageCommandOutput()
         let usage = hit.entry.usage.scoped(to: provider)
-        let source = "codexbar-app" + command.sourceLabelSuffix
+        let source = "agentbar-app" + command.sourceLabelSuffix
         let appNote = "Cached by the Agent Bar app (the keychain was unavailable here). "
             + UsageFormatter.updatedString(from: usage.updatedAt)
         Self.appendSuccessRenderOutput(

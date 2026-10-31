@@ -380,7 +380,7 @@
 "Stores local Codex usage history (8 weeks) to personalize Pace predictions." = "ローカルの Codex 使用履歴（8 週間分）を保存して、ペース予測をパーソナライズします。";
 "Surprise me" = "サプライズ";
 "Switcher shows icons" = "切替バーにアイコンを表示";
-"Install the Agent Bar CLI as agentbar." = "Agent Bar CLI を codexbar として /usr/local/bin と /opt/homebrew/bin にシンボリックリンクします。";
+"Install the Agent Bar CLI as agentbar." = "Agent Bar CLI を agentbar として /usr/local/bin と /opt/homebrew/bin にシンボリックリンクします。";
 "System" = "システム";
 "Temporarily shows the loading animation after the next refresh." = "次回の更新後に読み込みアニメーションを一時的に表示します。";
 "terminal_app_subtitle" = "「ターミナルを開く」アクションで使用するターミナル";
@@ -1920,7 +1920,6 @@
 "Paste the Cookie header from a billing-page request." = "請求ページのリクエストから Cookie ヘッダーを貼り付けます。";
 "Paste the Cookie header from a billing-page request. It must contain sessionid." = "請求ページのリクエストから Cookie ヘッダーを貼り付けます。 sessionid が含まれている必要があります。";
 "Paste z.ai / GLM API key…" = "z.ai / GLM API キーを貼り付け…";
-"Path to the cswap executable (github.com/realiti4/claude-swap)." = "cswap 実行可能ファイルへのパス (github.com/realiti4/claude-swap)。";
 "Path to the tcr executable (github.com/dhkts1/teamclaude-rs)." = "tcr 実行可能ファイルへのパス (github.com/dhkts1/teamclaude-rs)。";
 "Peak %@" = "ピーク %@";
 "Percent left" = "残りの割合";
@@ -1928,7 +1927,6 @@
 "Pick another Codex account before refreshing OpenAI web data." = "OpenAI Web データを更新する前に、別の Codex アカウントを選択してください。";
 "Plan expires: %@" = "プランの有効期限が切れます: %@";
 "Portable preferences" = "ポータブル設定";
-"Prefer claude-swap over the ambient Claude account presentation." = "アンビエントの Claude アカウント プレゼンテーションよりも claude-swap を優先します。";
 "Preferences could not be transferred" = "設定を転送できませんでした";
 "Preferred for Go usage limits. Also reads OPENCODE_API_KEY." = "Go の使用制限に推奨されます。 OPENCODE_API_KEY とも読みます。";
 "Prevent idle system sleep while a local agent process is running, even when idle. Uses battery power; does not prevent lid-close or display sleep." = "アイドル状態であっても、ローカル エージェント プロセスの実行中にアイドル状態のシステム スリープを防止します。バッテリー電源を使用します。蓋を閉めたり、ディスプレイのスリープを妨げたりすることはありません。";
@@ -1945,7 +1943,6 @@
 "Quota from the selected dev.meta.ai browser team" = "選択された dev.meta.ai ブラウザー チームの クォータ";
 "Quota usage source" = "クォータ 使用ソース";
 "Ran out" = "クォータ が枯渇しました";
-"Read accounts from claude-swap" = "claude-swap からアカウントを読み取る";
 "Reduce monitoring requests" = "監視リクエストを削減する";
 "Refresh Muse Code to load teams when the login omits quotas. Choose the web team's quota to display, then refresh." = "ログインで クォータ が省略されている場合は、Muse Code を更新してチームをロードします。表示する Web チームの クォータ を選択し、更新します。";
 "Refresh budgets" = "予算を更新する";
@@ -1976,7 +1973,6 @@
 "Select the provider to display." = "表示するプロバイダーを選択します。";
 "Session (5-hour)" = "セッション（5時間）";
 "Session and weekly usage with credits and costs." = "セッションと週間の使用量、クレジット、費用を表示します。";
-"Set the cswap executable path below." = "下に cswap 実行可能ファイルのパスを設定してください。";
 "Set the tcr executable path below." = "下に tcr 実行可能ファイルのパスを設定してください。";
 "Settings unavailable." = "設定が利用できません。";
 "Show account card when only one account is available" = "利用可能なアカウントが 1 つだけの場合にアカウント カードを表示する";
@@ -1984,7 +1980,6 @@
 "Show workspace spend" = "ワークスペースの支出を表示";
 "Shows model-specific Claude quotas, such as Fable, in desktop widgets." = "デスクトップ ウィジェットに、Fable などのモデル固有の Claude クォータ を表示します。";
 "Shows the hidden accounts" = "隠しアカウントを表示します";
-"Shows usage and lets you switch accounts through `cswap`. Credentials stay managed by claude-swap; Agent Bar never reads them." = "使用状況を表示し、`cswap` を通じてアカウントを切り替えることができます。資格情報は claude-swap によって管理されます。 Agent Bar はそれらを決して読みません。";
 "Shows usage from `tcr`; it does not switch accounts, because tcr picks the account for each request. Credentials stay managed by tcr; Agent Bar never reads them." = "`tcr` から使用状況を表示します。tcr がリクエストごとにアカウントを選ぶため、アカウントは切り替えません。資格情報は tcr によって管理されます。 Agent Bar はそれらを決して読みません。";
 "Stay Awake" = "スリープを防ぐ";
 "Stored in the Agent Bar config file. Reads monthly budget and routed usage from /v1/usage." = "Agent Bar 構成ファイルに保存されます。 /v1/usage から月次予算とルーティングされた使用量を読み取ります。";
@@ -2041,7 +2036,6 @@
 "budget spent" = "クォータ 予算を使い果たしました";
 "cb_..." = "cb_...";
 "claude auth login exited with status %d." = "claude auth login は %d ステータスで終了しました。";
-"claude-swap executable" = "claude-swap 実行可能ファイル";
 "connected" = "接続された";
 "conserving" = "節約ペース";
 "cpk-..." = "cpk-...";
@@ -2088,7 +2082,6 @@
 "x0mh0x" = "x0mh0x";
 "~%@ est" = "~%@ 推定";
 "~%@ tracked tokens (partial)" = "~%@ 記録済みトークン (部分的)";
-"~/.local/bin/cswap" = "~/.local/bin/cswap";
 "/Applications/TcrBar.app/Contents/MacOS/tcr" = "/Applications/TcrBar.app/Contents/MacOS/tcr";
 "~/Library/Application Support/JetBrains/IntelliJIdea2024.3" = "~/Library/Application Support/JetBrains/IntelliJIdea2024.3";
 "00000000-0000-0000-0000-000000000000" = "00000000-0000-0000-0000-000000000000";
@@ -2756,3 +2749,5 @@
 "Usage from saved token" = "Usage from saved token";
 "Usage from saved token · as of %dm ago" = "Usage from saved token · as of %dm ago";
 "Claude Code usage is unavailable." = "Claude Code usage is unavailable.";
+
+"Based on an open-source project (MIT)" = "Based on an open-source project (MIT)";
