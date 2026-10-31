@@ -15,13 +15,22 @@ extension CodexBarCLI {
         probeSavedTokens: Bool = false) async
         -> [ProviderAccountUsageSnapshot]
     {
+        await self.nativeClaudeAccountsResult(
+            config: config, cached: cached, probeSavedTokens: probeSavedTokens).accounts
+    }
+
+    static func nativeClaudeAccountsResult(
+        config: CodexBarConfig? = nil,
+        cached: Bool = false,
+        probeSavedTokens: Bool = false) async -> ClaudeNativeAccountCollector.RefreshResult
+    {
         #if DEBUG
         if let nativeClaudeAccountsOverride {
-            return await nativeClaudeAccountsOverride(config ?? .init(providers: []))
+            return await .init(accounts: nativeClaudeAccountsOverride(config ?? .init(providers: [])))
         }
         #endif
         guard !CodexCredentialFileAccess.isTestContext,
-              let paths = try? AgentBarStatePaths.production() else { return [] }
+              let paths = try? AgentBarStatePaths.production() else { return .init(accounts: []) }
         let config = config ?? (try? CodexBarConfigStore().load()) ?? .init(providers: [])
         let mappings = (try? AgentBarConfigLoader.decode(config.encodedData()).config.accounts) ?? []
         var environment = ProcessInfo.processInfo.environment
@@ -31,7 +40,8 @@ extension CodexBarCLI {
             environment: environment,
             store: .init(root: paths.root),
             refresh: self.nativeClaudeRefresh(environment: environment, root: paths.root))
-        return cached ? collector.cachedAccounts() : await collector.refresh(probeSavedTokens: probeSavedTokens)
+        return cached ? .init(accounts: collector.cachedAccounts())
+            : await collector.refreshWithReservation(probeSavedTokens: probeSavedTokens)
     }
 
     static func nativeClaudeRefresh(
@@ -55,11 +65,56 @@ extension CodexBarCLI {
     {
         guard let account, account.isActive, account.localLoginState == .signedIn,
               !account.usesLastKnownUsage, account.usageRetryAt.map({ $0 > now }) != true,
-              let usage = account.snapshot, now.timeIntervalSince(usage.updatedAt) >= -300,
-              now.timeIntervalSince(usage.updatedAt) <= 600,
+              let usage = account.snapshot, ClaudeNativeUsageFreshness.isFresh(usage, now: now),
               let remaining = self.guardRemainingHeadroom(for: window == .session ? usage.primary : usage.secondary),
               remaining.isFinite else { return .unavailable(.fetchFailed) }
         return .available(remaining)
+    }
+
+    static func waitForNativeClaudeGuardOutcome(
+        account: ProviderAccountUsageSnapshot?,
+        madeReservation: Bool = false,
+        window: GuardWindow,
+        store: ClaudeNativeUsageStore,
+        deadline: Date?,
+        cachedAccounts: @Sendable () async -> [ProviderAccountUsageSnapshot],
+        now: @Sendable () -> Date = { Date() },
+        sleep: @Sendable (TimeInterval) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }) async
+        -> GuardFetchOutcome
+    {
+        let start = now()
+        let outcome = self.nativeClaudeGuardOutcome(account, window: window, now: start)
+        guard case .unavailable = outcome, !madeReservation, let account, account.isActive,
+              account.localLoginState == .signedIn, account.usageRetryAt.map({ $0 > start }) != true,
+              let email = account.accountEmail?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+              let state = try? store.load(), let attempt = state.nativeAttempts?[email],
+              attempt > (state.measurements[email]?.usage.updatedAt ?? .distantPast),
+              state.nativeAttemptCompletion(email: email, startedAt: attempt) == nil,
+              (0...30).contains(start.timeIntervalSince(attempt)) else { return outcome }
+        let waitUntil = min(deadline?.addingTimeInterval(-0.5) ?? .distantFuture, start.addingTimeInterval(20))
+        guard waitUntil > start else { return outcome }
+        // Only cached projections while another process owns the reservation: no credentials or HTTP.
+        while !Task.isCancelled {
+            guard waitUntil.timeIntervalSince(now()) > 0,
+                  let current = try? store.load(), current.nativeAttempts?[email] == attempt else { break }
+            let finished = current.nativeAttemptCompletion(email: email, startedAt: attempt) != nil
+            if finished, current.measurements[email].map({
+                ClaudeNativeUsageFreshness.isFresh($0.usage, now: now())
+            }) != true { break }
+            // Check the budget before every projection, including after the last sleep/store read.
+            guard waitUntil.timeIntervalSince(now()) > 0 else { break }
+            let cached = await cachedAccounts().first {
+                $0.isActive && $0.accountEmail?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == email
+            }
+            let refreshed = self.nativeClaudeGuardOutcome(cached, window: window, now: now())
+            if case .available = refreshed { return refreshed }
+            let measured = current.measurements[email].map { $0.usage.updatedAt >= attempt } ?? false
+            let remaining = waitUntil.timeIntervalSince(now())
+            let liveAttemptRemaining = 30 - now().timeIntervalSince(attempt)
+            guard !finished, !measured, remaining > 0, liveAttemptRemaining > 0 else { break }
+            do { try await sleep(min(1, remaining, liveAttemptRemaining)) } catch { return outcome }
+        }
+        return outcome
     }
 
     static func fetchNativeClaudeUsage(

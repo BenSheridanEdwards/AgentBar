@@ -1,3 +1,4 @@
+import AgentBarBridge
 import AgentBarKit
 import CodexBarCore
 import Commander
@@ -151,6 +152,7 @@ extension CodexBarCLI {
             Self.exit(code: .unavailable, message: "Account quota is unavailable.", output: output)
         }
 
+        let deadline = timeout > 0 ? Date().addingTimeInterval(timeout) : nil
         let outcome = await Self.runGuardFetch(timeout: timeout) {
             await ProviderInteractionContext.$current.withValue(.background) {
                 await Self.guardFetchOutcome(
@@ -158,7 +160,8 @@ extension CodexBarCLI {
                     window: window,
                     config: config,
                     verbose: verbose,
-                    webTimeout: timeout > 0 ? timeout : 60)
+                    timeout: timeout,
+                    deadline: deadline)
             }
         }
         if case .unavailable(.timeout) = outcome {
@@ -246,12 +249,22 @@ extension CodexBarCLI {
         window: GuardWindow,
         config: CodexBarConfig,
         verbose: Bool,
-        webTimeout: TimeInterval) async -> GuardFetchOutcome
+        timeout: TimeInterval = 60,
+        deadline: Date?) async -> GuardFetchOutcome
     {
         // Provider-specific by design: Claude guard decisions use the active native Claude Code account.
         if provider == .claude {
-            let accounts = await self.nativeClaudeAccounts(config: config)
-            return self.nativeClaudeGuardOutcome(accounts.first(where: \.isActive), window: window, now: Date())
+            guard !CodexCredentialFileAccess.isTestContext,
+                  let paths = try? AgentBarStatePaths.production()
+            else {
+                let accounts = await self.nativeClaudeAccounts(config: config)
+                return self.nativeClaudeGuardOutcome(accounts.first(where: \.isActive), window: window, now: Date())
+            }
+            return await self.guardFetchOutcome(
+                window: window,
+                deadline: deadline,
+                storeRoot: paths.root,
+                accounts: { await self.nativeClaudeAccountsResult(config: config, cached: $0) })
         }
         let tokenContext: TokenAccountCLIContext
         do {
@@ -291,7 +304,7 @@ extension CodexBarCLI {
             runtime: .cli,
             sourceMode: effectiveSourceMode,
             includeCredits: false,
-            webTimeout: webTimeout,
+            webTimeout: timeout > 0 ? timeout : 60,
             webDebugDumpHTML: false,
             verbose: verbose,
             env: env,
@@ -318,6 +331,27 @@ extension CodexBarCLI {
         case .failure:
             return .unavailable(.fetchFailed)
         }
+    }
+
+    static func guardFetchOutcome(
+        window: GuardWindow,
+        deadline: Date?,
+        storeRoot: URL,
+        accounts: @Sendable (Bool) async -> ClaudeNativeAccountCollector.RefreshResult,
+        now: @Sendable () -> Date = { Date() },
+        sleep: @Sendable (TimeInterval) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }) async
+        -> GuardFetchOutcome
+    {
+        let result = await accounts(false)
+        return await self.waitForNativeClaudeGuardOutcome(
+            account: result.accounts.first(where: \.isActive),
+            madeReservation: result.madeReservation,
+            window: window,
+            store: .init(root: storeRoot),
+            deadline: deadline,
+            cachedAccounts: { await accounts(true).accounts },
+            now: now,
+            sleep: sleep)
     }
 
     // MARK: - Output
