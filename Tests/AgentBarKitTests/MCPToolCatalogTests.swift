@@ -100,7 +100,7 @@ struct MCPToolCatalogTests {
     }
 
     @Test
-    func `output schemas keep the OpenAPI required fields and only top level types`() async throws {
+    func `output schemas keep OpenAPI required fields types and recommendation enums`() async throws {
         let index = try OpenAPISchemaIndex.load()
         let tools = try await Self.catalog()
         try #require(tools.count == 8)
@@ -118,7 +118,12 @@ struct MCPToolCatalogTests {
             let documented = try #require(index.definition(named: component).object?["properties"]?.object)
             for (key, value) in properties {
                 let property = try MCPFixtures.object(value)
-                #expect(Set(property.keys) == ["type"])
+                let hasEnum = component == "RecommendationDocument" && ["modelHint", "exhaustedReason"].contains(key)
+                #expect(Set(property.keys) == (hasEnum ? ["type", "enum"] : ["type"]))
+                if hasEnum {
+                    let values = try #require(property["enum"] as? [String])
+                    #expect(try Set(values) == index.enumValues(schema: component, property: key))
+                }
                 #expect(try OpenAPIValue(json: #require(property["type"])) ==
                     Self.jsonType(#require(documented[key]), index: index))
             }

@@ -96,12 +96,17 @@ enum MCPToolCatalog {
                     + self.workPolicyDescription,
                 access: .read,
                 input: self.object(["role": self.role, "agentId": self.agentID, "current": self.accountKey]),
-                output: self.output(required: ["schemaVersion", "machine", "role", "recommendedNext"], properties: [
-                    "schemaVersion": self.type("integer"), "machine": self.type("string"),
-                    "role": self.type("string"), "roleDefaulted": self.type("boolean"),
-                    "recommendedNext": self.type("object"), "fallbackChain": self.type("array"),
-                    "warnings": self.type("array"),
-                ]),
+                output: self.output(
+                    required: ["schemaVersion", "machine", "role", "recommendedNext", "exhausted"],
+                    properties: [
+                        "schemaVersion": self.type("integer"), "machine": self.type("string"),
+                        "role": self.type("string"), "roleDefaulted": self.type("boolean"),
+                        "recommendedNext": self.type("object"), "fallbackChain": self.type("array"),
+                        "modelHint": self.enumeration(ModelHint.allCases.map(\.rawValue)),
+                        "exhausted": self.type("boolean"),
+                        "exhaustedReason": self.enumeration(ExhaustedReason.allCases.map(\.rawValue)),
+                        "warnings": self.type("array"),
+                    ]),
                 annotations: ["readOnlyHint": false, "idempotentHint": true, "openWorldHint": false]),
             Definition(
                 name: "guard",

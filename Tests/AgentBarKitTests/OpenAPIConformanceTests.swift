@@ -199,8 +199,12 @@ struct OpenAPIConformanceTests {
             ]
         case .recommendation: return [outcome.recommendation]
         case .recommendationDocument:
-            return [RecommendationDocument(
-                machine: Fixtures.mini, outcome: outcome, warnings: [PolicyWarning("registry-update-failed")])]
+            return try [
+                RecommendationDocument(
+                    machine: Fixtures.mini, outcome: outcome, warnings: [PolicyWarning("registry-update-failed")]),
+                AgentBarJSON.decoder().decode(
+                    RecommendationDocument.self, from: Data(DTOExamples.exhaustedRecommendation.utf8)),
+            ]
         case .modelSlot:
             return try [
                 #require(agent.executor),
