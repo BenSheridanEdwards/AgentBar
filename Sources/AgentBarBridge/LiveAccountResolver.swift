@@ -8,23 +8,40 @@ public struct LiveAccountResolver: LiveAccountSource {
     private let codexStore: FileManagedCodexAccountStore
     private let grokStore: any ManagedGrokAccountStoring
     private let claudeConfig: ProviderConfig?
+    private let claudeNativeStore: ClaudeNativeUsageStore?
     private let homes: AgentBarHomes
 
     public init(
         codexStore: FileManagedCodexAccountStore,
         grokStore: any ManagedGrokAccountStoring,
         claudeConfig: ProviderConfig? = nil,
-        homes: AgentBarHomes)
+        homes: AgentBarHomes,
+        claudeNativeStore: ClaudeNativeUsageStore? = nil)
     {
         self.codexStore = codexStore
         self.grokStore = grokStore
         self.claudeConfig = claudeConfig
+        self.claudeNativeStore = claudeNativeStore
         self.homes = homes
     }
 
     public func liveAccounts(mappings: [AccountMapping]) async -> [AccountProvider: AccountKey] {
         var result: [AccountProvider: AccountKey] = [:]
         for provider in Set(mappings.map(\.provider)) {
+            // Provider-specific by design: Claude live-account resolution binds the native Claude Code login email to a
+            // configured account.
+            if provider == .claude {
+                var environment = self.homes.baseEnvironment
+                environment["HOME"] = self.homes.userHome.path
+                let state = try? self.claudeNativeStore?.load()
+                if let identity = try? ClaudeNativeLoginReader().readIdentity(environment: environment),
+                   let mapping = ClaudeNativeAccountBindingResolver.resolve(
+                       email: identity.email, mappings: mappings, bindings: state?.bindings ?? [:], attested: false)
+                {
+                    result[.claude] = mapping.accountKey
+                }
+                continue
+            }
             guard let ref = await self.liveReference(for: provider),
                   let mapping = mappings.first(where: { $0.ref == ref })
             else { continue }
@@ -42,19 +59,7 @@ public struct LiveAccountResolver: LiveAccountSource {
                 let accounts = try self.codexStore.loadAccountMetadata().accounts
                 return try CodexLiveAccountMatcher(liveHomeURL: home).liveAccount(in: accounts)
             case .claude:
-                guard self.homes.baseEnvironment["SSH_CONNECTION"] == nil,
-                      self.homes.baseEnvironment["SSH_TTY"] == nil,
-                      let config = self.claudeConfig,
-                      ClaudeSwapSwitcher(config: config, homes: self.homes).isAvailable,
-                      let path = config.sanitizedClaudeSwapExecutablePath
-                else { return nil }
-                var environment = self.homes.baseEnvironment
-                environment["HOME"] = self.homes.userHome.path
-                let list = try await ClaudeSwapAccountReader.readAccountList(
-                    executablePath: path, environment: environment)
-                return list.activeAccountNumber.map {
-                    AccountRef(provider: .claude, source: .claudeSwap, opaqueID: String($0))
-                }
+                return nil
             case .grok:
                 let accounts = try self.grokStore.loadAccounts().accounts
                 return try GrokLiveAccountMatcher(homes: self.homes).liveAccount(in: accounts)

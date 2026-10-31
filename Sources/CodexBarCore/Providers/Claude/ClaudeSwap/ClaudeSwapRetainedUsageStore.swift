@@ -67,7 +67,7 @@ public enum ClaudeSwapRetainedUsageStore {
         return self.fingerprint(from: account)
     }
 
-    static func fingerprint(email: String, slot: String) -> String? {
+    package static func fingerprint(email: String, slot: String) -> String? {
         let trimmed = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard trimmed.contains("@") else { return nil }
         let material = "\(slot)\u{0}\(trimmed)"

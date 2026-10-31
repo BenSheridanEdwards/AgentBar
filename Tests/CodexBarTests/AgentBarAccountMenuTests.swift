@@ -58,16 +58,16 @@ struct AgentBarAccountMenuTests {
         settings.claudeSwapShowSingleAccount = false
         settings.multiAccountMenuLayout = .segmented
         settings.mergedOverviewAllAccounts = false
-        #expect(!settings.claudeSwapEnabled)
-        #expect(!settings.claudeSwapShowSingleAccount)
-        #expect(store.claudeSwapPresentationAccounts.isEmpty)
+        #expect(settings.claudeSwapEnabled)
+        #expect(settings.claudeSwapShowSingleAccount)
+        #expect(store.claudeSwapPresentationAccounts.count == count)
         #expect(settings.multiAccountMenuLayout == .segmented)
         #expect(!settings.mergedOverviewAllAccounts)
         try settings.configStore.save(settings.configSnapshot)
         let reloaded = self.makeSettings(root: root)
         defer { reloaded.configFileWatcher?.stop() }
-        #expect(!reloaded.claudeSwapEnabled)
-        #expect(!reloaded.claudeSwapShowSingleAccount)
+        #expect(reloaded.claudeSwapEnabled)
+        #expect(reloaded.claudeSwapShowSingleAccount)
     }
 
     private func assertClaudeMenuOmitsAmbientErrors(store: UsageStore, expectedCardCount: Int) {

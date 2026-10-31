@@ -5,67 +5,9 @@ import Testing
 
 @MainActor
 struct AgentBarMappedAccountRefreshTests {
-    @Test
-    func `mapped Claude token Overview rows surface batch failure only for missing records`() throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        let settings = AgentBarAccountMenuTests().makeSettings(root: root)
-        defer { settings.configFileWatcher?.stop(); try? FileManager.default.removeItem(at: root) }
-        let accounts = (1...2).map { index in
-            ProviderTokenAccount(
-                id: UUID(), label: "Fixture \(index)", token: "sk-ant-oat-fixture-\(index)", addedAt: 0, lastUsed: nil)
-        }
-        settings.updateProviderConfig(provider: .claude) {
-            $0.tokenAccounts = .init(version: 1, accounts: accounts, activeIndex: 0)
-        }
-        settings.claudeSwapEnabled = false
-        settings.mergedOverviewAllAccounts = true
-        settings.agentBarAccountLabels = .init(accounts: accounts.map {
-            AgentBarReviewFixesTests().mapping(.claude, .tokenAccount, $0.id.uuidString, $0.label)
-        })
-        let store = UsageStore(
-            fetcher: UsageFetcher(environment: [:]),
-            browserDetection: BrowserDetection(cacheTTL: 0),
-            settings: settings,
-            startupBehavior: .testing,
-            environmentBase: [:])
-        store.errors[.claude] = "Fixture provider failure"
-        store.accountSnapshots[.claude] = [.init(
-            account: accounts[1],
-            snapshot: AgentBarAccountMenuTests().usage(percent: 25),
-            error: nil,
-            sourceLabel: "oauth",
-            cacheKey: store.tokenAccountSnapshotCacheKey(provider: .claude, account: accounts[1]))]
-
-        let rows = store.mergedOverviewRows(for: [.claude])
-        #expect(rows.count == 2)
-        let missing = try #require(rows.first { $0.accountID == accounts[0].id.uuidString }?.model)
-        #expect(missing.subtitleText == "Fixture provider failure")
-        #expect(missing.subtitleStyle == .error)
-        let succeeded = try #require(rows.first { $0.accountID == accounts[1].id.uuidString }?.model)
-        #expect(succeeded.subtitleStyle == .info)
-        #expect(!succeeded.subtitleText.contains("Fixture provider failure"))
-        #expect(!succeeded.metrics.isEmpty)
-
-        // A provider-level deadline belongs only to the selected credential observed by that refresh.
-        store.accountSnapshots[.claude] = []
-        let retryAt = Date(timeIntervalSince1970: 2_900_000_000)
-        store.recordClaudeUsageBackoff(
-            provider: .claude,
-            error: ClaudeOAuthFetchError.rateLimited(retryAfter: retryAt),
-            accountID: accounts[0].id)
-        let blockedRows = store.mergedOverviewRows(for: [.claude])
-        let selected = try #require(blockedRows.first { $0.accountID == accounts[0].id.uuidString }?.model)
-        #expect(selected.subtitleStyle == .info)
-        #expect(selected.subtitleText == ClaudeUsageBackoffPresentation.message(
-            retryAt: retryAt, hasUsage: false, now: retryAt.addingTimeInterval(-1)))
-        let unselected = try #require(blockedRows.first { $0.accountID == accounts[1].id.uuidString }?.model)
-        #expect(unselected.subtitleText == "Fixture provider failure")
-        #expect(unselected.subtitleStyle == .error)
-
-        store.claudeUsageRetryTokenAccountID = accounts[1].id
-        let mismatchedRows = store.mergedOverviewRows(for: [.claude])
-        #expect(mismatchedRows.allSatisfy { $0.model?.subtitleStyle == .error })
-        #expect(mismatchedRows.allSatisfy { $0.model?.subtitleText == "Fixture provider failure" })
+    @Test func `native Claude refresh retains the exact live account and age while paused`() async throws {
+        try await ClaudeNativeRefreshTests()
+            .`app manual refresh discovers identity during backoff and retains the measured age`()
     }
 
     @Test(CodexCredentialFixtures())

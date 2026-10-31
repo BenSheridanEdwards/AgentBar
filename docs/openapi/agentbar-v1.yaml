@@ -230,7 +230,7 @@ paths:
                 revision: 4182
                 role: executor
                 roleDefaulted: false
-                policy: { excludedProviders: [grok], switchFloorPercent: 25, hysteresisPercent: 5, maxUsageAgeSeconds: 600, maxClaimsPerAccount: 2 }
+                policy: { excludedProviders: [grok], switchFloorPercent: 25, hysteresisPercent: 5, maxUsageAgeSeconds: 600, maxClaimsPerAccount: 1000 }
                 accounts:
                   - accountKey: codex-1
                     accountId: codex-managed:6F0C2A1E-0000-4000-8000-000000000001
@@ -1084,7 +1084,9 @@ components:
         switchFloorPercent: { type: number }
         hysteresisPercent: { type: number }
         maxUsageAgeSeconds: { type: integer }
-        maxClaimsPerAccount: { type: integer }
+        maxClaimsPerAccount:
+          type: integer
+          description: Defaults to 1000 (no practical cap); configurable via accountPolicy.leases.maxClaimsPerAccount.
         roles:
           type: object
           description: Per-role settings from `accountPolicy.roles`, keyed by role. Chains are in ChainDocument.
@@ -1125,8 +1127,12 @@ components:
       enum: [agent, machine]
       description: |
         `agent`: the requesting agent's next process gets its own credential home (`CODEX_HOME`). `machine`: the Mac's
-        active account changes (Codex promote into ~/.codex, cswap --switch-to). The machine-wide active account
+        active account changes (for example, Codex promote into ~/.codex). Claude requires manual login. The active account
         always exists; the menu bar always uses `machine`.
+    LocalLoginState:
+      type: string
+      enum: [signedIn, signedInAwaitingRefresh, notSignedInHere, unavailable]
+      description: Claude Code login observed on this Mac; persisted or fleet usage never supplies login truth.
     AccountSummary:
       type: object
       required: [accountKey, accountId, provider, label, isActive, credentialState, canSwitchTo]
@@ -1138,6 +1144,12 @@ components:
         isActive: { type: boolean }
         credentialState: { type: string, enum: [ok, expired, needsReauth, unknown] }
         canSwitchTo: { type: boolean }
+        localLoginState: { $ref: '#/components/schemas/LocalLoginState' }
+        measuredAt: { type: string, format: date-time }
+        windows:
+          type: object
+          propertyNames: { $ref: '#/components/schemas/WindowKind' }
+          additionalProperties: { $ref: '#/components/schemas/Window' }
         usageRetryAt:
           type: [string, 'null']
           format: date-time
@@ -1188,7 +1200,7 @@ components:
             allowedNow: { type: boolean }
             reason:
               type: [string, 'null']
-              description: 'Why allowedNow is false: at-floor, usage-unknown, claimed, credential, exhausted, hysteresis, account-disabled, account-expired, account-exhausted, excluded-provider'
+              description: 'Why allowedNow is false: at-floor, usage-unknown, claimed, credential, exhausted, hysteresis, account-disabled, account-expired, account-exhausted, excluded-provider, not-signed-in-here, login-state-unavailable'
             unrestricted: { type: boolean }
             requiresApproval: { type: boolean }
             claims: { type: integer, minimum: 0 }
@@ -1274,6 +1286,9 @@ components:
       type: object
       required: [action]
       properties:
+        localLoginState: { $ref: '#/components/schemas/LocalLoginState' }
+        measuredAt: { type: string, format: date-time }
+        usageRetryAt: { type: string, format: date-time }
         action: { type: string, enum: [stay, switch-account, switch-provider, wait] }
         provider: { oneOf: [{ $ref: '#/components/schemas/Provider' }, { type: 'null' }] }
         accountKey: { oneOf: [{ $ref: '#/components/schemas/AccountKey' }, { type: 'null' }] }
@@ -1502,8 +1517,9 @@ components:
             detail: { type: string }
     SwitchRefusalCode:
       type: string
-      enum: [at-floor, usage-unknown, lease-conflict, gui-session-required, adapter-failed, lease-cap, lock-busy, live-account-in-use, handoff-target-not-live, scope-unsupported, unknown-target, no-recommendation, approval-required, override-reason-required, credential, switcher-unavailable, account-disabled, account-expired, account-exhausted, excluded-provider]
+      enum: [at-floor, usage-unknown, lease-conflict, gui-session-required, adapter-failed, lease-cap, lock-busy, live-account-in-use, handoff-target-not-live, scope-unsupported, unknown-target, no-recommendation, approval-required, override-reason-required, credential, switcher-unavailable, account-disabled, account-expired, account-exhausted, excluded-provider, manual-login-required]
       description: |
+        `manual-login-required` (CLI exit 69, HTTP 422) directs Claude users to log in with `claude /login` in Terminal.
         `lease-conflict`, `lease-cap`, `lock-busy`, `live-account-in-use` and `handoff-target-not-live` are retryable
         (CLI exit 75). `handoff-target-not-live` means a Claude handoff target is not the live slot, or the live
         slot cannot be determined; the handoff does not change machine credentials.

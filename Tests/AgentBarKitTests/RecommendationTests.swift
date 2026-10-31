@@ -93,7 +93,9 @@ struct RecommendationTests {
             expected.urgency = .none
             expected.reason = .currentPreferred
         }
-        let outcome = self.engine().recommend(input)
+        var policy = AccountPolicy.default
+        policy.leases.maxClaimsPerAccount = 2
+        let outcome = self.engine(policy: policy).recommend(input)
         let recommendation = outcome.recommendation
         #expect(recommendation.action == expected.action)
         #expect(recommendation.accountKey == expected.target.map(key))
@@ -110,7 +112,7 @@ struct RecommendationTests {
             #expect(recommendation.preferenceRank == target.preferenceRank)
             #expect(recommendation.provider == target.provider)
         }
-        #expect(self.engine().recommend(input).recommendation == recommendation)
+        #expect(self.engine(policy: policy).recommend(input).recommendation == recommendation)
     }
 
     @Test

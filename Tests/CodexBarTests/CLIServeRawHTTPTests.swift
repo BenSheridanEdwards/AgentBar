@@ -461,19 +461,19 @@ struct CLIServeRawHTTPTests {
         let accountID = try #require(UUID(uuidString: "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE"))
         let config = CodexBarConfig(providers: [
             ProviderConfig(
-                id: .claude,
+                id: .gemini,
                 enabled: true,
                 tokenAccounts: ProviderTokenAccountData(
                     version: 1,
                     accounts: [ProviderTokenAccount(
                         id: accountID,
-                        label: "Local Claude",
+                        label: "Local Gemini",
                         token: "must-not-leak",
                         addedAt: 1,
                         lastUsed: nil)],
                     activeIndex: 0)),
         ])
-        let wireID = "token-account:claude:\(accountID.uuidString.lowercased())"
+        let wireID = "token-account:gemini:\(accountID.uuidString.lowercased())"
         try await Self.withServeRuntime(token: Self.serveToken, config: config, body: { port in
             let list = try await Self.rawExchange(
                 port: port,
@@ -487,7 +487,7 @@ struct CLIServeRawHTTPTests {
             let accounts = try #require(listObject["accounts"] as? [[String: Any]])
             #expect(accounts.count == 1)
             #expect(accounts.first?["id"] as? String == wireID)
-            #expect(accounts.first?["provider"] as? String == "claude")
+            #expect(accounts.first?["provider"] as? String == "gemini")
             #expect(accounts.first?["active"] as? Bool == true)
 
             let detail = try await Self.rawExchange(

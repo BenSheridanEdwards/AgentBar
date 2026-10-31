@@ -40,36 +40,34 @@ struct LiveAccountResolverTests {
     }
 
     @Test
-    func `Claude resolves the active slot with only the injected executable and home`() async throws {
+    func `Claude resolves native identity through its matching binding without invoking the adapter`() async throws {
         let fixture = try ResolverFixture()
         defer { fixture.container.tearDown() }
         let config = try fixture.claudeConfig()
-        let result = await fixture.resolver(claude: config).liveAccounts(mappings: [
+        try Data(#"{"oauthAccount":{"emailAddress":"fixture@example.com"}}"#.utf8)
+            .write(to: fixture.container.rootURL.appendingPathComponent(".claude.json"))
+        let nativeStore = ClaudeNativeUsageStore(root: fixture.container.rootURL.appendingPathComponent("native"))
+        try nativeStore.bind(
+            accountKey: "claude-2", binding: .init(email: "fixture@example.com", source: "claude-swap:2"))
+        let result = await fixture.resolver(claude: config, nativeStore: nativeStore).liveAccounts(mappings: [
             fixture.mapping("claude-1", .claude, .claudeSwap, "1"),
             fixture.mapping("claude-2", .claude, .claudeSwap, "2"),
-            fixture.mapping("codex-2", .codex, .codexSystem, "live"),
         ])
-
         #expect(try result == [.claude: #require(AccountKey(rawValue: "claude-2"))])
-        let argv = try String(contentsOf: fixture.container.rootURL.appendingPathComponent("argv"), encoding: .utf8)
-        #expect(argv == "--list\n--json\n")
+        #expect(!FileManager.default.fileExists(atPath: fixture.container.rootURL.appendingPathComponent("argv").path))
     }
 
     @Test
-    func `unmapped or disabled Claude is not probed and unknown slots are not mapped`() async throws {
+    func `unmapped and unknown native Claude identities never invoke the adapter`() async throws {
         let fixture = try ResolverFixture()
         defer { fixture.container.tearDown() }
-        var config = try fixture.claudeConfig()
+        let config = try fixture.claudeConfig()
+        try Data(#"{"oauthAccount":{"emailAddress":"unknown@example.com"}}"#.utf8)
+            .write(to: fixture.container.rootURL.appendingPathComponent(".claude.json"))
         #expect(await fixture.resolver(claude: config).liveAccounts(mappings: []).isEmpty)
-        let marker = fixture.container.rootURL.appendingPathComponent("argv")
-        #expect(!FileManager.default.fileExists(atPath: marker.path))
-        config.claudeSwapEnabled = false
         let mapping = fixture.mapping("claude-1", .claude, .claudeSwap, "1")
         #expect(await fixture.resolver(claude: config).liveAccounts(mappings: [mapping]).isEmpty)
-        #expect(!FileManager.default.fileExists(atPath: marker.path))
-        config.claudeSwapEnabled = true
-        #expect(await fixture.resolver(claude: config).liveAccounts(mappings: [mapping]).isEmpty)
-        #expect(FileManager.default.fileExists(atPath: marker.path))
+        #expect(!FileManager.default.fileExists(atPath: fixture.container.rootURL.appendingPathComponent("argv").path))
     }
 
     @Test
@@ -110,7 +108,10 @@ private struct ResolverFixture {
             source: AccountSourceRef(kind: source, id: id))
     }
 
-    func resolver(claude: ProviderConfig? = nil) -> LiveAccountResolver {
+    func resolver(
+        claude: ProviderConfig? = nil,
+        nativeStore: ClaudeNativeUsageStore? = nil) -> LiveAccountResolver
+    {
         LiveAccountResolver(
             codexStore: self.container.fileStore,
             grokStore: FileManagedGrokAccountStore(
@@ -118,7 +119,8 @@ private struct ResolverFixture {
             claudeConfig: claude,
             homes: AgentBarHomes(
                 baseEnvironment: ["HOME": self.container.rootURL.path, "CODEX_HOME": self.container.liveHomeURL.path],
-                userHome: self.container.rootURL))
+                userHome: self.container.rootURL),
+            claudeNativeStore: nativeStore)
     }
 
     func claudeConfig() throws -> ProviderConfig {

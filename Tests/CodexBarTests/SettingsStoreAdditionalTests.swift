@@ -294,13 +294,15 @@ struct SettingsStoreAdditionalTests {
     }
 
     @Test
-    func `token accounts set manual cookie source when required`() {
+    func `claude token accounts leave the cookie source unchanged`() {
         let settings = Self.makeSettingsStore(suite: "SettingsStoreAdditionalTests-token-accounts")
+        let cookieSource = settings.claudeCookieSource
 
         settings.addTokenAccount(provider: .claude, label: "Primary", token: "token-1")
 
         #expect(settings.tokenAccounts(for: .claude).count == 1)
-        #expect(settings.claudeCookieSource == .manual)
+        // Saved Claude tokens are OAuth tokens, not cookie headers, so they never force manual cookies.
+        #expect(settings.claudeCookieSource == cookieSource)
     }
 
     @Test

@@ -76,17 +76,16 @@ Start account mappings and policy from [the Agent Bar example](agentbar-config.e
     no denormalization — intended for agents that want a token-cheaper alternative to parsing JSON. `usage --format
     toon` is the only command that supports it; every other command still advertises and accepts only
     `--format text|json`, and treats `toon` like any other unrecognized value.
-  - Since 0.78.0, Claude usage in Auto follows the active claude-swap slot when the integration is enabled,
-    including a single configured slot regardless of `claudeSwapShowSingleAccount`. Earlier versions always used
-    the ordinary CLI source order (Web → CLI on macOS), so a browser signed into another account could supply usage.
-    The result remains one Claude payload: `source` names the adapter and `usage.accountEmail` / `usage.identity.accountID`
-    identify the active slot. Measurement timestamps and any last-known usage diagnostic are preserved.
-  - Explicit non-auto `--source` modes, a configured non-auto source, and `--account`, `--account-index`, or
-    `--all-accounts` bypass this precedence. Without the integration, source selection is unchanged.
-  - If the adapter fails, returns no active slot, or has no usable usage for that slot, the ordinary source order
-    still applies. The actual winning source gains ` (claude-swap fallback)` (or ` (tcr fallback)`) in text and JSON,
-    and the identity remains that of the fallback account. Another swap slot is never substituted. Pooled tcr
-    adapters normally report no active slot and therefore use the labeled fallback.
+  - Claude observes the current Claude Code login. Run `claude`, then `/login` in your own terminal;
+    the running app discovers identity every 30 seconds. Neither app nor CLI launches Claude or refreshes its tokens.
+  - The CLI reads identity from the live account config, including over SSH. It reuses a fresh, email/account-matched
+    measurement from `claude-native-usage.json` before accessing credentials or HTTP, keeping its original age.
+    Otherwise, an unexpired access token permits read-only usage/profile GET requests under a shared persisted
+    ten-minute cadence and 60-second minimum. Expiry/401 waits for Claude Code; unreadable credentials produce
+    neutral usage unavailability. Shared Retry-After deadlines also gate profile attestation, and Keychain denial
+    or timeout suppresses background reads for six hours unless the user explicitly refreshes.
+  - Claude automatic, OAuth and CLI source selections all use native observation. An explicitly requested Admin API
+    source remains a separate administrative capability and never supplies native account-row identity.
 - `codexbar cost` prints token cost usage for Claude, Codex, Cursor, Antigravity, Muse Code, and Pi.
   - Claude and Codex are scanned from local session logs without web/CLI access.
   - [Pi](pi.md) reads supported Pi/OMP local assistant history. Selecting Pi alongside Claude/Codex keeps those providers native-only so combined totals count each source once.
@@ -132,18 +131,9 @@ Start account mappings and policy from [the Agent Bar example](agentbar-config.e
   - Antigravity quota-summary text and full cards show each visible quota bucket, including weekly limits. Unknown usage is shown as unavailable without a percentage or bar; brief cards retain an unavailable first quota and its reset context. Idle-family filtering is display-only, and raw usage JSON retains every window. Legacy model-quota responses keep their family labels.
   - Stdout is always rendered text; `--json-output` only affects stderr logs (no JSON card payload).
   - Failed providers are summarized in a footer (not rendered as error cards).
-  - When the opt-in Claude claude-swap integration returns two or more accounts—or one account with
-    `claudeSwapShowSingleAccount` enabled—cards renders every account in active-first/slot order instead of the
-    ambient or token-account Claude cards. This applies on macOS and Linux, including an explicit
-    `--provider claude`; `--source auto` remains eligible.
-  - `--account`, `--account-index`, `--all-accounts`, and explicit non-auto source flags preserve their requested
-    ambient behavior and do not invoke claude-swap. Zero-account lists always retain ambient Claude output;
-    one-account lists do so unless `claudeSwapShowSingleAccount` is enabled.
-  - claude-swap sentinel accounts remain successful cards with their problem text and no fabricated usage metrics.
-    A list adapter, parser, or timeout failure retains useful ambient Claude output, adds a distinct
-    `Claude (claude-swap)` failure footer entry, and makes the command exit non-zero.
-  - Cards expands swap accounts; `codexbar usage` returns only the active slot as described above.
-    `agentbar serve` keeps its existing `/usage` account enumeration.
+  - Claude cards, dashboard and server output use the same native account inventory. Every configured row stays
+    visible; non-live rows offer terminal login guidance and never activate credentials. Native cards show login
+    state independently from retained measurement age and shared retry deadlines.
   - Honors `$COLUMNS` for layout; falls back to 80 columns. Use `--no-color` for plain output.
   - Kitty, Ghostty, WezTerm, and other truecolor terminals auto-enable enhanced gradients/outlines.
   - Force enhanced mode elsewhere with `CODEXBAR_CARDS_ENHANCED=1`.
@@ -230,7 +220,7 @@ Start account mappings and policy from [the Agent Bar example](agentbar-config.e
     - `cli`: CLI/local-helper source where the provider exposes one (for example Codex RPC/PTy, Claude PTY, Kilo CLI fallback, Kiro CLI, local probes).
     - `oauth`: OAuth-backed source where supported (Codex, Claude, Vertex AI).
     - `api`: API-backed flow where supported; credentials may be API keys or existing tokens. See the complete [provider source table](providers.md#fetch-strategies-current) and each provider's guide for supported modes.
-    - Output `source` reflects the strategy actually used (`openai-web`, `web`, `oauth`, `api`, `local`, `cli`, `claude-swap`, `tcr`, or provider CLI label; `codexbar-app` with `ageSeconds` when SSH falls back to the app's cache, see [SSH sessions](#ssh-sessions-macos)).
+    - Output `source` reflects the strategy actually used (`openai-web`, `web`, `oauth`, `api`, `local`, `cli`, `Claude Code`, or provider CLI label; `codexbar-app` with `ageSeconds` when SSH falls back to the app's cache, see [SSH sessions](#ssh-sessions-macos)).
     - Codex web: OpenAI web dashboard (usage limits, credits remaining, code review remaining, usage breakdown).
         - `--web-timeout <seconds>` (default: 60)
         - `--web-debug-dump-html` (writes HTML snapshots to `/tmp` when data is missing)
@@ -353,8 +343,8 @@ agentbar accounts list --cached --json
 agentbar accounts status --role executor --json
 agentbar accounts chain --role executor --json
 agentbar accounts recommend --role executor --agent worker-1 --json
-agentbar accounts map --key claude-2 --account claude-swap:2 --label "Claude 2"
-agentbar accounts map --key claude-2 --account claude-swap:2 --label "Claude 2" --apply
+agentbar accounts map --key codex-2 --account codex-system:live --label "Codex 2"
+agentbar accounts map --key codex-2 --account codex-system:live --label "Codex 2" --apply
 ```
 
 `list` and `status` accept `--provider`; `status` and `recommend` accept `--agent`; `chain`, `status` and
@@ -383,10 +373,11 @@ restores ordinary eligibility. Text `accounts chain` keeps blocked accounts in c
 marks each `key (skipped: reason)`. Menu badges for these states are deferred to `ws/menubar`.
 
 Account reads, including `recommend` and `switch`, fetch live usage by default using background interaction.
-`--cached` uses saved snapshots only; missing, stale (over 600 seconds by default), synthetic or last-known
-usage does not make a floored account eligible. The CLI currently has saved usage for managed Codex accounts
-and retained claude-swap slots; other cached rows may have metadata without usage. Live collection can refresh
-provider credentials and local caches even during a switch dry run.
+`--cached` uses saved snapshots only; missing, stale (over 600 seconds by default), or synthetic
+usage does not make a floored account eligible; a retained measurement still follows its original freshness window. The CLI has saved usage for managed Codex accounts
+and email-bound native Claude measurements. Cached Claude reads always rediscover local identity; they never reuse
+persisted signed-in status. Measurement freshness determines eligibility independently of retry scheduling.
+Other providers retain their existing refresh behavior.
 
 The default floor is **25% remaining in the tighter of the session and weekly windows** for Codex and Claude;
 Grok uses its credits window. An account at or below the floor is ineligible. A persisted hysteresis latch
@@ -421,13 +412,13 @@ it bypasses the floor, not missing/stale usage, credential checks, locks or clai
 | Target | Default scope and result |
 | --- | --- |
 | Codex | `agent`: returns the managed `CODEX_HOME` and unsets `OPENAI_API_KEY`; does not promote credentials. Explicit `machine` promotes into the live home and preserves the displaced account. |
-| Claude | `machine`: requires enabled, configured claude-swap and invokes `--switch-to <slot> --json`. tcr cannot switch. `SSH_CONNECTION` or `SSH_TTY` causes `gui-session-required`; `agent` scope is unsupported. |
+| Claude | Always refuses with `manual-login-required` (exit 69, HTTP 422), including dry-run and forced requests. Log in with `claude /login` in your own terminal, then refresh. |
 | Grok | `agent`: returns the managed `GROK_HOME` and unsets `GROK_OAUTH_TOKEN`. `machine` scope is unsupported. See [managed Grok accounts](grok.md#managed-grok-accounts-in-agent-bar). |
 | OpenCode Go | Handoff only: no credential or environment change. The caller launches the destination provider. |
 
 A cross-provider result sets `handoffRequired`; Codex/Grok destinations return their per-agent environment.
-Claude handoffs succeed only when the target is the live cswap slot, checked inside the switch lock. A different
-or unknown live slot yields `handoff-target-not-live` (retryable, exit 75) without a machine switch.
+Claude destinations also require manual login; no Claude switch or handoff acquires a lease, records a switch audit,
+or changes an agent's current account.
 The CLI does not launch the destination agent or alter its parent shell. Existing processes keep their current
 environment. A Codex machine promotion that changes auth returns `codex-app-server-restart-recommended`;
 the CLI does not restart the app-server daemon.

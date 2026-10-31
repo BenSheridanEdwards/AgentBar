@@ -2728,3 +2728,31 @@
 "Stale · retrying at %@" = "古いデータ · %@ に再試行";
 
 "Rate limited · retrying at %@" = "リクエスト制限中 · %@ に再試行";
+
+/* Claude Code native login */
+"Signed in on this Mac" = "Signed in on this Mac";
+"Not signed in on this Mac — log in with claude /login" = "Not signed in on this Mac — log in with claude /login";
+"Signed in · usage updates after Claude Code refreshes its login" = "Signed in · usage updates after Claude Code refreshes its login";
+"Signed in · usage unavailable because Claude Code’s credentials could not be read without a Keychain prompt" = "Signed in · usage unavailable because Claude Code’s credentials could not be read without a Keychain prompt";
+"Claude Code login could not be determined" = "Claude Code login could not be determined";
+"Claude Code login is changing — refresh again shortly" = "Claude Code login is changing — refresh again shortly";
+"Signed in, not in Agent Bar config" = "Signed in, not in Agent Bar config";
+"Log in with claude /login in Terminal" = "Log in with claude /login in Terminal";
+"Agent Bar does not switch Claude logins. Log in with claude /login in Terminal, then refresh." = "Agent Bar does not switch Claude logins. Log in with claude /login in Terminal, then refresh.";
+"Claude Code accounts" = "Claude Code accounts";
+"Claude Code login" = "Claude Code login";
+"Log in with claude /login in Terminal. Agent Bar observes that login automatically." = "Log in with claude /login in Terminal. Agent Bar observes that login automatically.";
+"Signed in · usage unavailable" = "Signed in · usage unavailable";
+"Usage unavailable · retrying at %@" = "Usage unavailable · retrying at %@";
+
+/* Claude saved setup tokens */
+"Saved token" = "Saved token";
+"Saved token unavailable" = "Saved token unavailable";
+"Saved token ignored: file permissions must be 0600" = "Saved token ignored: file permissions must be 0600";
+"Saved token could not be read" = "Saved token could not be read";
+"Saved token ignored: invalid token file" = "Saved token ignored: invalid token file";
+"Saved token was rejected — run claude setup-token again" = "Saved token was rejected — run claude setup-token again";
+"Saved token · usage unavailable" = "Saved token · usage unavailable";
+"Usage from saved token" = "Usage from saved token";
+"Usage from saved token · as of %dm ago" = "Usage from saved token · as of %dm ago";
+"Claude Code usage is unavailable." = "Claude Code usage is unavailable.";

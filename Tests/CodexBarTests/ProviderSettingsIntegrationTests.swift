@@ -50,7 +50,8 @@ struct ProviderSettingsIntegrationTests {
             startupBehavior: .testing,
             environmentBase: [:])
         let providers: [UsageProvider] = [
-            .abacus, .alibaba, .alibabatokenplan, .amp, .augment, .claude, .codex, .commandcode,
+            // Claude has no cookie picker: it reads only the native Claude Code login.
+            .abacus, .alibaba, .alibabatokenplan, .amp, .augment, .codex, .commandcode,
             .copilot, .cursor, .devin, .factory, .grok, .kimi, .longcat, .manus, .mimo, .minimax,
             .mistral, .notion, .ollama, .opencode, .opencodego, .perplexity, .qoder, .qwencloud,
             .museai, .parallel, .raycast, .stepfun, .t3chat, .typesafe, .venice, .windsurf, .zoommate,

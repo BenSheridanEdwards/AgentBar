@@ -161,7 +161,9 @@ public enum AccountMenuLayoutPlanner {
             severity: headroom.map(self.severity(forHeadroom:)),
             windowDetails: Array(details),
             lastKnownUsageCapturedAt: account.usesLastKnownUsage ? account.snapshot?.updatedAt : nil,
-            hasError: account.error != nil,
+            // Provider-specific by design: Claude login and usage diagnostics are neutral account status rather than
+            // menu error styling.
+            hasError: account.provider != .claude && account.error != nil,
             canActivate: account.canActivate,
             isBestCandidate: isBestCandidate)
     }

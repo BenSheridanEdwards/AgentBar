@@ -30,6 +30,10 @@ struct AccountsCommandRequest: Sendable {
     let account: String?
     let label: String?
 
+    var permitsClaudeTokenProbe: Bool {
+        self.command == "status" && !self.cached
+    }
+
     init(path: [String], values: ParsedValues) throws {
         guard path.count == 2, path[0] == "accounts",
               ["list", "status", "chain", "recommend", "map"].contains(path[1]), values.positional.isEmpty
@@ -112,6 +116,9 @@ struct AccountsCommandRequest: Sendable {
             label: self.label ?? previous?.label ?? key.rawValue,
             source: AccountSourceRef(kind: ref.source, id: ref.opaqueID),
             credentialRef: sameSource ? previous?.credentialRef : nil,
+            // Provider-specific by design: Claude account edits preserve the email used to bind the native Claude Code
+            // login.
+            email: ref.provider == .claude ? previous?.email : nil,
             status: previous?.status,
             expiresAt: previous?.expiresAt,
             note: previous?.note)
@@ -149,6 +156,7 @@ struct AccountsCommandRequest: Sendable {
     private static func validID(_ id: String, source: AccountSourceKind) -> Bool {
         switch source {
         case .codexManaged, .grokManaged, .tokenAccount: UUID(uuidString: id) != nil
+        case .claudeCode: !id.isEmpty && id.utf8.count <= 128 && !id.contains(":")
         case .claudeSwap: Int(id).map { $0 > 0 && String($0) == id } ?? false
         case .codexSystem, .grokSystem: id == "live"
         case .opencodegoAmbient: id == "default"

@@ -172,7 +172,7 @@ public struct LeasesPolicy: Codable, Hashable, Sendable {
     public var ttlSeconds: Int
     public var maxClaimsPerAccount: Int
 
-    public init(ttlSeconds: Int = 600, maxClaimsPerAccount: Int = 2) {
+    public init(ttlSeconds: Int = 600, maxClaimsPerAccount: Int = 1000) {
         self.ttlSeconds = ttlSeconds
         self.maxClaimsPerAccount = maxClaimsPerAccount
     }

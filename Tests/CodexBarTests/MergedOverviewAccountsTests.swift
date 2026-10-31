@@ -66,15 +66,18 @@ struct MergedOverviewAccountsTests {
     }
 
     @Test
-    func `claude adapters take precedence over saved token accounts and keep privacy`() async throws {
+    func `selected saved token accounts replace claude adapter rows and keep privacy`() async throws {
         try await ClaudeSwapRichUsageFixture.withFixture { fixture in
             let store = fixture.store
             store.settings.addTokenAccount(provider: .claude, label: "Saved A", token: "fixture-a")
             store.settings.addTokenAccount(provider: .claude, label: "Saved B", token: "fixture-b")
             store.settings.mergedOverviewAllAccounts = true
+            // The selected token account owns Claude reads, so adapter accounts never appear beside it.
+            let saved = store.settings.tokenAccounts(for: .claude)
+            #expect(store.settings.selectedTokenAccount(for: .claude) != nil)
             let rows = store.mergedOverviewRows(for: [.claude])
-            #expect(rows.count == fixture.accounts.count)
-            #expect(rows.map(\.accountID) == fixture.accounts.map { $0.id.source + ":" + $0.id.opaqueID })
+            #expect(rows.count == saved.count)
+            #expect(rows.map(\.accountID) == saved.map(\.id.uuidString))
             #expect(rows.allSatisfy { $0.provider == .claude })
             store.settings.hidePersonalInfo = true
             let privateRows = store.mergedOverviewRows(for: [.claude])
@@ -98,8 +101,8 @@ struct MergedOverviewAccountsTests {
                     sourceLabel: "tcr")
             }
             let tcrRows = store.mergedOverviewRows(for: [.claude])
-            #expect(tcrRows.count == fixture.accounts.count)
-            #expect(tcrRows.allSatisfy { $0.accountID?.hasPrefix("tcr:") == true })
+            #expect(tcrRows.map(\.accountID) == saved.map(\.id.uuidString))
+            #expect(tcrRows.allSatisfy { $0.accountID?.hasPrefix("tcr:") != true })
         }
     }
 }

@@ -222,6 +222,9 @@ final class UsageStore {
     var claudeSwapLastError: String?
     var claudeSwapDetectedVersion: String?
     var claudeSwapRevision: UInt64 = 0
+    @ObservationIgnored var claudeNativeCollectorOverride: ClaudeNativeAccountCollector?
+    @ObservationIgnored var claudeNativeDiscoveryTask: Task<Void, Never>?
+    @ObservationIgnored var claudeNativeRefreshGeneration: UInt64 = 0
     @ObservationIgnored var claudeSwapRefreshTask: Task<Void, Never>?
     @ObservationIgnored var claudeSwapTransientState = ClaudeSwapTransientState()
     var tokenSnapshotPublications: [ProviderInstanceID: TokenSnapshotPublication] = [:]
@@ -638,6 +641,7 @@ final class UsageStore {
         }
         self.logStartupState()
         self.settings.onProviderFetchIdentityChange = { [weak self] instanceID in
+            self?.reconcileClaudeSelection(for: instanceID)
             guard instanceID.firstPartyProvider == nil else { return }
             self?.clearUserPluginHookState(instanceID)
         }

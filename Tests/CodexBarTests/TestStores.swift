@@ -87,6 +87,8 @@ final class InMemoryUserDefaults: UserDefaults, @unchecked Sendable {
         self.set(url as Any?, forKey: defaultName)
     }
 
+    override func removePersistentDomain(forName _: String) {}
+
     override func dictionaryRepresentation() -> [String: Any] {
         self.lock.withLock { self.values }
     }
@@ -232,9 +234,10 @@ func testSettingsStore(
     prepareDefaults: ((UserDefaults) -> Void)? = nil) -> SettingsStore
 {
     let isolatedSuiteName = "\(suiteName)-\(UUID().uuidString)"
-    guard let defaults = userDefaults ?? UserDefaults(suiteName: isolatedSuiteName) else {
-        preconditionFailure("Could not create test defaults suite")
-    }
+    #if os(macOS)
+    NSApplication.shared.setActivationPolicy(.accessory)
+    #endif
+    let defaults = userDefaults ?? InMemoryUserDefaults()
     defaults.removePersistentDomain(forName: isolatedSuiteName)
     prepareDefaults?(defaults)
     let configStore = testConfigStore(suiteName: isolatedSuiteName)
@@ -283,8 +286,9 @@ func enableTestProviders(_ enabledProviders: Set<UsageProvider>, settings: Setti
 #if os(macOS)
 @MainActor
 func testStatusBar() -> NSStatusBar {
+    NSApplication.shared.setActivationPolicy(.accessory)
     // Standalone NSStatusBar instances can crash during swiftpm-testing-helper teardown.
-    .system
+    return .system
 }
 
 @MainActor

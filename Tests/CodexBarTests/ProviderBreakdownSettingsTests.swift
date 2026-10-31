@@ -9,11 +9,6 @@ extension ProviderSettingsDescriptorTests {
         let fixture = try self.makeSettingsFixture(suite: "ProviderSettingsDescriptorTests-breakdowns")
         for (provider, implementation, toggleID, environmentKey) in try [
             (
-                UsageProvider.claude,
-                ClaudeProviderImplementation() as any ProviderImplementation,
-                "claude-workspace-spend",
-                "ANTHROPIC_ADMIN_WORKSPACE_SPEND"),
-            (
                 UsageProvider.litellm,
                 #require(ProviderCatalog.implementation(for: .litellm)) as any ProviderImplementation,
                 "litellm-model-usage",

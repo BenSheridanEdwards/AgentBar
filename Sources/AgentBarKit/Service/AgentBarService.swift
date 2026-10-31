@@ -129,9 +129,10 @@ public actor AgentBarService {
 
     public func policy() -> PolicyDTO { PolicyDTO(policy: self.config.accountPolicy) }
 
-    func registeredAgent(_ id: AgentID?) async throws(AgentBarServiceError) -> AgentRecord? {
+    func registeredAgent(_ id: AgentID?, readOnly: Bool = false) async throws(AgentBarServiceError) -> AgentRecord? {
         guard let id else { return nil }
         do {
+            if readOnly { return try await self.dependencies.registry.readOnlyAgent(id) }
             return try await self.dependencies.registry.agent(id)
         } catch {
             throw AgentBarServiceError(error)
@@ -154,7 +155,14 @@ public actor AgentBarService {
         }
     }
 
-    func refresh(caller: AgentID? = nil) async throws(AgentBarServiceError) -> Snapshot {
+    func switchPlanningLatches() async -> [AccountKey: FloorLatch] {
+        self.latchesLoaded ? self.latches : await self.dependencies.latchStore.load()
+    }
+
+    func refresh(
+        caller: AgentID? = nil,
+        suppressSwitchMaintenance: Bool = false) async throws(AgentBarServiceError) -> Snapshot
+    {
         self.refreshSequence += 1
         let sequence = self.refreshSequence
         if !self.latchesLoaded {
@@ -176,7 +184,9 @@ public actor AgentBarService {
             throw .usageUnavailable(detail: "Usage observations are unavailable")
         }
         let now = self.dependencies.clock.now()
-        let claims = await self.dependencies.claims.claims(now: now, caller: caller)
+        let claims = suppressSwitchMaintenance
+            ? await self.dependencies.claims.readOnlyClaims(now: now, caller: caller)
+            : await self.dependencies.claims.claims(now: now, caller: caller)
         let accounts = AccountInventoryBuilder.build(mappings: self.config.accounts, observations: observations)
         let engine = AccountPolicyEngine(policy: self.config.accountPolicy, options: self.dependencies.engineOptions)
         let updatedLatches = engine.updatedLatches(previous: self.latches, accounts: accounts, now: now)
@@ -203,7 +213,7 @@ public actor AgentBarService {
             self.latchSave = save
             await save.value
         }
-        let warnings = await self.refreshPostChecks(config: snapshot.config, now: now)
+        let warnings = suppressSwitchMaintenance ? [] : await self.refreshPostChecks(config: snapshot.config, now: now)
         return snapshot.withWarnings(warnings)
     }
 

@@ -13,7 +13,12 @@ struct CLIAgentBarUsageSource: UsageSource {
     let homes: AgentBarHomes
     let configURL: URL
     let cached: Bool
+    let probeClaudeTokens: Bool
+    let claudeTokenTransport: (any ProviderHTTPTransport)?
     let collectLive: ProviderCollector?
+    let claudeReader: ClaudeNativeLoginReader
+    let nativeClaudeRefresh: ClaudeNativeAccountCollector.Refresh?
+    let now: @Sendable () -> Date
     let fetchUsage: UsageFetcher
 
     init(
@@ -22,15 +27,25 @@ struct CLIAgentBarUsageSource: UsageSource {
         homes: AgentBarHomes,
         configURL: URL,
         cached: Bool,
+        probeClaudeTokens: Bool = false,
+        claudeTokenTransport: (any ProviderHTTPTransport)? = nil,
         collectLive: ProviderCollector? = nil,
-        fetchUsage: @escaping UsageFetcher = CodexBarCLI.fetchProviderUsage)
+        fetchUsage: @escaping UsageFetcher = CodexBarCLI.fetchProviderUsage,
+        claudeReader: ClaudeNativeLoginReader = .init(),
+        nativeClaudeRefresh: ClaudeNativeAccountCollector.Refresh? = nil,
+        now: @escaping @Sendable () -> Date = { Date() })
     {
         self.config = config
         self.paths = paths
         self.homes = homes
         self.configURL = configURL
         self.cached = cached
+        self.probeClaudeTokens = probeClaudeTokens
+        self.claudeTokenTransport = claudeTokenTransport
         self.collectLive = collectLive
+        self.claudeReader = claudeReader
+        self.nativeClaudeRefresh = nativeClaudeRefresh
+        self.now = now
         self.fetchUsage = fetchUsage
     }
 
@@ -97,10 +112,7 @@ struct CLIAgentBarUsageSource: UsageSource {
                 self.cachedAccount($0, usesLastKnownUsage: $0.error != nil)
             }
         case .claude:
-            guard CodexBarCLI.dashboardClaudeSwapIsEligible(config: self.config) else {
-                return self.tokenOrAmbientAccounts(for: provider)
-            }
-            return ClaudeSwapRetainedUsageStore.load(fileURL: self.retainedClaudeURL).map { self.cachedAccount($0) }
+            return self.nativeClaudeCollector.cachedAccounts()
         case .grok:
             if self.config.providerConfig(for: provider.instanceID)?.tokenAccounts?.accounts.isEmpty == false {
                 return self.tokenOrAmbientAccounts(for: provider)

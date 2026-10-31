@@ -53,9 +53,7 @@ extension SettingsStore {
     }
 
     var claudeSwapEnabled: Bool {
-        get { self.configSnapshot.providerConfig(for: .claude)?.claudeSwapEnabled
-            ?? self.agentBarAccountLabels.hasClaudeSwapAccounts
-        }
+        get { true }
         set {
             self.updateProviderConfig(provider: .claude) { entry in
                 entry.claudeSwapEnabled = newValue
@@ -65,9 +63,7 @@ extension SettingsStore {
     }
 
     var claudeSwapShowSingleAccount: Bool {
-        get { self.configSnapshot.providerConfig(for: .claude)?.claudeSwapShowSingleAccount
-            ?? self.agentBarAccountLabels.hasClaudeSwapAccounts
-        }
+        get { true }
         set {
             self.updateProviderConfig(provider: .claude) { entry in
                 entry.claudeSwapShowSingleAccount = newValue
@@ -215,7 +211,7 @@ extension UsageStore {
     var claudeTokenCostConfigDirectory: String? {
         guard !self.settings.claudeSwapEnabled || !ClaudeSwapMenuPrecedence.prefersClaudeSwap(
             provider: .claude,
-            accountCount: self.claudeSwapAccountSnapshots.count,
+            accountCount: self.claudeSwapVisibleAccountSnapshots.count,
             showSingleAccount: self.settings.claudeSwapShowSingleAccount)
         else { return nil }
         return self.settings.effectiveSelectedTokenAccount(for: .claude)?.claudeConfigDirectory

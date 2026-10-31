@@ -167,7 +167,9 @@ struct SwitchApplyFlowTests {
             account: "codex-2",
             agent: #require(AgentID(rawValue: "second-agent")),
             suffix: "000002")
-        let fixture = SwitchFlowFixture(initialLeases: [first, second])
+        var config = Fixtures.standardConfig
+        config.accountPolicy.leases.maxClaimsPerAccount = 2
+        let fixture = SwitchFlowFixture(config: config, initialLeases: [first, second])
         let result = try await fixture.apply()
         #expect(result.refusal?.code == .leaseCap)
         #expect(!result.applied)
@@ -304,7 +306,9 @@ struct SwitchApplyFlowTests {
             account: "codex-2",
             agent: #require(AgentID(rawValue: "second-agent")),
             suffix: "000002")
-        let fixture = SwitchFlowFixture(initialLeases: [caller, first, second])
+        var config = Fixtures.standardConfig
+        config.accountPolicy.leases.maxClaimsPerAccount = 2
+        let fixture = SwitchFlowFixture(config: config, initialLeases: [caller, first, second])
         _ = try await fixture.registry.register(AgentRegistrationValidator.validate(
             ServiceFixture.request(current: "codex-2")))
         let guardResult = try await fixture.service.guardCheck(agentID: ServiceFixture.id)

@@ -1,0 +1,162 @@
+import AgentBarBridge
+import AgentBarKit
+import CodexBarCore
+import Foundation
+
+extension CodexBarCLI {
+    #if DEBUG
+    @TaskLocal static var nativeClaudeAccountsOverride: (@Sendable (CodexBarConfig) async
+        -> [ProviderAccountUsageSnapshot])?
+    #endif
+
+    static func nativeClaudeAccounts(
+        config: CodexBarConfig? = nil,
+        cached: Bool = false,
+        probeSavedTokens: Bool = false) async
+        -> [ProviderAccountUsageSnapshot]
+    {
+        #if DEBUG
+        if let nativeClaudeAccountsOverride {
+            return await nativeClaudeAccountsOverride(config ?? .init(providers: []))
+        }
+        #endif
+        guard !CodexCredentialFileAccess.isTestContext,
+              let paths = try? AgentBarStatePaths.production() else { return [] }
+        let config = config ?? (try? CodexBarConfigStore().load()) ?? .init(providers: [])
+        let mappings = (try? AgentBarConfigLoader.decode(config.encodedData()).config.accounts) ?? []
+        var environment = ProcessInfo.processInfo.environment
+        if environment["HOME"] == nil { environment["HOME"] = FileManager.default.homeDirectoryForCurrentUser.path }
+        let collector = ClaudeNativeAccountCollector(
+            mappings: mappings,
+            environment: environment,
+            store: .init(root: paths.root),
+            refresh: self.nativeClaudeRefresh(environment: environment, root: paths.root))
+        return cached ? collector.cachedAccounts() : await collector.refresh(probeSavedTokens: probeSavedTokens)
+    }
+
+    static func nativeClaudeRefresh(
+        environment: [String: String],
+        root: URL,
+        reader: ClaudeNativeLoginReader = .init(),
+        now: @escaping @Sendable () -> Date = { Date() }) -> ClaudeNativeAccountCollector.Refresh
+    {
+        {
+            await ClaudeNativeUsageService.shared.refresh(
+                environment: environment,
+                reader: reader,
+                credentialReader: { try ClaudeNativeKeychainReader.productionRead(environment: environment) },
+                backoffStore: ClaudeUsageBackoffStore(root: root),
+                now: now)
+        }
+    }
+
+    static func nativeClaudeGuardOutcome(
+        _ account: ProviderAccountUsageSnapshot?, window: GuardWindow, now: Date) -> GuardFetchOutcome
+    {
+        guard let account, account.isActive, account.localLoginState == .signedIn,
+              !account.usesLastKnownUsage, account.usageRetryAt.map({ $0 > now }) != true,
+              let usage = account.snapshot, now.timeIntervalSince(usage.updatedAt) >= -300,
+              now.timeIntervalSince(usage.updatedAt) <= 600,
+              let remaining = self.guardRemainingHeadroom(for: window == .session ? usage.primary : usage.secondary),
+              remaining.isFinite else { return .unavailable(.fetchFailed) }
+        return .available(remaining)
+    }
+
+    static func fetchNativeClaudeUsage(
+        config: CodexBarConfig,
+        status: ProviderStatusPayload?,
+        command: UsageCommandContext,
+        allAccounts: Bool = false) async -> UsageCommandOutput
+    {
+        let accounts = await self.nativeClaudeAccounts(config: config, probeSavedTokens: !command.cardsLayout)
+        var output = UsageCommandOutput()
+        let now = Date()
+        if command.cardsLayout {
+            output.cards = accounts.map { CLICardsRenderer.makeClaudeSwapCard(account: $0, renderOptions: .init(
+                status: status,
+                useColor: command.useColor,
+                resetStyle: command.resetStyle,
+                weeklyWorkDays: command.weeklyWorkDays,
+                now: now)) }
+            return output
+        }
+        // One-shot usage follows the local login. Account-list surfaces always retain every configured row.
+        let selected = allAccounts ? accounts : accounts.first(where: \.isActive).map { [$0] } ?? accounts
+        for account in selected {
+            var message = account.error ?? ClaudeNativePresentation
+                .message(state: account.localLoginState ?? .unavailable)
+            if account.snapshot == nil, let retryAt = account.usageRetryAt {
+                message += " · " + CLIClaudeUsageBackoff.retryDescription(retryAt, hasUsage: false, native: true)
+            }
+            if let usage = account.snapshot {
+                var notes = [message]
+                if account.usesLastKnownUsage { notes.append("as of " + UsageFormatter.updatedString(
+                    from: usage.updatedAt,
+                    now: now)) }
+                if let retryAt = account.usageRetryAt { notes.append(CLIClaudeUsageBackoff.retryDescription(
+                    retryAt,
+                    hasUsage: true)) }
+                self.appendSuccessRenderOutput(.init(
+                    // Provider-specific by design: Native Claude Code usage is rendered as Claude output.
+                    provider: .claude,
+                    accountLabel: account.displayLabel,
+                    cacheAccountKey: nil,
+                    version: nil,
+                    source: "Claude Code",
+                    status: status,
+                    usage: usage,
+                    credits: nil,
+                    antigravityPlanInfo: nil,
+                    dashboard: nil,
+                    effectiveSourceMode: .auto,
+                    command: command,
+                    diagnostic: account.usesLastKnownUsage || account.error != nil ? message : nil,
+                    notes: notes,
+                    ageSeconds: account.usesLastKnownUsage ? max(
+                        0,
+                        Int(now.timeIntervalSince(usage.updatedAt))) : nil,
+                    accountIdentity: account.id), output: &output)
+            } else {
+                if command.format == .json {
+                    output.payload.append(self.makeProviderErrorPayload(
+                        // Provider-specific by design: Native Claude Code login and usage errors are emitted as Claude
+                        // errors.
+                        provider: .claude,
+                        account: account.displayLabel,
+                        source: "Claude Code",
+                        status: status,
+                        error: ClaudeNativeUsageError(message: message),
+                        kind: .provider))
+                } else { output.sections.append("\(account.displayLabel): \(message)") }
+                output.exitCode = .failure
+            }
+            if !output.payload.isEmpty {
+                let index = output.payload.count - 1
+                output.payload[index].dashboardAccount = .init(
+                    id: account.id.source + ":" + account.id.opaqueID,
+                    label: account.displayLabel,
+                    active: account.isActive)
+                output.payload[index].localLoginState = account.localLoginState
+                output.payload[index].usageRetryAt = account.usageRetryAt
+            }
+        }
+        return output
+    }
+}
+
+extension CodexBarCLI {
+    static func nativeAccountStatusText(
+        state: AccountLocalLoginState, measuredAt: Date?, retryAt: Date?, now: Date) -> String
+    {
+        let native = ClaudeNativeLoginState(rawValue: state.rawValue) ?? .unavailable
+        var parts = [state == .notSignedInHere && measuredAt != nil ? "Usage from saved token" :
+            state == .signedIn && measuredAt == nil ? "Signed in · usage unavailable" :
+            ClaudeNativePresentation.message(state: native)]
+        if let measuredAt { parts.append("as of " + UsageFormatter.updatedString(from: measuredAt, now: now)) }
+        if let retryAt { parts.append(CLIClaudeUsageBackoff.retryDescription(
+            retryAt,
+            hasUsage: measuredAt != nil,
+            native: true)) }
+        return parts.joined(separator: " · ")
+    }
+}

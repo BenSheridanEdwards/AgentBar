@@ -400,33 +400,31 @@ public enum ClaudeSwapAccountProjection {
 
     private static func errorText(
         for status: ClaudeSwapUsageStatus,
-        source: ClaudeSwapAccountSource,
+        source _: ClaudeSwapAccountSource,
         usage: ProjectedUsage,
         now: Date) -> String?
     {
-        let tool = source.label
-        return switch status {
+        switch status {
         case .ok:
             usage.snapshot == nil ? "No usage windows reported." : nil
         case .tokenExpired:
-            "Token expired. Switch to this account in \(tool) to refresh it."
+            ClaudeNativePresentation.message(state: .signedInAwaitingRefresh)
         case .reloginRequired:
-            "Re-login required. Re-authenticate this account in \(tool)."
+            ClaudeNativePresentation.message(state: .notSignedInHere)
         case .apiKey:
             "API-key account; subscription usage is unavailable."
         case .keychainUnavailable:
-            "\(tool) could not read the active account's Keychain entry."
+            ClaudeNativePresentation.message(state: .signedIn, credentialsUnavailable: true)
         case .noCredentials:
-            "No stored credentials for this account slot."
+            ClaudeNativePresentation.message(state: .notSignedInHere)
         case .foreignCredential:
-            "\(tool) reports the live credential belongs to a different account. " +
-                "Re-authenticate this account in \(tool) to restore its saved login."
+            ClaudeNativePresentation.message(state: .unavailable, changing: true)
         case .unavailable:
             usage.usesLastKnownUsage
                 ? self.unavailableUsageNote
                 : (self.atLimitNote(from: usage.snapshot, now: now) ?? self.unavailableUsageNote)
-        case let .unknown(raw):
-            "Unrecognized \(tool) status: \(raw)"
+        case .unknown:
+            "Claude Code usage is unavailable."
         }
     }
 

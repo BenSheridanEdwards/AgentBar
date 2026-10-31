@@ -3,6 +3,8 @@ import Foundation
 
 struct ProviderPayload: Encodable {
     let provider: String
+    var localLoginState: ClaudeNativeLoginState?
+    var usageRetryAt: Date?
     var account: String?
     let cacheAccountKey: String?
     /// Transport-private metadata; never encoded in the usage contract.
@@ -27,6 +29,7 @@ struct ProviderPayload: Encodable {
 
     private enum CodingKeys: String, CodingKey {
         case provider
+        case localLoginState, usageRetryAt
         case account
         case version
         case source

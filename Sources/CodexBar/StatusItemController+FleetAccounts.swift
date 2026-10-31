@@ -87,7 +87,11 @@ extension StatusItemController {
             snapshots: self.cloudSyncState.fleetSnapshots.values,
             currentDeviceID: self.settings.iCloudSyncDeviceID,
             localAccountKeys: self.store.cloudSyncLocalAccountKeys(for: provider),
-            hasLocalUsage: localSnapshots.contains(where: { $0.provider == provider.instanceID }))
+            hasLocalUsage: localSnapshots.contains(where: { $0.provider == provider.instanceID }),
+            localClaudeEmail: self.store.claudeSwapVisibleAccountSnapshots.first(where: \.isActive)?.accountEmail,
+            // Provider-specific by design: Claude fleet fallback requires the local native login identity to avoid
+            // showing another account quota.
+            requiresLocalClaudeIdentity: provider == .claude)
     }
 
     func addFleetAccountMenuCards(

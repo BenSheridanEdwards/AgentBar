@@ -48,12 +48,12 @@ struct ClaudeAdminAPIUsageTests {
     }
 
     @Test
-    func `auto source uses configured admin api key`() async {
+    func `auto source uses native login with configured admin api key`() async {
         let descriptor = ProviderDescriptorRegistry.descriptor(for: .claude)
         let context = self.makeContext(sourceMode: .auto)
         let strategies = await descriptor.fetchPlan.pipeline.resolveStrategies(context)
 
-        #expect(strategies.map(\.id) == ["claude.admin-api"])
+        #expect(strategies.map(\.id) == ["claude.native-login"])
     }
 
     @Test

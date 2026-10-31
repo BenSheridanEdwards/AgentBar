@@ -27,6 +27,7 @@ struct ClaudeSwapAccountMenuDisplay {
         }
         return self.accounts.first(where: \.isActive)
             ?? self.accounts.first { $0.usageRetryAt.map { $0 > self.now } == true }
+            ?? self.accounts.first { $0.localLoginState != nil }
     }
 
     static func label(for account: ProviderAccountUsageSnapshot, hidePersonalInfo: Bool) -> String {
@@ -42,6 +43,7 @@ struct ClaudeSwapAccountMenuDisplay {
 
     static func chipHelp(for account: ProviderAccountUsageSnapshot, hidePersonalInfo: Bool) -> String {
         let label = self.label(for: account, hidePersonalInfo: hidePersonalInfo)
+        if account.localLoginState != nil, !account.isActive { return L("Log in with claude /login in Terminal") }
         return self.activatesAccount(account) ? L("Switch Claude Code to %@", label) : L("Details for %@", label)
     }
 
@@ -58,26 +60,32 @@ struct ClaudeSwapAccountMenuDisplay {
         planLabel: String?,
         adapterError: String?,
         switchError: String?,
-        historySelection: PlanUtilizationHistorySelection? = nil) -> UsageMenuCardContext
+        historySelection: PlanUtilizationHistorySelection? = nil,
+        now: Date = Date()) -> UsageMenuCardContext
     {
-        // Source status carries the suppression policy; translated error text never decides it.
-        let suppressUsageError = account.usesLastKnownUsage && account.snapshot != nil &&
+        let suppressLegacyError = account.localLoginState == nil && account.usesLastKnownUsage &&
             account.usageIsTemporarilyUnavailable
+        let message = ClaudeNativePresentation.neutralDiagnostic(suppressLegacyError ? nil : account.error)
+            ?? account.localLoginState.map { ClaudeNativePresentation.message(state: $0) }
+        var subtitle = message.map { L($0) }
+        if account.sourceLabel == "Saved token", !account.isActive, account.usesLastKnownUsage,
+           let capturedAt = account.snapshot?.updatedAt
+        {
+            subtitle = L("Usage from saved token · as of %dm ago", max(0, Int(now.timeIntervalSince(capturedAt) / 60)))
+        }
         return .account(.init(
             snapshot: account.snapshot,
-            error: ClaudeSwapAccountProjection.displayError(
-                accountError: suppressUsageError ? nil : account.error,
-                adapterError: adapterError,
-                switchError: switchError),
+            error: nil,
             info: AccountInfo(email: account.displayLabel, plan: nil),
             privacyOrdinal: self.privacyOrdinal(for: account),
+            displayLabel: account.displayLabel,
             historySelection: historySelection,
-            plan: .label(planLabel),
+            plan: account.localLoginState == nil ? .label(planLabel) : .automatic,
             planEmphasis: account.isActive ? .active : .none,
             lastKnownUsageCapturedAt: account.usesLastKnownUsage ? account.snapshot?.updatedAt : nil,
             usageRetryAt: account.usageRetryAt,
-            sourceLabel: ClaudeSwapAccountSource(identitySource: account.id.source)?.label
-                ?? ClaudeSwapAccountProjection.sourceLabel))
+            subtitle: subtitle,
+            sourceLabel: account.sourceLabel == "Saved token" ? L("Saved token") : "Claude Code"))
     }
 
     static func actionLabel(
@@ -86,6 +94,7 @@ struct ClaudeSwapAccountMenuDisplay {
         switchInFlight: Bool,
         switchPhase: ClaudeSwapSwitchPhase?) -> String?
     {
+        if account.localLoginState != nil { return nil }
         if switchingAccountID == account.id, let switchPhase {
             return switch switchPhase {
             case .activating: L("Switching account…")

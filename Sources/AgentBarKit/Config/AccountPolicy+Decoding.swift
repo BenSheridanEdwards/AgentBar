@@ -248,6 +248,21 @@ struct ConfigParser {
             label: label,
             source: AccountSourceRef(kind: kind, id: id),
             credentialRef: credential,
+            email: object["email"].flatMap {
+                if case let .string(email) = $0 {
+                    email
+                } else { nil }
+            },
+            tokenFile: object["tokenFile"].flatMap {
+                if case let .string(path) = $0 {
+                    path
+                } else { nil }
+            },
+            tokenProbeModel: object["tokenProbeModel"].flatMap {
+                if case let .string(model) = $0 {
+                    model
+                } else { nil }
+            },
             status: annotations.status,
             expiresAt: annotations.expiresAt,
             note: annotations.note)
@@ -310,7 +325,7 @@ struct ConfigParser {
         if let leases = self.object(object["leases"], path: "\(path).leases") {
             result.leases.ttlSeconds = self.value(leases, "ttlSeconds", path: "\(path).leases", default: 600)
             result.leases.maxClaimsPerAccount = self.value(
-                leases, "maxClaimsPerAccount", path: "\(path).leases", default: 2)
+                leases, "maxClaimsPerAccount", path: "\(path).leases", default: 1000)
         }
         return result
     }

@@ -865,7 +865,7 @@ extension CodexBarCLI {
         case .health:
             return Self.serveError(status: .notFound, message: "not found")
         case let .accounts(id):
-            return Self.serveAccountsRoute(principal: principal, id: id, runtime: runtime)
+            return await Self.serveAccountsRoute(principal: principal, id: id, runtime: runtime)
         case let .usage(provider):
             let identityMode = Self.resolveDashboardIdentityMode(
                 configured: runtime.dashboardIdentityMode,

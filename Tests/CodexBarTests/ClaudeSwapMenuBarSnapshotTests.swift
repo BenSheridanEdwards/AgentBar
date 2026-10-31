@@ -11,7 +11,7 @@ import Testing
 @MainActor
 struct ClaudeSwapMenuBarSnapshotTests {
     @Test
-    func `swap presentation keeps combined costs despite a saved token account mapping`() {
+    func `selected token account mapping keeps its own costs when swap accounts exist`() {
         let store = Self.makeUsageStore(suite: "ClaudeSwapMenuBarSnapshotTests-cost-scope")
         store.settings.claudeSwapEnabled = true
         store.settings.addTokenAccount(
@@ -21,8 +21,10 @@ struct ClaudeSwapMenuBarSnapshotTests {
             claudeConfigDirectory: "/fixtures/claude-personal")
         #expect(store.claudeTokenCostConfigDirectory == "/fixtures/claude-personal")
         store.claudeSwapAccountSnapshots = Self.swapAccounts(count: 2, activeNumber: 1)
-        #expect(store.claudeTokenCostConfigDirectory == nil)
-        #expect(store.tokenCostScope(for: .claude).signature == "claude")
+        // The selected account owns Claude reads, so swap rows never widen its cost scope.
+        #expect(store.claudeSwapVisibleAccountSnapshots.isEmpty)
+        #expect(store.claudeTokenCostConfigDirectory == "/fixtures/claude-personal")
+        #expect(store.tokenCostScope(for: .claude).signature == "claude:directory:/fixtures/claude-personal")
     }
 
     @Test
@@ -49,13 +51,13 @@ struct ClaudeSwapMenuBarSnapshotTests {
     }
 
     @Test
-    func `single swap account keeps the ambient snapshot without opt in`() throws {
+    func `single Claude account owns the icon without legacy opt in`() throws {
         let store = Self.makeUsageStore(suite: "ClaudeSwapMenuBarSnapshotTests-one")
         store.claudeSwapAccountSnapshots = Self.swapAccounts(count: 1, activeNumber: 1)
         store._setSnapshotForTesting(Self.ambientSnapshot(usedPercent: 42), provider: .claude)
 
         let snapshot = try #require(store.menuBarSnapshot(for: UsageProvider.claude.instanceID))
-        #expect(snapshot.primary?.usedPercent == 42)
+        #expect(snapshot.primary?.usedPercent == 25)
     }
 
     @Test
@@ -195,7 +197,7 @@ struct ClaudeSwapMenuBarSnapshotTests {
     }
 
     private static func makeUsageStore(suite: String) -> UsageStore {
-        let defaults = UserDefaults(suiteName: suite)!
+        let defaults = InMemoryUserDefaults()
         defaults.removePersistentDomain(forName: suite)
         let settings = SettingsStore(
             userDefaults: defaults,

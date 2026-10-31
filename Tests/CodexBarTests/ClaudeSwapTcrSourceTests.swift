@@ -18,16 +18,6 @@ struct ClaudeSwapTcrSourceTests {
         try #require(ISO8601DateFormatter().date(from: value))
     }
 
-    private func makeFakeExecutable(_ script: String) throws -> String {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("tcr-source-tests-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let url = directory.appendingPathComponent("tcr")
-        try "#!/bin/sh\n\(script)\n".write(to: url, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
-        return url.path
-    }
-
     @Test
     func `tcr fixture parses unchanged as a pool with no active account and no switching`() throws {
         let list = try ClaudeSwapListParser.parse(self.fixture())
@@ -56,7 +46,7 @@ struct ClaudeSwapTcrSourceTests {
         #expect(alice.snapshot?.identity?.accountID == "tcr:1")
 
         #expect(accounts[2].displayLabel == "carol@example.com (disabled)")
-        #expect(accounts[4].error == "Re-login required. Re-authenticate this account in tcr.")
+        #expect(accounts[4].error == ClaudeNativePresentation.message(state: .notSignedInHere))
     }
 
     @Test
@@ -79,36 +69,15 @@ struct ClaudeSwapTcrSourceTests {
         let accounts = ClaudeSwapAccountProjection.accountSnapshots(from: list)
         #expect(accounts.first?.id == ProviderAccountIdentity(source: "claude-swap", opaqueID: "1"))
         #expect(accounts.first?.sourceLabel == "claude-swap")
-        #expect(accounts[4].error == "Re-login required. Re-authenticate this account in claude-swap.")
+        #expect(accounts[4].error == ClaudeNativePresentation.message(state: .notSignedInHere))
     }
 
-    @Test
-    func `tcr source runs exactly tcr list --json`() async throws {
-        let path = try self.makeFakeExecutable("""
-        [ "$#" = 2 ] || exit 2
-        [ "$1" = "list" ] || exit 2
-        [ "$2" = "--json" ] || exit 2
-        echo '{"schemaVersion": 1, "activeAccountNumber": null, "supportsAccountSwitching": false, "accounts": [
-          {"number": 1, "email": "alice@example.com", "active": false, "usageStatus": "ok"}]}'
-        """)
-
-        let list = try await ClaudeSwapAccountReader.readAccountList(executablePath: path, source: .tcr)
-        #expect(list.accounts.map(\.number) == [1])
-
-        // The same executable refuses claude-swap's argv, so the source really chose the arguments.
-        await #expect(throws: (any Error).self) {
-            try await ClaudeSwapAccountReader.readAccountList(executablePath: path, source: .claudeSwap)
+    @Test func `retired tcr source cannot launch a list or version probe`() async {
+        await #expect(throws: ClaudeSwapAccountReaderError.self) {
+            try await ClaudeSwapAccountReader.readAccountList(executablePath: "/fixture/never-execute", source: .tcr)
         }
-    }
-
-    @Test
-    func `tcr version probe takes the last token`() async throws {
-        let path = try self.makeFakeExecutable("""
-        [ "$1" = "--version" ] || exit 2
-        echo 'tcr 1.1.19'
-        """)
-        let version = await ClaudeSwapAccountReader.readVersion(executablePath: path, source: .tcr)
-        #expect(version == "1.1.19")
+        #expect(await ClaudeSwapAccountReader
+            .readVersion(executablePath: "/fixture/never-execute", source: .tcr) == nil)
     }
 
     @Test

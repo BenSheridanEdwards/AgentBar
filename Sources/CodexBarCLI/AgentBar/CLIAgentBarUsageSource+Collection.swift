@@ -4,10 +4,8 @@ import Foundation
 
 extension CLIAgentBarUsageSource {
     func liveAccounts(for provider: UsageProvider) async throws -> [ProviderAccountUsageSnapshot] {
-        // Provider-specific by design: Claude delegates account ownership to its configured list adapter.
-        if provider == .claude, CodexBarCLI.dashboardClaudeSwapIsEligible(config: self.config) {
-            return try await self.claudeSwapAccounts()
-        }
+        if provider ==
+            .claude { return await self.nativeClaudeCollector.refresh(probeSavedTokens: self.probeClaudeTokens) }
         let context = try self.tokenContext()
         // Provider-specific by design: Codex's reconciled live row must fetch through the live home.
         if provider == .codex { return await self.codexAccounts(context: context) }
@@ -70,14 +68,13 @@ extension CLIAgentBarUsageSource {
             configStore: CodexBarConfigStore(fileURL: self.configURL))
     }
 
-    private func scopedEnvironment() -> [String: String] {
+    func scopedEnvironment() -> [String: String] {
         var environment = self.homes.baseEnvironment
         environment["HOME"] = self.homes.userHome.path
         environment["CODEX_HOME"] = CodexLiveAccountMatcher.liveHomeURL(homes: self.homes).path
         // Provider-specific by design: explicit homes prevent upstream default-root discovery.
         for (key, directory) in [
             ("GROK_HOME", ".grok"),
-            ("CLAUDE_CONFIG_DIR", ".claude"),
         ] {
             let value = environment[key]?.trimmingCharacters(in: .whitespacesAndNewlines)
             if value == nil || value?.isEmpty == true {
@@ -203,21 +200,15 @@ extension CLIAgentBarUsageSource {
             loadCredentials: loader)
     }
 
-    private func claudeSwapAccounts() async throws -> [ProviderAccountUsageSnapshot] {
-        // Provider-specific by design: only this opt-in adapter can enumerate Claude's machine-wide slots.
-        let settings = self.config.providerConfig(for: .claude)
-        var executable = settings?.sanitizedClaudeSwapExecutablePath ?? ""
-        if executable.hasPrefix("~/") {
-            executable = self.homes.userHome.appendingPathComponent(String(executable.dropFirst(2))).path
-        }
-        let source = settings?.resolvedClaudeSwapSource ?? .claudeSwap
-        let list = try await ClaudeSwapAccountReader.readAccountList(
-            executablePath: executable, source: source, environment: self.scopedEnvironment())
-        let accounts = ClaudeSwapAccountProjection.accountSnapshots(
-            from: list,
-            source: source,
-            previousAccounts: ClaudeSwapRetainedUsageStore.load(fileURL: self.retainedClaudeURL))
-        ClaudeSwapRetainedUsageStore.save(accounts, fileURL: self.retainedClaudeURL)
-        return accounts
+    var nativeClaudeCollector: ClaudeNativeAccountCollector {
+        ClaudeNativeAccountCollector(
+            mappings: self.kitConfig.accounts,
+            environment: self.scopedEnvironment(),
+            store: ClaudeNativeUsageStore(root: self.paths.root),
+            reader: self.claudeReader,
+            refresh: self.nativeClaudeRefresh ?? CodexBarCLI.nativeClaudeRefresh(
+                environment: self.scopedEnvironment(), root: self.paths.root, reader: self.claudeReader, now: self.now),
+            tokenTransport: self.claudeTokenTransport,
+            now: self.now)
     }
 }

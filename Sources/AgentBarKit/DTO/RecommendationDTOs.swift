@@ -5,6 +5,9 @@ public struct RecommendationDocument: Codable, Hashable, Sendable {
     public let machine: MachineID
     public let role: AgentRole
     public let roleDefaulted: Bool
+    public let localLoginState: AccountLocalLoginState?
+    public let measuredAt: Date?
+    public let usageRetryAt: Date?
     public let recommendedNext: Recommendation
     public let fallbackChain: [ChainEntry]
     public let warnings: [PolicyWarning]
@@ -14,6 +17,9 @@ public struct RecommendationDocument: Codable, Hashable, Sendable {
         self.machine = machine
         self.role = outcome.evaluation.role
         self.roleDefaulted = outcome.evaluation.roleDefaulted
+        self.localLoginState = outcome.target?.view.localLoginState
+        self.measuredAt = self.localLoginState == nil ? nil : outcome.target?.view.measuredAt
+        self.usageRetryAt = self.localLoginState == nil ? nil : outcome.target?.view.usageRetryAt
         self.recommendedNext = outcome.recommendation
         self.fallbackChain = outcome.evaluation.chain
         self.warnings = Array(Set(outcome.warnings + warnings)).sorted { $0.rawValue < $1.rawValue }

@@ -24,6 +24,7 @@ struct AgentBarCLIRuntime: Sendable {
         homes: AgentBarHomes,
         configURL: URL,
         cached: Bool = false,
+        probeClaudeTokens: Bool = false,
         usage: (any UsageSource)? = nil,
         usageCache: UsageObservationCache? = nil,
         clock: any AgentBarClock = SystemClock(),
@@ -38,7 +39,12 @@ struct AgentBarCLIRuntime: Sendable {
             usage
         } else {
             CLIAgentBarUsageSource(
-                config: config, paths: paths, homes: homes, configURL: configURL, cached: cached)
+                config: config,
+                paths: paths,
+                homes: homes,
+                configURL: configURL,
+                cached: cached,
+                probeClaudeTokens: probeClaudeTokens)
         }
         let source: any UsageSource = if let usageCache {
             try CachedUsageSource(cache: usageCache, key: config.encodedData(pretty: false), base: base)
@@ -107,6 +113,10 @@ struct AgentBarCLIRuntime: Sendable {
     }
 
     static func production(cached: Bool) throws -> Self {
+        try self.production(cached: cached, probeClaudeTokens: false)
+    }
+
+    static func production(cached: Bool, probeClaudeTokens: Bool) throws -> Self {
         // This guard runs before even resolving the user's home or config in a test process.
         let paths = try AgentBarStatePaths.production()
         let home = FileManager.default.homeDirectoryForCurrentUser
@@ -115,6 +125,7 @@ struct AgentBarCLIRuntime: Sendable {
             paths: paths,
             homes: AgentBarHomes(baseEnvironment: environment, userHome: home),
             configURL: CodexBarConfigStore.defaultURL(home: home, environment: environment),
-            cached: cached)
+            cached: cached,
+            probeClaudeTokens: probeClaudeTokens)
     }
 }

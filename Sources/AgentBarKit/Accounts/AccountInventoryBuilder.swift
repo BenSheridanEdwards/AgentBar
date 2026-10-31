@@ -31,7 +31,7 @@ public enum AccountInventoryBuilder: Sendable {
             result.append(Self.view(
                 ref: observation.ref,
                 accountKey: nil,
-                label: "\(provider.displayName) \(ordinals[provider, default: 0])",
+                label: observation.displayLabel ?? "\(provider.displayName) \(ordinals[provider, default: 0])",
                 observation: observation))
         }
         return result
@@ -62,6 +62,9 @@ public enum AccountInventoryBuilder: Sendable {
             usageRetryAt: observation?.usageRetryAt,
             status: status,
             expiresAt: expiresAt,
-            note: note)
+            note: note,
+            // Provider-specific by design: Missing native Claude login observations mean unavailable login state.
+            localLoginState: observation?
+                .localLoginState ?? (observation == nil && ref.provider == .claude ? .unavailable : nil))
     }
 }

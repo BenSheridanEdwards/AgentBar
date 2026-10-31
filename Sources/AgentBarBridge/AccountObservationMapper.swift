@@ -18,10 +18,13 @@ public enum AccountObservationMapper {
             isActive: account.isActive,
             isDisplaySelected: isDisplaySelected,
             canSwitchTo: account.canActivate,
-            credentialState: credentialState,
-            error: account.error ?? (account.usesLastKnownUsage ? "usage-unavailable" : nil),
+            credentialState: account.hasUsableCredential ? .ok : credentialState,
+            error: account.localLoginState == nil
+                ? account.error ?? (account.usesLastKnownUsage ? "usage-unavailable" : nil) : nil,
             measuredBy: measuredBy,
-            usageRetryAt: account.usageRetryAt)
+            usageRetryAt: account.usageRetryAt,
+            localLoginState: account.localLoginState.flatMap { AccountLocalLoginState(rawValue: $0.rawValue) },
+            displayLabel: account.localLoginState != nil ? account.displayLabel : nil)
     }
 
     public static func map(
@@ -34,13 +37,20 @@ public enum AccountObservationMapper {
         credentialState: CredentialState? = nil,
         error: String? = nil,
         measuredBy: MachineID? = nil,
-        usageRetryAt: Date? = nil) -> AccountUsageObservation?
+        usageRetryAt: Date? = nil,
+        localLoginState: AccountLocalLoginState? = nil,
+        displayLabel: String? = nil) -> AccountUsageObservation?
     {
         guard let provider = AccountProvider(rawValue: provider.rawValue),
               let ref = self.reference(provider: provider, identity: identity)
         else { return nil }
         let rules = Rules(provider: provider)
-        let credential = credentialState ?? self.credentialState(error: error, hasSnapshot: snapshot != nil)
+        let credential: CredentialState = if let localLoginState {
+            localLoginState == .signedInAwaitingRefresh || localLoginState == .signedIn ||
+                credentialState == .ok ? .ok : .unknown
+        } else {
+            credentialState ?? self.credentialState(error: error, hasSnapshot: snapshot != nil)
+        }
         let isSystem = ref.source == .codexSystem || ref.source == .grokSystem
         let switchable = rules.alwaysSwitchable || ref.source == .grokManaged || isSystem || canSwitchTo
         var windows: [WindowSample] = []
@@ -53,14 +63,16 @@ public enum AccountObservationMapper {
             ref: ref,
             isActive: isSystem || isActive,
             isDisplaySelected: isDisplaySelected,
-            canSwitchTo: switchable,
+            canSwitchTo: localLoginState == nil ? switchable : false,
             credentialState: credential,
             windows: windows,
             dataConfidence: snapshot.flatMap { UsageConfidence(rawValue: $0.dataConfidence.rawValue) },
             measuredAt: snapshot?.updatedAt,
             measuredBy: measuredBy,
             error: self.safeError(error, credentialState: credential),
-            usageRetryAt: usageRetryAt)
+            usageRetryAt: usageRetryAt,
+            localLoginState: localLoginState,
+            displayLabel: displayLabel)
     }
 
     public static func reference(

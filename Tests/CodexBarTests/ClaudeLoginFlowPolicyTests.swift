@@ -6,7 +6,7 @@ import Testing
 @Suite(.serialized)
 struct ClaudeLoginFlowTests {
     @Test
-    func `successful Claude login controller flow preserves selected source and enables provider`() async throws {
+    func `Claude login controller leaves Terminal login to the user`() async throws {
         let registry = ProviderRegistry.shared
         let claudeMetadata = try #require(registry.metadata[.claude])
 
@@ -27,6 +27,7 @@ struct ClaudeLoginFlowTests {
 
             await withStatusItemControllerForTesting(store: store, settings: settings, fetcher: fetcher) { controller in
                 let didLogin = await controller.runClaudeLoginFlow { _, onPhaseChange in
+                    Issue.record("App-managed login runner must not be invoked")
                     onPhaseChange(.requesting)
                     await Task.yield()
                     onPhaseChange(.waitingBrowser)
@@ -37,12 +38,12 @@ struct ClaudeLoginFlowTests {
                         authLink: nil)
                 }
 
-                #expect(didLogin)
+                #expect(!didLogin)
                 #expect(controller.loginPhase == .idle)
             }
 
             #expect(settings.claudeUsageDataSource == source)
-            #expect(settings.isProviderEnabledCached(provider: .claude, metadataByProvider: registry.metadata))
+            #expect(!settings.isProviderEnabledCached(provider: .claude, metadataByProvider: registry.metadata))
         }
     }
 }

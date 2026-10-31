@@ -74,7 +74,9 @@ extension CodexBarCLI {
         let output = CLIOutputPreferences.from(values: values)
         do {
             let request = try AccountsCommandRequest(path: path, values: values)
-            let runtime = try AgentBarCLIRuntime.production(cached: request.cached || request.command == "map")
+            let runtime = try AgentBarCLIRuntime.production(
+                cached: request.cached || request.command == "map",
+                probeClaudeTokens: request.permitsClaudeTokenProbe)
             try await print(self.accountsOutput(request: request, runtime: runtime, output: output))
         } catch let error as AccountsCommandError {
             Self.exitAccountManagement(code: .usage, message: error.localizedDescription, output: output, kind: .args)
@@ -143,8 +145,19 @@ extension CodexBarCLI {
             let document = try await runtime.service.accounts(provider: request.provider)
             return try self.accountOutput(document, output: output) {
                 document.accounts.map { account in
-                    let base = "\(account.isActive ? "*" : " ") \(account.accountKey?.rawValue ?? "unmapped") "
-                        + "\(account.accountId) \(account.label) [\(account.credentialState.rawValue)]"
+                    let base: String
+                    if let state = account.localLoginState {
+                        let headroom = account.windows?.values.compactMap(\.remainingPercent).min()
+                            .map { " · \($0)% remaining" } ?? ""
+                        base = "\(account.isActive ? "*" : " ") \(account.label): " + self.nativeAccountStatusText(
+                            state: state,
+                            measuredAt: account.measuredAt,
+                            retryAt: account.usageRetryAt,
+                            now: runtime.clock.now()) + headroom
+                    } else {
+                        base = "\(account.isActive ? "*" : " ") \(account.accountKey?.rawValue ?? "unmapped") "
+                            + "\(account.accountId) \(account.label) [\(account.credentialState.rawValue)]"
+                    }
                     return base + self.annotationSuffix(
                         status: account.status, expiresAt: account.expiresAt, note: account.note, separator: " — ")
                 }.joined(separator: "\n")
@@ -156,8 +169,15 @@ extension CodexBarCLI {
                 let rows = document.accounts.map { account in
                     let remaining = account.remainingPercentBinding.map { "\($0)%" } ?? "unknown"
                     let decision = account.allowedNow ? "allowed" : account.reason?.rawValue ?? "unavailable"
-                    let base = "\(account.accountKey?.rawValue ?? account.accountId): \(remaining) remaining; "
-                        + decision
+                    let base: String = if let state = account.localLoginState {
+                        account.label + ": " + self.nativeAccountStatusText(
+                            state: state,
+                            measuredAt: account.measuredAt,
+                            retryAt: account.usageRetryAt,
+                            now: runtime.clock.now()) + "; \(remaining) remaining; " + decision
+                    } else {
+                        "\(account.accountKey?.rawValue ?? account.accountId): \(remaining) remaining; " + decision
+                    }
                     return base + self.annotationSuffix(
                         status: account.status, expiresAt: account.expiresAt, note: account.note, separator: "; ")
                 }

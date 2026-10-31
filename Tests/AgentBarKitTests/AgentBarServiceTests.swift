@@ -634,7 +634,9 @@ struct AgentBarServiceTests {
         let claims = RecordingClaimSource(ClaimSnapshot(
             counts: [key("codex-2"): 2],
             heldByCaller: held ? [key("codex-2")] : []))
-        let fixture = ServiceFixture(claims: claims)
+        var config = Fixtures.standardConfig
+        config.accountPolicy.leases.maxClaimsPerAccount = 2
+        let fixture = ServiceFixture(config: config, claims: claims)
         let result = try await fixture.service.recommend(agentID: ServiceFixture.id, current: key("codex-1"))
         #expect(result.recommendedNext.accountKey == key(held ? "codex-2" : "grok-1"))
         #expect(await claims.instants == [Fixtures.now])
