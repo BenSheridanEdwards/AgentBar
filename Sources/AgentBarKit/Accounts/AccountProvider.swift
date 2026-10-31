@@ -16,7 +16,22 @@ public enum AccountProvider: String, Codable, CaseIterable, CodingKeyRepresentab
 }
 
 public enum AgentRole: String, Codable, CaseIterable, CodingKeyRepresentable, Sendable {
-    case planner, reviewer, executor, subagent
+    /// Wire values retain the schema-v1 names; plan/review/build are input aliases.
+    case planner, reviewer, executor, subagent, verify, experiment
+
+    public init?(rawValue: String) {
+        switch rawValue {
+        case "planner", "plan": self = .planner
+        case "reviewer", "review": self = .reviewer
+        case "executor", "build": self = .executor
+        case "subagent": self = .subagent
+        case "verify": self = .verify
+        case "experiment": self = .experiment
+        default: return nil
+        }
+    }
+
+    public static let acceptedNames: [String] = allCases.map(\.rawValue) + ["plan", "review", "build"]
 }
 
 public enum Tier: String, Codable, CaseIterable, Sendable {

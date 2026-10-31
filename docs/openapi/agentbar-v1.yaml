@@ -38,12 +38,12 @@ info:
     - Switches carry `scope: agent | machine`. When omitted, the provider default from config
       (`accountPolicy.switching.defaultScope`) applies: Codex and Grok default to `agent`, Claude to `machine`.
       OpenCode Go is a paid, unrestricted handoff target with no floor.
-    - Work selection excludes providers in `policy.excludedProviders` (default `["grok"]`; explicit `[]` re-enables Grok).
+    - Work selection excludes providers in `policy.excludedProviders` (default `[]`; set `["grok"]` to opt out).
       Excluded rows remain visible with usage and `allowedNow: false`, reason `excluded-provider`.
       Explicit excluded switch targets are refused (CLI exit 1 / HTTP 422); floor overrides do not bypass this policy.
-      Planners and reviewers use Claude first, then Codex, then OpenCode Go.
-    - The default floor is 25% of the tighter session/weekly window (Grok uses credits). Executor and subagent
-      fallback order is Codex 1, Codex 2, then OpenCode Go. Role policy is configurable.
+      Default plan/review/verify: claude-1, claude-2, then opencodego, opencodego-2; build (no Claude): codex-1, codex-2, grok-1, opencodego, opencodego-2.
+    - Experiment: opencodego, opencodego-2; subagent stays codex-1, codex-2, grok-1, opencodego. Unmapped opencodego-2 emits an unmapped-account-key warning and is skipped.
+      The default floor is 25% of the tighter session/weekly window (Grok uses credits). Role policy is configurable.
     - Versioning: changes inside v1 are additive. Documents, results and errors carry `schemaVersion: 1`;
       the bare Agent record returned by registration follows its own schema. Clients must ignore unknown
       fields and treat unknown enum values as "other".
@@ -409,12 +409,12 @@ paths:
                     roleDefaulted: false
                     recommendedNext:
                       action: switch-provider
-                      provider: codex
-                      accountKey: codex-2
-                      preferenceRank: 4
+                      provider: opencodego
+                      accountKey: opencodego
+                      preferenceRank: 3
                       urgency: now
                       reason: planner-fallback
-                      detail: Claude is at the floor until 16:40; plan on Codex 2
+                      detail: Claude is at the floor until 16:40; plan on OpenCode Go
                       waitUntil: '2026-10-23T16:40:00Z'
                       handoffRequired: true
         '304': { $ref: '#/components/responses/NotModified' }
@@ -885,7 +885,7 @@ components:
     Role:
       name: role
       in: query
-      schema: { $ref: '#/components/schemas/Role' }
+      schema: { $ref: '#/components/schemas/RoleInput' }
     Agent:
       name: agent
       in: query
@@ -1050,7 +1050,10 @@ components:
       enum: [claude, codex, grok, opencodego]
     Role:
       type: string
-      enum: [planner, reviewer, executor, subagent]
+      enum: [planner, reviewer, executor, subagent, verify, experiment]
+    RoleInput:
+      type: string
+      enum: [planner, reviewer, executor, subagent, verify, experiment, plan, review, build]
     Tier:
       type: string
       description: Fallback tier. Derived from the executor slot's provider for agents.
@@ -1112,7 +1115,7 @@ components:
         fallbackChain:
           description: As in config, a role name whose chain is used (e.g. executor), inline chain links, or null (none)
           oneOf:
-            - { $ref: '#/components/schemas/Role' }
+            - { $ref: '#/components/schemas/RoleInput' }
             - { type: array, items: { type: object } }
             - { type: 'null' }
         maxWaitMinutes:
@@ -1397,7 +1400,7 @@ components:
         avatar: { $ref: '#/components/schemas/Avatar' }
         name: { type: string, minLength: 1, maxLength: 64 }
         origin: { type: string, minLength: 1, maxLength: 32 }
-        role: { $ref: '#/components/schemas/Role' }
+        role: { $ref: '#/components/schemas/RoleInput' }
         currentTask: { type: [string, 'null'], maxLength: 4096, description: 'At most 4096 raw UTF-8 bytes; sanitised and truncated to 140 with …' }
         planner: { $ref: '#/components/schemas/ModelSlot' }
         executor: { $ref: '#/components/schemas/ModelSlot' }
@@ -1455,7 +1458,7 @@ components:
         agentId: { type: string, maxLength: 48, pattern: '^[a-z0-9][a-z0-9._-]{0,47}$' }
         target: { type: string, maxLength: 32, pattern: '^[a-z0-9][a-z0-9-]{0,31}$', description: 'accountKey, or "recommended"' }
         provider: { $ref: '#/components/schemas/Provider' }
-        role: { $ref: '#/components/schemas/Role' }
+        role: { $ref: '#/components/schemas/RoleInput' }
         scope:
           allOf: [{ $ref: '#/components/schemas/SwitchScope' }]
           description: Omitted means `switching.defaultScope.<provider>` from config

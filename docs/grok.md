@@ -70,7 +70,7 @@ and the current `--current`/registry limitation.
 The default floor is 25% remaining in Grok's credits window. Unknown or stale usage cannot satisfy it.
 The default work policy allows Grok (Proton, `grok-1`); `policy.excludedProviders` defaults to `[]`.
 Builders use Codex 1 → Codex 2 → Grok (Proton) → OpenCode Go; planners and reviewers use Claude first,
-then Codex, Grok, OpenCode Go. Other Grok accounts stay out of the default chains.
+then OpenCode Go 1 → 2. Other Grok accounts stay out of the default chains.
 Set `policy.excludedProviders` to `["grok"]` to opt out. Excluded Grok rows retain usage with
 `allowedNow: false` and `reason: "excluded-provider"`; floor overrides cannot bypass the exclusion.
 Applied switches share Agent Bar's lock, leases and audit;

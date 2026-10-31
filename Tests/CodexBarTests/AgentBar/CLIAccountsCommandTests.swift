@@ -154,11 +154,12 @@ struct CLIAccountsCommandTests {
     }
 
     @Test
-    func `recommend reproduces the executor worked example`() async throws {
+    func `recommend accepts build and emits executor in the worked example`() async throws {
         let fixture = try Fixture()
         defer { fixture.remove() }
-        let data = try await fixture.run(["recommend", "--role", "executor", "--current", "codex-1"])
+        let data = try await fixture.run(["recommend", "--role", "build", "--current", "codex-1"])
         let document = try AgentBarJSON.decoder().decode(RecommendationDocument.self, from: data)
+        #expect(String(data: data, encoding: .utf8)?.contains(#""role":"executor""#) == true)
         #expect(document.recommendedNext.action == .switchAccount)
         #expect(document.recommendedNext.accountKey?.rawValue == "codex-2")
         #expect(document.recommendedNext.urgency == .now)
@@ -323,7 +324,7 @@ struct CLIAccountsCommandTests {
         #expect(!json.contains("private@example.com"))
     }
 
-    @Test(arguments: ["planner", "reviewer", "executor", "subagent"])
+    @Test(arguments: AgentRole.allCases.map(\.rawValue))
     func `work commands refuse explicitly excluded Grok and retain its usage`(role: String) async throws {
         let fixture = try Fixture()
         defer { fixture.remove() }
@@ -335,7 +336,8 @@ struct CLIAccountsCommandTests {
               "executor":{"chain":[{"provider":"grok","accounts":"all"}]},
               "subagent":{"chain":"executor"},
               "planner":{"chain":"executor"},
-              "reviewer":{"chain":"executor"}
+              "reviewer":{"chain":"executor"},
+              "verify":{"chain":"executor"}, "experiment":{"chain":"executor"}
             }}
             """#.utf8)
             var mappings = try AgentBarJSON.decoder().decode(

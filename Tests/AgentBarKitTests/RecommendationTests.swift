@@ -162,7 +162,7 @@ struct RecommendationTests {
         let result = self.engine().recommend(PolicyInput(
             role: .planner, accounts: Fixtures.workedInventory, now: Fixtures.now)).recommendation
         #expect(result.action == .switchProvider)
-        #expect(result.accountKey == key("codex-2"))
+        #expect(result.accountKey == key("opencodego"))
         #expect(result.handoffRequired)
         #expect(result.urgency == .now)
         #expect(result.reason == .fallback(.planner))
@@ -173,12 +173,12 @@ struct RecommendationTests {
         let result = self.engine().recommend(PolicyInput(
             role: .planner,
             accounts: Fixtures.workedInventory,
-            current: key("codex-2"),
+            current: key("opencodego"),
             now: Fixtures.now)).recommendation
         #expect(result.action == .stay)
         #expect(result.reason == .fallback(.planner))
         #expect(result.waitUntil == utc("2026-10-23T16:40:00Z"))
-        #expect(result.detail == "Stay on Codex 2")
+        #expect(result.detail == "Stay on OpenCode Go")
     }
 
     @Test(arguments: [8.0, 0.0])

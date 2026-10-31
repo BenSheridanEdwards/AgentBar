@@ -53,7 +53,9 @@ struct AccountModelCodingTests {
     @Test
     func `wire enum values match the model contract`() {
         #expect(AccountProvider.allCases.map(\.rawValue) == ["claude", "codex", "grok", "opencodego"])
-        #expect(AgentRole.allCases.map(\.rawValue) == ["planner", "reviewer", "executor", "subagent"])
+        #expect(AgentRole.allCases.map(\.rawValue) == [
+            "planner", "reviewer", "executor", "subagent", "verify", "experiment",
+        ])
         #expect(Tier.allCases.map(\.rawValue) == ["codex", "grok", "opencodego", "claude", "off-chain"])
         #expect(QuotaWindowKind.allCases.map(\.rawValue) == ["session", "weekly", "monthly", "credits"])
         #expect(CredentialState.allCases.map(\.rawValue) == ["ok", "expired", "needsReauth", "unknown"])

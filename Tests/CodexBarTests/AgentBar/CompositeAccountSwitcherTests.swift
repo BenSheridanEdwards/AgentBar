@@ -8,7 +8,7 @@ import Testing
 @MainActor
 struct CompositeAccountSwitcherTests {
     @Test
-    func `planner fallback from Claude returns the next Codex home without promoting`() async throws {
+    func `executor handoff from Claude returns the next Codex home without promoting`() async throws {
         let container = try CodexAccountPromotionTestContainer(
             suiteName: "composite-switch-\(UUID().uuidString)",
             liveHomeName: ".codex")
@@ -30,7 +30,7 @@ struct CompositeAccountSwitcherTests {
             store: container.fileStore, managedHomesRoot: container.managedHomesURL, homes: homes))
         let service = Self.service(mappings: mappings, remaining: ["codex-2": 70], switcher: switcher)
         let result = try await service.switchAccount(
-            SwitchRequest(agentId: "planner-agent", role: .planner, apply: true),
+            SwitchRequest(agentId: "executor-agent", role: .executor, apply: true),
             current: AccountKey(rawValue: "claude-1"))
 
         #expect(result.applied)

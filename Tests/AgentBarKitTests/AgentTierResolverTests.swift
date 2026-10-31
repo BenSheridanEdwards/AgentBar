@@ -38,8 +38,9 @@ struct AgentTierResolverTests {
     @Test(arguments: Self.tierCases)
     func `executor tier and current rank follow the registered role chain`(_ example: TierCase) throws {
         let record = try Self.record(role: example.role, executor: example.executor, currentKey: example.current)
-        let evaluation = Self.evaluation(role: example.role)
-        let result = AgentTierResolver.resolve(record: record, policy: .default, evaluation: evaluation)
+        let policy = Fixtures.policy()
+        let evaluation = Self.evaluation(role: example.role, policy: policy)
+        let result = AgentTierResolver.resolve(record: record, policy: policy, evaluation: evaluation)
         #expect(result.tier == example.expectedTier)
         #expect(result.preferenceRank == example.expectedRank)
         #expect(result.plannerTier == nil)

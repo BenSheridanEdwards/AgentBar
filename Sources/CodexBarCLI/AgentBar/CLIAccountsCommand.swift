@@ -248,7 +248,7 @@ extension CodexBarCLI {
 
 struct AccountsReadOptions: CommanderParsable {
     @OptionGroup var common: CLICommonOptions
-    @Option(name: .long("role"), help: "planner | reviewer | executor | subagent") var role: String?
+    @Option(name: .long("role"), help: "plan | build | review | verify | experiment | subagent") var role: String?
     @Option(name: .long("agent"), help: "Registered agent ID") var agent: String?
     @Option(name: .long("current"), help: "Current account key for recommend") var current: String?
     @Option(name: .long("provider"), help: "Filter list/status by provider") var provider: String?

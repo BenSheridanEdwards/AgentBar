@@ -430,7 +430,7 @@ struct SwitchPlannerTests {
         let intent = SwitchIntent(agentID: Self.agentID, role: .planner)
         let plan = try SwitchPlanner.plan(intent, outcome: outcome, policy: .default).get()
         #expect(plan.from == nil)
-        #expect(plan.to == key("codex-2"))
+        #expect(plan.to == key("opencodego"))
         #expect(plan.handoffRequired)
         #expect(plan.scope == .agent)
     }

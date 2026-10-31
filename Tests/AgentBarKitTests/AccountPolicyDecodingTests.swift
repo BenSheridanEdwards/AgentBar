@@ -145,7 +145,8 @@ struct AccountPolicyDecodingTests {
         #expect(config.machine.id.rawValue == "mini")
         #expect(config.machine.displayName == "Mac mini")
         #expect(config.accounts.map(\.accountKey) == [
-            key("codex-1"), key("codex-2"), key("claude-1"), key("claude-2"), key("grok-1"), key("opencodego"),
+            key("codex-1"), key("codex-2"), key("claude-1"), key("claude-2"), key("grok-1"), key("opencodego-2"),
+            key("opencodego"),
         ])
         #expect(config.accounts.last?.credentialRef?.keychainAccount == "opencodego")
         #expect(config.accountPolicy.excludedProviders.isEmpty)
@@ -256,7 +257,7 @@ struct AccountPolicyDecodingTests {
         let resolved = loaded.config.accountPolicy.resolvedRole(.planner)
         #expect(resolved.onExhausted == test.mode)
         #expect(resolved.maxWaitMinutes == test.expectedWait)
-        #expect(resolved.fallbackSource == .executor)
+        #expect(resolved.fallbackSource == nil)
         if let issue = test.issue {
             #expect(loaded.issues.contains { $0.code == issue })
         }
@@ -269,16 +270,22 @@ struct AccountPolicyDecodingTests {
         let resolved = loaded.config.accountPolicy.resolvedRole(.reviewer)
         #expect(resolved.links == [.account(key("claude-1")), .account(key("claude-2"))])
         #expect(resolved.onExhausted == (overrides ? .wait : .fallback))
-        #expect(resolved.fallbackSource == .executor)
-        #expect(resolved.fallbackLinks == loaded.config.accountPolicy.resolvedRole(.executor).links)
+        #expect(resolved.fallbackSource == nil)
+        #expect(resolved.fallbackLinks == AccountPolicy.default.resolvedRole(.planner).fallbackLinks)
     }
 
     @Test(arguments: [
         FallbackCase(json: #""executor""#, source: .executor),
         FallbackCase(json: #"[{"accountKey":"grok-1"}]"#, links: [.account(key("grok-1"))]),
         FallbackCase(json: "null", links: []),
-        FallbackCase(json: #""nobody""#, source: .executor, issue: .unknownValue),
-        FallbackCase(json: "42", source: .executor, issue: .invalidType),
+        FallbackCase(
+            json: #""nobody""#,
+            links: AccountPolicy.default.resolvedRole(.planner).fallbackLinks,
+            issue: .unknownValue),
+        FallbackCase(
+            json: "42",
+            links: AccountPolicy.default.resolvedRole(.planner).fallbackLinks,
+            issue: .invalidType),
     ])
     func `fallback chain accepts a role inline links or explicit null`(test: FallbackCase) throws {
         let loaded = try self.policy(#""roles":{"planner":{"fallbackChain":\#(test.json)}}"#)
@@ -414,7 +421,7 @@ struct AccountPolicyDecodingTests {
         #expect(loaded.config.accountPolicy == .default)
         #expect(loaded.config.accounts.map(\.accountKey) == [
             key("codex-1"), key("codex-2"), key("claude-1"), key("claude-2"),
-            key("grok-1"), key("grok-2"), key("opencodego"),
+            key("grok-1"), key("grok-2"), key("opencodego"), key("opencodego-2"),
         ])
         #expect(loaded.config.accounts.first { $0.accountKey == key("grok-1") }?.source ==
             AccountSourceRef(kind: .grokSystem, id: "live"))
@@ -582,6 +589,8 @@ struct AccountPolicyDecodingTests {
           "source": { "kind": "claude-swap", "id": "2" } },
         { "accountKey": "grok-1", "provider": "grok", "label": "Grok 1",
           "source": { "kind": "grok-system", "id": "live" } },
+        { "accountKey": "opencodego-2", "provider": "opencodego", "label": "OpenCode Go 2",
+          "source": { "kind": "token-account", "id": "fixture-go-2" } },
         { "accountKey": "opencodego", "provider": "opencodego", "label": "OpenCode Go",
           "source": { "kind": "token-account", "id": "B1D9..." },
           "credentialRef": { "keychainService": "com.bensheridanedwards.agentbar.accounts",
@@ -598,7 +607,8 @@ struct AccountPolicyDecodingTests {
         },
         "roles": {
           "executor": { "chain": [ { "accountKey": "codex-1" }, { "accountKey": "codex-2" },
-                                   { "accountKey": "grok-1" }, { "accountKey": "opencodego" } ] },
+                                   { "accountKey": "grok-1" }, { "accountKey": "opencodego" },
+                                   { "accountKey": "opencodego-2" } ] },
           "subagent": { "chain": [ { "accountKey": "codex-1" }, { "accountKey": "codex-2" },
                                    { "accountKey": "grok-1" }, { "accountKey": "opencodego" } ] },
           "planner": { "chain": [ { "accountKey": "claude-1" }, { "accountKey": "claude-2" } ],

@@ -76,7 +76,7 @@ struct AccountsSwitchOptions: CommanderParsable {
     @Option(name: .long("agent"), help: "Requesting agent ID (required)") var agent: String?
     @Option(name: .long("target"), help: "Account key or recommended (default)") var target: String?
     @Option(name: .long("provider"), help: "Require the target provider") var provider: String?
-    @Option(name: .long("role"), help: "planner | reviewer | executor | subagent") var role: String?
+    @Option(name: .long("role"), help: "plan | build | review | verify | experiment | subagent") var role: String?
     @Option(name: .long("current"), help: "Current account key") var current: String?
     @Option(name: .long("scope"), help: "agent | machine (default from policy)") var scope: String?
     @Option(name: .long("reason"), help: "Reason for overriding the floor (up to 200 characters)") var reason: String?

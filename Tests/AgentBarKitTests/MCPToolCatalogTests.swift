@@ -65,7 +65,9 @@ struct MCPToolCatalogTests {
             let properties = try MCPFixtures.object(input["properties"])
             #expect(Set(properties.keys) == expectedProperties[name])
             #expect(Set(input["required"] as? [String] ?? []) == (name == "guard" ? ["agentId"] : []))
-            for (property, schema) in [("role", "Role"), ("provider", "Provider")] where properties[property] != nil {
+            for (property, schema) in [("role", "RoleInput"), ("provider", "Provider")]
+                where properties[property] != nil
+            {
                 let values = try #require(MCPFixtures.object(properties[property])["enum"] as? [String])
                 #expect(try Set(values) == (index.enumValues(schema: schema)))
             }

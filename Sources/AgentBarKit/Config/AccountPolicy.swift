@@ -256,7 +256,7 @@ public struct AccountPolicy: Codable, Hashable, Sendable {
     ]
 
     static let defaultRoles: [AgentRole: RolePolicy] = {
-        let executor: [ChainLink] = [
+        let subagent: [ChainLink] = [
             .account(AccountKey(rawValue: "codex-1")!),
             .account(AccountKey(rawValue: "codex-2")!),
             // Provider-specific by design: only Ben's Proton Grok account joins the default work chain,
@@ -264,18 +264,25 @@ public struct AccountPolicy: Codable, Hashable, Sendable {
             .account(AccountKey(rawValue: "grok-1")!),
             .account(AccountKey(rawValue: "opencodego")!),
         ]
+        let openCode: [ChainLink] = [
+            .account(AccountKey(rawValue: "opencodego")!), .account(AccountKey(rawValue: "opencodego-2")!),
+        ]
+        let planner = RolePolicy(
+            chain: .links([
+                .account(AccountKey(rawValue: "claude-1")!),
+                .account(AccountKey(rawValue: "claude-2")!),
+            ]),
+            onExhausted: .fallback,
+            fallbackChain: .some(.links(openCode)),
+            maxWaitMinutes: .some(nil))
         return [
-            .executor: RolePolicy(chain: .links(executor), onExhausted: .fallback),
-            .subagent: RolePolicy(chain: .links(executor), onExhausted: .fallback),
-            .planner: RolePolicy(
-                chain: .links([
-                    .account(AccountKey(rawValue: "claude-1")!),
-                    .account(AccountKey(rawValue: "claude-2")!),
-                ]),
-                onExhausted: .fallback,
-                fallbackChain: .some(.role(.executor)),
-                maxWaitMinutes: .some(nil)),
+            .executor: RolePolicy(
+                chain: .links(subagent + [.account(AccountKey(rawValue: "opencodego-2")!)]), onExhausted: .fallback),
+            .subagent: RolePolicy(chain: .links(subagent), onExhausted: .fallback),
+            .planner: planner,
             .reviewer: RolePolicy(chain: .role(.planner)),
+            .verify: planner,
+            .experiment: RolePolicy(chain: .links(openCode), onExhausted: .fallback),
         ]
     }()
 

@@ -296,8 +296,8 @@ struct AccountEvaluationTests {
         let result = AccountPolicyEngine(policy: policy).evaluate(PolicyInput(
             role: .planner, accounts: Fixtures.workedInventory, now: Fixtures.now))
         #expect(result.primaryCount == 2)
-        #expect(result.chain.count == (hasLimit ? 6 : 2))
-        #expect(result.evaluation(for: key("codex-1"))?.preferenceRank == (hasLimit ? 3 : nil))
+        #expect(result.chain.count == (hasLimit ? 3 : 2))
+        #expect(result.evaluation(for: key("opencodego"))?.preferenceRank == (hasLimit ? 3 : nil))
     }
 
     @Test(arguments: [60.0, 601.0])

@@ -447,8 +447,8 @@ reserved commands are rejected. Reserved combinations are `cmd+r`, `cmd+,`, `cmd
 ## Work provider exclusions
 
 Work account policy defaults to `policy.excludedProviders: []`. Ben re-allowed Grok on 28 Oct 2026.
-Builders (executor and subagent) use Codex 1 → Codex 2 → Grok (Proton, `grok-1`) → OpenCode Go.
-Planners and reviewers use Claude 1 → Claude 2 first, then the builder chain: Codex, Grok, OpenCode Go.
+Default plan/review/verify: `claude-1 → claude-2 → opencodego → opencodego-2`; build (no Claude): `codex-1 → codex-2 → grok-1 → opencodego → opencodego-2`.
+Experiment: `opencodego → opencodego-2`; subagent stays `codex-1 → codex-2 → grok-1 → opencodego`. Unmapped `opencodego-2` emits an `unmapped-account-key` warning and is skipped.
 Only `grok-1` is in the default chain; other Grok accounts, such as `grok-gmail`, are never picked by default.
 Grok ranks after Codex and Claude because it shares a weekly pool with Ben's Grok Bot.
 Set `policy.excludedProviders` to `["grok"]` to opt out. If an older config still has `{"provider":"grok","accounts":"all"}` in a chain, replace it with `{"accountKey":"grok-1"}` when re-enabling Grok, or every Grok account joins. Exclusions block recommendations, guard targets

@@ -150,7 +150,7 @@ unless marked required; present read fields cannot be `null`.
 
 Common values:
 
-- `role`: `planner`, `reviewer`, `executor`, `subagent`.
+- `role`: `planner`, `reviewer`, `executor`, `subagent`, `verify`, `experiment`; `plan`/`build`/`review` alias `planner`/`executor`/`reviewer`.
 - `provider`: `claude`, `codex`, `grok`, `opencodego`.
 - `agentId` (registration uses `id`): 1–48 characters, `^[a-z0-9][a-z0-9._-]{0,47}$`.
 - `accountKey` (including read `current`): 1–32 characters, `^[a-z0-9][a-z0-9-]{0,31}$`.

@@ -734,8 +734,10 @@ extension AgentBarServiceTests {
             releaseAt: Fixtures.now.addingTimeInterval(3600),
             latchedAt: Fixtures.now)
         let latches = AgentRegistryLatchRecorder([key("codex-1"): latch])
+        var config = Fixtures.standardConfig
+        config.accountPolicy = Fixtures.policy()
         let service = AgentBarService(
-            config: Fixtures.standardConfig,
+            config: config,
             dependencies: AgentBarServiceDependencies(
                 usage: usage, registry: registry, clock: clock, latchStore: latches))
         let registered = try await service.register(ServiceFixture.request(

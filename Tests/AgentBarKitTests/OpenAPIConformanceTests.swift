@@ -37,6 +37,7 @@ struct OpenAPIConformanceTests {
     @Test(arguments: Self.enums)
     func `wire enum values exactly match OpenAPI`(_ item: EnumCase) throws {
         let index = try OpenAPISchemaIndex.load()
+        #expect(try index.enumValues(schema: "RoleInput") == Set(AgentRole.acceptedNames))
         let values = try index.enumValues(schema: item.schema, property: item.property)
         #expect(values == item.values, "Enum drift in \(item.schema).\(item.property ?? "enum")")
     }
@@ -291,8 +292,8 @@ struct OpenAPIConformanceTests {
             avatar: "https://example.com/fixture.png",
             currentTask: "Validate wire contracts",
             planner: ModelSlot(model: "fixture-planner", provider: .claude, accountKey: key("claude-1")),
-            executor: ModelSlot(model: "fixture-executor", provider: .codex, accountKey: key("codex-2")),
-            current: CurrentAccount(provider: .codex, accountKey: key("codex-2"), accountId: "codex-managed:fixture"),
+            executor: ModelSlot(model: "fixture-executor", provider: .opencodego, accountKey: key("opencodego")),
+            current: CurrentAccount(provider: .opencodego, accountKey: key("opencodego"), accountId: "token-account:x"),
             pid: 12345,
             handoffFrom: "studio/fixture-parent")
         let record = try AgentRecord(

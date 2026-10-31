@@ -180,9 +180,9 @@ FAKE
 step() {
     local shell=${STEP_SHELL:-/bin/bash}
     "$shell" -c '. "$1/ab.sh"; shift; if [ "$TEST_PROVIDER" = infer ]; then
-        ab_step --agent bot-test --role executor --task "$TEST_TASK" --min-remaining "$TEST_FLOOR" -- "$@"
+        ab_step --agent bot-test --role "${TEST_ROLE:-executor}" --task "$TEST_TASK" --min-remaining "$TEST_FLOOR" -- "$@"
     else
-        ab_step --agent bot-test --provider "$TEST_PROVIDER" --role executor --task "$TEST_TASK" --min-remaining "$TEST_FLOOR" -- "$@"
+        ab_step --agent bot-test --provider "$TEST_PROVIDER" --role "${TEST_ROLE:-executor}" --task "$TEST_TASK" --min-remaining "$TEST_FLOOR" -- "$@"
     fi' step "$ROOT" "$@" > "$CASE/stdout" 2> "$CASE/stderr"
     ACTUAL=$?
 }
@@ -673,6 +673,16 @@ provider_query() {
     /bin/sh -c '. "$1/ab.sh"; ab_provider --agent bot-test --role executor' query "$ROOT" > "$CASE/stdout" 2> "$CASE/stderr"
     ACTUAL=$?
 }
+role_aliases_reach_recommendation_and_registration() {
+    for role in plan build review verify experiment planner executor reviewer; do
+        export TEST_ROLE=$role
+        /bin/sh -c '. "$1/ab.sh"; ab_provider --agent bot-test --role "$2"' query "$ROOT" "$role" \
+            > "$CASE/stdout" 2> "$CASE/stderr" || return 1
+        step codex exec prompt
+        status_is 0 && contains "$CASE/agentbar.calls" "--role $role" || return 1
+    done
+    unset TEST_ROLE
+}
 provider_query_is_read_only() {
     for mode in stay claude opencode; do
         export MODE=$mode
@@ -1156,7 +1166,7 @@ if [[ $# == 0 ]]; then
     sh_inferred_wrapper_runs zsh_inferred_wrapper_runs \
     missing_provider_refuses empty_task_refuses guard_argument_errors_refuse guard_wait_reports_reset \
     opencode_uses_private_home opencode_alias_runs opencode_default_home_runs opencode_mismatch_names_recommended_provider \
-    sh_opencode_runs zsh_opencode_runs provider_query_is_read_only provider_query_wait_reports_reset \
+    role_aliases_reach_recommendation_and_registration sh_opencode_runs zsh_opencode_runs provider_query_is_read_only provider_query_wait_reports_reset \
     provider_query_no_account_waits provider_query_invalid_json_refuses opencode_shim_refuses_without_marker \
     opencode_shim_passes_to_next_binary opencode_shim_requires_provider_home_and_no_key opencode_provider_marker_blocks_other_shims \
     opencode_concurrent_steps_keep_separate_homes opencode_global_switch_cannot_redirect_child opencode_clears_inherited_overrides \

@@ -72,7 +72,11 @@ struct ServiceFixture: Sendable {
     let service: AgentBarService
 
     init(
-        config: AgentBarConfig = Fixtures.standardConfig,
+        config: AgentBarConfig = {
+            var config = Fixtures.standardConfig
+            config.accountPolicy.roles[.planner]?.fallbackChain = .some(.role(.executor))
+            return config
+        }(),
         usage: StubUsageSource = StubUsageSource(),
         switcher: any AccountSwitcher = UnavailableAccountSwitcher(),
         claims: (any ClaimSource)? = nil,
