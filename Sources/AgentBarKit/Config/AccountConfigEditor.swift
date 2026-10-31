@@ -66,7 +66,11 @@ public enum AccountConfigEditor {
     }
 
     public static func accountsValue(in document: Data) throws -> Data? {
-        try AccountConfigJSON.accountsValue(in: document)
+        try self.value(forKey: "accounts", in: document)
+    }
+
+    public static func value(forKey key: String, in document: Data) throws -> Data? {
+        try AccountConfigJSON.value(forKey: key, in: document)
     }
 
     private static func uniqueRows(in data: Data) throws -> [AccountConfigJSON.Row] {

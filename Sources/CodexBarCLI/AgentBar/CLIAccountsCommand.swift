@@ -212,7 +212,7 @@ extension CodexBarCLI {
         }
     }
 
-    private static func accountOutput(
+    static func accountOutput(
         _ document: some Encodable,
         output: CLIOutputPreferences,
         text: () -> String) throws -> String

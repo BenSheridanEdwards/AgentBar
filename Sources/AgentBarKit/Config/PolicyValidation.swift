@@ -27,6 +27,7 @@ public enum PolicyIssueCode: String, Codable, Sendable {
     case emptyList = "empty-list"
     case duplicateEntry = "duplicate-entry"
     case unknownValue = "unknown-value"
+    case invalidInstanceID = "invalid-instance-id"
     case invalidAccountKey = "invalid-account-key"
     case unmappedAccountKey = "unmapped-account-key"
     case roleAliasCycle = "role-alias-cycle"

@@ -47,13 +47,13 @@ enum AccountConfigJSON {
         }
     }
 
-    static func accountsValue(in document: Data) throws -> Data? {
+    static func value(forKey key: String, in document: Data) throws -> Data? {
         try self.validate(document)
         var cursor = Cursor(bytes: Array(document))
         guard cursor.peek == 123 else { throw AccountConfigEditError.malformedAccounts }
         let fields = try cursor.fields()
         guard cursor.peek == nil else { throw AccountConfigEditError.malformedAccounts }
-        return fields.first { $0.key == "accounts" }?.value
+        return fields.first { $0.key == key }?.value
     }
 
     static func rows(in data: Data) throws -> [Row] {
