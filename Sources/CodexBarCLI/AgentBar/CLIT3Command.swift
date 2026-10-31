@@ -8,18 +8,25 @@ extension CodexBarCLI {
     static func t3CommandDescriptor() -> CommandDescriptor {
         let signature = CommandSignature.describe(T3MapOptions()).flattened()
         let map = CommandDescriptor(name: "map", abstract: "Map instances", discussion: nil, signature: signature)
+        let check = CommandSignature.describe(T3VerifyOptions()).flattened()
+        let verify = CommandDescriptor(name: "verify", abstract: "Read-only verify", discussion: nil, signature: check)
         return CommandDescriptor(
             name: "t3",
             abstract: "Map T3 instances",
             discussion: nil,
             signature: CommandSignature(),
-            subcommands: [map],
+            subcommands: [map, verify],
             defaultSubcommandName: "map")
     }
 
     static func runT3(path: [String], values: ParsedValues) {
         let output = CLIOutputPreferences.from(values: values)
         do {
+            if path == ["t3", "verify"] {
+                let thread = try T3VerifyOptions.requestedThread(values)
+                print(self.t3VerifyOutput(thread: thread, environment: try? .production(), output: output))
+                return
+            }
             let request = try T3CommandRequest(path: path, values: values)
             let file = AgentBarConfigFile(url: CodexBarConfigStore.defaultURL())
             try print(self.t3Output(request: request, configFile: file, output: output))
@@ -57,6 +64,25 @@ extension CodexBarCLI {
             let warnings = issues.map { "warning: " + AgentBarRedaction.scrub($0.path + " " + $0.detail) }
             return ((lines.isEmpty ? ["No T3 instances mapped."] : lines) + warnings).joined(separator: "\n")
         }
+    }
+
+    static func t3VerifyOutput(
+        thread: String,
+        environment: T3VerifyEnvironment?,
+        output: CLIOutputPreferences) -> String
+    {
+        let document = environment.map { T3Verifier.verify(thread: thread, environment: $0) }
+            ?? T3VerifyDocument(threadId: thread, runs: [], unavailable: "environment-unavailable")
+        return (try? self.accountOutput(document, output: output) {
+            if let reason = document.unavailable { return "UNVERIFIED (\(reason))" }
+            return document.runs.map { row in
+                let ids = [row.runId, row.instanceId ?? "-", "expected=\(row.expectedAccountKey?.rawValue ?? "-")",
+                           "seen=\(row.seenAccountKey?.rawValue ?? row.seenId ?? "-")"].map(AgentBarRedaction.scrub)
+                return "#\(row.ordinal) " + ids.joined(separator: " ") + " \(row.verdict.rawValue)"
+                    + (row.reason.map { " (\($0))" } ?? "")
+            }.joined(separator: "\n")
+        }) ?? (output.format == .json ? "{\"runs\":[],\"unavailable\":\"output-unavailable\"}"
+            : "UNVERIFIED (output-unavailable)")
     }
 
     private static func t3TargetText(_ row: T3InstanceEntry) -> String {
@@ -100,4 +126,17 @@ struct T3CommandError: Error, LocalizedError, Equatable {
     let errorDescription: String?
     static let invalidArguments = Self(errorDescription: "Invalid T3 arguments. See agentbar t3 --help.")
     static let unknownAccount = Self(errorDescription: "Unknown account key. See agentbar accounts list.")
+}
+
+struct T3VerifyOptions: CommanderParsable {
+    @OptionGroup var common: CLICommonOptions
+    @Option(name: .long("thread"), help: "T3 thread ID") var thread: String?
+
+    static func requestedThread(_ values: ParsedValues) throws -> String {
+        guard let thread = values.options["thread"]?.last,
+              !thread.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, values.positional.isEmpty,
+              values.options["format"]?.last.map({ OutputFormat(argument: $0) != nil }) ?? true
+        else { throw T3CommandError.invalidArguments }
+        return thread
+    }
 }
