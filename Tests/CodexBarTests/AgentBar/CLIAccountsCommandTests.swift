@@ -78,7 +78,7 @@ struct CLIAccountsCommandTests {
     }
 
     @Test(arguments: [
-        ["recommend", "--role", "nonsense"],
+        ["recommend", "--role", "invalid"],
         ["status", "--provider", "invalid"],
         ["recommend", "--current", "Bad Key"],
         ["recommend", "--agent", "bad/id"],

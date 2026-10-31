@@ -34,14 +34,10 @@ struct OpenAPIConformanceTests {
         EnumCase("Lease", Lease.Kind.self, property: "kind"),
     ]
 
-    @Test
-    func `role inputs include aliases`() throws {
-        #expect(try OpenAPISchemaIndex.load().enumValues(schema: "RoleInput") == Set(AgentRole.acceptedNames))
-    }
-
     @Test(arguments: Self.enums)
     func `wire enum values exactly match OpenAPI`(_ item: EnumCase) throws {
         let index = try OpenAPISchemaIndex.load()
+        #expect(try index.enumValues(schema: "RoleInput") == Set(AgentRole.acceptedNames))
         let values = try index.enumValues(schema: item.schema, property: item.property)
         #expect(values == item.values, "Enum drift in \(item.schema).\(item.property ?? "enum")")
     }

@@ -37,8 +37,8 @@ ab_step --agent my-bot --role reviewer --task 'Review the changes' -- \
     codex exec 'Review the changes'
 ```
 
-Make each resumable step one `ab_step` call. Roles are `executor`, `planner`, and
-`reviewer`. A nonempty `--task` is required. `--provider codex|claude|opencodego` (alias `opencode`) is optional:
+Make each resumable step one `ab_step` call. Roles are `planner`, `executor`, `reviewer`, `verify`, `experiment`;
+`plan`/`build`/`review` alias `planner`/`executor`/`reviewer`. A nonempty `--task` is required. `--provider codex|claude|opencodego` (alias `opencode`) is optional:
 the helper infers the provider from the command's basename, skipping `env`
 (assignments and options), `nice`, `nohup`, `timeout`/`gtimeout`, `caffeinate`, and
 `stdbuf` with their common options. For example, `env FOO=1 nice -n 5 codex exec`
