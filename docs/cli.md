@@ -383,9 +383,8 @@ The default floor is **25% remaining in the tighter of the session and weekly wi
 Grok uses its credits window. An account at or below the floor is ineligible. A persisted hysteresis latch
 keeps it out of automatic recommendations until a reset or fresh headroom above floor + 5 points. The stored
 plan/review/verify chains: `claude-1 → claude-2 → opencodego → opencodego-2`; build (no Claude): `codex-1 → codex-2 → grok-1 → opencodego → opencodego-2`.
-Experiment: `opencodego → opencodego-2`; subagent stays `codex-1 → codex-2 → grok-1 → opencodego`. Unmapped `opencodego-2` emits an `unmapped-account-key` warning and is skipped. Only `grok-1` is picked by default;
+Experiment: `opencodego → opencodego-2`; subagent stays `codex-1 → codex-2 → grok-1 → opencodego`. Unmapped `opencodego-2` emits an `unmapped-account-key` warning and is skipped. With `grok-1` mapped, build/subagent give OpenCode Go `preferenceRank: 4`; excluded rows keep their ranks. Only `grok-1` is picked by default;
 other Grok accounts stay off chain. `policy.excludedProviders` defaults to `[]`; set it to `["grok"]` to opt out.
-With `grok-1` mapped, build/subagent give OpenCode Go `preferenceRank: 4`; excluded rows keep their ranks.
 OpenCode Go is a paid subscription with no floor
 and is last in the default chain. Exhausted accounts are skipped by automatic recommendations,
 but an explicit OpenCode Go handoff remains allowed with `opencodego-exhausted`; credentials still need to be

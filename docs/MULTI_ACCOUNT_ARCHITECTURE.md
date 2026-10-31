@@ -669,7 +669,7 @@ Each role has its own settings under `accountPolicy.roles.<role>`:
 | --- | --- | --- | --- | --- |
 | `executor` | codex-1 → codex-2 → grok-1 (Proton) → opencodego | `fallback` (no fallback chain, so `wait`) | 25 for Codex and Grok; none for OpenCode Go | Fixed (P2) |
 | `subagent` | codex-1 → codex-2 → grok-1 (Proton) → opencodego, its own explicit list | same as executor | Same | **DECIDED** (a), 2026-10-23 16:01 BST |
-| `planner` | claude-1 → claude-2 | `fallback` to the executor chain | 25 | **DECIDED** (b), 2026-10-23 16:01 BST |
+| `planner` | claude-1 → claude-2 | `fallback` to opencodego → opencodego-2 | 25 | **DECIDED** (b), 2026-10-23 16:01 BST |
 | `reviewer` | `"planner"` (copies planner's chain and settings) | same as planner | 25 | Same as planner |
 
 Excluded rows retain their chain positions. With one mapped Grok account, OpenCode Go therefore has
