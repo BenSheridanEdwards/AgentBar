@@ -75,8 +75,11 @@ extension UsageStore {
     }
 
     private func beginClaudeNativeRefresh(generation: UInt64?) -> Task<Void, Never> {
-        // Manual refresh and discovery join the same pass. Never cancel a reserved token probe on a timer tick.
-        if let task = self.claudeSwapRefreshTask { return task }
+        let manual = ProviderInteractionContext.current == .userInitiated
+        let previous = self.claudeSwapRefreshTask
+        // Discovery joins any pass. Manual callers share one follow-up after a background pass;
+        // the original probe finishes without cancellation, and only the current request publishes.
+        if let previous, !manual || self.claudeNativeRefreshIsManual { return previous }
         self.claudeNativeRefreshGeneration &+= 1
         let request = self.claudeNativeRefreshGeneration
         let task = Task { @MainActor [weak self] in
@@ -84,8 +87,14 @@ extension UsageStore {
             defer {
                 if request == self.claudeNativeRefreshGeneration { self.claudeSwapRefreshTask = nil }
             }
-            await self.performClaudeNativeRefresh(generation: generation, request: request)
+            await previous?.value
+            guard !Task.isCancelled, request == self.claudeNativeRefreshGeneration,
+                  self.isCurrentProviderRefreshGeneration(.claude, generation: generation), self.isEnabled(.claude)
+            else { return }
+            await self.performClaudeNativeRefresh(
+                generation: generation, request: request, manualFollowup: manual && previous != nil)
         }
+        self.claudeNativeRefreshIsManual = manual
         self.claudeSwapRefreshTask = task
         return task
     }
@@ -104,7 +113,7 @@ extension UsageStore {
             mappings: mappings, environment: environment, store: .init(root: paths.root))
     }
 
-    private func performClaudeNativeRefresh(generation: UInt64?, request: UInt64) async {
+    private func performClaudeNativeRefresh(generation: UInt64?, request: UInt64, manualFollowup: Bool) async {
         guard self.shouldFetchClaudeSwapAccounts() else {
             if self.settings.effectiveSelectedTokenAccount(for: .claude) != nil { self.publishClaudeNative([]) }
             return
@@ -117,7 +126,7 @@ extension UsageStore {
         let interval = self.normalRefreshIntervalForHeuristics()
         // Do not join a non-cooperative credential/transport operation forever. Late results cannot publish.
         let rows = await Self.runWithTimeout(seconds: 30, timeoutValue: [ProviderAccountUsageSnapshot]()) {
-            await collector.refresh(manual: manual, refreshInterval: interval)
+            await collector.refresh(manual: manual, refreshInterval: interval, manualFollowup: manualFollowup)
         }
         guard !Task.isCancelled, request == self.claudeNativeRefreshGeneration,
               self.isCurrentProviderRefreshGeneration(.claude, generation: generation),

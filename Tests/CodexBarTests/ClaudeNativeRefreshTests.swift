@@ -109,44 +109,71 @@ extension ClaudeNativeRefreshTests {
         let started = AsyncStream<Void>.makeStream()
         let release = AsyncStream<Void>.makeStream()
         let calls = ClaudeNativeFixtureBox(0)
+        let contexts = ClaudeNativeFixtureBox<[Bool]>([])
+        let keychainCalls = ClaudeNativeFixtureBox(0)
         let cancelled = ClaudeNativeFixtureBox(false)
         let now = ClaudeNativeUsageServiceTests.now
+        let nativeStore = ClaudeNativeUsageStore(root: root)
+        let keychain = ClaudeNativeKeychainReader(runner: { _ in
+            let call = keychainCalls.update { value in value += 1; return value }
+            if call == 1 { throw ClaudeNativeReadError.denied }
+            return Data("fixture".utf8)
+        }, cooldownStore: nativeStore)
         store.claudeNativeCollectorOverride = .init(
             mappings: ClaudeNativeAccountBindingTests.mappings,
             environment: ["HOME": root.path],
-            store: .init(root: root),
+            store: nativeStore,
             reader: ClaudeNativeUsageServiceTests.reader,
             refresh: {
                 calls.update { $0 += 1 }
-                started.continuation.yield(())
-                for await _ in release.stream {
-                    break
+                let manual = ProviderInteractionContext.current == .userInitiated
+                contexts.update { $0.append(manual) }
+                if !manual {
+                    started.continuation.yield(())
+                    for await _ in release.stream {
+                        break
+                    }
                 }
                 cancelled.update { $0 = $0 || Task.isCancelled }
+                do {
+                    _ = try keychain.read(
+                        username: "fixture", disabled: false, manual: manual, now: now, loginEmail: "fixture@gmail.com")
+                } catch {
+                    return .init(
+                        identity: .init(email: "fixture@gmail.com"),
+                        state: .signedIn,
+                        issue: error as? ClaudeNativeReadError)
+                }
                 return .init(
                     identity: .init(email: "fixture@gmail.com"),
                     state: .signedIn,
                     usage: ClaudeNativePresentationTests.usage(email: "fixture@gmail.com", now: now),
                     attested: true)
             }, now: { now })
-        store.settings.refreshFrequency = .oneMinute
+        store.settings.refreshFrequency = .fifteenMinutes
         store.scheduleClaudeSwapAccountRefresh()
         var iterator = started.stream.makeAsyncIterator()
         _ = await iterator.next()
         store.scheduleClaudeSwapAccountRefresh()
-        let manual = Task { @MainActor in
+        func refreshManually() async {
             await ProviderInteractionContext.$current.withValue(.userInitiated) {
                 await store.refreshClaudeSwapAccounts()
             }
         }
+        let manual = Task { await refreshManually() }
+        let secondManual = Task { await refreshManually() }
         for _ in 0..<20 {
             await Task.yield()
         }
         release.continuation.finish()
         await manual.value
+        await secondManual.value
         await store.claudeSwapRefreshTask?.value
         started.continuation.finish()
-        #expect(calls.read() == 1)
+        #expect(calls.read() == 2)
+        #expect(contexts.read() == [false, true])
+        #expect(keychainCalls.read() == 2)
+        #expect(try nativeStore.load().keychainCooldown == nil)
         #expect(!cancelled.read())
         #expect(store.snapshot(for: .claude)?.updatedAt == now)
     }

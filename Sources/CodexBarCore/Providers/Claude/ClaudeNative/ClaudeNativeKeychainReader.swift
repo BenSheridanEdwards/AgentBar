@@ -15,13 +15,41 @@ extension ClaudeNativeKeychainReader {
         guard let root = ClaudeUsageBackoffStore.current?.fileURL.deletingLastPathComponent() else {
             throw ClaudeNativeReadError.disabled
         }
-        return try Self(runner: Self.runSecurity, cooldownStore: .init(root: root)).read(
+        return try Self(cooldownStore: .init(root: root), securityRunner: Self.runSecurity).read(
             username: NSUserName(),
             disabled: false,
-            manual: ProviderInteractionContext.current == .userInitiated)
+            manual: ProviderInteractionContext.current == .userInitiated,
+            loginEmail: try? ClaudeNativeLoginReader().readIdentity(environment: environment).email)
     }
 
-    private static func runSecurity(_ request: ClaudeNativeSecurityRequest) throws -> Data {
+    enum SecurityResult: Sendable {
+        case exited(Int32, Data)
+        case timedOut
+    }
+
+    init(
+        cooldownStore: ClaudeNativeUsageStore?,
+        securityRunner: @escaping @Sendable (ClaudeNativeSecurityRequest) throws -> SecurityResult)
+    {
+        self.init(runner: { request in
+            switch try securityRunner(request) {
+            case .timedOut: throw ClaudeNativeReadError.timedOut
+            case let .exited(status, data):
+                switch status {
+                case 0:
+                    guard !data.isEmpty else { throw ClaudeNativeReadError.malformed }
+                    return data
+                case 44: throw ClaudeNativeReadError.missing
+                // Truncated errSecAuthFailed, errSecNoAccessForItem, and errSecUserCanceled.
+                // Match MuseCredentials: authentication refusal must keep the long cooldown.
+                case 51, 101, 128: throw ClaudeNativeReadError.denied
+                default: throw ClaudeNativeReadError.unreadable
+                }
+            }
+        }, cooldownStore: cooldownStore)
+    }
+
+    private static func runSecurity(_ request: ClaudeNativeSecurityRequest) throws -> SecurityResult {
         // Defense in depth: even an accidental direct call under tests cannot start the system tool.
         guard !KeychainAccessGate.isDisabled, !CodexCredentialFileAccess.isTestContext else {
             throw ClaudeNativeReadError.disabled
@@ -45,14 +73,10 @@ extension ClaudeNativeKeychainReader {
             if completion.wait(timeout: .now() + 0.2) != .success, process.isRunning {
                 kill(process.processIdentifier, SIGKILL)
             }
-            throw ClaudeNativeReadError.timedOut
+            return .timedOut
         }
-        guard process.terminationStatus == 0 else {
-            throw process.terminationStatus == 44 ? ClaudeNativeReadError.missing : ClaudeNativeReadError.denied
-        }
-        let data = capture.finishSynchronously(timeout: 0.1)
-        guard !data.isEmpty else { throw ClaudeNativeReadError.malformed }
-        return data
+        if process.terminationReason == .uncaughtSignal { return .timedOut }
+        return .exited(process.terminationStatus, capture.finishSynchronously(timeout: 0.1))
         #else
         throw ClaudeNativeReadError.missing
         #endif

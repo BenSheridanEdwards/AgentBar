@@ -28,8 +28,9 @@ public struct ClaudeNativeUsageMeasurement: Codable, Sendable {
 
 struct ClaudeNativeKeychainCooldown: Codable, Sendable {
     let startedAt: Date
-    let until: Date
+    var until: Date
     var timedOut = false
+    var loginEmail: String?
 }
 
 public struct ClaudeNativeAttemptCompletion: Codable, Sendable {
@@ -91,7 +92,11 @@ public struct ClaudeNativeUsageStore: Sendable {
     }
 
     public func reserveNativeUsage(
-        email: String, manual: Bool, refreshInterval: TimeInterval?, now: Date) throws -> Bool
+        email: String,
+        manual: Bool,
+        refreshInterval: TimeInterval?,
+        now: Date,
+        manualFollowup: Bool = false) throws -> Bool
     {
         guard manual || refreshInterval != nil else { return false }
         let interval = manual ? 60 : max(60, refreshInterval ?? 600)
@@ -115,7 +120,9 @@ public struct ClaudeNativeUsageStore: Sendable {
                 last = attempt ?? measurement.updatedAt
                 requiredInterval = 60
             }
-            if let last, now.timeIntervalSince(last) < requiredInterval { return false }
+            // A coalesced manual follow-up takes over the completed background reservation once.
+            // Retry-After is checked by the collector before reaching this cadence gate.
+            if !(manual && manualFollowup), let last, now.timeIntervalSince(last) < requiredInterval { return false }
             var attempts = state.nativeAttempts ?? [:]
             attempts[email] = now
             state.nativeAttempts = attempts
@@ -138,22 +145,36 @@ public struct ClaudeNativeUsageStore: Sendable {
         }
     }
 
-    func beginKeychainRead(manual: Bool, now: Date) throws {
+    func beginKeychainRead(manual: Bool, now: Date, loginEmail: String? = nil) throws {
+        let email = loginEmail?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         try self.update { state in
-            if !manual, let cooldown = state.keychainCooldown, cooldown.until > now {
+            let previous = state.keychainCooldown
+            let sameLogin = email == nil || previous?.loginEmail == email
+            if !manual, sameLogin, let cooldown = previous, cooldown.until > now {
                 throw cooldown.timedOut ? ClaudeNativeReadError.timedOut : .denied
             }
-            // Reserve before spawning security: a timeout, process exit or failed final write must fail closed.
-            state.keychainCooldown = .init(startedAt: now, until: now.addingTimeInterval(6 * 3600))
+            let previousDelay: TimeInterval = if sameLogin, let previous, previous.timedOut {
+                previous.until.timeIntervalSince(previous.startedAt)
+            } else {
+                0
+            }
+            let delay = min(30 * 60, max(120, previousDelay * 2))
+            // Reserve a short timeout before security starts, including when this process is killed.
+            state.keychainCooldown = .init(
+                startedAt: now,
+                until: now.addingTimeInterval(delay),
+                timedOut: true,
+                loginEmail: email ?? previous?.loginEmail)
         }
     }
 
     func finishKeychainRead(failure: ClaudeNativeReadError?, startedAt: Date) throws {
         try self.update { state in
             guard state.keychainCooldown?.startedAt == startedAt else { return }
-            if failure == .denied || failure == .timedOut {
-                state.keychainCooldown?.timedOut = failure == .timedOut
-            } else {
+            if failure == .denied {
+                state.keychainCooldown?.timedOut = false
+                state.keychainCooldown?.until = startedAt.addingTimeInterval(6 * 3600)
+            } else if failure != .timedOut, failure != .unreadable {
                 state.keychainCooldown = nil
             }
         }
