@@ -45,7 +45,7 @@ extension CodexBarCLI {
         Description:
           Inspect local accounts, plan switches and apply the shared account policy.
           Providers: codex, claude, grok, opencodego.
-          Roles: planner, reviewer, executor, subagent. Without a role, policy defaults to executor.
+          Roles: plan | build | review | verify | experiment | subagent. Without a role, policy defaults to executor.
           Live reads use background interaction. --cached reads saved usage only; stale usage stays unknown.
           Account IDs are machine-local; keys such as codex-1 identify subscriptions across machines.
           map previews the accounts[] entry by default. --apply saves it while preserving other config keys.
@@ -62,7 +62,8 @@ extension CodexBarCLI {
           A registered --agent supplies its current account; --current explicitly overrides it.
           Work policy allows Grok by default, last before OpenCode Go (policy.excludedProviders defaults to []).
           Builders: Codex 1, Codex 2, Grok (Proton), OpenCode Go.
-          Planners/reviewers: Claude, Codex, Grok (Proton), OpenCode Go. Only grok-1 is in the default Grok chain.
+          Plan/review/verify: Claude, then OpenCode Go. Experiment: OpenCode Go.
+          planner/executor/reviewer remain accepted; JSON emits those names for plan/build/review.
           Excluded rows retain usage with allowedNow=false and excluded-provider. Explicit targets are refused.
           Set policy.excludedProviders=["grok"] to opt out; --override-floor cannot bypass exclusions.
           Default scopes: Codex agent (CODEX_HOME), Grok agent
@@ -85,7 +86,7 @@ extension CodexBarCLI {
 
         Examples:
           agentbar accounts list --cached --json
-          agentbar accounts recommend --role executor --current codex-1 --json
+          agentbar accounts recommend --role build --current codex-1 --json
           agentbar accounts map --key codex-2 --account codex-system:live --label "Codex 2" --apply
           agentbar accounts switch --agent worker-1 --current codex-1 --target codex-2 --json
           agentbar accounts switch --agent worker-1 --target codex-2 --scope agent --apply --format sh
@@ -159,7 +160,7 @@ extension CodexBarCLI {
 
         Description:
           Register an agent, refresh its heartbeat, list local agents, or unregister and release its leases.
-          Roles: planner, reviewer, executor, subagent. Providers: codex, claude, grok, opencodego.
+          Roles: plan | build | review | verify | experiment | subagent. Providers: codex, claude, grok, opencodego.
           Origin is a display label, for example GrokBot, Claude Code, Codex, Hermes or T3 Code.
           The machine comes from Agent Bar configuration. --current requires a mapped account key.
           A model slot requires both provider and model; its account key is optional.

@@ -300,6 +300,10 @@ struct ConfigParser {
                     self.issue("\(path).roles.\(key)", .unknownValue, "Unknown role; ignoring it.")
                     continue
                 }
+                if key != role.rawValue, roles[role.rawValue] != nil {
+                    self.issue("\(path).roles.\(key)", .duplicateEntry, "Duplicate role alias; using \(role.rawValue).")
+                    continue
+                }
                 if let fields = self.object(roles[key], path: "\(path).roles.\(key)") {
                     result.roles[role] = self.role(
                         fields, default: AccountPolicy.defaultRolePolicy(role), path: "\(path).roles.\(key)")

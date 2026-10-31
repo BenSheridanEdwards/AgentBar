@@ -4,6 +4,7 @@
 
 ### Changed
 
+- Roles: accept plan/build/review aliases; add verify and experiment. Plan/review now fall back to OpenCode Go instead of Codex/Grok; build adds opencodego-2, verify uses Claude then OpenCode Go, and experiment uses OpenCode Go only. Existing custom chains remain configurable.
 - Account policy: Grok (Proton, grok-1) is allowed for work again by default, ranked last after Codex and Claude and before OpenCode Go; set policy.excludedProviders to ["grok"] to opt out (Refs #16). Older configs that list `{"provider":"grok","accounts":"all"}` in a chain should switch it to `{"accountKey":"grok-1"}`.
 - Accounts: remove subscription claim caps and their effect on switching; concurrent claims per account are uncapped. Legacy `leases.maxClaimsPerAccount` is accepted and ignored in configuration. `policy.maxClaimsPerAccount` is no longer included in CLI `--json` or `serve` output.
 - Branding: use Agent Bar throughout the app, CLI and translations, including the `agentbar` install command. Remove retired Claude adapter settings and labels. Export filenames now start with `agentbar-`, and cached CLI usage uses the source label `agentbar-app`.

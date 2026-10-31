@@ -1,5 +1,5 @@
 {
-  "_instructions": "Replace the example UUIDs with this Mac's account IDs. grok-2 is never in a default chain, so it only shows usage; remove it if you have one Grok account. policy.excludedProviders defaults to []; set [\"grok\"] to opt out. Builders use Codex 1, Codex 2, Grok (Proton, grok-1), OpenCode Go; planners/reviewers use Claude, Codex, Grok, OpenCode Go. Only grok-1 is in the default chains. OpenCode Go is a paid subscription, always allowed without a floor, and last in the executor chain. Optional status, expiresAt and note are key-owned. A date-only expiresAt lasts through that UTC date and expires at the following midnight UTC. HTTP and MCP return identity-redacted note text. agentbar accounts annotate JSON reports a present note as [redacted]. The legacy accountPolicy.leases.maxClaimsPerAccount key is deprecated and ignored; claims are unlimited.",
+  "_instructions": "Replace the example UUIDs with this Mac's account IDs. grok-2 is never in a default chain, so it only shows usage; remove it if you have one Grok account. policy.excludedProviders defaults to []; set [\"grok\"] to opt out. Build uses codex-1, codex-2, grok-1, opencodego, opencodego-2; plan/review/verify use claude-1, claude-2, then opencodego, opencodego-2; experiment uses opencodego, opencodego-2. Subagent keeps its existing chain. planner/executor/reviewer are accepted aliases and remain the emitted config/JSON names. Only grok-1 is in the default chains. OpenCode Go is a paid subscription, always allowed without a floor, and last in the executor chain. Optional status, expiresAt and note are key-owned. A date-only expiresAt lasts through that UTC date and expires at the following midnight UTC. HTTP and MCP return identity-redacted note text. agentbar accounts annotate JSON reports a present note as [redacted]. The legacy accountPolicy.leases.maxClaimsPerAccount key is deprecated and ignored; claims are unlimited.",
   "version": 1,
   "providers": [],
   "secretStorage": "file",
@@ -50,6 +50,12 @@
       "provider": "opencodego",
       "label": "OpenCode Go",
       "source": { "kind": "token-account", "id": "6F0C2A1E-0000-4000-8000-000000000004" }
+    },
+    {
+      "accountKey": "opencodego-2",
+      "provider": "opencodego",
+      "label": "OpenCode Go 2",
+      "source": { "kind": "token-account", "id": "6F0C2A1E-0000-4000-8000-000000000005" }
     }
   ],
   "policy": { "excludedProviders": [] },
@@ -76,7 +82,8 @@
           { "accountKey": "codex-1" },
           { "accountKey": "codex-2" },
           { "accountKey": "grok-1" },
-          { "accountKey": "opencodego" }
+          { "accountKey": "opencodego" },
+          { "accountKey": "opencodego-2" }
         ],
         "onExhausted": "fallback"
       },
@@ -92,10 +99,20 @@
       "planner": {
         "chain": [{ "accountKey": "claude-1" }, { "accountKey": "claude-2" }],
         "onExhausted": "fallback",
-        "fallbackChain": "executor",
+        "fallbackChain": [{ "accountKey": "opencodego" }, { "accountKey": "opencodego-2" }],
         "maxWaitMinutes": null
       },
-      "reviewer": { "chain": "planner" }
+      "reviewer": { "chain": "planner" },
+      "verify": {
+        "chain": [{ "accountKey": "claude-1" }, { "accountKey": "claude-2" }],
+        "onExhausted": "fallback",
+        "fallbackChain": [{ "accountKey": "opencodego" }, { "accountKey": "opencodego-2" }],
+        "maxWaitMinutes": null
+      },
+      "experiment": {
+        "chain": [{ "accountKey": "opencodego" }, { "accountKey": "opencodego-2" }],
+        "onExhausted": "fallback"
+      }
     },
     "defaultRole": "executor",
     "switching": {

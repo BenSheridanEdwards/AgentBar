@@ -38,6 +38,8 @@ struct RecommendationDetail: Sendable {
         case .planner: "plan"
         case .reviewer: "review"
         case .executor, .subagent: "work"
+        case .verify: "verify"
+        case .experiment: "experiment"
         }
         let primary = provider?.displayName ?? "Primary chain"
         let until = date.map { " until \(self.time($0))" } ?? ""

@@ -136,11 +136,11 @@ ab_provider() (
                 [ "$#" -ge 2 ] || { _ab_refuse "missing value for $1"; exit 78; }
                 case "$1" in --agent) _ab_agent=$2 ;; --role) _ab_role=$2 ;; esac
                 shift 2 ;;
-            *) _ab_refuse 'usage: ab_provider --agent ID --role executor|planner|reviewer'; exit 78 ;;
+            *) _ab_refuse 'usage: ab_provider --agent ID --role executor|planner|reviewer|plan|build|review|verify|experiment'; exit 78 ;;
         esac
     done
     [ -n "$_ab_agent" ] || { _ab_refuse 'a nonempty --agent is required'; exit 78; }
-    case "$_ab_role" in executor|planner|reviewer) ;; *) _ab_refuse 'a valid --role is required'; exit 78 ;; esac
+    case "$_ab_role" in executor|planner|reviewer|plan|build|review|verify|experiment) ;; *) _ab_refuse 'a valid --role is required'; exit 78 ;; esac
     _ab_recommend || exit $?
     case "$_ab_provider" in
         codex|claude|opencodego) printf '%s\n' "$_ab_provider" ;;
@@ -251,10 +251,10 @@ ab_step() (
                 esac
                 shift 2 ;;
             --) shift; break ;;
-            *) _ab_refuse 'usage: ab_step --agent ID [--provider codex|claude|opencodego] --role executor|planner|reviewer --task TEXT [--min-remaining N] -- command ...'; exit 78 ;;
+            *) _ab_refuse 'usage: ab_step --agent ID [--provider codex|claude|opencodego] --role executor|planner|reviewer|plan|build|review|verify|experiment --task TEXT [--min-remaining N] -- command ...'; exit 78 ;;
         esac
     done
-    case "$_ab_role" in executor|planner|reviewer) ;; *) _ab_refuse 'a valid --role is required'; exit 78 ;; esac
+    case "$_ab_role" in executor|planner|reviewer|plan|build|review|verify|experiment) ;; *) _ab_refuse 'a valid --role is required'; exit 78 ;; esac
     case "$_ab_requested_provider" in
         ''|codex|claude|opencodego) ;;
         opencode) _ab_requested_provider=opencodego ;;

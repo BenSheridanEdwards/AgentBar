@@ -78,7 +78,7 @@ struct CLIAccountsCommandTests {
     }
 
     @Test(arguments: [
-        ["recommend", "--role", "invalid"],
+        ["recommend", "--role", "nonsense"],
         ["status", "--provider", "invalid"],
         ["recommend", "--current", "Bad Key"],
         ["recommend", "--agent", "bad/id"],
@@ -154,11 +154,12 @@ struct CLIAccountsCommandTests {
     }
 
     @Test
-    func `recommend reproduces the executor worked example`() async throws {
+    func `recommend accepts build and emits executor in the worked example`() async throws {
         let fixture = try Fixture()
         defer { fixture.remove() }
-        let data = try await fixture.run(["recommend", "--role", "executor", "--current", "codex-1"])
+        let data = try await fixture.run(["recommend", "--role", "build", "--current", "codex-1"])
         let document = try AgentBarJSON.decoder().decode(RecommendationDocument.self, from: data)
+        #expect(String(data: data, encoding: .utf8)?.contains(#""role":"executor""#) == true)
         #expect(document.recommendedNext.action == .switchAccount)
         #expect(document.recommendedNext.accountKey?.rawValue == "codex-2")
         #expect(document.recommendedNext.urgency == .now)

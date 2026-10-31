@@ -9,17 +9,20 @@ struct ResolvedRolePolicyTests {
             .account(key("codex-1")), .account(key("codex-2")),
             .account(key("grok-1")), .account(key("opencodego")),
         ]
+        let openCode: [ChainLink] = [.account(key("opencodego")), .account(key("opencodego-2"))]
         let planner: [ChainLink] = [.account(key("claude-1")), .account(key("claude-2"))]
         #expect(result.role == role)
         #expect(result.onExhausted == .fallback)
         #expect(result.maxWaitMinutes == nil)
         switch role {
-        case .planner, .reviewer:
+        case .planner, .reviewer, .verify:
             #expect(result.links == planner)
-            #expect(result.fallbackLinks == executor)
-            #expect(result.fallbackSource == .executor)
-        case .executor, .subagent:
-            #expect(result.links == executor)
+            #expect(result.fallbackLinks == openCode)
+            #expect(result.fallbackSource == nil)
+        case .executor, .subagent, .experiment:
+            let links = role == .experiment ? openCode : executor +
+                (role == .executor ? [.account(key("opencodego-2"))] : [])
+            #expect(result.links == links)
             #expect(result.fallbackLinks.isEmpty)
             #expect(result.fallbackSource == nil)
         }
@@ -40,9 +43,12 @@ struct ResolvedRolePolicyTests {
         let inventory = Fixtures.workedInventory + [otherGrok]
         let engine = AccountPolicyEngine(policy: .default)
         let evaluated = engine.evaluate(PolicyInput(role: role, accounts: inventory, now: Fixtures.now))
-        let prefix = role == .planner || role == .reviewer ? ["claude-1", "claude-2"] : []
-        #expect(evaluated.chain.map(\.accountKey) ==
-            (prefix + ["codex-1", "codex-2", "grok-1", "opencodego"]).map(key))
+        let expected = switch role {
+        case .planner, .reviewer, .verify: ["claude-1", "claude-2", "opencodego"]
+        case .experiment: ["opencodego"]
+        case .executor, .subagent: ["codex-1", "codex-2", "grok-1", "opencodego"]
+        }
+        #expect(evaluated.chain.map(\.accountKey) == expected.map(key))
         #expect(evaluated.evaluation(for: key("grok-gmail"))?.preferenceRank == nil)
         let outcome = engine.recommend(PolicyInput(role: role, accounts: [otherGrok], now: Fixtures.now))
         #expect(outcome.recommendation.accountKey == nil)
@@ -59,7 +65,7 @@ struct ResolvedRolePolicyTests {
         #expect(reviewer.links == planner.links)
         #expect(reviewer.onExhausted == exhausted)
         #expect(reviewer.fallbackLinks == planner.fallbackLinks)
-        #expect(reviewer.fallbackSource == .executor)
+        #expect(reviewer.fallbackSource == nil)
         #expect(reviewer.maxWaitMinutes == 60)
     }
 
@@ -87,13 +93,14 @@ struct ResolvedRolePolicyTests {
         policy.roles[.reviewer]?.maxWaitMinutes = clearWait ? .some(nil) : nil
         let result = policy.resolvedRole(.reviewer)
         #expect(result.fallbackLinks.isEmpty == clearFallback)
-        #expect(result.fallbackSource == (clearFallback ? nil : .executor))
+        #expect(result.fallbackSource == nil)
         #expect(result.maxWaitMinutes == (clearWait ? nil : 60))
     }
 
     @Test
     func `fallback role selects only primary links even when fallbacks refer back`() {
         var policy = AccountPolicy.default
+        policy.roles[.planner]?.fallbackChain = .some(.role(.executor))
         policy.roles[.executor]?.fallbackChain = .some(.role(.planner))
         let planner = policy.resolvedRole(.planner)
         let executor = policy.resolvedRole(.executor)
@@ -124,7 +131,7 @@ struct ResolvedRolePolicyTests {
         #expect(result.links == policy.resolvedRole(.planner).links)
         #expect(result.onExhausted == .wait)
         #expect(result.maxWaitMinutes == 30)
-        #expect(result.fallbackSource == .executor)
+        #expect(result.fallbackSource == nil)
     }
 
     @Test(arguments: AgentRole.allCases)

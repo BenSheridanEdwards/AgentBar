@@ -127,7 +127,7 @@ struct PendingDecisionTests {
         let inventory = Fixtures.replacing(
             Fixtures.view("codex-1", windows: [Fixtures.sample(.session, 25, resetsAt: earliest)]),
             in: self.blockedExecutorInventory(openCodeRemaining: 0))
-        let result = Fixtures.policyEngine().recommend(.init(
+        let result = Fixtures.policyEngine(policy: Fixtures.policy()).recommend(.init(
             role: .planner, accounts: inventory, current: key("claude-2"), now: Fixtures.now)).recommendation
         #expect(result.action == .wait)
         #expect(result.reason == .fallback(.planner))
@@ -148,7 +148,7 @@ struct PendingDecisionTests {
 
     @Test(arguments: [AgentRole.planner, .reviewer])
     func `decision b reviewer overrides do not alter planner fallback`(_ role: AgentRole) {
-        var policy = AccountPolicy.default
+        var policy = Fixtures.policy()
         policy.roles[.reviewer]?.onExhausted = .wait
         let result = Fixtures.policyEngine(policy: policy).recommend(.init(
             role: role, accounts: Fixtures.workedInventory, current: key("claude-2"), now: Fixtures.now)).recommendation

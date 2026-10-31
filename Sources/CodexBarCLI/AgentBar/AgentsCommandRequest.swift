@@ -228,7 +228,7 @@ struct AgentsOptions: CommanderParsable {
     @OptionGroup var common: CLICommonOptions
     @Option(name: .long("name"), help: "Agent display name (required for register)") var name: String?
     @Option(name: .long("origin"), help: "Origin label, such as GrokBot or Claude Code") var origin: String?
-    @Option(name: .long("role"), help: "planner | reviewer | executor | subagent") var role: String?
+    @Option(name: .long("role"), help: "plan | build | review | verify | experiment | subagent") var role: String?
     @Option(name: .long("id"), help: "Agent ID to register; generated when omitted") var id: String?
     @Option(name: .long("agent"), help: "Agent ID for heartbeat or unregister") var agent: String?
     @Option(name: .long("avatar"), help: "HTTPS URL, small inline image data URI, or one emoji; never a file path")

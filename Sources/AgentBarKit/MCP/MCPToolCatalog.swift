@@ -55,8 +55,8 @@ enum MCPToolCatalog {
     /// Provider-specific by design: describe Ben's approved Proton Grok fallback and configurable opt-out.
     private static let workPolicyDescription =
         "Work selection excludes policy.excludedProviders (default []; set [\"grok\"] to opt out of Grok). "
-            + "Builders use Codex 1, Codex 2, Grok (Proton), OpenCode Go; "
-            + "planners/reviewers use Claude, Codex, Grok (Proton), OpenCode Go. "
+            + "Builders use Codex 1, Codex 2, then Grok (Proton) once both Codex accounts are below the floor, "
+            + "then OpenCode Go; plan, review and verify use Claude, then OpenCode Go; experiment uses OpenCode Go. "
             + "Excluded accounts retain usage but cannot be recommended or switched to, even with a floor override."
 
     private static var definitions: [Definition] {
@@ -169,7 +169,7 @@ enum MCPToolCatalog {
     }
 
     private static var role: ConfigJSON {
-        self.enumeration(AgentRole.allCases.map(\.rawValue))
+        self.enumeration(AgentRole.acceptedNames)
     }
 
     private static var agentID: ConfigJSON {

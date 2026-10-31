@@ -183,6 +183,7 @@ enum Fixtures {
                 .account(key("codex-2")), .account(key("grok-1")),
             ])
         }
+        policy.roles[.planner]?.fallbackChain = .some(.role(.executor))
         policy.roles[.planner]?.onExhausted = plannerMode
         policy.roles[.planner]?.maxWaitMinutes = .some(maxWaitMinutes)
         if !fallback {

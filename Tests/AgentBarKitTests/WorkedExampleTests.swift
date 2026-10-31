@@ -203,7 +203,7 @@ struct WorkedExampleTests {
             measuredAt: reset))
         inventory = Fixtures.replacing(Fixtures.view(
             "codex-2", windows: [Fixtures.sample(.weekly, 40)], measuredAt: reset), in: inventory)
-        let engine = Fixtures.policyEngine()
+        let engine = Fixtures.policyEngine(policy: Fixtures.policy())
         let previous = [key("claude-1"): FloorLatch(
             accountKey: key("claude-1"), window: .session, releaseAt: reset, latchedAt: Fixtures.now)]
         let latches = engine.updatedLatches(previous: previous, accounts: inventory, now: reset)
