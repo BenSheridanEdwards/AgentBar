@@ -132,7 +132,9 @@ jobs:
         run: ./Scripts/lint.sh lint
 
   swift-test-macos:
-    needs: changes
+    # Start the 20-minute macOS test run only after lint passes; lint covers
+    # the locale, installer, JavaScript and SwiftFormat checks this job used to repeat.
+    needs: [changes, lint]
     if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.changes.outputs.macos-tests == 'true' && needs.changes.outputs.macos-tests-deferred != 'true' }}
     runs-on: [self-hosted, macOS, ARM64, cua-macos, agentbar-macos]
     timeout-minutes: 90
@@ -195,9 +197,6 @@ jobs:
           set -euo pipefail
           swift --version
           swift package --version
-
-      - name: Check app locales and Swift formatting
-        run: ./Scripts/lint.sh lint-macos
 
       - name: Verify cached inputs and record current checkout
         env:
