@@ -29,6 +29,8 @@ extension CodexBarCLI {
           agentbar t3 map --instance <id> (--account <key> | --follows-login codex|claude | --remove) [--apply] [--json]
         Maps T3 Code provider instances to Agent Bar account keys on this machine. Preview by default; --apply saves.
         --follows-login means the instance uses whichever account Agent Bar last switched the machine login to.
+          agentbar t3 verify --thread <id> [--json] [--pretty]
+        Verifies T3 runs against mapped accounts; read-only.
         """
     }
 
