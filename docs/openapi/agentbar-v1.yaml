@@ -392,7 +392,8 @@ paths:
                     machine: mini
                     role: planner
                     roleDefaulted: false
-                    exhausted: false
+                    exhausted: true
+                    exhaustedReason: all-at-floor
                     recommendedNext:
                       action: wait
                       provider: claude
