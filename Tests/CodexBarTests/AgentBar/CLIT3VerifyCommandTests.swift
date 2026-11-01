@@ -1,4 +1,5 @@
 import AgentBarBridge
+import AgentBarKit
 import CodexBarCore
 import Commander
 import Foundation
@@ -24,8 +25,10 @@ struct CLIT3VerifyCommandTests {
     }
 
     @Test(arguments: [
-        ("missing", "t3-db-missing"), ("schema", "t3-schema-unsupported"),
-        ("unknown", "thread-not-found"), ("corrupt", "t3-db-unreadable"),
+        ("missing", "t3-db-missing"),
+        ("schema", "t3-schema-unsupported"),
+        ("unknown", "thread-not-found"),
+        ("corrupt", "t3-db-unreadable"),
     ])
     func `unavailable databases and unknown threads return normally`(_ mode: String, _ reason: String) throws {
         let f = try Fixture(); defer { f.remove() }
@@ -37,12 +40,18 @@ struct CLIT3VerifyCommandTests {
     }
 
     @Test(arguments: [
-        ("unmapped", "instance-not-mapped"), ("rollout", "rollout-missing"), ("opencode", "label-only"),
-        ("follows", "follows-login-pending"), ("claudeAgent", "provider-check-pending"),
-        ("grok", "provider-check-pending"), ("system", "system-login-not-compared"),
-        ("bad-session", "bad-session-id"), ("malformed", "rollout-unparseable"),
-        ("settings", "instance-settings-missing"), ("driver", "driver-provider-mismatch"),
-        ("account", "account-not-configured"), ("identity", "expected-identity-unknown"),
+        ("unmapped", "instance-not-mapped"),
+        ("rollout", "rollout-missing"),
+        ("opencode", "label-only"),
+        ("follows", "no-switch-before-run"),
+        ("claudeAgent", "claude-login-missing"),
+        ("system", "system-login-not-compared"),
+        ("bad-session", "bad-session-id"),
+        ("malformed", "rollout-unparseable"),
+        ("settings", "instance-settings-missing"),
+        ("driver", "driver-provider-mismatch"),
+        ("account", "account-not-configured"),
+        ("identity", "expected-identity-unknown"),
     ])
     func `unverified runs explain why`(_ mode: String, _ reason: String) throws {
         let f = try Fixture(mode: mode, system: mode == "system"); defer { f.remove() }
@@ -52,6 +61,129 @@ struct CLIT3VerifyCommandTests {
         if mode == "identity" { try FileManager.default.removeItem(at: f.metadata) }
         let row = try #require(f.document().runs.first)
         #expect(row.verdict == .unverified && row.reason == reason)
+    }
+
+    @Test(arguments: [false, true])
+    func `follows login resolves the account switched to before the run`(_ system: Bool) throws {
+        let f = try Fixture(mode: "follows", system: system); defer { f.remove() }
+        try f.audit([f.record(1), f.record(3, key: "codex-2"), f.record(5, result: .reverted)])
+        for (second, key) in [(2, "codex-1"), (4, "codex-2"), (6, "codex-2")] {
+            try f.sql("UPDATE orchestration_v2_projection_runs SET requested_at='2026-10-30T12:00:0\(second)Z'")
+            let row = try #require(f.document().runs.first)
+            #expect(row.expectedVia == "follows-login")
+            if second == 6 { #expect(row.reason == "login-reverted"); continue }
+            #expect(row.expectedAccountKey?.rawValue == key)
+            #expect(row.verdict == (system && second == 2 ? .unverified : second == 2 ? .match : .mismatch))
+            if system, second == 2 { #expect(row.reason == "system-login-not-compared") }
+        }
+        try f.sql("UPDATE orchestration_v2_projection_runs SET requested_at=NULL")
+        #expect(try f.document().runs.first?.reason == "no-requested-at")
+    }
+
+    @Test func `SwitchAuditLogReader reads rotated archives oldest first`() throws {
+        let f = try Fixture(); defer { f.remove() }
+        let reader = SwitchAuditLogReader(fileURL: f.environment.auditURL, keepFiles: 2)
+        let at = try #require(ISO8601DateFormatter().date(from: "2026-10-30T12:00:09Z"))
+        #expect(reader.machineLogin(provider: .codex, at: at) == .unknown("no-switch-before-run"))
+        #expect(!FileManager.default.fileExists(atPath: f.environment.auditURL.path))
+        try f.audit([f.record(1)], archive: 2)
+        try f.audit([f.record(1, key: "codex-2")], archive: 1)
+        #expect(try reader
+            .machineLogin(provider: .codex, at: at) == .account(#require(AccountKey(rawValue: "codex-2"))))
+        #expect(SwitchAuditLogReader(fileURL: f.environment.auditURL, keepFiles: 0)
+            .machineLogin(provider: .codex, at: at) == .unknown("no-switch-before-run"))
+        try f.audit([f.record(1, result: .diverged), f.record(20)])
+        #expect(reader.machineLogin(provider: .codex, at: at) == .unknown("login-diverged"))
+        // Physical order differs from timestamp order; irrelevant records must not change the replay.
+        try f.audit([
+            f.record(8),
+            f.record(2, result: .reverted),
+            f.record(9, provider: .claude),
+            f.record(9, scope: .agent),
+            f.record(9, applied: false),
+        ])
+        #expect(try reader
+            .machineLogin(provider: .codex, at: at) == .account(#require(AccountKey(rawValue: "codex-1"))))
+    }
+
+    @Test(arguments: ["match", "mismatch", "missing", "malformed", "unmapped", "bindings", "redaction"])
+    func `claude home login resolves mapped keys and explains unavailable identity`(_ mode: String) throws {
+        let f = try Fixture(); defer { f.remove() }
+        let custom = mode == "match" ? "~/isolated-claude" : ""
+        try f.provider("claudeAgent", source: "claude-code", sourceID: "1", home: custom)
+        let store = ClaudeNativeUsageStore(root: f.environment.paths.root)
+        for index in 1...2 {
+            try store.bind(accountKey: "claude-\(index)", binding: .init(
+                email: "person\(index)@example.com", source: "claude-code:\(index)"))
+        }
+        let secretMarker = String(repeating: "x", count: 40)
+        let uuid = mode == "redaction" ? f.root.path + "/person@example.com/" + secretMarker : UUID().uuidString
+        let home = custom.isEmpty ? f.root : f.root.appendingPathComponent("isolated-claude")
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        let login = home.appendingPathComponent(".claude.json")
+        if mode != "missing" {
+            try f.write(mode == "malformed" ? [:] : ["oauthAccount": [
+                "emailAddress": "person\(mode == "mismatch" ? 2 : mode == "unmapped" ? 3 : 1)@example.com",
+                "accountUuid": uuid,
+            ]], to: login)
+        }
+        if mode == "bindings" { try Data("{}".utf8).write(to: store.fileURL) }
+        let row = try #require(f.document().runs.first)
+        if mode == "redaction" {
+            #expect(row.verdict == .match && row.seenId == "~/[redacted-email][redacted-token]")
+        } else if ["match", "mismatch"].contains(mode) {
+            #expect(row.verdict == (mode == "match" ? .match : .mismatch) && row.reason == "current-login")
+            #expect(row.seenId == uuid && row.seenAccountKey?.rawValue == "claude-\(mode == "match" ? 1 : 2)")
+        } else {
+            let reason = [
+                "missing": "claude-login-missing",
+                "malformed": "claude-login-unparseable",
+                "unmapped": "claude-login-unmapped",
+                "bindings": "claude-bindings-unavailable",
+            ][mode]
+            #expect(row.verdict == .unverified && row.reason == reason)
+        }
+        for args in [["--json"], []] {
+            let output = try f.output(["--thread", "thread"] + args)
+            #expect(!output.contains("@example.com") && !output.contains(f.root.path) && !output.contains(secretMarker))
+        }
+    }
+
+    @Test(arguments: ["managed", "default", "system", "missing", "invalid", "outside", "home-link", "exact"])
+    func `grok instance home compares managed and system homes safely`(_ mode: String) throws {
+        let f = try Fixture(mode: mode); defer { f.remove() }
+        let id = UUID(), home = mode == "outside" ? URL(fileURLWithPath: f.root.path + "jamin/managed")
+            : mode == "exact" ? f.root : f.root.appendingPathComponent("managed")
+        if mode != "outside" { try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true) }
+        let link = f.root.appendingPathComponent("link")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: home)
+        let account = ManagedGrokAccount(
+            id: id,
+            email: "person@example.com",
+            managedHomePath: home.path,
+            createdAt: 0,
+            updatedAt: 0,
+            lastAuthenticatedAt: nil)
+        try FileManagedGrokAccountStore(fileURL: f.environment.paths.managedGrokAccounts)
+            .storeAccounts(.init(version: 1, accounts: [account]))
+        try f.provider(
+            "grok",
+            source: mode == "system" ? "grok-system" : "grok-managed",
+            sourceID: mode == "system" ? "live" : id.uuidString,
+            home: mode == "invalid" ? "relative" : mode == "outside" ? home.path
+                : ["default", "system", "missing"].contains(mode) ? "" : link.path)
+        if mode == "missing" { try FileManager.default.removeItem(at: f.environment.paths.managedGrokAccounts) }
+        let row = try #require(f.document().runs.first)
+        #expect(row.verdict == (["missing", "invalid"].contains(mode) ? .unverified
+                : mode == "default" ? .mismatch : .match))
+        if mode == "missing" { #expect(row.reason == "expected-identity-unknown") }
+        if mode == "invalid" { #expect(row.reason == "instance-home-invalid") }
+        if row.verdict != .unverified { #expect(row.reason == "current-home") }
+        if let seen = row.seenId {
+            #expect(seen == (mode == "outside" ? "…/managed" : mode == "exact" ? "~"
+                    : ["managed", "home-link"].contains(mode) ? "~/managed" : "~/.grok"))
+        }
+        #expect(try !f.output(["--thread", "thread"]).contains(f.root.path))
     }
 
     @Test func `verify never writes T3 files`() throws {
@@ -77,6 +209,16 @@ struct CLIT3VerifyCommandTests {
         for args in [[], ["--thread", ""], ["--thread", " "], ["--thread", "thread", "extra"]] {
             #expect(throws: (any Error).self) { try f.output(args) }
         }
+        for (value, seen) in [
+            (f.root.path, "~"),
+            (f.root.path + "/child", "~/child"),
+            (f.root.path + "jamin/child", f.root.path + "jamin/child"),
+            ("id:" + f.root.path, "id:" + f.root.path),
+            (f.root.path + "/again" + f.root.path, "~/again" + f.root.path),
+        ] {
+            try f.write(["type": "session_meta", "payload": ["creator_account_id": value]], to: f.rollout)
+            #expect(try f.document().runs.first?.seenId == AgentBarRedaction.scrub(seen))
+        }
     }
 }
 
@@ -86,11 +228,17 @@ private struct Fixture {
     let database: URL, rollout: URL, metadata: URL
     init(mode: String = "", creator: String = "workspace-one", archived: Bool = false, system: Bool = false) throws {
         let t3 = self.root.appendingPathComponent("t3"), home = self.root.appendingPathComponent("codexhome")
+        let userHome = mode == "home-link" ? self.root.appendingPathComponent("user-home") : self.root
+        if mode == "home-link" {
+            try FileManager.default.createDirectory(at: self.root, withIntermediateDirectories: true)
+            try FileManager.default.createSymbolicLink(at: userHome, withDestinationURL: self.root)
+        }
         self.environment = T3VerifyEnvironment(
             t3UserData: t3,
             configURL: self.root.appendingPathComponent("config.json"),
             paths: AgentBarStatePaths(root: self.root.appendingPathComponent("state")),
-            homes: AgentBarHomes(baseEnvironment: ["CODEX_HOME": home.path], userHome: self.root))
+            homes: AgentBarHomes(baseEnvironment: ["CODEX_HOME": home.path], userHome: userHome),
+            auditURL: self.root.appendingPathComponent("injected-audit.jsonl"))
         self.database = self.environment.t3UserData.appendingPathComponent("statev2.sqlite")
         self.metadata = self.environment.paths.root.appendingPathComponent("managed-codex-accounts.json")
         self.rollout = self.root.appendingPathComponent(
@@ -134,6 +282,53 @@ private struct Fixture {
         INSERT INTO orchestration_v2_projection_provider_threads VALUES
         ('pt','{"nativeThreadRef":{"nativeId":"\(mode == "bad-session" ? "../bad" : "session-one")"}}');
         """)
+    }
+
+    func record(
+        _ second: Int,
+        key: String = "codex-1",
+        result: SwitchAuditResult = .ok,
+        provider: AccountProvider = .codex,
+        scope: SwitchScope = .machine,
+        applied: Bool = true) -> SwitchAuditRecord
+    {
+        SwitchAuditRecord(
+            ts: ISO8601DateFormatter().date(from: "2026-10-30T12:00:00Z")!.addingTimeInterval(Double(second)),
+            machine: MachineID(rawValue: "fixture")!,
+            actor: .init(kind: .cli),
+            surface: .cli,
+            action: result == .ok ? .switch : .postCheck,
+            scope: scope,
+            scopeSource: .default,
+            applied: applied,
+            provider: provider,
+            to: AccountKey(rawValue: key),
+            result: result)
+    }
+
+    func audit(_ records: [SwitchAuditRecord], archive: Int = 0) throws {
+        let url = archive == 0 ? self.environment.auditURL
+            : self.environment.auditURL.appendingPathExtension(String(archive))
+        try records.reduce(into: Data("bad line\n".utf8)) {
+            $0 += try AgentBarJSON.encoder().encode($1) + Data([10])
+        }.write(to: url)
+    }
+
+    func provider(_ driver: String, source: String, sourceID: String, home: String = "") throws {
+        let provider = driver == "claudeAgent" ? "claude" : "grok"
+        let mappings = (1...2).map { index in
+            [
+                "accountKey": "\(provider)-\(index)",
+                "provider": provider,
+                "source": ["kind": source, "id": provider == "claude" ? String(index) : sourceID],
+            ] as [String: Any]
+        }
+        try self.write(
+            ["accounts": mappings, "t3Instances": ["instance": ["accountKey": "\(provider)-1"]]],
+            to: self.environment.configURL)
+        try self.write(
+            ["providerInstances": ["instance": ["driver": driver, "homePath": home]]],
+            to: self.environment.t3UserData.appendingPathComponent("settings.json"))
     }
 
     func remove() { try? FileManager.default.removeItem(at: self.root) }
