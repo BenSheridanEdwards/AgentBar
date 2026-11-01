@@ -17,6 +17,7 @@
 
 ### Fixed
 
+- About: translate the open-source attribution link in the remaining 21 locales, preserving the MIT license label (#44).
 - CLI: always emit the target account environment from `accounts switch --format sh|json`, including already-on-target and stay results; isolate system-home resolution from inherited `CODEX_HOME` in switches and account usage/status; fail closed when no process environment is available (#26).
 - CLI: add `guard --account <key>` to check a named account’s binding quota and policy floor/latch and manual restrictions, and reject ambiguous provider-only guards with exit 64 (#26).
 - Claude: re-read the login and credential after an account change or partially written login file, avoiding requests with stale credentials and keeping usage attached to the correct account.

@@ -34,6 +34,13 @@ read_when:
 4. **Optional file log**: enable Debug → Logging → "Enable file logging" to write
    `~/Library/Logs/CodexBar/CodexBar.log` (verbosity defaults to "Verbose")
 
+## About attribution translations
+
+Translate the About link “Based on an open-source project (MIT)” in every non-English app catalogue,
+keeping “MIT” unchanged. `LocalizationLanguageCatalogTests` loads the `.strings` files directly and
+checks that this attribution is nonempty, differs from English, and retains the license label.
+Run `plutil -lint` on each changed `.strings` file to check its syntax.
+
 ## Localized countdowns
 
 `UsageFormatter.resetCountdownDescription` returns a complete relative phrase. Use `resetCountdownDuration` inside sentences that already include a preposition, such as “Runs out in %@”. Countdown wrappers such as “Regenerates %@” and “Expires %@” receive the complete relative phrase; keep their grammar without repeating its time words. Countdown units come from each language’s existing abbreviated templates; Ukrainian uses `дн.`, `год`, and `хв`, which do not require plural inflection. Keep widget catalogs generated from the app catalogs with `node Scripts/sync-widget-locales.mjs`.

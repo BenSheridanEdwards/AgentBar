@@ -867,6 +867,30 @@ struct LocalizationLanguageCatalogTests {
 
 extension LocalizationLanguageCatalogTests {
     @Test
+    func `About source attribution is translated in every non-English catalog`() throws {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let resourcesURL = root.appendingPathComponent("Sources/CodexBar/Resources")
+        let englishURL = resourcesURL.appendingPathComponent("en.lproj/Localizable.strings")
+        let english = try #require(NSDictionary(contentsOf: englishURL) as? [String: String])
+        let key = "Based on an open-source project (MIT)"
+        let source = try #require(english[key])
+        let catalogs = try FileManager.default.contentsOfDirectory(at: resourcesURL, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "lproj" && $0.lastPathComponent != "en.lproj" }
+        #expect(!catalogs.isEmpty)
+        for url in catalogs {
+            let catalog = try #require(NSDictionary(contentsOf: url.appendingPathComponent("Localizable.strings"))
+                as? [String: String])
+            let phrase = try #require(catalog[key], "Missing attribution in \(url.lastPathComponent)")
+            #expect(!phrase.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            #expect(phrase != source, "Untranslated attribution in \(url.lastPathComponent)")
+            #expect(phrase.contains("MIT"), "Missing license in \(url.lastPathComponent)")
+        }
+    }
+
+    @Test
     func `indonesian localization matches English catalog and preserves format placeholders`() throws {
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()
