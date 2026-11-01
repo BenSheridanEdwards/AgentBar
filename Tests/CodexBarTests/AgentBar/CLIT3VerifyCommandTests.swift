@@ -130,7 +130,7 @@ struct CLIT3VerifyCommandTests {
         if mode == "bindings" { try Data("{}".utf8).write(to: store.fileURL) }
         let row = try #require(f.document().runs.first)
         if mode == "redaction" {
-            #expect(row.verdict == .match && row.seenId == "~/[redacted-email]/[redacted-token]")
+            #expect(row.verdict == .match && row.seenId == "~/[redacted-email][redacted-token]")
         } else if ["match", "mismatch"].contains(mode) {
             #expect(row.verdict == (mode == "match" ? .match : .mismatch) && row.reason == "current-login")
             #expect(row.seenId == uuid && row.seenAccountKey?.rawValue == "claude-\(mode == "match" ? 1 : 2)")

@@ -92,9 +92,12 @@ enum T3Verifier {
     }
 
     private static func scrub(_ value: String, environment env: T3VerifyEnvironment) -> String {
-        let home = env.homes.userHome.path
-        return AgentBarRedaction.scrub(value == home || value.hasPrefix(home + "/")
-            ? "~" + value.dropFirst(home.count) : value)
+        // Case-insensitive: macOS paths are, and Codex lowercases creator ids.
+        let range = value.range(of: env.homes.userHome.path, options: [.anchored, .caseInsensitive])
+        guard let end = range?.upperBound, end == value.endIndex || value[end] == "/" else {
+            return AgentBarRedaction.scrub(value)
+        }
+        return AgentBarRedaction.scrub("~" + value[end...])
     }
 
     private static func claude(
@@ -133,6 +136,14 @@ enum T3Verifier {
         return row
     }
 
+    /// realpath of the deepest existing folder; resolvingSymlinksInPath keeps /var only for paths that exist.
+    private static func canonical(_ url: URL) -> URL {
+        let url = url.standardizedFileURL, parent = url.deletingLastPathComponent()
+        let real = realpath(url.path, nil); defer { free(real) }
+        if let real { return URL(fileURLWithPath: String(cString: real)) }
+        return parent.path == url.path ? url : self.canonical(parent).appendingPathComponent(url.lastPathComponent)
+    }
+
     private static func grok(
         _ initial: T3RunVerdict,
         expected: AccountMapping,
@@ -152,13 +163,13 @@ enum T3Verifier {
             wanted = try? env.instanceHome(path)
         default: wanted = nil
         }
-        let normalized = seen.standardizedFileURL.resolvingSymlinksInPath()
-        let homeParts = env.homes.userHome.standardizedFileURL.resolvingSymlinksInPath().pathComponents
+        let normalized = self.canonical(seen)
+        let homeParts = self.canonical(env.homes.userHome).pathComponents
         row.seenId = AgentBarRedaction.scrub(normalized.pathComponents.starts(with: homeParts)
             ? (["~"] + normalized.pathComponents.dropFirst(homeParts.count)).joined(separator: "/")
             : "…/" + normalized.lastPathComponent)
         guard let wanted else { row.reason = "expected-identity-unknown"; return row }
-        row.verdict = normalized == wanted.standardizedFileURL.resolvingSymlinksInPath() ? .match : .mismatch
+        row.verdict = normalized == self.canonical(wanted) ? .match : .mismatch
         row.reason = "current-home"
         return row
     }
