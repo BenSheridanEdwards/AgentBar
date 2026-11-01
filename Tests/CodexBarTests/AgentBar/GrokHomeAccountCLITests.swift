@@ -8,7 +8,7 @@ import Testing
 
 struct GrokHomeAccountCLITests {
     @Test(arguments: ["system", "managed", "live"])
-    func `Grok no op switches export an explicit absolute home and scrub the token`(kind: String) async throws {
+    func `Grok switches are refused because Grok is reserved for Grok Bot`(kind: String) async throws {
         let fixture = try GrokUsageFixture()
         defer { fixture.remove() }
         let home = fixture.userHome.appendingPathComponent("managed")
@@ -33,7 +33,6 @@ struct GrokHomeAccountCLITests {
                 kind: kind == "system" ? .grokSystem : .grokManaged,
                 id: kind == "system" ? "live" : account.id.uuidString))
         let configURL = fixture.root.appendingPathComponent("config.json")
-        // Opt Grok back in for this test because work policy excludes it by default.
         let config = AgentBarConfig(accounts: [mapping], accountPolicy: AccountPolicy(excludedProviders: []))
         try AgentBarJSON.encoder().encode(config).write(to: configURL)
         try AgentBarConfigFile(url: configURL).update {
@@ -53,10 +52,9 @@ struct GrokHomeAccountCLITests {
         let output = try await CodexBarCLI.accountsSwitchOutput(
             request: AccountsSwitchCommandRequest(path: invocation.path, values: invocation.parsedValues),
             runtime: runtime)
-        let expected = kind == "managed" ? home.path : fixture.liveHome.path
-        #expect(output.exitCode == 0)
-        #expect(output.stdout.contains("export GROK_HOME='\(expected)'"))
-        #expect(output.stdout.contains("unset GROK_OAUTH_TOKEN"))
+        #expect(output.exitCode != 0)
+        #expect(output.stderr.contains("# Agent Bar refused: excluded-provider"))
+        #expect(!output.stdout.contains("export GROK_HOME="))
     }
 
     @Test
