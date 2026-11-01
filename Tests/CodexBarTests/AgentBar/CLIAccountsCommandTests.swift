@@ -164,7 +164,7 @@ struct CLIAccountsCommandTests {
         #expect(document.recommendedNext.accountKey?.rawValue == "codex-2")
         #expect(document.recommendedNext.urgency == .now)
         #expect(!document.recommendedNext.handoffRequired)
-        #expect(document.fallbackChain.map(\.accountKey.rawValue) == ["codex-1", "codex-2", "grok-1", "opencodego"])
+        #expect(document.fallbackChain.map(\.accountKey.rawValue) == ["codex-1", "codex-2", "opencodego"])
     }
 
     @Test
@@ -227,7 +227,7 @@ struct CLIAccountsCommandTests {
         let one = try await AgentBarJSON.decoder().decode(
             ChainDocument.self, from: fixture.run(["chain", "--role", "executor"]))
         #expect(one.role == .executor)
-        #expect(one.fallbackChain?.map(\.accountKey.rawValue) == ["codex-1", "codex-2", "grok-1", "opencodego"])
+        #expect(one.fallbackChain?.map(\.accountKey.rawValue) == ["codex-1", "codex-2", "opencodego"])
         #expect(one.fallbackChains == nil)
         let all = try await AgentBarJSON.decoder().decode(ChainDocument.self, from: fixture.run(["chain"]))
         #expect(all.role == nil)

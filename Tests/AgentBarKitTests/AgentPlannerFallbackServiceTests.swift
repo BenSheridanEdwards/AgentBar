@@ -52,7 +52,7 @@ struct AgentPlannerFallbackServiceTests {
     }
 
     @Test(arguments: [0.0, 1.0, 25.0])
-    func `OpenCode Go keeps executor rank four and accepts an explicit switch without a floor`(
+    func `OpenCode Go keeps executor rank three and accepts an explicit switch without a floor`(
         _ remaining: Double) async throws
     {
         let observations = Fixtures.observations.map { observation in
@@ -63,7 +63,7 @@ struct AgentPlannerFallbackServiceTests {
         let agent = try await fixture.service.register(ServiceFixture.request(
             current: "opencodego", provider: .opencodego))
         #expect(agent.tier == .opencodego)
-        #expect(agent.preferenceRank == 4)
+        #expect(agent.preferenceRank == 3)
         let usage = try await fixture.service.usage(role: .executor)
         let row = try #require(usage.accounts.first { $0.accountKey == key("opencodego") })
         #expect(row.floorPercent == nil)

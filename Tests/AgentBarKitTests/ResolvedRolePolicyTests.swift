@@ -7,7 +7,7 @@ struct ResolvedRolePolicyTests {
         let result = AccountPolicy.default.resolvedRole(role)
         let executor: [ChainLink] = [
             .account(key("codex-1")), .account(key("codex-2")),
-            .account(key("grok-1")), .account(key("opencodego")),
+            .account(key("opencodego")),
         ]
         let openCode: [ChainLink] = [.account(key("opencodego")), .account(key("opencodego-2"))]
         let planner: [ChainLink] = [.account(key("claude-1")), .account(key("claude-2"))]
@@ -29,7 +29,7 @@ struct ResolvedRolePolicyTests {
     }
 
     @Test(arguments: AgentRole.allCases)
-    func `default effective order puts only Proton Grok after Codex and Claude before OpenCode Go`(
+    func `default effective order excludes all Grok accounts`(
         role: AgentRole)
     {
         let otherGrok = AccountUsageView(
@@ -46,7 +46,7 @@ struct ResolvedRolePolicyTests {
         let expected = switch role {
         case .planner, .reviewer, .verify: ["claude-1", "claude-2", "opencodego"]
         case .experiment: ["opencodego"]
-        case .executor, .subagent: ["codex-1", "codex-2", "grok-1", "opencodego"]
+        case .executor, .subagent: ["codex-1", "codex-2", "opencodego"]
         }
         #expect(evaluated.chain.map(\.accountKey) == expected.map(key))
         #expect(evaluated.evaluation(for: key("grok-gmail"))?.preferenceRank == nil)

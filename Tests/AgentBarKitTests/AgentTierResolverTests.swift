@@ -14,25 +14,25 @@ struct AgentTierResolverTests {
     static let tierCases = [
         TierCase(role: .executor, executor: .codex, current: "codex-1", expectedTier: .codex, expectedRank: 1),
         TierCase(role: .executor, executor: .codex, current: "codex-2", expectedTier: .codex, expectedRank: 2),
-        TierCase(role: .executor, executor: .grok, current: "grok-1", expectedTier: .grok, expectedRank: 3),
+        TierCase(role: .executor, executor: .grok, current: "grok-1", expectedTier: .offChain, expectedRank: nil),
         TierCase(
             role: .executor,
             executor: .opencodego,
             current: "opencodego",
             expectedTier: .opencodego,
-            expectedRank: 4),
+            expectedRank: 3),
         TierCase(role: .executor, executor: .claude, current: "claude-1", expectedTier: .offChain, expectedRank: nil),
         TierCase(role: .executor, executor: nil, current: "codex-2", expectedTier: .offChain, expectedRank: nil),
         TierCase(role: .executor, executor: .codex, current: nil, expectedTier: .codex, expectedRank: nil),
         TierCase(role: .planner, executor: .claude, current: "claude-1", expectedTier: .claude, expectedRank: 1),
         TierCase(role: .planner, executor: .codex, current: "codex-2", expectedTier: .codex, expectedRank: 4),
-        TierCase(role: .reviewer, executor: .grok, current: "grok-1", expectedTier: .grok, expectedRank: 5),
+        TierCase(role: .reviewer, executor: .grok, current: "grok-1", expectedTier: .offChain, expectedRank: nil),
         TierCase(
             role: .subagent,
             executor: .opencodego,
             current: "opencodego",
             expectedTier: .opencodego,
-            expectedRank: 4),
+            expectedRank: 3),
     ]
 
     @Test(arguments: Self.tierCases)
@@ -98,7 +98,7 @@ struct AgentTierResolverTests {
         let result = AgentTierResolver.resolve(
             record: record, policy: policy, evaluation: Self.evaluation(role: .subagent, policy: policy))
         #expect(result.tier == .opencodego)
-        #expect(result.preferenceRank == (first ? 1 : 4))
+        #expect(result.preferenceRank == (first ? 1 : 3))
     }
 
     @Test
@@ -128,7 +128,7 @@ struct AgentTierResolverTests {
             Self.record(executor: .grok, currentKey: "grok-gmail"),
             Self.record(executor: .claude, currentKey: "claude-1"),
         ]
-        let tiers: [Tier] = [.offChain, .codex, .offChain, .grok, .offChain, .offChain]
+        let tiers: [Tier] = [.offChain, .codex, .offChain, .offChain, .offChain, .offChain]
         for (record, tier) in zip(records, tiers) {
             let result = AgentTierResolver.resolve(record: record, policy: .default, evaluation: nil)
             #expect(result.tier == tier)
@@ -169,10 +169,10 @@ struct AgentTierResolverTests {
 
     @Test
     func `matching executor and current providers cannot override the inventory provider`() throws {
-        var record = try Self.record(executor: .grok)
-        record.current = CurrentAccount(provider: .grok, accountKey: key("codex-2"))
+        var record = try Self.record(executor: .opencodego)
+        record.current = CurrentAccount(provider: .opencodego, accountKey: key("codex-2"))
         let result = AgentTierResolver.resolve(record: record, policy: .default, evaluation: Self.evaluation())
-        #expect(result.tier == .grok)
+        #expect(result.tier == .opencodego)
         #expect(result.preferenceRank == nil)
     }
 

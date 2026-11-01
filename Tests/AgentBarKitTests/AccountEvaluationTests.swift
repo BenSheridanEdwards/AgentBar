@@ -284,8 +284,8 @@ struct AccountEvaluationTests {
         #expect(result.chain.map(\.accountKey) == [key("codex-2")])
         #expect(result.chain.map(\.rank) == [1])
         #expect(result.accounts[1].preferenceRank == nil)
-        #expect(result.accounts[1].allowedNow)
-        #expect(result.accounts[1].reason == nil)
+        #expect(!result.accounts[1].allowedNow)
+        #expect(result.accounts[1].reason == .excludedProvider)
     }
 
     @Test(arguments: [false, true])

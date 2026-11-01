@@ -4,9 +4,9 @@ import Testing
 
 struct DTOEncodingTests {
     @Test
-    func `default policy document allows all providers`() throws {
+    func `default policy document excludes only grok`() throws {
         let object = try self.object(PolicyDTO(policy: .default))
-        #expect(object["excludedProviders"] as? [String] == [])
+        #expect(object["excludedProviders"] as? [String] == ["grok"])
     }
 
     @Test(arguments: [[AccountProvider.grok], [], [.codex, .opencodego]])

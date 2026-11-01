@@ -46,7 +46,7 @@ struct ModelRoleTests {
 
     @Test(arguments: [
         (AgentRole.executor, ["codex-1"], "codex-2"),
-        (.executor, ["codex-1", "codex-2"], "grok-1"),
+        (.executor, ["codex-1", "codex-2"], "opencodego"),
         (.planner, ["claude-1", "claude-2"], "opencodego"),
         (.reviewer, ["claude-1", "claude-2"], "opencodego"),
         (.verify, ["claude-1", "claude-2"], "opencodego"),

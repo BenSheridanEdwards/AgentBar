@@ -19,9 +19,7 @@ Also available as a [Linux desktop app](Integrations/Linux/README.md) with usage
 
 <img src="docs/codexbar.png" alt="CodexBar menu popover with provider tiles, usage bars, and reset countdowns" width="520" />
 
-See the [work provider policy](docs/configuration.md#work-provider-exclusions): Grok (Proton, `grok-1`)
-is allowed by default, after Codex and Claude and before OpenCode Go. Set `policy.excludedProviders` to
-`["grok"]` to opt out.
+See the [work provider policy](docs/configuration.md#work-provider-exclusions): Grok is never used for work; Ben’s Grok subscription is reserved for Grok Bot.
 
 ## Why
 
