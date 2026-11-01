@@ -169,10 +169,10 @@ struct AgentTierResolverTests {
 
     @Test
     func `matching executor and current providers cannot override the inventory provider`() throws {
-        var record = try Self.record(executor: .grok)
-        record.current = CurrentAccount(provider: .grok, accountKey: key("codex-2"))
+        var record = try Self.record(executor: .opencodego)
+        record.current = CurrentAccount(provider: .opencodego, accountKey: key("codex-2"))
         let result = AgentTierResolver.resolve(record: record, policy: .default, evaluation: Self.evaluation())
-        #expect(result.tier == .grok)
+        #expect(result.tier == .opencodego)
         #expect(result.preferenceRank == nil)
     }
 

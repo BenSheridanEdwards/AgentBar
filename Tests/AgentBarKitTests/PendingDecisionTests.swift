@@ -19,7 +19,7 @@ struct PendingDecisionTests {
         let result = Fixtures.policyEngine().recommend(.init(
             role: .subagent, accounts: inventory, now: Fixtures.now)).recommendation
         #expect(result.accountKey == key("opencodego"))
-        #expect(result.preferenceRank == 4)
+        #expect(result.preferenceRank == 3)
         #expect(result.urgency == .now)
     }
 

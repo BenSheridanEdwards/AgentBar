@@ -339,6 +339,8 @@ struct SwitchPlannerTests {
     @Test
     func `an explicit account can be outside the role chain`() throws {
         var policy = AccountPolicy.default
+        // Allow Grok explicitly: this test covers targets outside the role chain, not the default exclusion.
+        policy.excludedProviders = []
         policy.roles[.executor] = RolePolicy(
             chain: .links([.account(key("codex-1")), .account(key("codex-2"))]),
             fallbackChain: .some(nil))
