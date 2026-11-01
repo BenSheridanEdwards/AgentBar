@@ -20,6 +20,7 @@
 - Add/extend XCTest cases under `Tests/CodexBarTests/*Tests.swift` (`FeatureNameTests` with `test_caseDescription` methods).
 - Swift Testing: prefer backticked sentence names; no camelCase.
 - Model names in tests/code: released models or clearly fictitious names only; never expose unreleased names.
+- Git hooks: run `Scripts/install_git_hooks.sh` once per checkout. pre-commit checks the staged Swift files and the staged diff for secrets; pre-push runs `Scripts/lint.sh lint-macos` and then only the suites the pushed commits touch (`Foo.swift` selects `FooTests`). Each check has a time budget in `Scripts/git_hooks.py`; an overrun warns. The full suite stays in CI.
 - Iterate with focused runs (`make test-fast FILTER='SuiteName'` or `swift test --filter ...`) covering the touched suites. For a local full run use `./Scripts/test.sh --direct-workers 8` (parallel isolated groups, ~10 min) instead of serial `make test` (~45 min). The full suite is not a handoff gate: run it in the background or leave it to PR CI; never block on it in the foreground.
 - While iterating, format/lint only touched files; run `make check` once before commit/handoff and fix reported issues.
 - Prefer CLI/focused tests over app-bundle live tests when behavior can be verified without relaunching CodexBar.
