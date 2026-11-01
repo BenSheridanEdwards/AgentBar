@@ -353,6 +353,14 @@ agentbar accounts map --key codex-2 --account codex-system:live --label "Codex 2
 `--pretty` are supported. Machine-local account IDs come from `list`; shared keys such as `codex-1` name the
 same subscription across Macs. `map` previews one `accounts[]` entry and requires `--apply` to save it.
 
+`recommend --json` adds `modelHint`: `opus` for Claude (never Haiku), `best` for other providers;
+wait responses omit the hint. `exhausted` is always present and is true only on wait when no evaluated
+chain account is eligible. Only exhausted responses include `exhaustedReason`: `no-chain-accounts`
+for an empty chain, `all-at-floor` when every account's reason is at-floor, exhausted, hysteresis or
+account-exhausted, otherwise `all-unavailable`. A policy wait with an eligible evaluated fallback and a stay on
+an off-chain account are not exhausted. Existing action, reason, detail and reset fields are unchanged.
+HTTP `/recommend` and MCP `recommend_account` return the same fields.
+
 `agentbar accounts annotate --key <key>` previews status, expiry and a private note.
 `--apply` saves them under the shared config lock and leaves every other config value untouched.
 Pass at least one of `--status active|exhausted|disabled`, `--expires`, `--clear-expires`, `--note`

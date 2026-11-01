@@ -1,6 +1,17 @@
 import Foundation
 
 enum DTOExamples {
+    static let exhaustedRecommendation = #"""
+    { "schemaVersion": 1, "machine": "mini", "role": "executor", "roleDefaulted": false,
+      "exhausted": true, "exhaustedReason": "all-at-floor", "warnings": [],
+      "fallbackChain": [{ "rank": 1, "accountKey": "codex-1", "provider": "codex", "tier": "codex",
+        "allowedNow": false, "remainingPercentBinding": 25, "reason": "at-floor" }],
+      "recommendedNext": { "action": "wait", "provider": "codex", "accountKey": "codex-1",
+        "preferenceRank": 1, "urgency": "now", "reason": "all-exhausted",
+        "detail": "Wait until 16:40 (Codex 1 session resets)",
+        "waitUntil": "2026-10-23T16:40:00Z", "handoffRequired": false } }
+    """#
+
     static let agent = #"""
     {
       "id": "exec-auth-refactor",

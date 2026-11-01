@@ -222,6 +222,9 @@ current account's quota/floor evaluation; `target` reduces the recommendation to
 and handoff requirement when the action is not `stay` and a target is available (otherwise it is `null`).
 The recommendation tool also returns the full fallback chain for planners. Follow the policy action
 rather than hardcoding quota percentages.
+`recommend_account` includes `modelHint` (`opus` for Claude, `best` otherwise; omitted on wait),
+always includes `exhausted`, and includes `exhaustedReason` only when true (`all-at-floor`,
+`all-unavailable` or `no-chain-accounts`), matching CLI and HTTP recommendation JSON.
 
 The existing CLI `guard --provider --min-remaining` is a separate quota gate. A policy CLI adapter
 (`guard --policy --json`) and an HTTP guard route are deferred.

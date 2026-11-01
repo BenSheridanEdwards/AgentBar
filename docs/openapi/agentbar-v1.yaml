@@ -373,6 +373,8 @@ paths:
                     machine: mini
                     role: executor
                     roleDefaulted: false
+                    modelHint: best
+                    exhausted: false
                     recommendedNext:
                       action: switch-account
                       provider: codex
@@ -390,6 +392,8 @@ paths:
                     machine: mini
                     role: planner
                     roleDefaulted: false
+                    exhausted: true
+                    exhaustedReason: all-at-floor
                     recommendedNext:
                       action: wait
                       provider: claude
@@ -407,6 +411,8 @@ paths:
                     machine: mini
                     role: planner
                     roleDefaulted: false
+                    modelHint: best
+                    exhausted: false
                     recommendedNext:
                       action: switch-provider
                       provider: opencodego
@@ -417,6 +423,22 @@ paths:
                       detail: Claude is at the floor until 16:40; plan on OpenCode Go
                       waitUntil: '2026-10-23T16:40:00Z'
                       handoffRequired: true
+                exhausted:
+                  summary: No mapped accounts in the evaluated chain
+                  value:
+                    schemaVersion: 1
+                    machine: mini
+                    role: experiment
+                    roleDefaulted: false
+                    exhausted: true
+                    exhaustedReason: no-chain-accounts
+                    recommendedNext:
+                      action: wait
+                      urgency: now
+                      reason: all-exhausted
+                      handoffRequired: false
+                    fallbackChain: []
+                    warnings: []
         '304': { $ref: '#/components/responses/NotModified' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -1308,13 +1330,24 @@ components:
         handoffRequired: { type: boolean }
     RecommendationDocument:
       type: object
-      required: [schemaVersion, machine, role, recommendedNext]
+      required: [schemaVersion, machine, role, recommendedNext, exhausted]
       properties:
         schemaVersion: { $ref: '#/components/schemas/SchemaVersion' }
         machine: { $ref: '#/components/schemas/MachineId' }
         role: { $ref: '#/components/schemas/Role' }
         roleDefaulted: { type: boolean }
         recommendedNext: { $ref: '#/components/schemas/Recommendation' }
+        modelHint:
+          type: string
+          enum: [opus, best]
+          description: Present only for an account recommendation; opus for Claude, best for other providers. Omitted on wait.
+        exhausted:
+          type: boolean
+          description: True only on wait when no account in the evaluated chain is eligible.
+        exhaustedReason:
+          type: string
+          enum: [all-at-floor, all-unavailable, no-chain-accounts]
+          description: Present only when exhausted; floor includes exhaustion and cooldown latches, otherwise unavailable or empty chain.
         fallbackChain:
           type: array
           items: { $ref: '#/components/schemas/ChainEntry' }
