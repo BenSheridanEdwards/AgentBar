@@ -3,33 +3,20 @@ import Testing
 @testable import AgentBarKit
 
 struct ExcludedProviderTests {
-    @Test(arguments: [AgentRole.executor, .subagent])
-    func `default work policy allows Grok when it is current and the only healthy account`(
-        role: AgentRole) throws
-    {
+    @Test(arguments: AgentRole.allCases)
+    func `default work policy excludes Grok for every role`(role: AgentRole) throws {
+        #expect(AccountPolicy.default.excludedProviders == [.grok])
         let outcome = AccountPolicyEngine(policy: .default).recommend(PolicyInput(
             role: role,
-            accounts: Fixtures.workedInventory.filter { $0.provider == .grok },
+            accounts: Fixtures.workedInventory,
             current: key("grok-1"),
             now: Fixtures.now))
-        #expect(AccountPolicy.default.excludedProviders.isEmpty)
-        #expect(outcome.recommendation.accountKey == key("grok-1"))
-        let grok = try #require(outcome.evaluation.evaluation(for: key("grok-1")))
-        #expect(grok.allowedNow)
-        #expect(grok.reason == nil)
-        let row = try #require(outcome.evaluation.chain.first { $0.provider == .grok })
-        #expect(row.allowedNow)
-        let plan = try SwitchPlanner.plan(
-            SwitchIntent(
-                agentID: ServiceFixture.id,
-                target: .account(key("grok-1")),
-                role: role,
-                allowInUse: true,
-                from: key("grok-1")),
-            outcome: outcome,
-            policy: .default).get()
-        #expect(plan.provider == .grok)
-        #expect(plan.to == key("grok-1"))
+        #expect(outcome.recommendation.accountKey != key("grok-1"))
+        _ = try #require(outcome.evaluation.evaluation(for: key("grok-1")))
+        for row in outcome.evaluation.accounts where row.provider == .grok {
+            #expect(!row.allowedNow)
+            #expect(row.reason == .excludedProvider)
+        }
     }
 
     @Test(arguments: AgentRole.allCases)
@@ -75,21 +62,14 @@ struct ExcludedProviderTests {
     }
 
     @Test(arguments: ["", #", "policy":{"excludedProviders":[]}"#, #", "policy":{"excludedProviders":["grok"]}"#])
-    func `config missing and empty exclusions allow Grok while an explicit list excludes it`(field: String) throws {
-        let excluded = field.contains("grok")
+    func `config excludes Grok including legacy empty lists`(field: String) throws {
         let loaded = try AgentBarConfigLoader.decode(Data("{\"machine\":{\"id\":\"mini\"}\(field)}".utf8))
-        let outcome = AccountPolicyEngine(policy: loaded.config.accountPolicy).recommend(PolicyInput(
+        var policy = loaded.config.accountPolicy
+        policy.roles[.executor] = RolePolicy(chain: .links([.account(key("grok-1"))]))
+        let outcome = AccountPolicyEngine(policy: policy).recommend(PolicyInput(
             role: .executor, accounts: Fixtures.workedInventory.filter { $0.provider == .grok }, now: Fixtures.now))
-        #expect(outcome.recommendation.accountKey == (excluded ? nil : key("grok-1")))
-        #expect(outcome.evaluation.accounts.first?.allowedNow == !excluded)
-        if !excluded {
-            let plan = try SwitchPlanner.plan(
-                SwitchIntent(
-                    agentID: ServiceFixture.id, target: .account(key("grok-1"))),
-                outcome: outcome,
-                policy: loaded.config.accountPolicy).get()
-            #expect(plan.provider == .grok)
-        }
+        #expect(outcome.recommendation.accountKey == nil)
+        #expect(outcome.evaluation.accounts.first?.allowedNow == false)
         let roundTrip = try AgentBarConfigLoader.decode(AgentBarJSON.encoder().encode(loaded.config))
         #expect(roundTrip.config.accountPolicy == loaded.config.accountPolicy)
     }
@@ -149,11 +129,11 @@ struct ExcludedProviderTests {
         {"machine":{"id":"mini"},"accountPolicy":{"excludedProviders":["grok"]},
          "policy":{"excludedProviders":[]}}
         """#.utf8))
-        #expect(loaded.config.accountPolicy.excludedProviders.isEmpty)
+        #expect(loaded.config.accountPolicy.excludedProviders == [.grok])
         let duplicate = try AgentBarConfigLoader.decode(Data(#"""
         {"machine":{"id":"mini"},"policy":{"excludedProviders":["codex","codex"]}}
         """#.utf8))
-        #expect(duplicate.config.accountPolicy.excludedProviders == [.codex])
+        #expect(duplicate.config.accountPolicy.excludedProviders == [.codex, .grok])
         #expect(duplicate.issues.contains { $0.code == .duplicateEntry })
     }
 
@@ -236,7 +216,7 @@ struct ExcludedProviderTests {
                     .utf8))
         let outcome = AccountPolicyEngine(policy: loaded.config.accountPolicy).recommend(PolicyInput(
             role: .executor, accounts: Fixtures.workedInventory, now: Fixtures.now))
-        #expect(outcome.recommendation.provider == .grok)
+        #expect(outcome.recommendation.provider == nil)
         #expect(outcome.evaluation.accounts.filter { $0.provider != .grok }.allSatisfy {
             !$0.allowedNow && $0.reason?.rawValue == "excluded-provider" && $0.eligibleAt == nil
         })

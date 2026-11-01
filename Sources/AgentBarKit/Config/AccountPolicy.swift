@@ -177,6 +177,7 @@ public struct LeasesPolicy: Codable, Hashable, Sendable {
 }
 
 public struct AccountPolicy: Codable, Hashable, Sendable {
+    /// Provider-specific by design: Grok is reserved for Grok Bot, including legacy configs.
     public var excludedProviders: [AccountProvider]
     public var switchFloorPercent: Double
     public var hysteresisPercent: Double
@@ -193,9 +194,8 @@ public struct AccountPolicy: Codable, Hashable, Sendable {
     public static let `default` = AccountPolicy()
 
     public init(
-        // Provider-specific by design: Ben re-allowed Grok on 28 Oct 2026, last before OpenCode Go
-        // because it shares a weekly pool with his Grok Bot. Exclusions remain configurable.
-        excludedProviders: [AccountProvider] = [],
+        // Provider-specific by design: Ben's 1 Nov 2026 instruction reserves Grok for Grok Bot.
+        excludedProviders: [AccountProvider] = [.grok],
         switchFloorPercent: Double = 25,
         hysteresisPercent: Double = 5,
         maxUsageAgeSeconds: Int = 600,
@@ -259,9 +259,6 @@ public struct AccountPolicy: Codable, Hashable, Sendable {
         let subagent: [ChainLink] = [
             .account(AccountKey(rawValue: "codex-1")!),
             .account(AccountKey(rawValue: "codex-2")!),
-            // Provider-specific by design: only Ben's Proton Grok account joins the default work chain,
-            // after both Codex accounts and before OpenCode Go; other Grok accounts stay off chain.
-            .account(AccountKey(rawValue: "grok-1")!),
             .account(AccountKey(rawValue: "opencodego")!),
         ]
         let openCode: [ChainLink] = [

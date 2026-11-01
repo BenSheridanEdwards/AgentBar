@@ -10,7 +10,7 @@ struct RecommendationModelHintTests {
         #expect(document.modelHint == .opus)
     }
 
-    @Test(arguments: [(AgentRole.executor, "codex-1"), (.executor, "grok-1"), (.experiment, "opencodego")])
+    @Test(arguments: [(AgentRole.executor, "codex-1"), (.experiment, "opencodego")])
     func `other providers recommend best`(_ role: AgentRole, _ account: String) {
         let accounts = [self.healthy(account)] + (account == "grok-1" ? ["codex-1", "codex-2"].map {
             Fixtures.view($0, windows: [Fixtures.sample(.session, 25)])

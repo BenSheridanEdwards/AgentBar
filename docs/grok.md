@@ -44,15 +44,16 @@ managed home; existing system credentials are never copied into it.
 
 ## Per-agent switching
 
-After signing in, map the machine-local account ID to a shared policy key, then preview or apply a switch:
+After signing in, map the machine-local account ID to a shared policy key, then inspect the mapped account:
 
 ```sh
 agentbar accounts list --provider grok --json
 agentbar accounts map --key grok-1 --account grok-system:live --label "Grok 1" --apply
 # For a managed account, use grok-managed:<UUID> from accounts list as --account.
-agentbar accounts switch --agent worker-1 --current codex-2 --target grok-1 --json
-agentbar accounts switch --agent worker-1 --current codex-2 --target grok-1 --apply --format sh
 ```
+
+Loaded configs reserve Grok for Grok Bot. Explicit `--target grok-1` switches are refused with exit 1
+and `excluded-provider`, including with a floor override.
 
 Grok supports `scope: agent` only. A managed target returns `GROK_HOME` for the next process and unsets
 `GROK_OAUTH_TOKEN`; it does not copy credentials or start Grok. A system target, or a managed target with
@@ -68,10 +69,10 @@ See [account policy and switching](cli.md#account-policy-and-switching) for shel
 and the current `--current`/registry limitation.
 
 The default floor is 25% remaining in Grok's credits window. Unknown or stale usage cannot satisfy it.
-The default work policy allows Grok (Proton, `grok-1`); `policy.excludedProviders` defaults to `[]`.
-Builders use Codex 1 → Codex 2 → Grok (Proton) → OpenCode Go; planners and reviewers use Claude first,
-then OpenCode Go 1 → 2. Other Grok accounts stay out of the default chains.
-Set `policy.excludedProviders` to `["grok"]` to opt out. Excluded Grok rows retain usage with
+Grok is never used for work; Ben’s Grok subscription is reserved for Grok Bot (1 Nov 2026).
+`policy.excludedProviders` defaults to `["grok"]`.
+Builders use Codex 1 → Codex 2 → OpenCode Go; planners and reviewers use Claude first, then OpenCode Go 1 → 2.
+Excluded Grok rows retain usage with
 `allowedNow: false` and `reason: "excluded-provider"`; floor overrides cannot bypass the exclusion.
 Applied switches share Agent Bar's lock, leases and audit;
 inspect claims with `agentbar leases list --json`.
