@@ -2,18 +2,18 @@
 
 CI runs in throwaway Cua Spaces on Ben's Mac Studio, one job per Space:
 
-- `lint`, `swift-test-macos` and `prune-swiftpm-caches` run in a macOS VM with labels
+- `swift-test-macos` runs in a macOS VM with labels
   `[self-hosted, macOS, ARM64, cua-macos, agentbar-macos]`.
-- The light jobs (`changes`, `lint-build-test`, release policy checks and the upstream
-  monitor) run in an Ubuntu container with labels `[self-hosted, Linux, ARM64, cua-linux, agentbar]`.
+- `lint`, `prune-swiftpm-caches` and the light jobs (`changes`, `lint-build-test`,
+  release policy checks and the upstream monitor) run in an Ubuntu container with labels `[self-hosted, Linux, ARM64, cua-linux, agentbar]`.
 
 Existing workflow permissions remain unchanged. For each queued job the Studio's Space
 controller creates a Space (macOS VMs are cloned from its golden image), registers a
 just-in-time runner in it, and deletes the Space when the job ends. Nothing runs
 on the Studio host: the windows, menus and synthetic events the Swift tests create stay
 inside the VM. Each pool runs one job at a time. The macOS image has Homebrew at `/opt/homebrew`,
-Node.js (for the JavaScript/TypeScript lint tools) and the lint tools on `PATH`, but only
-Xcode's Python 3.9, so `lint` and `swift-test-macos` first install Homebrew's `python@3.14`;
+Node.js (for the locale checks) and the lint tools on `PATH`, but only
+Xcode's Python 3.9, so `swift-test-macos` first installs Homebrew's `python@3.14`;
 its runner user has no Accessibility, Input Monitoring or Screen Recording grants, and no
 repository credentials beyond the job's own token. CI does not launch the app. The Swift test job exports the existing test-process,
 Keychain suppression, and session/file isolation controls; `Scripts/test.sh` and
@@ -28,9 +28,12 @@ actual Xcode version numbers. It sets `DEVELOPER_DIR` for subsequent steps witho
 sudo or changing the machine's default `xcode-select`. Xcode 26 or newer is required;
 the Space image currently has `/Applications/Xcode_27.0.app`.
 
-Lint uses the full macOS `lint` mode, including all former portable Linux lint
-checks, SwiftLint, SwiftFormat, localization, and JavaScript/TypeScript checks.
-The existing installer downloads pinned macOS ARM64 tools into `.build/lint-tools`.
+Linux lint runs `lint-portable`: portable checks and JavaScript/TypeScript checks.
+Only after it passes, `swift-test-macos` starts with `lint-macos`: localization,
+installer, SwiftFormat and SwiftLint checks, after Xcode selection and before Swift tests.
+On draft PRs, macOS-only lint is deferred with the macOS tests and runs when the PR
+is marked ready for review. Run `make check` locally for early feedback.
+The installer downloads pinned tools into `.build/lint-tools`.
 It does not install system-wide packages.
 
 Self-hosted checkouts preserve `.build` and clean other untracked workspace files

@@ -3,6 +3,24 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# This runs in portable lint CI, including when lint.sh itself changes.
+python3 - "$ROOT_DIR/Scripts/lint.sh" <<'PYTHON'
+from collections import Counter
+from pathlib import Path
+import re
+import sys
+
+source = Path(sys.argv[1]).read_text()
+
+def checks(mode):
+    arm = re.search(rf'(?ms)^  {mode}\)\n(.*?)^    ;;', source)
+    assert arm is not None, f"Missing lint mode: {mode}"
+    return re.findall(r'^    ((?:check_|run_)\w+)$', arm[1], re.M)
+
+assert Counter(checks('lint-portable') + checks('lint-macos')) == Counter(checks('lint')), \
+    "Split lint modes must cover every full lint check exactly once"
+PYTHON
+
 fixture="$(mktemp -d "${TMPDIR:-/tmp}/codexbar-make-lint.XXXXXX")"
 trap 'rm -rf "$fixture"' EXIT
 mkdir -p "$fixture/bin" "$fixture/Scripts"

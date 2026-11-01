@@ -249,11 +249,15 @@ case "$cmd" in
     run_javascript_checks
     run_swiftlint
     ;;
+  lint-portable)
+    run_portable_checks
+    run_javascript_checks
+    ;;
   lint-macos)
     check_app_locales
     check_cli_installer
-    run_javascript_checks
     run_swiftformat_lint
+    run_swiftlint
     ;;
   format)
     ensure_swiftformat
@@ -264,7 +268,7 @@ case "$cmd" in
     "${ROOT_DIR}/Scripts/regenerate-plugin-js.sh" --write
     ;;
   *)
-    printf 'Usage: %s [lint|lint-linux|lint-macos|format]\n' "$(basename "$0")" >&2
+    printf 'Usage: %s [lint|lint-linux|lint-portable|lint-macos|format]\n' "$(basename "$0")" >&2
     exit 2
     ;;
 esac
