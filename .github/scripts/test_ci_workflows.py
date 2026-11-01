@@ -26,8 +26,8 @@ class StudioWorkflowTests(unittest.TestCase):
 
     def test_every_studio_job_has_a_job_level_same_repository_guard(self):
         for workflow, jobs in {
-            'ci.yml': {'changes': LINUX_SPACE, 'lint': MACOS_SPACE, 'swift-test-macos': MACOS_SPACE,
-                       'prune-swiftpm-caches': MACOS_SPACE, 'lint-build-test': LINUX_SPACE},
+            'ci.yml': {'changes': LINUX_SPACE, 'lint': LINUX_SPACE, 'swift-test-macos': MACOS_SPACE,
+                       'prune-swiftpm-caches': LINUX_SPACE, 'lint-build-test': LINUX_SPACE},
             'release-policy.yml': {'policy': LINUX_SPACE},
             'upstream-monitor.yml': {'check-upstreams': LINUX_SPACE},
         }.items():
@@ -56,13 +56,11 @@ class StudioWorkflowTests(unittest.TestCase):
 
     def test_macos_space_jobs_put_a_modern_python_first(self):
         # The VM image only has Xcode's Python 3.9, which lacks os.waitid for test containment.
-        for name, first_use in [('lint', 'run: ./Scripts/lint.sh lint'),
-                                ('swift-test-macos', 'run: python3 Scripts/ci_select_xcode.py')]:
-            with self.subTest(job=name):
-                job = self.job('ci.yml', name)
-                self.assertIn('/opt/homebrew/bin/brew install -q python@3.14', job)
-                self.assertIn('"$(/opt/homebrew/bin/brew --prefix python@3.14)/libexec/bin" >> "$GITHUB_PATH"', job)
-                self.assertLess(job.index('brew install -q python@3.14'), job.index(first_use))
+        job = self.job('ci.yml', 'swift-test-macos')
+        self.assertIn('/opt/homebrew/bin/brew install -q python@3.14', job)
+        python_path = '"$(/opt/homebrew/bin/brew --prefix python@3.14)/libexec/bin" >> "$GITHUB_PATH"'
+        self.assertIn(python_path, job)
+        self.assertLess(job.index(python_path), job.index('run: python3 Scripts/ci_select_xcode.py'))
 
     def test_linux_jobs_require_explicit_hosted_opt_in(self):
         for workflow, name, path_gate in [
@@ -78,10 +76,50 @@ class StudioWorkflowTests(unittest.TestCase):
                     self.assertIn(f"needs.changes.outputs.{path_gate} == 'true'", condition)
                 self.assertIn('ubuntu-24.04', job)
 
-    def test_lint_preserves_portable_checks_on_macos(self):
+    def test_portable_lint_runs_on_linux_without_homebrew(self):
         job = self.job('ci.yml', 'lint')
-        self.assertIn('./Scripts/install_lint_tools.sh all', job)
-        self.assertIn('run: ./Scripts/lint.sh lint\n', job)
+        self.assertIn(f'    runs-on: {LINUX_SPACE}\n', job)
+        self.assertIn('    timeout-minutes: 10\n', job)
+        self.assertIn('./Scripts/install_lint_tools.sh oxlint oxfmt typescript', job)
+        self.assertIn('run: ./Scripts/lint.sh lint-portable\n', job)
+        self.assertNotIn('brew', job)
+
+    def test_macos_lint_runs_before_swift_tests_after_linux_lint(self):
+        job = self.job('ci.yml', 'swift-test-macos')
+        self.assertIn('    needs: [changes, lint]\n', job)
+        steps = ['run: python3 Scripts/ci_select_xcode.py',
+                 'run: ./Scripts/lint.sh lint-macos\n',
+                 'name: Restore compiled SwiftPM cache', 'name: Swift Test']
+        for before, after in zip(steps, steps[1:]):
+            self.assertLess(job.index(before), job.index(after))
+        self.assertNotIn('continue-on-error:', job)
+
+    def test_split_lint_modes_cover_full_lint_checks(self):
+        source = (ROOT / 'Scripts/lint.sh').read_text()
+
+        def checks(mode):
+            arm = re.search(rf'(?ms)^  {mode}\)\n(.*?)^    ;;', source)
+            self.assertIsNotNone(arm, mode)
+            return re.findall(r'^    ((?:check_|run_)\w+)$', arm[1], re.M)
+
+        portable = checks('lint-portable')
+        macos = checks('lint-macos')
+        self.assertEqual(portable, ['run_portable_checks', 'run_javascript_checks'])
+        self.assertEqual(macos, ['check_app_locales', 'check_cli_installer',
+                                 'run_swiftformat_lint', 'run_swiftlint'])
+        self.assertCountEqual(portable + macos, checks('lint'))
+
+    def test_ci_cancels_superseded_runs_per_ref(self):
+        source = (ROOT / '.github/workflows/ci.yml').read_text()
+        self.assertRegex(source, r'(?m)^concurrency:\n'
+                         r'  group: ci-\$\{\{ github.workflow \}\}-\$\{\{ github.ref \}\}\n'
+                         r'  cancel-in-progress: true$')
+
+    def test_only_swift_tests_use_the_macos_space(self):
+        source = (ROOT / '.github/workflows/ci.yml').read_text()
+        jobs = re.findall(r'(?m)^  ([\w-]+):$', source.split('jobs:', 1)[1])
+        macos_jobs = [name for name in jobs if f'runs-on: {MACOS_SPACE}' in self.job('ci.yml', name)]
+        self.assertEqual(macos_jobs, ['swift-test-macos'])
 
     def test_xcode_and_tests_do_not_require_sudo_or_launch_the_app(self):
         job = self.job('ci.yml', 'swift-test-macos')

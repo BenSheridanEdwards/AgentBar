@@ -106,7 +106,7 @@ jobs:
 
   lint:
     if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
-    runs-on: [self-hosted, macOS, ARM64, cua-macos, agentbar-macos]
+    runs-on: [self-hosted, Linux, ARM64, cua-linux, agentbar]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -116,24 +116,14 @@ jobs:
       - name: Clean workspace while preserving SwiftPM products
         run: git -C "$GITHUB_WORKSPACE" clean -ffdx -e .build/ -- .
 
-      - name: Put Python 3.14 first on PATH
-        # The Space image only has Xcode's Python 3.9; the test scripts need os.waitid.
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: '1'
-          HOMEBREW_NO_ANALYTICS: '1'
-        run: |
-          /opt/homebrew/bin/brew install -q python@3.14
-          echo "$(/opt/homebrew/bin/brew --prefix python@3.14)/libexec/bin" >> "$GITHUB_PATH"
-
       - name: Install lint tools
-        run: ./Scripts/install_lint_tools.sh all
+        run: ./Scripts/install_lint_tools.sh oxlint oxfmt typescript
 
-      - name: Lint
-        run: ./Scripts/lint.sh lint
+      - name: Linux portable lint
+        run: ./Scripts/lint.sh lint-portable
 
   swift-test-macos:
-    # Start the 20-minute macOS test run only after lint passes; lint covers
-    # the locale, installer, JavaScript and SwiftFormat checks this job used to repeat.
+    # Start only after Linux lint passes so lint failures do not occupy the macOS VM.
     needs: [changes, lint]
     if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.changes.outputs.macos-tests == 'true' && needs.changes.outputs.macos-tests-deferred != 'true' }}
     runs-on: [self-hosted, macOS, ARM64, cua-macos, agentbar-macos]
@@ -166,6 +156,9 @@ jobs:
 
       - name: Select installed Xcode without sudo
         run: python3 Scripts/ci_select_xcode.py
+
+      - name: macOS-only lint (locales, installer, SwiftFormat, SwiftLint)
+        run: ./Scripts/lint.sh lint-macos
 
       - name: Identify SwiftPM build context
         id: build-context
@@ -263,7 +256,7 @@ jobs:
   prune-swiftpm-caches:
     needs: [swift-test-macos]
     if: ${{ always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-    runs-on: [self-hosted, macOS, ARM64, cua-macos, agentbar-macos]
+    runs-on: [self-hosted, Linux, ARM64, cua-linux, agentbar]
     timeout-minutes: 5
     permissions:
       contents: read

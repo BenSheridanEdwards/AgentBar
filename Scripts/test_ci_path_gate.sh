@@ -262,6 +262,7 @@ assert_verify_fails success success true success true true success success true
 assert_verify_fails success success false success false true success success true
 assert_verify_fails success success "" skipped false true success success true
 assert_verify_fails failure success true success false true success success true
+assert_verify_fails failure success true skipped false true success success true
 assert_verify_fails success failure true success false true success success true
 assert_verify_fails success success true success false true skipped success true
 assert_verify_fails success success true success false false success success true
