@@ -27,7 +27,7 @@ enum T3Verifier {
         let settings = T3InstanceSettings.load(env.t3UserData.appendingPathComponent("settings.json"))
         let managed = try? FileManagedCodexAccountStore(fileURL: env.paths.root
             .appendingPathComponent("managed-codex-accounts.json")).loadAccountMetadata()
-        func identity(_ mapping: AccountMapping) -> String? { // Provider-specific by design: only one CLI records run creator ids.
+        func identity(_ mapping: AccountMapping) -> String? { // Provider-specific by design: creator ids.
             guard mapping.provider == .codex, mapping.source.kind == .codexManaged else { return nil }
             return managed?.accounts.first { $0.id == UUID(uuidString: mapping.source.id) }?.effectiveWorkspaceAccountID
         }
@@ -45,7 +45,7 @@ enum T3Verifier {
             else { return unknown("account-not-configured") }
             if expected.source.kind == .codexSystem { return unknown("system-login-not-compared") }
             guard let instance = settings?[raw], let driver = instance["driver"]
-            else { return unknown("instance-settings-missing") } // Provider-specific by design: T3 driver names map to providers.
+            else { return unknown("instance-settings-missing") } // Provider-specific by design: T3 drivers.
             var providers: [String: AccountProvider] = ["codex": .codex, "claudeAgent": .claude, "grok": .grok]
             providers["opencode"] = .opencodego
             guard providers[driver] == expected.provider else { return unknown("driver-provider-mismatch") }
