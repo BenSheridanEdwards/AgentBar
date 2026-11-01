@@ -29,7 +29,6 @@ struct AgentBarServiceTests {
         let rows: [(String, QuotaWindowKind, Double, Bool)] = [
             ("codex-1", .session, 22, false),
             ("codex-2", .weekly, 40, true),
-            ("grok-1", .credits, 80, true),
             ("opencodego", .weekly, 70, true),
         ]
         for (index, (account, window, remaining, allowed)) in rows.enumerated() {
@@ -43,6 +42,10 @@ struct AgentBarServiceTests {
             #expect(!row.exhausted)
             #expect(row.usageFresh)
         }
+        let grok = try #require(result.accounts.first { $0.accountKey == key("grok-1") })
+        #expect(grok.preferenceRank == nil)
+        #expect(!grok.allowedNow)
+        #expect(grok.reason == .excludedProvider)
     }
 
     @Test(arguments: [false, true])
@@ -93,7 +96,7 @@ struct AgentBarServiceTests {
         if let role {
             #expect(result.role == role)
             let prefix = role == .planner || role == .reviewer ? ["claude-1", "claude-2"] : []
-            let expected = (prefix + ["codex-1", "codex-2", "grok-1", "opencodego"]).map(key)
+            let expected = (prefix + ["codex-1", "codex-2", "opencodego"]).map(key)
             #expect(result.fallbackChain?.map(\.accountKey) == expected)
             #expect(result.fallbackChain?.map(\.rank) == Array(1...expected.count))
             #expect(result.fallbackChains == nil)
