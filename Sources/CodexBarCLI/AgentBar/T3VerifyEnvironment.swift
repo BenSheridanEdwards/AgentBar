@@ -4,7 +4,7 @@ import Foundation
 
 struct T3VerifyEnvironment {
     let t3UserData: URL, configURL: URL, paths: AgentBarStatePaths, homes: AgentBarHomes
-    var codexHome: URL {
+    var codexHome: URL { // Provider-specific by design: rollouts are read from that CLI's home.
         let path = self.homes.baseEnvironment["CODEX_HOME"]?.trimmingCharacters(in: .whitespacesAndNewlines)
         return path.flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0) }
             ?? self.homes.userHome.appendingPathComponent(".codex")
