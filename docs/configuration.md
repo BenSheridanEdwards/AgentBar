@@ -471,3 +471,5 @@ override exclusions. Excluded chain/status rows keep measured usage, show `allow
 an excluded current provider requires an immediate handoff with reason `current-provider-excluded`.
 Heartbeat requires leaving it even when usage is unknown. Explicit switches return `excluded-provider`
 (CLI exit 1, HTTP 422, MCP error). Grok tracking and the menu remain enabled.
+
+Claude saved-token probes can report only the weekly quota. When the overall status is allowed and all session headers are absent, Agent Bar records the weekly window without retaining or inventing a session window.

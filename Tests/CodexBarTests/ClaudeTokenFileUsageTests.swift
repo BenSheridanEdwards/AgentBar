@@ -297,3 +297,26 @@ extension ClaudeTokenFileUsageTests {
         }
     }
 }
+
+extension ClaudeTokenFileUsageTests {
+    @Test func `weekly only response replaces session measurement`() async throws {
+        let fixture = try ClaudeTokenFileFixture()
+        defer { fixture.clean() }
+        let store = ClaudeNativeUsageStore(root: fixture.root.appendingPathComponent("state"))
+        let calls = ClaudeNativeFixtureBox(0)
+        _ = await ClaudeTokenFileUsageService(
+            store: store,
+            transport: Self.transport(calls: calls)).refresh(
+            accountKey: "claude-2", fileURL: fixture.token, now: Self.now)
+        var headers = Self.headers.filter { !$0.key.contains("-5h-") }
+        headers["anthropic-ratelimit-unified-status"] = "allowed"
+        let result = await ClaudeTokenFileUsageService(
+            store: store,
+            transport: Self.transport(calls: calls, headers: headers)).refresh(
+            accountKey: "claude-2", fileURL: fixture.token, now: Self.now.addingTimeInterval(601))
+        #expect(result.issue == nil)
+        #expect(result.usage?.primary == nil)
+        #expect(result.usage?.secondary?.usedPercent == 94)
+        #expect(result.usage?.updatedAt == Self.now.addingTimeInterval(601))
+    }
+}
