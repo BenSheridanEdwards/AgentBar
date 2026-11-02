@@ -310,6 +310,8 @@ extension ClaudeTokenFileUsageTests {
             accountKey: "claude-2", fileURL: fixture.token, now: Self.now)
         var headers = Self.headers.filter { !$0.key.contains("-5h-") }
         headers["anthropic-ratelimit-unified-status"] = "allowed"
+        headers["anthropic-ratelimit-unified-7d-status"] = "allowed"
+        headers["anthropic-ratelimit-unified-representative-claim"] = "seven_day"
         let result = await ClaudeTokenFileUsageService(
             store: store,
             transport: Self.transport(calls: calls, headers: headers)).refresh(
@@ -318,5 +320,56 @@ extension ClaudeTokenFileUsageTests {
         #expect(result.usage?.primary == nil)
         #expect(result.usage?.secondary?.usedPercent == 94)
         #expect(result.usage?.updatedAt == Self.now.addingTimeInterval(601))
+    }
+}
+
+extension ClaudeTokenFileUsageTests {
+    @Test(arguments: [
+        "missing-status",
+        "missing-utilization",
+        "missing-reset",
+        "bad-utilization",
+        "bad-reset",
+        "partial-session",
+        "rejected",
+        "weekly-rejected",
+        "warning",
+        "missing-overall",
+        "empty",
+    ])
+    func `invalid weekly responses retain original measurement age`(_ variant: String) async throws {
+        let fixture = try ClaudeTokenFileFixture()
+        defer { fixture.clean() }
+        let store = ClaudeNativeUsageStore(root: fixture.root.appendingPathComponent("state"))
+        let calls = ClaudeNativeFixtureBox(0)
+        _ = await ClaudeTokenFileUsageService(
+            store: store, transport: Self.transport(calls: calls)).refresh(
+            accountKey: "claude-2", fileURL: fixture.token, now: Self.now)
+        var headers = Self.headers.filter { !$0.key.contains("-5h-") }
+        headers["anthropic-ratelimit-unified-status"] = "allowed"
+        headers["anthropic-ratelimit-unified-7d-status"] = "allowed"
+        headers["anthropic-ratelimit-unified-representative-claim"] = "seven_day"
+        switch variant {
+        case "missing-status": headers["anthropic-ratelimit-unified-7d-status"] = nil
+        case "missing-utilization": headers["anthropic-ratelimit-unified-7d-utilization"] = nil
+        case "missing-reset": headers["anthropic-ratelimit-unified-7d-reset"] = nil
+        case "bad-utilization": headers["anthropic-ratelimit-unified-7d-utilization"] = "NaN"
+        case "bad-reset": headers["anthropic-ratelimit-unified-7d-reset"] = "bad"
+        case "partial-session": headers["anthropic-ratelimit-unified-5h-status"] = "allowed"
+        case "weekly-rejected": headers["anthropic-ratelimit-unified-status"] = "rejected"
+        case "warning": headers["anthropic-ratelimit-unified-status"] = "allowed_warning"
+        case "missing-overall": headers["anthropic-ratelimit-unified-status"] = nil
+        case "rejected":
+            headers = Self.headers
+            headers["anthropic-ratelimit-unified-status"] = "rejected"
+        default: headers = [:]
+        }
+        let service = ClaudeTokenFileUsageService(
+            store: store, transport: Self.transport(calls: calls, headers: headers))
+        let result = await service.refresh(
+            accountKey: "claude-2", fileURL: fixture.token, now: Self.now.addingTimeInterval(7200))
+        #expect(result.issue == .usageUnavailable)
+        #expect(result.usage?.updatedAt == Self.now)
+        #expect(try store.load().tokenFiles?["claude-2"]?.usage?.updatedAt == Self.now)
     }
 }
