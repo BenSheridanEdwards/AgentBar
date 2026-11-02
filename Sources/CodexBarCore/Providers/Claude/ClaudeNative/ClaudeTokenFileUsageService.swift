@@ -262,8 +262,7 @@ public struct ClaudeTokenFileUsageService: Sendable {
         now: Date) -> UsageSnapshot?
     {
         guard let status = self.status(response, name: "status"),
-              status != "rejected",
-              self.status(response, name: "7d-status") != nil,
+              let weeklyStatus = self.status(response, name: "7d-status"),
               let weekly = window(response, prefix: "7d", minutes: 10080) else { return nil }
         let session: RateWindow?
         let hasSessionHeaders = response.allHeaderFields.keys.contains {
@@ -274,7 +273,8 @@ public struct ClaudeTokenFileUsageService: Sendable {
                   let parsed = window(response, prefix: "5h", minutes: 300) else { return nil }
             session = parsed
         } else {
-            guard status == "allowed" else { return nil }
+            guard status == "allowed" || (status == "allowed_warning" && weeklyStatus == "allowed_warning")
+            else { return nil }
             session = nil
         }
         return UsageSnapshot(

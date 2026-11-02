@@ -454,6 +454,11 @@ extension ClaudeTokenFileProjectionTests {
                 ref: observation.ref, credentialState: .ok, measuredAt: now, localLoginState: .signedIn)])
         var policy = AccountPolicy.default
         policy.providers[.claude]?.floor = .percent(15)
+        if used < 85 {
+            let recommendation = AccountPolicyEngine(policy: policy).recommend(.init(
+                role: .reviewer, accounts: inventory, now: now))
+            #expect(recommendation.target?.accountKey == mapping.accountKey)
+        }
         for role in [AgentRole.planner, .reviewer, .verify] {
             let unknownEvaluation = AccountPolicyEngine(policy: policy).evaluate(.init(
                 role: role, accounts: unknown, now: now))

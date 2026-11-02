@@ -195,7 +195,10 @@ can request another measurement after 60 seconds; upstream backoff always applie
 non-secret measurement and throttle. Cached/read-only commands never probe. Setup tokens cannot read the OAuth
 profile/usage endpoints, so Agent Bar reads quota response headers from the tiny inference request instead.
 
-Claude saved-token probes can report only the weekly quota. When the overall status is allowed and all session headers are absent, Agent Bar records the weekly window without retaining or inventing a session window.
+Claude saved-token probes can report only the weekly quota. When all session headers are absent, Agent Bar
+records the weekly window if the overall status is allowed, or both overall and weekly statuses are
+allowed_warning. It does not retain or invent a session window. Complete session and weekly headers are
+recorded even when the overall status is rejected.
 
 Fresh native live-login usage takes precedence. Otherwise a saved token can supply usage for either account.
 This does not sign an account in or enable switching: only the Claude Code login on this Mac is eligible for use.
