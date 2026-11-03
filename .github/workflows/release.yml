@@ -27,6 +27,7 @@ jobs:
   validate:
     if: vars.AGENTBAR_RELEASE_ENABLED == 'true'
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       contents: read
       actions: read
@@ -58,6 +59,7 @@ jobs:
     needs: validate
     if: needs.validate.outputs.dry_run == 'false'
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     permissions:
       contents: write # Includes private drafts in the availability check.
     steps:
@@ -177,6 +179,7 @@ jobs:
     needs: [validate, macos, cli, desktop]
     if: always() && needs.validate.result == 'success' && needs.macos.result == 'success' && needs.cli.result == 'success' && needs.desktop.result == 'success'
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     permissions:
       contents: read
       actions: read

@@ -20,6 +20,7 @@ jobs:
   check-upstreams:
     if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: [self-hosted, Linux, ARM64, cua-linux, agentbar]
+    timeout-minutes: 10
     permissions:
       issues: write
       contents: read
