@@ -456,6 +456,8 @@ Grok is never used for work; Ben’s Grok subscription is reserved for Grok Bot 
 
 Migration: Grok remains excluded automatically, including existing configs with empty exclusions or Grok chain links.
 
+Signed-in accounts with healthy credentials remain eligible when usage is missing or stale, with a `usage-unknown` warning on the account and recommendation. Within a provider wildcard, fresh accounts above the floor rank first. Floor latches, restrictions, credential failures and unavailable local logins still block. Guard remains conservative: unknown usage exits 69.
+
 Default plan/review/verify: `claude-1 → claude-2 → opencodego → opencodego-2`; build (no Claude): `codex-1 → codex-2 → opencodego → opencodego-2`.
 Experiment: `opencodego → opencodego-2`; subagent stays `codex-1 → codex-2 → opencodego`. Unmapped `opencodego-2` emits an `unmapped-account-key` warning and is skipped.
 Exclusions block recommendations, guard targets

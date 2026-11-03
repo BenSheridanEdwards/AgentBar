@@ -113,6 +113,8 @@ public struct AccountPolicyEngine: Sendable {
             latched: latched)
         var warnings: [PolicyWarning] = []
         if let balance = view.creditBalance, balance < Self.lowCreditThreshold { warnings.append(.creditsLow) }
+        if remaining == nil,
+           view.localLoginState == .signedIn { warnings.append(PolicyWarning(rawValue: "usage-unknown")) }
         if let warn = provider.warnPercent {
             if let remaining, remaining <= warn { warnings.append(.low(view.provider)) }
             if exhausted { warnings.append(.exhausted(view.provider)) }
@@ -153,7 +155,7 @@ public struct AccountPolicyEngine: Sendable {
         case .notSignedInHere: return .notSignedInHere
         case .unavailable: return .loginStateUnavailable
         case .signedInAwaitingRefresh: return .usageUnknown
-        case .signedIn: return remaining == nil ? .usageUnknown : nil
+        case .signedIn: return nil
         }
     }
 
@@ -168,7 +170,7 @@ public struct AccountPolicyEngine: Sendable {
         if view.credentialState == .expired || view.credentialState == .needsReauth { return .credential }
         if !unrestricted {
             if view.credentialState != .ok { return .credential }
-            if remaining == nil { return .usageUnknown }
+            if remaining == nil, view.localLoginState != .signedIn { return .usageUnknown }
         }
         if exhausted { return .exhausted }
         if atFloor { return .atFloor }
