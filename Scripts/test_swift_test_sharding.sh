@@ -139,7 +139,7 @@ if not job_match:
 job = job_match.group("body")
 if not re.search(r"(?m)^    needs: \[changes, lint\]$", job):
     raise SystemExit("swift-test-macos must start only after lint passes")
-if "./Scripts/lint.sh lint-macos\n" not in job:
+if "./Scripts/lint.sh lint-macos || status=$?\n" not in job:
     raise SystemExit("swift-test-macos must run macOS-only lint")
 if "./Scripts/lint.sh lint\n" in job or "./Scripts/lint.sh lint-portable" in job:
     raise SystemExit("swift-test-macos must leave portable checks to Linux lint")
@@ -153,8 +153,8 @@ if re.search(r"(?m)^\s+(matrix|shard-index|shard-count):", job):
     raise SystemExit("swift-test-macos must run the complete inventory on one runner")
 job_timeout = re.search(r"(?m)^    timeout-minutes: (\d+)$", job)
 test_step = re.search(r"(?ms)^      - name: Swift Test\n(.*?)(?=^      - |\Z)", job)
-if not test_step or not re.search(r"(?m)^\s+\./Scripts/test.sh --direct-workers 2$", test_step.group(1)):
-    raise SystemExit("required hosted tests must use the verified two-worker direct runner")
+if not test_step or not re.search(r"(?m)^\s+\./Scripts/test.sh --direct-workers 4$", test_step.group(1)):
+    raise SystemExit("required tests must use four direct workers, one per macOS VM CPU")
 if "continue-on-error" in test_step.group(1) or re.search(r"(?m)^\s+if:", test_step.group(1)):
     raise SystemExit("required full-inventory tests must remain gating")
 if any(value in job for value in ["--limit-groups", "--shard-index", "--shard-count", "CODEXBAR_TEST_SHARD_"]):

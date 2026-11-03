@@ -29,8 +29,10 @@ sudo or changing the machine's default `xcode-select`. Xcode 26 or newer is requ
 the Space image currently has `/Applications/Xcode_27.0.app`.
 
 Linux lint runs `lint-portable`: portable checks and JavaScript/TypeScript checks.
-Only after it passes, `swift-test-macos` starts with `lint-macos`: localization,
-installer, SwiftFormat and SwiftLint checks, after Xcode selection and before Swift tests.
+Only after it passes, `swift-test-macos` starts `lint-macos`: localization,
+installer, SwiftFormat and SwiftLint checks, after Xcode selection. It runs in its own
+git worktree under `$RUNNER_TEMP` while the compiled cache downloads, so its lint tools
+stay out of the restored `.build`; the job waits for its result before Swift tests.
 On draft PRs, macOS-only lint is deferred with the macOS tests and runs when the PR
 is marked ready for review. Run `make check` locally for early feedback.
 The installer downloads pinned tools into `.build/lint-tools`.
