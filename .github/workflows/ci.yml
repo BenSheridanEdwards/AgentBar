@@ -16,10 +16,11 @@ env:
   SWIFTLY_SIGNING_FINGERPRINT: E813C892820A6FA13755B268F167DF1ACF9CE069
 
 jobs:
-  changes:
+  lint:
+    # Path gates share the lint job: their work took 6 s, a Space of its own took 18 s of setup.
     if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: [self-hosted, Linux, ARM64, cua-linux, agentbar]
-    timeout-minutes: 5
+    timeout-minutes: 10
     outputs:
       macos-tests: ${{ steps.macos-tests.outputs.macos-tests }}
       macos-tests-deferred: ${{ steps.macos-tests.outputs.macos-tests-deferred }}
@@ -33,7 +34,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           clean: false
+          # Full history for the path diff, without the blobs of old commits.
           fetch-depth: 0
+          filter: blob:none
 
       - name: Clean workspace while preserving SwiftPM products
         run: git -C "$GITHUB_WORKSPACE" clean -ffdx -e .build/ -- .
@@ -104,18 +107,6 @@ jobs:
             printf '| Changed path entries | `%s` |\n' "${CHANGED_PATH_COUNT:-<unset>}"
           } >> "$GITHUB_STEP_SUMMARY"
 
-  lint:
-    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
-    runs-on: [self-hosted, Linux, ARM64, cua-linux, agentbar]
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          clean: false
-
-      - name: Clean workspace while preserving SwiftPM products
-        run: git -C "$GITHUB_WORKSPACE" clean -ffdx -e .build/ -- .
-
       - name: Install lint tools
         run: ./Scripts/install_lint_tools.sh oxlint oxfmt typescript
 
@@ -124,8 +115,8 @@ jobs:
 
   swift-test-macos:
     # Start only after Linux lint passes so lint failures do not occupy the macOS VM.
-    needs: [changes, lint]
-    if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.changes.outputs.macos-tests == 'true' && needs.changes.outputs.macos-tests-deferred != 'true' }}
+    needs: [lint]
+    if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.lint.outputs.macos-tests == 'true' && needs.lint.outputs.macos-tests-deferred != 'true' }}
     runs-on: [self-hosted, macOS, ARM64, cua-macos, agentbar-macos]
     timeout-minutes: 90
     env:
@@ -305,7 +296,6 @@ jobs:
     runs-on: [self-hosted, Linux, ARM64, cua-linux, agentbar]
     timeout-minutes: 5
     needs:
-      - changes
       - lint
       - swift-test-macos
       - build-linux-musl-cli
@@ -323,14 +313,14 @@ jobs:
         run: |
           ./Scripts/ci_verify_test_jobs.sh \
             "${{ needs.lint.result }}" \
-            "${{ needs.changes.result }}" \
-            "${{ needs.changes.outputs.macos-tests }}" \
+            "${{ needs.lint.result }}" \
+            "${{ needs.lint.outputs.macos-tests }}" \
             "${{ needs.swift-test-macos.result }}" \
-            "${{ needs.changes.outputs.macos-tests-deferred }}" \
-            "${{ needs.changes.outputs.linux-musl-build }}" \
+            "${{ needs.lint.outputs.macos-tests-deferred }}" \
+            "${{ needs.lint.outputs.linux-musl-build }}" \
             "${{ needs.build-linux-musl-cli.result }}" \
             "${{ needs.build-linux-cli.result }}" \
-            "${{ needs.changes.outputs.linux-cli-build }}" \
+            "${{ needs.lint.outputs.linux-cli-build }}" \
             "${{ vars.AGENTBAR_HOSTED_LINUX_CI }}"
 
       - name: Summarize aggregate CI gate
@@ -338,17 +328,17 @@ jobs:
         shell: bash
         env:
           LINT_RESULT: ${{ needs.lint.result }}
-          CHANGES_RESULT: ${{ needs.changes.result }}
-          MACOS_TESTS: ${{ needs.changes.outputs.macos-tests }}
-          MACOS_TESTS_DEFERRED: ${{ needs.changes.outputs.macos-tests-deferred }}
-          MACOS_TESTS_REASON: ${{ needs.changes.outputs.macos-tests-reason }}
+          CHANGES_RESULT: ${{ needs.lint.result }}
+          MACOS_TESTS: ${{ needs.lint.outputs.macos-tests }}
+          MACOS_TESTS_DEFERRED: ${{ needs.lint.outputs.macos-tests-deferred }}
+          MACOS_TESTS_REASON: ${{ needs.lint.outputs.macos-tests-reason }}
           MACOS_RESULT: ${{ needs.swift-test-macos.result }}
-          LINUX_MUSL_BUILD: ${{ needs.changes.outputs.linux-musl-build }}
-          LINUX_MUSL_BUILD_REASON: ${{ needs.changes.outputs.linux-musl-build-reason }}
+          LINUX_MUSL_BUILD: ${{ needs.lint.outputs.linux-musl-build }}
+          LINUX_MUSL_BUILD_REASON: ${{ needs.lint.outputs.linux-musl-build-reason }}
           LINUX_MUSL_RESULT: ${{ needs.build-linux-musl-cli.result }}
           LINUX_RESULT: ${{ needs.build-linux-cli.result }}
-          LINUX_CLI_BUILD: ${{ needs.changes.outputs.linux-cli-build }}
-          LINUX_CLI_BUILD_REASON: ${{ needs.changes.outputs.linux-cli-build-reason }}
+          LINUX_CLI_BUILD: ${{ needs.lint.outputs.linux-cli-build }}
+          LINUX_CLI_BUILD_REASON: ${{ needs.lint.outputs.linux-cli-build-reason }}
         run: |
           set -euo pipefail
           reason="${MACOS_TESTS_REASON:-<unset>}"
@@ -362,7 +352,7 @@ jobs:
             printf '| Field | Value |\n'
             printf '| --- | --- |\n'
             printf '| lint result | `%s` |\n' "$LINT_RESULT"
-            printf '| changes result | `%s` |\n' "$CHANGES_RESULT"
+            printf '| path gates (lint job) result | `%s` |\n' "$CHANGES_RESULT"
             printf '| macOS Swift tests required | `%s` |\n' "${MACOS_TESTS:-<unset>}"
             printf '| macOS Swift tests deferred | `%s` |\n' "${MACOS_TESTS_DEFERRED:-<unset>}"
             printf '| macOS gate reason | %s |\n' "$reason"
@@ -376,8 +366,9 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   build-linux-musl-cli:
-    needs: changes
-    if: ${{ vars.AGENTBAR_HOSTED_LINUX_CI == 'true' && needs.changes.outputs.linux-musl-build == 'true' }}
+    needs: lint
+    # Run even when lint fails, as they did when the path gates had their own job.
+    if: ${{ !cancelled() && vars.AGENTBAR_HOSTED_LINUX_CI == 'true' && needs.lint.outputs.linux-musl-build == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -562,8 +553,9 @@ jobs:
           bash Scripts/check-linux-cli-codex-cost-smoke.sh "$BIN"
 
   build-linux-cli:
-    needs: changes
-    if: ${{ vars.AGENTBAR_HOSTED_LINUX_CI == 'true' && needs.changes.outputs.linux-cli-build == 'true' }}
+    needs: lint
+    # Run even when lint fails, as they did when the path gates had their own job.
+    if: ${{ !cancelled() && vars.AGENTBAR_HOSTED_LINUX_CI == 'true' && needs.lint.outputs.linux-cli-build == 'true' }}
     timeout-minutes: 20
     strategy:
       fail-fast: false

@@ -26,7 +26,7 @@ class StudioWorkflowTests(unittest.TestCase):
 
     def test_every_studio_job_has_a_job_level_same_repository_guard(self):
         for workflow, jobs in {
-            'ci.yml': {'changes': LINUX_SPACE, 'lint': LINUX_SPACE, 'swift-test-macos': MACOS_SPACE,
+            'ci.yml': {'lint': LINUX_SPACE, 'swift-test-macos': MACOS_SPACE,
                        'prune-swiftpm-caches': LINUX_SPACE, 'lint-build-test': LINUX_SPACE},
             'release-policy.yml': {'policy': LINUX_SPACE},
             'upstream-monitor.yml': {'check-upstreams': LINUX_SPACE},
@@ -85,7 +85,7 @@ class StudioWorkflowTests(unittest.TestCase):
                 condition = re.search(r'(?m)^    if: (.*)$', job)[1]
                 self.assertIn("vars.AGENTBAR_HOSTED_LINUX_CI == 'true'", condition)
                 if path_gate:
-                    self.assertIn(f"needs.changes.outputs.{path_gate} == 'true'", condition)
+                    self.assertIn(f"needs.lint.outputs.{path_gate} == 'true'", condition)
                 self.assertIn('ubuntu-24.04', job)
 
     def test_portable_lint_runs_on_linux_without_homebrew(self):
@@ -98,7 +98,7 @@ class StudioWorkflowTests(unittest.TestCase):
 
     def test_macos_lint_runs_before_swift_tests_after_linux_lint(self):
         job = self.job('ci.yml', 'swift-test-macos')
-        self.assertIn('    needs: [changes, lint]\n', job)
+        self.assertIn('    needs: [lint]\n', job)
         steps = ['run: python3 Scripts/ci_select_xcode.py',
                  './Scripts/lint.sh lint-macos || status=$?\n',
                  'name: Restore compiled SwiftPM cache', 'name: macOS-only lint result',
