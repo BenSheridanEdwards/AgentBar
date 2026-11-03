@@ -87,7 +87,6 @@ class StudioWorkflowTests(unittest.TestCase):
     def test_macos_lint_runs_before_swift_tests_after_linux_lint(self):
         job = self.job('ci.yml', 'swift-test-macos')
         self.assertIn('    needs: [changes, lint]\n', job)
-        # macOS lint starts before the cache download and must pass before the tests start.
         steps = ['run: python3 Scripts/ci_select_xcode.py',
                  './Scripts/lint.sh lint-macos || status=$?\n',
                  'name: Restore compiled SwiftPM cache', 'name: macOS-only lint result',
