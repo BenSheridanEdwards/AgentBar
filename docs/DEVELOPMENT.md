@@ -720,8 +720,8 @@ group executes. Local runs with missing helpers, unsupported toolchains, or Linu
 SwiftPM path with a diagnostic. On CI, requesting direct workers requires a verified direct runtime:
 capability failures also fail the job instead of falling back to serial execution.
 
-Self-hosted macOS CI runs the complete inventory with two direct workers on the Mac Studio
-runner, retaining the 75-minute test step and 90-minute job limits. All groups are required:
+Self-hosted macOS CI runs the complete inventory with four direct workers, one per CPU of the
+macOS VM, retaining the 75-minute test step and 90-minute job limits. All groups are required:
 discovery, admission, helper crashes, unrecovered timeouts and test failures fail the job. Group size remains
 eight with a 120-second suite timeout and no retries for ordinary test failures. Timed-out groups retain
 the existing isolated-selection retry policy; each retry has its own deadline. Three independent

@@ -100,10 +100,12 @@ class StudioWorkflowTests(unittest.TestCase):
         job = self.job('ci.yml', 'swift-test-macos')
         self.assertIn('    needs: [changes, lint]\n', job)
         steps = ['run: python3 Scripts/ci_select_xcode.py',
-                 'run: ./Scripts/lint.sh lint-macos\n',
-                 'name: Restore compiled SwiftPM cache', 'name: Swift Test']
+                 './Scripts/lint.sh lint-macos || status=$?\n',
+                 'name: Restore compiled SwiftPM cache', 'name: macOS-only lint result',
+                 'exit "$(cat "$RUNNER_TEMP/lint-macos.status")"\n', 'name: Swift Test']
         for before, after in zip(steps, steps[1:]):
             self.assertLess(job.index(before), job.index(after))
+        self.assertIn('git worktree add --detach "$lint_dir" HEAD\n', job)
         self.assertNotIn('continue-on-error:', job)
 
     def test_split_lint_modes_cover_full_lint_checks(self):
