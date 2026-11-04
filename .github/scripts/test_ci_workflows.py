@@ -49,6 +49,18 @@ class StudioWorkflowTests(unittest.TestCase):
                     if 'self-hosted' in labels:
                         self.assertIn(f'[{runs_on}]', [MACOS_SPACE, LINUX_SPACE])
 
+    def test_every_job_sets_a_timeout_of_at_least_five_minutes(self):
+        # A job without a limit held a Space for hours after it hung; reusable-workflow calls set theirs inside.
+        for path in sorted((ROOT / '.github/workflows').glob('*.yml')):
+            jobs = path.read_text().split('\njobs:\n', 1)[1]
+            for name, body in re.findall(r'(?ms)^  ([\w-]+):\n(.*?)(?=^  [\w-]+:|\Z)', jobs):
+                with self.subTest(workflow=path.name, job=name):
+                    if re.search(r'(?m)^    uses: ', body):
+                        continue
+                    timeout = re.search(r'(?m)^    timeout-minutes: (\d+)$', body)
+                    self.assertIsNotNone(timeout)
+                    self.assertGreaterEqual(int(timeout[1]), 5)
+
     def test_actionlint_knows_the_space_labels_only(self):
         config = (ROOT / '.github/actionlint.yaml').read_text()
         labels = re.findall(r'(?m)^    - (\S+)$', config)
