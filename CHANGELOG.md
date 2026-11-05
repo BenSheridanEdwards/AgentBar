@@ -1,5 +1,7 @@
 # Changelog
 
+- Claude weekly-only plans keep the session empty and retain weekly quota warning lanes.
+
 ## 0.80.1 — Unreleased
 
 ### Changed
