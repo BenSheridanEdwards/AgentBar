@@ -291,6 +291,8 @@ final class UsageStore {
     @ObservationIgnored var lastOpenAIDashboardCookieImportEmail: String?
     @ObservationIgnored var lastCodexAccountScopedRefreshGuard: CodexAccountScopedRefreshGuard?
     @ObservationIgnored var lastCodexUsagePublicationGuard: CodexAccountScopedRefreshGuard?
+    @ObservationIgnored var codexWeeklyResetFollowUps:
+        [String: (createdAt: Date, task: Task<Void, Never>)] = [:]
     @ObservationIgnored var lastKnownLiveSystemCodexEmail: String?
     @ObservationIgnored var openAIWebAccountDidChange: Bool = false
     @ObservationIgnored var creditsRefreshTask: Task<Void, Never>?
@@ -1009,6 +1011,7 @@ final class UsageStore {
     }
 
     deinit {
+        self.codexWeeklyResetFollowUps.values.forEach { $0.task.cancel() }
         self.timerTask?.cancel()
         self.tokenRefreshSequenceTask?.cancel()
         self.codexCostCatchUpTask?.cancel()
@@ -1025,13 +1028,6 @@ final class UsageStore {
         self.codexPlanHistoryBackfillTask?.cancel()
         self.resetBoundaryRefreshTask?.cancel()
         self.planUtilizationHistoryLoadTask?.cancel()
-    }
-
-    enum SessionQuotaWindowSource: String {
-        case primary
-        case copilotSecondaryFallback
-        case antigravityQuotaSummary
-        case antigravityLegacy
     }
 
     func postQuotaWarning(_ event: QuotaWarningEvent, provider: UsageProvider) {
@@ -1053,6 +1049,13 @@ final class UsageStore {
 }
 
 extension UsageStore {
+    enum SessionQuotaWindowSource: String {
+        case primary
+        case copilotSecondaryFallback
+        case antigravityQuotaSummary
+        case antigravityLegacy
+    }
+
     func dumpLog(toFileFor provider: UsageProvider) async -> URL? {
         let text = await self.debugLog(for: provider)
         let filename = "codexbar-\(provider.rawValue)-probe.txt"

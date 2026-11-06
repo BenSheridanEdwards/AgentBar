@@ -52,6 +52,8 @@ extension UsageStore {
         // Provider-specific by design: Codex profiles, Kilo scopes, Grok managed homes and Claude swap adapters
         // each own transient account state that must be retired when their provider is disabled.
         if provider == .codex {
+            self.codexWeeklyResetFollowUps.values.forEach { $0.task.cancel() }
+            self.codexWeeklyResetFollowUps.removeAll()
             self.codexAccountSnapshots = []
             self.lastCodexUsagePublicationGuard = nil
         }
