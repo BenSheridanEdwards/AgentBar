@@ -332,6 +332,8 @@ Each fetch is scoped to that account's Codex home before the normal Codex web/OA
 usage JSON includes the visible account label in `account`; serve omits it in redacted mode.
 
 ### Account policy and switching
+### Floor breach check
+`agentbar floor-check [--json [--pretty]]` reads saved Codex/Claude session/weekly usage without the app or `serve` running; it privately saves continued use after a floor crossing to `floor-breaches.json` (0600). Readings older than `maxUsageAgeSeconds` (default 600 seconds) are ignored; saved active breaches remain reportable. Until the follow-up PR, detection runs only when `floor-check` runs; it needs fresh readings (no older than 600 seconds) at the crossing and afterwards, or a breach can be missed.
 
 See the [work provider exclusion policy](configuration.md#work-provider-exclusions) for the default
 Grok exclusion, effective role order and explicit re-enablement.
@@ -859,6 +861,10 @@ separate from quota percentages; zero is retained and unavailable or invalid bal
 - 4: CLI timeout
 - 1: unexpected failure
 
+| Floor-check code | Meaning |
+|---|---|
+| 0 / 1 / 64 / 69 | Clean / breach / invalid arguments / unavailable config, usage or state (corrupt state untouched) |
+
 Account switching uses these exit codes:
 
 | Code | Meaning |
@@ -992,13 +998,3 @@ browser cookies, or make provider requests other than the scoped login that `add
 
 Promotion does not renew expired credentials. Reauthenticate that managed row from Settings. Ordinary
 browser login remains available when device-code login is disabled.
-
-### Floor breach check
-
-`agentbar floor-check [--json [--pretty]]` reads saved Codex/Claude session/weekly usage without the app or `serve` running; it privately saves continued use after a floor crossing to `floor-breaches.json` (0600). Readings older than `maxUsageAgeSeconds` (default 600 seconds) are ignored; saved active breaches remain reportable. Refresh-wide recording and notifications follow later.
-
-| Schema / exit codes | Meaning |
-|---|---|
-| `schemaVersion`, `generatedAt`, `status`, `breaches` | 1, UTC time, clean/breach, active breaches |
-| Breach `id`, `accountKey`, `provider`, `floorPercent`, `window`, `baseline`, `latest`, `detectedAt` | Account/window/reset identity; key; codex/claude; remaining floor; kind/minutes/resetsAt; usedPercent/measuredAt readings; first detection UTC |
-| Exit 0 / 1 / 64 / 69 | Clean / breach / invalid arguments / unavailable config, usage or state (corrupt state untouched) |

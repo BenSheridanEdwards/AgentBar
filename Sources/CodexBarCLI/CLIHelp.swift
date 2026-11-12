@@ -746,8 +746,8 @@ extension CodexBarCLI {
           agentbar codex-accounts <list|add|promote|remove> [--json] [--pretty]
           agentbar t3 map [--json] [--pretty]
           agentbar grok-accounts <list|add|remove> [--json] [--pretty]
-          agentbar floor-check [--json]          Check saved floor breaches
-          accounts <list|status|chain|recommend|map|annotate|switch> [--json]
+          agentbar floor-check [--json] [--pretty]
+          agentbar accounts <list|status|chain|recommend|map|annotate|switch> [--json]
           agentbar leases <list|renew|release> [--agent <id>] [--account <key>] [--json]
           agentbar agents <register|heartbeat|list|unregister> [--json]
           agentbar tokens <create|list|revoke> [--name <name>] [--json]

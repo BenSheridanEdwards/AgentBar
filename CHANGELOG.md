@@ -1,5 +1,4 @@
 # Changelog
-- Add cached `agentbar floor-check` detection of continued use past an account floor.
 
 ## 0.80.1 — Unreleased
 
@@ -13,6 +12,7 @@
 
 ### Added
 
+- Add cached `agentbar floor-check` detection of continued use past an account floor.
 - Recommendations: JSON adds a model hint (Opus for Claude, best for other providers) and explicit exhaustion with a reason across CLI, HTTP and MCP. Wait responses retain existing actions and reset details and omit model hints.
 - Bot launchers: add account-verified shell steps with optional provider inference, owned-registration cleanup, read-only provider selection, isolated OpenCode Go account homes with exhaustion-only guarding, opt-in Codex/Claude/OpenCode PATH shims, and a bare-launch checker to prevent accidental default-login use; reject invalid OpenCode account keys, hard-linked credentials, and group/world-writable account directories before launching; installation requires #33 + #34 (switch always exports CODEX_HOME and guard supports --account) (#26, #28).
 - Plugins: support custom usage-window titles, shared reset text, and existing external usage/quota hooks for installed providers (#4722, #4723, #4724). Thanks @coygeek!

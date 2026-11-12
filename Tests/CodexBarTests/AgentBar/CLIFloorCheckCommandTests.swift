@@ -38,6 +38,15 @@ struct CLIFloorCheckCommandTests {
             #expect(result.exitCode == (index < 2 ? 0 : 1))
             if index >= 2 {
                 #expect(try await store.load().breaches.count == 1)
+                struct Document: Decodable { let breaches: [FloorBreach] }
+                let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .iso8601
+                let breaches = try json ? decoder.decode(Document.self, from: Data(result.stdout.utf8)).breaches
+                    : await store.load().breaches
+                let breach = try #require(breaches.first)
+                #expect(breach.accountKey.rawValue == "codex-1" && breach.provider == .codex)
+                #expect(breach.window.kind == .weekly && breach.window.minutes == 10080)
+                #expect(breach.baseline.usedPercent == 86 && breach.latest.usedPercent == used)
+                #expect(breach.detectedAt == world.clock.now().addingTimeInterval(150))
                 if !json { #expect(result.stdout.split(separator: "\n").count == 1) }
             }
         }

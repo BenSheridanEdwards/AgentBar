@@ -48,10 +48,7 @@ extension CodexBarCLI {
                 FloorBreachDetector.update(state: $0, accounts: accounts, policy: policy, now: now)
             }
             struct Document: Encodable {
-                let schemaVersion = 1
-                let generatedAt: Date
-                let status: String
-                let breaches: [FloorBreach]
+                let schemaVersion = 1; let generatedAt: Date; let status: String; let breaches: [FloorBreach]
             }
             let text = try self.accountOutput(
                 Document(
