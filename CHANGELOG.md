@@ -1,4 +1,5 @@
 # Changelog
+- Add cached `agentbar floor-check` detection of continued use past an account floor.
 
 ## 0.80.1 — Unreleased
 

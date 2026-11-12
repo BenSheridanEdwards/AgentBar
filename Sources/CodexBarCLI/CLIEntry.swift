@@ -49,7 +49,8 @@ enum CodexBarCLI {
                 await self.runUsageDisplay(path: invocation.path, values: invocation.parsedValues)
             case let path where path.first == "codex-accounts":
                 await self.runCodexAccounts(path: path, values: invocation.parsedValues)
-            case let path where ["accounts", "leases", "agents", "tokens", "t3"].contains(path.first ?? ""):
+            case let path
+                where ["floor-check", "accounts", "leases", "agents", "tokens", "t3"].contains(path.first ?? ""):
                 await self.runAgentBarManagement(path: path, values: invocation.parsedValues)
             case let path where path.first == "grok-accounts":
                 await self.runGrokAccounts(path: path, values: invocation.parsedValues)
@@ -141,7 +142,8 @@ enum CodexBarCLI {
     }
 
     static func commandParserErrorExitCode(argv: [String]) -> ExitCode {
-        ["guard", "accounts", "grok-accounts", "leases", "agents", "tokens", "mcp", "codex-accounts", "t3"]
+        if argv.first == "floor-check" { return .usage }
+        return ["guard", "accounts", "grok-accounts", "leases", "agents", "tokens", "mcp", "codex-accounts", "t3"]
             .contains(argv.first ?? "") ? .usage : .failure
     }
 
@@ -157,7 +159,9 @@ enum CodexBarCLI {
     }
 
     private static func runAgentBarManagement(path: [String], values: ParsedValues) async {
-        if path.first == "t3" {
+        if path.first == "floor-check" {
+            await self.runFloorCheck(values: values)
+        } else if path.first == "t3" {
             self.runT3(path: path, values: values)
         } else if path.first == "agents" {
             await self.runAgents(path: path, values: values)
@@ -255,6 +259,11 @@ enum CodexBarCLI {
 
         var descriptors = [
             Self.codexAccountsCommandDescriptor(),
+            CommandDescriptor(
+                name: "floor-check",
+                abstract: "Check saved floor breaches",
+                discussion: nil,
+                signature: CommandSignature.describe(FloorCheckOptions()).flattened()),
             Self.accountsCommandDescriptor(),
             Self.t3CommandDescriptor(),
             Self.leasesCommandDescriptor(),

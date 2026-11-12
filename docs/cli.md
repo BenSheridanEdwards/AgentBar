@@ -992,3 +992,13 @@ browser cookies, or make provider requests other than the scoped login that `add
 
 Promotion does not renew expired credentials. Reauthenticate that managed row from Settings. Ordinary
 browser login remains available when device-code login is disabled.
+
+### Floor breach check
+
+`agentbar floor-check [--json [--pretty]]` reads saved Codex/Claude session/weekly usage without the app or `serve` running; it privately saves continued use after a floor crossing to `floor-breaches.json` (0600). Readings older than `maxUsageAgeSeconds` (default 600 seconds) are ignored; saved active breaches remain reportable. Refresh-wide recording and notifications follow later.
+
+| Schema / exit codes | Meaning |
+|---|---|
+| `schemaVersion`, `generatedAt`, `status`, `breaches` | 1, UTC time, clean/breach, active breaches |
+| Breach `id`, `accountKey`, `provider`, `floorPercent`, `window`, `baseline`, `latest`, `detectedAt` | Account/window/reset identity; key; codex/claude; remaining floor; kind/minutes/resetsAt; usedPercent/measuredAt readings; first detection UTC |
+| Exit 0 / 1 / 64 / 69 | Clean / breach / invalid arguments / unavailable config, usage or state (corrupt state untouched) |
