@@ -78,7 +78,7 @@ extension CodexBarCLI {
           Exclusions block explicit targets; --override-floor cannot bypass them.
           Default scopes: Codex agent (CODEX_HOME), Grok agent
           (GROK_HOME). OpenCode Go is a paid, unrestricted final handoff with no floor or environment change.
-          The default floor is 25% of the tighter session/weekly window (Grok uses credits).
+          The default floor is 15% of the tighter session/weekly window (Grok uses credits).
           Stale or unknown usage cannot satisfy a floor. --override-floor requires a non-empty --reason.
           Codex --scope machine promotes credentials; existing app-server processes may need restarting.
           Claude switches always require manual login: use claude /login in Terminal, then refresh.

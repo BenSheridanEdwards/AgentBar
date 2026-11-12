@@ -43,7 +43,7 @@ info:
       Explicit excluded switch targets are refused (CLI exit 1 / HTTP 422); floor overrides do not bypass this policy.
       Default plan/review/verify: claude-1, claude-2, then opencodego, opencodego-2; build (no Claude): codex-1, codex-2, opencodego, opencodego-2.
     - Experiment: opencodego, opencodego-2; subagent stays codex-1, codex-2, opencodego. Unmapped opencodego-2 emits an unmapped-account-key warning and is skipped.
-      The default floor is 25% of the tighter session/weekly window (Grok uses credits). Role policy is configurable.
+      The default floor is 15% of the tighter session/weekly window (Grok uses credits). Role policy is configurable.
     - Versioning: changes inside v1 are additive. Documents, results and errors carry `schemaVersion: 1`;
       the bare Agent record returned by registration follows its own schema. Clients must ignore unknown
       fields and treat unknown enum values as "other".

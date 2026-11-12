@@ -414,7 +414,12 @@ private struct Fixture {
                 label: label ?? key,
                 source: AccountSourceRef(kind: ref.source, id: ref.opaqueID))
         }
-        let config = AgentBarConfig(machine: MachineConfig(id: MachineID(rawValue: "fixture-mac")!), accounts: mappings)
+        var policy = AccountPolicy.default
+        policy.switchFloorPercent = 25
+        let config = AgentBarConfig(
+            machine: MachineConfig(id: MachineID(rawValue: "fixture-mac")!),
+            accounts: mappings,
+            accountPolicy: policy)
         try AgentBarJSON.encoder().encode(config).write(to: self.configURL)
         try AgentBarConfigFile(url: self.configURL).update {
             $0["version"] = Data("1".utf8)

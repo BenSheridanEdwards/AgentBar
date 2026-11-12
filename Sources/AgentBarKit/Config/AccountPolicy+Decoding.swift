@@ -274,7 +274,11 @@ struct ConfigParser {
         if let excluded = object["excludedProviders"] {
             result.excludedProviders = self.excludedProviders(excluded, path: "\(path).excludedProviders")
         }
-        result.switchFloorPercent = self.value(object, "switchFloorPercent", path: path, default: 25)
+        result.switchFloorPercent = self.value(
+            object,
+            "switchFloorPercent",
+            path: path,
+            default: AccountPolicy.default.switchFloorPercent)
         result.hysteresisPercent = self.value(object, "hysteresisPercent", path: path, default: 5)
         result.maxUsageAgeSeconds = self.value(object, "maxUsageAgeSeconds", path: path, default: 600)
         if let windows = object["bindingWindows"] {

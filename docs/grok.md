@@ -68,7 +68,7 @@ emits only shell-quoted environment commands on stdout after a successful apply;
 See [account policy and switching](cli.md#account-policy-and-switching) for shell evaluation, refusal codes
 and the current `--current`/registry limitation.
 
-The default floor is 25% remaining in Grok's credits window. Unknown or stale usage cannot satisfy it.
+The default floor is 15% remaining in Grok's credits window. Unknown or stale usage cannot satisfy it.
 Grok is never used for work; Ben’s Grok subscription is reserved for Grok Bot (1 Nov 2026).
 `policy.excludedProviders` defaults to `["grok"]`.
 Builders use Codex 1 → Codex 2 → OpenCode Go; planners and reviewers use Claude first, then OpenCode Go 1 → 2.

@@ -185,7 +185,10 @@ private struct ConfigValidator {
         var result = policy
         let path = "accountPolicy"
         result.switchFloorPercent = self.percent(
-            policy.switchFloorPercent, default: 25, path: "\(path).switchFloorPercent", floor: true)
+            policy.switchFloorPercent,
+            default: AccountPolicy.default.switchFloorPercent,
+            path: "\(path).switchFloorPercent",
+            floor: true)
         result.hysteresisPercent = self.percent(policy.hysteresisPercent, default: 5, path: "\(path).hysteresisPercent")
         result.maxUsageAgeSeconds = self.integer(
             policy.maxUsageAgeSeconds, minimum: 1, default: 600, path: "\(path).maxUsageAgeSeconds")
@@ -248,7 +251,11 @@ private struct ConfigValidator {
         case .none: break
         case let .percent(value):
             if value.isFinite, (0...100).contains(value) {
-                result.floor = .percent(self.percent(value, default: 25, path: "\(path).floorPercent", floor: true))
+                result.floor = .percent(self.percent(
+                    value,
+                    default: AccountPolicy.default.switchFloorPercent,
+                    path: "\(path).floorPercent",
+                    floor: true))
             } else {
                 self.issue(
                     "\(path).floorPercent",

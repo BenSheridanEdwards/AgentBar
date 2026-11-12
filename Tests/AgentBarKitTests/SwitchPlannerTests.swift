@@ -13,7 +13,7 @@ struct SwitchPlannerTests {
             allowInUse: true,
             from: key("codex-1"))
         let outcome = self.outcome(current: "codex-1")
-        let plan = try SwitchPlanner.plan(intent, outcome: outcome, policy: .default).get()
+        let plan = try SwitchPlanner.plan(intent, outcome: outcome, policy: Fixtures.workedPolicy).get()
         let target = try #require(outcome.evaluation.evaluation(for: key("codex-2")))
         #expect(plan.agentID == Self.agentID)
         #expect(plan.from == key("codex-1"))
@@ -38,7 +38,10 @@ struct SwitchPlannerTests {
         let outcome = self.outcome(accounts: accounts)
         #expect(outcome.recommendation.action == .wait)
         #expect((outcome.recommendation.accountKey == nil) == empty)
-        let result = SwitchPlanner.plan(SwitchIntent(agentID: Self.agentID), outcome: outcome, policy: .default)
+        let result = SwitchPlanner.plan(
+            SwitchIntent(agentID: Self.agentID),
+            outcome: outcome,
+            policy: Fixtures.workedPolicy)
         #expect(Self.refusalCode(result) == .noRecommendation)
     }
 
@@ -47,7 +50,7 @@ struct SwitchPlannerTests {
         let intent = SwitchIntent(agentID: Self.agentID, from: explicitFrom ? key("codex-2") : nil)
         let outcome = self.outcome(current: "codex-2")
         #expect(outcome.recommendation.action == .stay)
-        let plan = try SwitchPlanner.plan(intent, outcome: outcome, policy: .default).get()
+        let plan = try SwitchPlanner.plan(intent, outcome: outcome, policy: Fixtures.workedPolicy).get()
         #expect(plan.from == key("codex-2"))
         #expect(plan.to == key("codex-2"))
         #expect(plan.isNoOp)
@@ -59,7 +62,7 @@ struct SwitchPlannerTests {
         let view = Fixtures.view("codex-1", windows: [Fixtures.sample(.session, remaining)])
         let outcome = self.outcome(accounts: [view])
         let intent = SwitchIntent(agentID: Self.agentID, target: .account(key("codex-1")))
-        let result = SwitchPlanner.plan(intent, outcome: outcome, policy: .default)
+        let result = SwitchPlanner.plan(intent, outcome: outcome, policy: Fixtures.workedPolicy)
         if remaining <= 25 {
             #expect(Self.refusalCode(result) == .atFloor)
         } else {
@@ -77,7 +80,7 @@ struct SwitchPlannerTests {
             target: .account(key("codex-1")),
             overrideFloor: true,
             reason: reason)
-        let result = SwitchPlanner.plan(intent, outcome: self.outcome(accounts: [view]), policy: .default)
+        let result = SwitchPlanner.plan(intent, outcome: self.outcome(accounts: [view]), policy: Fixtures.workedPolicy)
         if reason?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false {
             #expect(Self.refusalCode(result) == .overrideReasonRequired)
         } else {
@@ -95,7 +98,7 @@ struct SwitchPlannerTests {
             target: .account(key("codex-1")),
             overrideFloor: overrideFloor,
             reason: "Continue explicitly")
-        let result = SwitchPlanner.plan(intent, outcome: self.outcome(accounts: [view]), policy: .default)
+        let result = SwitchPlanner.plan(intent, outcome: self.outcome(accounts: [view]), policy: Fixtures.workedPolicy)
         #expect(Self.refusalCode(result) == .usageUnknown)
     }
 
@@ -121,7 +124,7 @@ struct SwitchPlannerTests {
         let account = unrestricted ? "opencodego" : "codex-1"
         let view = Fixtures.view(account, credentialState: credential, windows: [Fixtures.sample(.session, 80)])
         let intent = SwitchIntent(agentID: Self.agentID, target: .account(key(account)))
-        let result = SwitchPlanner.plan(intent, outcome: self.outcome(accounts: [view]), policy: .default)
+        let result = SwitchPlanner.plan(intent, outcome: self.outcome(accounts: [view]), policy: Fixtures.workedPolicy)
         if credential == .ok || (unrestricted && credential == .unknown) {
             #expect(try result.get().to == key(account))
         } else {
@@ -137,7 +140,7 @@ struct SwitchPlannerTests {
             target: .account(key("codex-1")),
             overrideFloor: true,
             reason: "Continue explicitly")
-        let result = SwitchPlanner.plan(intent, outcome: self.outcome(accounts: [view]), policy: .default)
+        let result = SwitchPlanner.plan(intent, outcome: self.outcome(accounts: [view]), policy: Fixtures.workedPolicy)
         #expect(Self.refusalCode(result) == .credential)
     }
 
@@ -173,7 +176,7 @@ struct SwitchPlannerTests {
 
     @Test(arguments: [0.0, 9.0, 10.0, 11.0])
     func `an unrestricted soft floor never blocks explicit choice`(_ remaining: Double) throws {
-        var policy = AccountPolicy.default
+        var policy = Fixtures.workedPolicy
         policy.providers[.opencodego]?.floor = .percent(10)
         let view = Fixtures.view("opencodego", windows: [Fixtures.sample(.session, remaining)])
         let intent = SwitchIntent(agentID: Self.agentID, target: .account(key("opencodego")))
@@ -194,14 +197,14 @@ struct SwitchPlannerTests {
         let outcome = Fixtures.policyEngine().recommend(input)
         #expect(outcome.evaluation.evaluation(for: key("codex-1"))?.reason == .hysteresis)
         let intent = SwitchIntent(agentID: Self.agentID, target: .account(key("codex-1")))
-        let plan = try SwitchPlanner.plan(intent, outcome: outcome, policy: .default).get()
+        let plan = try SwitchPlanner.plan(intent, outcome: outcome, policy: Fixtures.workedPolicy).get()
         #expect(plan.warnings.contains(PolicyWarning("hysteresis")))
         #expect(!plan.overrideFloor)
     }
 
     @Test
     func `unrestricted targets remain explicit choices while latched`() throws {
-        var policy = AccountPolicy.default
+        var policy = Fixtures.workedPolicy
         policy.providers[.opencodego]?.floor = .percent(10)
         let view = Fixtures.view("opencodego", windows: [Fixtures.sample(.session, 12)])
         let input = PolicyInput(
@@ -218,7 +221,7 @@ struct SwitchPlannerTests {
 
     @Test
     func `unrestricted exhaustion warns even without a warning threshold on another provider`() throws {
-        var policy = AccountPolicy.default
+        var policy = Fixtures.workedPolicy
         policy.excludedProviders = [] // Exercise explicitly enabled Grok adapter policy.
         policy.providers[.grok] = ProviderPolicy(
             floor: .none,
@@ -250,7 +253,7 @@ struct SwitchPlannerTests {
         _ claims: ClaimCase,
         _ target: ClaimTarget) throws
     {
-        let policy = AccountPolicy.default
+        let policy = Fixtures.workedPolicy
         let account = key("codex-1")
         let view = Fixtures.view("codex-1", windows: [Fixtures.sample(.session, target.remaining)])
         let input = PolicyInput(
@@ -298,7 +301,7 @@ struct SwitchPlannerTests {
     @Test(arguments: [false, true], ["codex-2", "opencodego"])
     func `approval is required only for applied requests`(_ apply: Bool, _ account: String) throws {
         let provider: AccountProvider = account == "codex-2" ? .codex : .opencodego
-        var policy = AccountPolicy.default
+        var policy = Fixtures.workedPolicy
         policy.providers[provider, default: ProviderPolicy()].requiresApproval = true
         let intent = SwitchIntent(agentID: Self.agentID, target: .account(key(account)), apply: apply)
         let result = SwitchPlanner.plan(intent, outcome: self.outcome(policy: policy), policy: policy)
@@ -311,7 +314,7 @@ struct SwitchPlannerTests {
 
     @Test(arguments: [false, true], [nil, false, true] as [Bool?])
     func `omitted apply uses config and explicit apply overrides it`(_ dryRunByDefault: Bool, _ apply: Bool?) throws {
-        var policy = AccountPolicy.default
+        var policy = Fixtures.workedPolicy
         policy.switching.dryRunByDefault = dryRunByDefault
         policy.providers[.codex, default: ProviderPolicy()].requiresApproval = true
         let intent = SwitchIntent(
@@ -332,13 +335,13 @@ struct SwitchPlannerTests {
     @Test
     func `an unknown explicit account is refused`() {
         let intent = SwitchIntent(agentID: Self.agentID, target: .account(key("missing")))
-        let result = SwitchPlanner.plan(intent, outcome: self.outcome(), policy: .default)
+        let result = SwitchPlanner.plan(intent, outcome: self.outcome(), policy: Fixtures.workedPolicy)
         #expect(Self.refusalCode(result) == .unknownTarget)
     }
 
     @Test
     func `an explicit account can be outside the role chain`() throws {
-        var policy = AccountPolicy.default
+        var policy = Fixtures.workedPolicy
         // Allow Grok explicitly: this test covers targets outside the role chain, not the default exclusion.
         policy.excludedProviders = []
         policy.roles[.executor] = RolePolicy(
@@ -359,7 +362,7 @@ struct SwitchPlannerTests {
         _ defaultScope: SwitchScope,
         _ requested: SwitchScope?) throws
     {
-        var policy = AccountPolicy.default
+        var policy = Fixtures.workedPolicy
         policy.switching.defaultScope[.codex] = defaultScope
         let intent = SwitchIntent(agentID: Self.agentID, scope: requested, from: key("codex-1"))
         let plan = try SwitchPlanner.plan(
@@ -380,7 +383,7 @@ struct SwitchPlannerTests {
             target: .account(key("claude-1")),
             scope: .agent,
             from: key("claude-2"))
-        let result = SwitchPlanner.plan(intent, outcome: outcome, policy: .default)
+        let result = SwitchPlanner.plan(intent, outcome: outcome, policy: Fixtures.workedPolicy)
         #expect(Self.refusalCode(result) == .manualLoginRequired)
     }
 
@@ -408,7 +411,7 @@ struct SwitchPlannerTests {
             target: .account(key("codex-2")),
             from: key("unknown"))
         let outcome = self.outcome(current: "unknown")
-        let plan = try SwitchPlanner.plan(intent, outcome: outcome, policy: .default).get()
+        let plan = try SwitchPlanner.plan(intent, outcome: outcome, policy: Fixtures.workedPolicy).get()
         #expect(plan.from == key("unknown"))
         #expect(plan.scope == .agent)
         #expect(!plan.handoffRequired)
@@ -418,7 +421,10 @@ struct SwitchPlannerTests {
     @Test
     func `unknown current warnings survive when the intent has no from account`() throws {
         let intent = SwitchIntent(agentID: Self.agentID, target: .account(key("codex-2")))
-        let plan = try SwitchPlanner.plan(intent, outcome: self.outcome(current: "unknown"), policy: .default).get()
+        let plan = try SwitchPlanner.plan(
+            intent,
+            outcome: self.outcome(current: "unknown"),
+            policy: Fixtures.workedPolicy).get()
         #expect(plan.from == nil)
         #expect(plan.warnings.contains(PolicyWarning("unknown-current")))
         #expect(Set(plan.warnings).count == plan.warnings.count)
@@ -430,7 +436,7 @@ struct SwitchPlannerTests {
         let outcome = Fixtures.policyEngine().recommend(input)
         #expect(outcome.recommendation.action == .switchProvider)
         let intent = SwitchIntent(agentID: Self.agentID, role: .planner)
-        let plan = try SwitchPlanner.plan(intent, outcome: outcome, policy: .default).get()
+        let plan = try SwitchPlanner.plan(intent, outcome: outcome, policy: Fixtures.workedPolicy).get()
         #expect(plan.from == nil)
         #expect(plan.to == key("opencodego"))
         #expect(plan.handoffRequired)
@@ -445,7 +451,7 @@ struct SwitchPlannerTests {
         let plan = try SwitchPlanner.plan(
             SwitchIntent(agentID: Self.agentID),
             outcome: outcome,
-            policy: .default).get()
+            policy: Fixtures.workedPolicy).get()
         #expect(plan.isNoOp)
         #expect(plan.from == plan.to)
         #expect(plan.warnings.contains(PolicyWarning("already-on-target")))
@@ -462,7 +468,11 @@ struct SwitchPlannerTests {
             from: key("claude-2"))
         var capabilities = SwitchCapabilities.current
         capabilities.supportedScopes[.claude] = [.agent, .machine]
-        let result = SwitchPlanner.plan(intent, outcome: outcome, policy: .default, capabilities: capabilities)
+        let result = SwitchPlanner.plan(
+            intent,
+            outcome: outcome,
+            policy: Fixtures.workedPolicy,
+            capabilities: capabilities)
         #expect(Self.refusalCode(result) == .manualLoginRequired)
     }
 
@@ -479,7 +489,8 @@ struct SwitchPlannerTests {
             target: .account(key(account)),
             apply: true,
             from: key(current))
-        let plan = try SwitchPlanner.plan(intent, outcome: self.outcome(current: current), policy: .default).get()
+        let plan = try SwitchPlanner
+            .plan(intent, outcome: self.outcome(current: current), policy: Fixtures.workedPolicy).get()
         #expect(plan.isNoOp == (account == current))
         let switcher: any AccountSwitcher = UnavailableAccountSwitcher()
         do {
@@ -566,7 +577,7 @@ struct SwitchPlannerTests {
     private func outcome(
         accounts: [AccountUsageView] = Fixtures.workedInventory,
         current: String? = nil,
-        policy: AccountPolicy = .default) -> RecommendationOutcome
+        policy: AccountPolicy = Fixtures.workedPolicy) -> RecommendationOutcome
     {
         Fixtures.policyEngine(policy: policy).recommend(PolicyInput(
             accounts: accounts,

@@ -512,6 +512,7 @@ private struct SwitchCommandFixture {
             Self.mapping("claude-2", provider: .claude, source: .claudeSwap, id: "2"),
         ]
         var policy = AccountPolicy.default
+        policy.switchFloorPercent = 25
         policy.switching.lockTimeoutMilliseconds = 25
         policy.switching.dryRunByDefault = dryRunByDefault
         let config = AgentBarConfig(
