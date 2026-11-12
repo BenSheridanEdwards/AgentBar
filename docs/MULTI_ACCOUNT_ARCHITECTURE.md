@@ -731,6 +731,8 @@ time the role's own chain becomes eligible again, so the agent knows when step 4
 - `recommend` does not choose a switch `scope`; `switch_account` does (from the request, else
   `switching.defaultScope.<provider>`). See [Scopes](#scopes).
 
+Worked examples use a configured `switchFloorPercent: 25`; the default is 15.
+
 ### Worked example (executor)
 
 | Account | session | weekly | binding | floor | at/below | rank | allowedNow |
@@ -1098,9 +1100,6 @@ the entire usage response.
 - Inside the switch lock: refresh usage, re-plan, check in-use inputs, claim a lease, perform, record a machine
   post-check and audit. Adapter failure restores the caller's prior lease; failure to restore is reported as
   `lease-rollback-failed`.
-
-Worked examples use a configured `switchFloorPercent: 25`; the default is 15.
-
 
 ```json
 {"ts":"2026-10-23T14:03:02Z","machine":"mini","actor":{"kind":"agent","agentId":"exec-auth-refactor","role":"executor"},
@@ -1729,13 +1728,15 @@ honor `account-disabled`, `account-expired` and `account-exhausted`.
 
 ### Accounts and switching
 
-Each provider shows every account: Claude ×2, Codex ×2, Grok ×2 (soon 1), OpenCode Go. Each row shows its binding
-window remaining %, a floor marker at the configured floor (default 15%), reset time, `claims`, and "in use by N agents". Rows have **Switch**, which
-is always `scope: machine` (the Mac's active account), whatever `switching.defaultScope` says; rows also mark which
-account is the machine-wide active one and, per agent, which accounts agents hold through `scope: agent`. The existing Codex "System Account" submenu (`requestCodexSystemPromotionFromMenu`) and
-claude-swap "Switch Account…" both go through one app-side `AccountSwitchCoordinator`, which calls the same service
-method as the CLI, takes `account-switch.lock`, writes the audit log (`actor.kind: "user"`), and confirms if agents are
-on the live account ("2 agents are using Codex 1. Running sessions keep their account. Switch anyway?").
+Each provider shows every account: Claude ×2, Codex ×2, Grok ×2 (soon 1), OpenCode Go. Each row shows its
+binding window remaining %, a floor marker at the configured floor (default 15%), reset time, `claims`, and
+"in use by N agents". Rows have **Switch**, which is always `scope: machine` (the Mac's active account),
+whatever `switching.defaultScope` says; rows also mark which account is the machine-wide active one and, per
+agent, which accounts agents hold through `scope: agent`. The existing Codex "System Account" submenu
+(`requestCodexSystemPromotionFromMenu`) and claude-swap "Switch Account…" both go through one app-side
+`AccountSwitchCoordinator`, which calls the same service method as the CLI, takes `account-switch.lock`,
+writes the audit log (`actor.kind: "user"`), and confirms if agents are on the live account ("2 agents are
+using Codex 1. Running sessions keep their account. Switch anyway?").
 
 **Policy settings.** Settings → Accounts shows the three configurable values with Ben's **DECIDED** defaults
 (2026-10-23 16:01 BST): sub-agent chain order ((a), "OpenCode Go last but always allowed", with

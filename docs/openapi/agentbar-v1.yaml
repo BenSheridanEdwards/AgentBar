@@ -12,6 +12,7 @@ info:
     JSON encoder and identity redaction. GuardResult is the MCP `guard` output; there is no HTTP guard route.
     See docs/mcp.md for MCP grants and client setup. Menu integration remains a separate workstream.
     See docs/MULTI_ACCOUNT_ARCHITECTURE.md.
+    Example payloads use a configured 25% floor; the default is 15%.
 
     Rules:
     - Every route requires `Authorization: Bearer <token>`, including loopback requests and `/health`.
