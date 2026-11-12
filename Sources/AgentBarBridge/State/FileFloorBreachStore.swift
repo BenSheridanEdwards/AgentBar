@@ -18,8 +18,7 @@ public struct FileFloorBreachStore: Sendable {
         let result: Result<FloorBreachState, any Error> = try await FileSwitchLock(
             fileURL: self.fileURL.appendingPathExtension("lock")).withLock(timeout: .milliseconds(500)) {
                 Result {
-                    let state = try self.read()
-                    guard let update else { return state }
+                    let state = try self.read(); guard let update else { return state }
                     let next = update(state)
                     try PrivateFile.write(AgentBarJSON.encoder().encode(next), to: self.fileURL)
                     return next
