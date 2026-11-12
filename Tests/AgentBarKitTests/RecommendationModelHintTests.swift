@@ -149,7 +149,7 @@ struct RecommendationModelHintTests {
     }
 
     private func document(
-        role: AgentRole = .executor, accounts: [AccountUsageView], policy: AccountPolicy = .default)
+        role: AgentRole = .executor, accounts: [AccountUsageView], policy: AccountPolicy = Fixtures.workedPolicy)
         -> RecommendationDocument
     {
         RecommendationDocument(machine: Fixtures.mini, outcome: Fixtures.policyEngine(policy: policy).recommend(

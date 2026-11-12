@@ -56,7 +56,9 @@ struct ModelRoleTests {
         let inventory = Self.inventory.map { view in
             atFloor.contains(view.accountKey!.rawValue) ? Fixtures.view(
                 view.accountKey!.rawValue,
-                windows: [Fixtures.sample(view.provider == .grok ? .credits : .session, 25)]) : view
+                windows: [Fixtures.sample(
+                    view.provider == .grok ? .credits : .session,
+                    AccountPolicy.default.switchFloorPercent)]) : view
         }
         let outcome = AccountPolicyEngine(policy: .default).recommend(
             PolicyInput(role: role, accounts: inventory, now: Fixtures.now))
