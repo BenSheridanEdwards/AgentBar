@@ -3,6 +3,33 @@ import Foundation
 import Testing
 
 struct AccountPolicyDecodingTests {
+    @Test(arguments: [
+        #"{"machine":{"id":"mini"}}"#,
+        #"{"machine":{"id":"mini"},"accountPolicy":{}}"#,
+        #"{"machine":{"id":"mini"},"accountPolicy":{"hysteresisPercent":5}}"#,
+    ])
+    func `default switch floor is fifteen percent remaining`(json: String) throws {
+        let loaded = try self.load(json)
+        let policy = loaded.config.accountPolicy
+        #expect(AccountPolicy.default.switchFloorPercent == 15)
+        #expect(AccountPolicy().switchFloorPercent == 15)
+        #expect(policy.switchFloorPercent == 15)
+        for provider in [AccountProvider.codex, .claude, .grok] {
+            #expect(policy.floorPercent(for: provider) == 15)
+        }
+        #expect(policy.floorPercent(for: .opencodego) == nil)
+        #expect(policy.excludedProviders == [.grok])
+        #expect(policy.hysteresisPercent == 5)
+    }
+
+    @Test
+    func `explicit and per-provider floors still override the default`() throws {
+        let loaded = try self.policy(#""switchFloorPercent":25,"providers":{"claude":{"floorPercent":30}}"#)
+        #expect(loaded.config.accountPolicy.floorPercent(for: .codex) == 25)
+        #expect(loaded.config.accountPolicy.floorPercent(for: .claude) == 30)
+        #expect(loaded.config.accountPolicy.floorPercent(for: .opencodego) == nil)
+    }
+
     @Test(arguments: [false, true])
     func `mcp switch opt in round trips with reserved settings`(allowSwitch: Bool) throws {
         let loaded = try self.load("""
