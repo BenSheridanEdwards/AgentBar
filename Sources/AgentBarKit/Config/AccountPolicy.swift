@@ -196,7 +196,7 @@ public struct AccountPolicy: Codable, Hashable, Sendable {
     public init(
         // Provider-specific by design: Ben's 1 Nov 2026 instruction reserves Grok for Grok Bot.
         excludedProviders: [AccountProvider] = [.grok],
-        switchFloorPercent: Double = 25,
+        switchFloorPercent: Double = 15,
         hysteresisPercent: Double = 5,
         maxUsageAgeSeconds: Int = 600,
         bindingWindows: [QuotaWindowKind] = [.session, .weekly],

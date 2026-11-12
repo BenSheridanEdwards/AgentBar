@@ -36,6 +36,13 @@ final class ManualClock: AgentBarClock, @unchecked Sendable {
 }
 
 enum Fixtures {
+    /// Worked examples use a configured 25% floor.
+    static let workedPolicy: AccountPolicy = {
+        var policy = AccountPolicy.default
+        policy.switchFloorPercent = 25
+        return policy
+    }()
+
     static let now = utc("2026-10-23T14:02:00Z")
     static let mini: MachineID = {
         guard let machine = MachineID(rawValue: "mini") else { preconditionFailure("Invalid fixture machine") }
@@ -78,7 +85,7 @@ enum Fixtures {
                 credentialRef: CredentialRef(
                     keychainService: "com.bensheridanedwards.agentbar.accounts", keychainAccount: "opencodego")),
         ],
-        accountPolicy: .default)
+        accountPolicy: Self.workedPolicy)
 
     static var observations: [AccountUsageObservation] {
         [
@@ -166,7 +173,7 @@ enum Fixtures {
         return view
     }
 
-    static func policyEngine(policy: AccountPolicy = .default) -> AccountPolicyEngine {
+    static func policyEngine(policy: AccountPolicy = Self.workedPolicy) -> AccountPolicyEngine {
         AccountPolicyEngine(policy: policy, options: .init(timeZone: TimeZone(secondsFromGMT: 0)!))
     }
 
@@ -176,7 +183,7 @@ enum Fixtures {
         maxWaitMinutes: Int? = nil,
         fallback: Bool = true) -> AccountPolicy
     {
-        var policy = AccountPolicy.default
+        var policy = Self.workedPolicy
         if subagentFirst {
             policy.roles[.subagent]?.chain = .links([
                 .account(key("opencodego")), .account(key("codex-1")),

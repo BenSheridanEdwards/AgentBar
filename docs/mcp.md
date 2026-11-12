@@ -182,7 +182,7 @@ policy. `example-model` is a fictitious model name.
 
 | Operation | Example input | Selected output fields |
 | --- | --- | --- |
-| Account usage | `{"role":"executor","include":["agents"]}` | `{"schemaVersion":1,"accounts":[{"accountKey":"codex-1","tier":"codex","floorPercent":25}],"agents":[]}` |
+| Account usage | `{"role":"executor","include":["agents"]}` | `{"schemaVersion":1,"accounts":[{"accountKey":"codex-1","tier":"codex","floorPercent":15}],"agents":[]}` |
 | Account listing | `{"provider":"codex"}` | `{"schemaVersion":1,"accounts":[{"accountKey":"codex-1","provider":"codex","canSwitchTo":true}]}` |
 | Recommendation | `{"agentId":"example-agent","current":"codex-1"}` | `{"schemaVersion":1,"recommendedNext":{"action":"switch-account","accountKey":"codex-2","provider":"codex"}}` |
 | Pre-run guard | `{"agentId":"example-agent","current":"codex-1"}` | `{"schemaVersion":1,"ok":false,"action":"switch-account","target":{"accountKey":"codex-2","provider":"codex","handoffRequired":false}}` |

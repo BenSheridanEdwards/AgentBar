@@ -1,5 +1,5 @@
 ---
-summary: "Agent Bar architecture: multi-account usage, a 25% floor with a fallback ranking, agent-safe account switching, an agent registry, one shared core service for the menu bar, MCP, CLI and the /api/v1 HTTP API, two-Mac coordination over Tailscale, security hardening, and side-by-side rollout next to upstream CodexBar."
+summary: "Agent Bar architecture: multi-account usage, a 15% floor with a fallback ranking, agent-safe account switching, an agent registry, one shared core service for the menu bar, MCP, CLI and the /api/v1 HTTP API, two-Mac coordination over Tailscale, security hardening, and side-by-side rollout next to upstream CodexBar."
 read_when:
   - Designing or reviewing Agent Bar multi-account support across Claude, Codex, Grok, and OpenCode Go
   - Implementing `agentbar accounts ...`, `agentbar agents ...`, `agentbar guard`, `agentbar mcp`, or `agentbar serve`
@@ -65,7 +65,7 @@ respective workstreams' target design.
 Agent Bar runs on both of Ben's Macs (Mac mini and Mac Studio). On each Mac it:
 
 - shows usage for **every** signed-in account: Claude ×2, Codex ×2, Grok ×2 (soon 1), and OpenCode Go;
-- keeps every floored account above a **configurable floor (default 25% remaining of the binding window)**, so no
+- keeps every floored account above a **configurable floor (default 15% remaining of the binding window)**, so no
   account is driven to zero;
 - recommends the next account along a **per-role preference ranking**. The effective executor order is Codex 1,
   Codex 2, then OpenCode Go last. This is a ranking, not a block. OpenCode Go is a paid subscription that any agent may use at any
@@ -218,7 +218,7 @@ See [Work provider exclusions](configuration.md#work-provider-exclusions) for co
 
 | # | Decision | Default |
 | --- | --- | --- |
-| P1 | **Floor.** Remaining % of the **binding window**: the tighter (lowest remaining) of the account's session and weekly windows. At or below the floor, an agent must move off that account at its next safe boundary. No floored account may reach zero. | `switchFloorPercent: 25`, per-provider override |
+| P1 | **Floor.** Remaining % of the **binding window**: the tighter (lowest remaining) of the account's session and weekly windows. At or below the floor, an agent must move off that account at its next safe boundary. No floored account may reach zero. | `switchFloorPercent: 15`, per-provider override |
 | P2 | **Effective executor ranking.** Codex 1 → Codex 2 → OpenCode Go. OpenCode Go follows Codex when they are unavailable. | `roles.executor.chain` |
 | P3 | **Ranking, not a block.** The chain drives `recommend` and automatic fallback only. An explicit choice of any allowed account works. | n/a |
 | P4 | **OpenCode Go is a paid subscription with no restrictions.** Any agent or sub-agent may use it at any time: no approval, no floor, in every role and at any chain position. In the executor chain it ranks last; for sub-agents its position is P6. Its usage is tracked and shown like every other account. **Zero rule:** because it has no floor, P1 cannot stop it reaching zero; instead Agent Bar warns at 10% remaining (menu, `guard` `warnings`) and, at 0, marks it `exhausted` and stops recommending it, while an explicit choice still works. Whether to add a soft OpenCode Go floor is open question Q16. | `providers.opencodego: {unrestricted: true, floorPercent: null, requiresApproval: false, warnPercent: 10}` |
@@ -600,7 +600,7 @@ bindingWindows    = policy.bindingWindows(provider)    // default ["session","we
                                                        // OpenCode Go ["session","weekly","monthly"]
 bindingWindow     = argmin over bindingWindows with known remaining (tie: later resetsAt wins)
 remainingBinding  = remaining(bindingWindow)
-floorPercent      = policy.floor(provider)              // 25; nil for OpenCode Go
+floorPercent      = policy.floor(provider)              // 15; nil for OpenCode Go
 atOrBelowFloor    = floorPercent != nil && remainingBinding != nil && remainingBinding <= floorPercent
 exhausted         = remainingBinding != nil && remainingBinding <= 0
 ```
@@ -609,7 +609,7 @@ After provider exclusions and manual restrictions, unknown usage (fetch failed, 
 (`allowedNow: false`, `reason: "usage-unknown"`). OpenCode Go with unknown usage stays `allowedNow: true` (P4).
 
 **Hysteresis.** An account an agent left at the floor becomes eligible again only when
-`remainingBinding > floorPercent + hysteresisPercent` (default 5, so above 30%) or its binding window has reset.
+`remainingBinding > floorPercent + hysteresisPercent` (default 5, so above 20%) or its binding window has reset.
 The CLI persists latches in `floor-latches.json`, so separate invocations retain hysteresis. Applied switches
 refresh usage and re-plan under the switch lock before claiming a lease or invoking an adapter. Live usage is the
 default; `--cached` uses saved observations only, and stale or missing data still refuses a floored target.
@@ -722,7 +722,7 @@ A fallback result (step 2, `"fallback"`) carries `reason: "<role>-fallback"` and
 time the role's own chain becomes eligible again, so the agent knows when step 4 will move it back.
 
 - `urgency: "now"` means **finish the current atomic step** (commit, tool call, test run), then switch. It never
-  means killing a process. The 25% floor exists to absorb that in-flight burn.
+  means killing a process. The 15% floor exists to absorb that in-flight burn.
 - `switch-account` = same provider. `switch-provider` = task handoff (`handoffRequired: true`).
 - Explicit choices bypass the ranking. A switch to OpenCode Go always succeeds, with no approval (if it is
   `exhausted`, the result carries an `opencodego-exhausted` warning). A switch to a floored account at or
@@ -730,6 +730,8 @@ time the role's own chain becomes eligible again, so the agent knows when step 4
 - Planner fallback to a non-Claude provider is always `switch-provider` with a handoff.
 - `recommend` does not choose a switch `scope`; `switch_account` does (from the request, else
   `switching.defaultScope.<provider>`). See [Scopes](#scopes).
+
+Worked examples use a configured `switchFloorPercent: 25`; the default is 15.
 
 ### Worked example (executor)
 
@@ -1391,7 +1393,7 @@ agentbar guard --policy --agent "$AGENT_ID" --role executor --json \
 
 The `agents register|heartbeat|list|unregister` commands ship now. Only the `guard --policy` row describes a future
 CLI adapter. The existing `agentbar guard` keeps its upstream flags and semantics; the service's policy guard
-blocks remaining ≤ floor (25% exactly is blocked).
+blocks remaining ≤ floor (15% exactly is blocked).
 
 ---
 
@@ -1726,13 +1728,15 @@ honor `account-disabled`, `account-expired` and `account-exhausted`.
 
 ### Accounts and switching
 
-Each provider shows every account: Claude ×2, Codex ×2, Grok ×2 (soon 1), OpenCode Go. Each row shows its binding
-window remaining %, a floor marker at 25%, reset time, `claims`, and "in use by N agents". Rows have **Switch**, which
-is always `scope: machine` (the Mac's active account), whatever `switching.defaultScope` says; rows also mark which
-account is the machine-wide active one and, per agent, which accounts agents hold through `scope: agent`. The existing Codex "System Account" submenu (`requestCodexSystemPromotionFromMenu`) and
-claude-swap "Switch Account…" both go through one app-side `AccountSwitchCoordinator`, which calls the same service
-method as the CLI, takes `account-switch.lock`, writes the audit log (`actor.kind: "user"`), and confirms if agents are
-on the live account ("2 agents are using Codex 1. Running sessions keep their account. Switch anyway?").
+Each provider shows every account: Claude ×2, Codex ×2, Grok ×2 (soon 1), OpenCode Go. Each row shows its
+binding window remaining %, a floor marker at the configured floor (default 15%), reset time, `claims`, and
+"in use by N agents". Rows have **Switch**, which is always `scope: machine` (the Mac's active account),
+whatever `switching.defaultScope` says; rows also mark which account is the machine-wide active one and, per
+agent, which accounts agents hold through `scope: agent`. The existing Codex "System Account" submenu
+(`requestCodexSystemPromotionFromMenu`) and claude-swap "Switch Account…" both go through one app-side
+`AccountSwitchCoordinator`, which calls the same service method as the CLI, takes `account-switch.lock`,
+writes the audit log (`actor.kind: "user"`), and confirms if agents are on the live account ("2 agents are
+using Codex 1. Running sessions keep their account. Switch anyway?").
 
 **Policy settings.** Settings → Accounts shows the three configurable values with Ben's **DECIDED** defaults
 (2026-10-23 16:01 BST): sub-agent chain order ((a), "OpenCode Go last but always allowed", with
@@ -1881,14 +1885,14 @@ plain JSON; the `//` comments below are annotations for this document only. See 
   ],
   "policy": { "excludedProviders": ["grok"] },
   "accountPolicy": {
-    "switchFloorPercent": 25,
+    "switchFloorPercent": 15,
     "hysteresisPercent": 5,
     "maxUsageAgeSeconds": 600,
     "bindingWindows": ["session", "weekly"],
     "providers": {
-      "codex":      { "floorPercent": 25 },
-      "claude":     { "floorPercent": 25 },
-      "grok":       { "floorPercent": 25, "bindingWindows": ["credits"] },
+      "codex":      { "floorPercent": 15 },
+      "claude":     { "floorPercent": 15 },
+      "grok":       { "floorPercent": 15, "bindingWindows": ["credits"] },
       "opencodego": { "unrestricted": true, "floorPercent": null, "requiresApproval": false, "warnPercent": 10,
                       "bindingWindows": ["session", "weekly", "monthly"] }
     },
@@ -2100,7 +2104,7 @@ No branch reads credentials it doesn't already read today. No branch launches th
 
 | | |
 | --- | --- |
-| Scope | `AgentBarService` with dependency protocols and DTOs; `AccountRef`, `AccountKey`, `AccountUsageView`, `AccountInventoryBuilder`; `AccountPolicy` config (floor 25, binding window, hysteresis, `preferenceRank`, `allowedNow`, OpenCode Go `unrestricted`/`floorPercent: null`/`requiresApproval: false`, per-role `chain` / `onExhausted` / `fallbackChain` / `maxWaitMinutes`, explicit `roles.subagent.chain`, `switching.defaultScope`); pure `AccountPolicyEngine.evaluate` and `recommend`; read-only `agentbar accounts list\|status\|chain\|recommend --json`; `Redaction` policy; `credentialRef` metadata model (no Keychain writes yet). |
+| Scope | `AgentBarService` with dependency protocols and DTOs; `AccountRef`, `AccountKey`, `AccountUsageView`, `AccountInventoryBuilder`; `AccountPolicy` config (floor 15, binding window, hysteresis, `preferenceRank`, `allowedNow`, OpenCode Go `unrestricted`/`floorPercent: null`/`requiresApproval: false`, per-role `chain` / `onExhausted` / `fallbackChain` / `maxWaitMinutes`, explicit `roles.subagent.chain`, `switching.defaultScope`); pure `AccountPolicyEngine.evaluate` and `recommend`; read-only `agentbar accounts list\|status\|chain\|recommend --json`; `Redaction` policy; `credentialRef` metadata model (no Keychain writes yet). |
 | Files | `Sources/AgentBarKit/{Service,DTO,Accounts,Policy}/`, `Sources/CodexBarCLI/AgentBar/` |
 | Tests | Exhaustive policy tables per role (floored, unfloored, exhausted, unknown, stale, hysteresis, ties, estimated OpenCode Go data, OpenCode Go floor set, claims at cap); **both config options for each decided default**: sub-agent chain with OpenCode Go last and first (a), planner `onExhausted` `fallback`, `wait`, and `wait` with `maxWaitMinutes` exceeded, asserting `waitUntil`/target/reason (b), and `defaultScope` resolution for `agent`/`machine`/explicit request/`scope-unsupported` (c); inventory builder with fixture snapshots; config decode/validation; `AgentBarSurfaceParityTests` scaffold; wording test that OpenCode Go is described as a paid subscription with no restrictions |
 | Depends on | ws/identity |
@@ -2273,7 +2277,7 @@ default: `"agent"`, its own `CODEX_HOME`.** Machine-wide remains supported. See 
 | # | Question | Proposed default |
 | --- | --- | --- |
 | Q1 | Should `recommend` ever auto-apply a switch, or always return advice? | Advice only; applying needs `switch_account` with `apply: true` |
-| Q3 | Treat the weekly window differently (lower weekly floor), since weekly resets are days away? | Same 25% for both |
+| Q3 | Treat the weekly window differently (lower weekly floor), since weekly resets are days away? | Same 15% for both |
 | Q4 | Include OpenCode Go's monthly window in its binding window? | Yes |
 | Q6 | With Grok going to one account, skip machine-wide Grok switching and managed homes? | Managed homes and per-agent switching shipped in ws/switching; zero homes degrades to the system account. Machine-wide Grok switching stays unsupported. |
 | Q8 | Agent TTL 600 s, heartbeat 120 s, lease TTL 600 s: right for the longest tool runs? | Yes |

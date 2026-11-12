@@ -387,7 +387,7 @@ and email-bound native Claude measurements. Cached Claude reads always rediscove
 persisted signed-in status. Measurement freshness determines eligibility independently of retry scheduling.
 Other providers retain their existing refresh behavior.
 
-The default floor is **25% remaining in the tighter of the session and weekly windows** for Codex and Claude;
+The default floor is **15% remaining in the tighter of the session and weekly windows** for Codex and Claude;
 Grok uses its credits window. An account at or below the floor is ineligible. A persisted hysteresis latch
 keeps it out of automatic recommendations until a reset or fresh headroom above floor + 5 points. The stored
 plan/review/verify chains: `claude-1 → claude-2 → opencodego → opencodego-2`; build (no Claude): `codex-1 → codex-2 → opencodego → opencodego-2`.

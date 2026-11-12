@@ -118,7 +118,7 @@ struct AccountEvaluationTests {
             windows: scenario.remaining.map { [Fixtures.sample(kind, $0)] } ?? [],
             dataConfidence: scenario.confidence,
             measuredAt: scenario.age.map { Fixtures.now.addingTimeInterval(-$0) })
-        var policy = AccountPolicy.default
+        var policy = Fixtures.workedPolicy
         policy.excludedProviders = scenario.excludedProviders
         var providerPolicy = policy.providerPolicy(view.provider)
         if let floor = scenario.floor { providerPolicy.floor = floor }
@@ -159,7 +159,7 @@ struct AccountEvaluationTests {
         let account = key("codex-1")
         let view = Fixtures.view("codex-1", credentialState: state, windows: [Fixtures.sample(.session, 0)])
         let latch = FloorLatch(accountKey: account, window: .session, releaseAt: nil, latchedAt: Fixtures.now)
-        let policy = AccountPolicy.default
+        let policy = Fixtures.workedPolicy
         let result = AccountPolicyEngine(policy: policy).evaluate(PolicyInput(
             accounts: [view],
             claims: ClaimSnapshot(counts: [account: 9]),
@@ -181,7 +181,9 @@ struct AccountEvaluationTests {
             Fixtures.sample(.weekly, 20, resetsAt: weeklyReset),
             Fixtures.sample(.monthly, 0, resetsAt: weeklyReset.addingTimeInterval(86400)),
         ])
-        let result = AccountPolicyEngine(policy: .default).evaluate(PolicyInput(accounts: [view], now: Fixtures.now))
+        let result = AccountPolicyEngine(policy: Fixtures.workedPolicy).evaluate(PolicyInput(
+            accounts: [view],
+            now: Fixtures.now))
         #expect(try #require(result.evaluation(for: key("codex-1"))).eligibleAt == (missingReset ? nil : weeklyReset))
     }
 
@@ -194,13 +196,15 @@ struct AccountEvaluationTests {
             Fixtures.sample(.weekly, 0, resetsAt: weeklyReset),
             Fixtures.sample(.monthly, 1),
         ])
-        let result = AccountPolicyEngine(policy: .default).evaluate(PolicyInput(accounts: [view], now: Fixtures.now))
+        let result = AccountPolicyEngine(policy: Fixtures.workedPolicy).evaluate(PolicyInput(
+            accounts: [view],
+            now: Fixtures.now))
         #expect(try #require(result.evaluation(for: key("opencodego"))).eligibleAt == weeklyReset)
     }
 
     @Test
     func `unrestricted approval metadata and off chain position do not block eligibility`() throws {
-        var policy = AccountPolicy.default
+        var policy = Fixtures.workedPolicy
         policy.providers[.opencodego]?.requiresApproval = true
         policy.roles[.planner]?.onExhausted = .wait
         let view = Fixtures.view("opencodego", windows: [])
@@ -236,7 +240,7 @@ struct AccountEvaluationTests {
             Self.grokView("grok-1", remaining: scenario.remaining1),
             Fixtures.view("opencodego", windows: []),
         ]
-        var policy = AccountPolicy.default
+        var policy = Fixtures.workedPolicy
         policy.roles[.executor]?.chain = .links([
             .account(key("codex-1")), .account(key("codex-2")),
             .allAccounts(of: .grok), .account(key("opencodego")),
@@ -255,7 +259,7 @@ struct AccountEvaluationTests {
 
     @Test
     func `duplicates across links and fallback retain their first rank`() {
-        var policy = AccountPolicy.default
+        var policy = Fixtures.workedPolicy
         policy.roles[.executor] = RolePolicy(
             chain: .links([.account(key("grok-1")), .allAccounts(of: .grok), .account(key("grok-2"))]),
             onExhausted: .fallback,
@@ -280,7 +284,9 @@ struct AccountEvaluationTests {
             windows: [AccountWindowView(sample: Fixtures.sample(.credits, 100))],
             measuredAt: Fixtures.now)
         let views = [Fixtures.view("codex-2", windows: [Fixtures.sample(.session, 80)]), unnamed]
-        let result = AccountPolicyEngine(policy: .default).evaluate(PolicyInput(accounts: views, now: Fixtures.now))
+        let result = AccountPolicyEngine(policy: Fixtures.workedPolicy).evaluate(PolicyInput(
+            accounts: views,
+            now: Fixtures.now))
         #expect(result.chain.map(\.accountKey) == [key("codex-2")])
         #expect(result.chain.map(\.rank) == [1])
         #expect(result.accounts[1].preferenceRank == nil)
@@ -290,7 +296,7 @@ struct AccountEvaluationTests {
 
     @Test(arguments: [false, true])
     func `wait fallback ranks exist only when reachable through a wait limit`(_ hasLimit: Bool) {
-        var policy = AccountPolicy.default
+        var policy = Fixtures.workedPolicy
         policy.roles[.planner]?.onExhausted = .wait
         policy.roles[.planner]?.maxWaitMinutes = .some(hasLimit ? 60 : nil)
         let result = AccountPolicyEngine(policy: policy).evaluate(PolicyInput(
@@ -311,7 +317,7 @@ struct AccountEvaluationTests {
         json["usageRetryAt"] = "2026-10-23T14:51:35Z"
         let view = try AgentBarJSON.decoder().decode(
             AccountUsageView.self, from: JSONSerialization.data(withJSONObject: json))
-        let engine = AccountPolicyEngine(policy: .default)
+        let engine = AccountPolicyEngine(policy: Fixtures.workedPolicy)
         let result = engine.evaluate(PolicyInput(accounts: [view], now: Fixtures.now))
         let evaluation = try #require(result.evaluation(for: key("claude-1")))
         #expect(evaluation.allowedNow == (age <= 600))

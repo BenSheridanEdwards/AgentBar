@@ -97,7 +97,7 @@ struct RecommendationTests {
             expected.urgency = .none
             expected.reason = .currentPreferred
         }
-        let policy = AccountPolicy.default
+        let policy = Fixtures.workedPolicy
         let outcome = self.engine(policy: policy).recommend(input)
         let recommendation = outcome.recommendation
         #expect(recommendation.action == expected.action)
@@ -244,7 +244,7 @@ struct RecommendationTests {
         #expect(try AgentBarJSON.decoder().decode(ChainEntry.self, from: data) == entry)
     }
 
-    private func engine(policy: AccountPolicy = .default) -> AccountPolicyEngine {
+    private func engine(policy: AccountPolicy = Fixtures.workedPolicy) -> AccountPolicyEngine {
         AccountPolicyEngine(policy: policy, options: .init(timeZone: TimeZone(secondsFromGMT: 0)!))
     }
 
