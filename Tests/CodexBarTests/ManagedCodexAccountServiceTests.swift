@@ -940,14 +940,15 @@ extension ManagedCodexAccountServiceTests {
                 lastRefresh: nil),
             env: ["CODEX_HOME": legacyHome.path])
         let originalAuth = try Data(contentsOf: legacyHome.appendingPathComponent("auth.json"))
+        let homeFactory = TestManagedCodexHomeFactory(root: root)
         let service = ManagedCodexAccountService(
             store: store,
-            homeFactory: TestManagedCodexHomeFactory(root: root),
+            homeFactory: homeFactory,
             loginRunner: StubManagedCodexLoginRunner.success,
             identityReader: StubManagedCodexIdentityReader.emails(["shared@example.com"]),
             workspaceResolver: StubManagedCodexWorkspaceResolver())
 
-        await #expect(throws: (any Error).self) {
+        await #expect(throws: ManagedCodexAccountServiceError.savedAccountConflict) {
             try await service.authenticateManagedAccount()
         }
         let snapshot = try store.loadAccounts()
@@ -955,7 +956,8 @@ extension ManagedCodexAccountServiceTests {
         #expect(snapshot.accounts.count == 1)
         #expect(snapshot.account(id: legacyAccount.id)?.managedHomePath == legacyHome.path)
         #expect((try? Data(contentsOf: legacyHome.appendingPathComponent("auth.json"))) == originalAuth)
-        #expect(!FileManager.default.fileExists(atPath: root.appendingPathComponent("accounts/account-1").path))
+        let stagedHome = try #require(homeFactory.issuedHomes.last)
+        #expect(!FileManager.default.fileExists(atPath: stagedHome.path))
     }
 }
 
@@ -1010,9 +1012,10 @@ extension ManagedCodexAccountServiceTests {
             version: FileManagedCodexAccountStore.currentVersion, accounts: [legacyAccount])
         try store.storeAccounts(original)
         let originalRegistry = try Data(contentsOf: storeURL)
+        let homeFactory = TestManagedCodexHomeFactory(root: root)
         let service = ManagedCodexAccountService(
             store: store,
-            homeFactory: TestManagedCodexHomeFactory(root: root),
+            homeFactory: homeFactory,
             loginRunner: StubManagedCodexLoginRunner.success,
             identityReader: StubManagedCodexIdentityReader.emails([legacyAccount.email]),
             workspaceResolver: StubManagedCodexWorkspaceResolver())
@@ -1026,12 +1029,13 @@ extension ManagedCodexAccountServiceTests {
             #expect(!FileManager.default.fileExists(atPath: legacyHome.path))
             #expect(FileManager.default.fileExists(atPath: account.managedHomePath))
         case .unreadable, .malformed:
-            await #expect(throws: (any Error).self) {
+            await #expect(throws: ManagedCodexAccountServiceError.savedAccountConflict) {
                 try await service.authenticateManagedAccount(existingAccountID: legacyAccount.id)
             }
             #expect(try Data(contentsOf: storeURL) == originalRegistry)
             #expect(FileManager.default.fileExists(atPath: authURL.path))
-            #expect(!FileManager.default.fileExists(atPath: root.appendingPathComponent("accounts/account-1").path))
+            let stagedHome = try #require(homeFactory.issuedHomes.last)
+            #expect(!FileManager.default.fileExists(atPath: stagedHome.path))
             if credentialState == .unreadable {
                 try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: authURL.path)
             }
@@ -1134,13 +1138,25 @@ private final class FailingManagedCodexAccountStore: ManagedCodexAccountStoring,
 
 private final class TestManagedCodexHomeFactory: ManagedCodexHomeProducing, @unchecked Sendable {
     let root: URL
+    private let homes = NSLock()
+    private var recordedHomes: [URL] = []
+
+    var issuedHomes: [URL] {
+        self.homes.lock()
+        defer { self.homes.unlock() }
+        return self.recordedHomes
+    }
 
     init(root: URL) {
         self.root = root
     }
 
     func makeHomeURL() -> URL {
-        self.root.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let url = self.root.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        self.homes.lock()
+        defer { self.homes.unlock() }
+        self.recordedHomes.append(url)
+        return url
     }
 
     func validateManagedHomeForDeletion(_ url: URL) throws {

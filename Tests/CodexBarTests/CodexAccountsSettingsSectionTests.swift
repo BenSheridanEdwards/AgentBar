@@ -193,7 +193,7 @@ struct CodexAccountsSettingsSectionTests {
         let managedAccount = ManagedCodexAccount(
             id: managedAccountID,
             email: "managed@example.com",
-            managedHomePath: root.appendingPathComponent("legacy", isDirectory: true).path,
+            managedHomePath: root.appendingPathComponent(UUID().uuidString, isDirectory: true).path,
             createdAt: 1,
             updatedAt: 2,
             lastAuthenticatedAt: 2)
