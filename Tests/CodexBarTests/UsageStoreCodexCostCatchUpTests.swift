@@ -859,3 +859,22 @@ struct UsageStoreCodexCostCatchUpTests {
         Issue.record("Timed out waiting for Codex cost catch-up task")
     }
 }
+
+extension UsageStoreCodexCostCatchUpTests {
+    @Test
+    func `catch up orchestration does not run below its scan executor priority`() async throws {
+        let store = try Self.makeStore(suite: "orchestration-priority")
+        defer { store.cancelCodexCostCatchUp() }
+        let observed = AsyncStream<TaskPriority>.makeStream()
+        defer { observed.continuation.finish() }
+        store._test_codexCostCatchUpStatusOverride = { _ in
+            observed.continuation.yield(Task.currentPriority)
+            return .init(pending: false, progressKey: "complete")
+        }
+        store.startCodexCostCatchUpIfNeeded()
+        // Capture without awaiting the worker: awaiting it would donate this test's priority and mask the bug.
+        var iterator = observed.stream.makeAsyncIterator()
+        let priority = await iterator.next()
+        #expect(try #require(priority) >= .utility)
+    }
+}
