@@ -1,6 +1,9 @@
 import Foundation
 
 public struct AccountPolicyEngine: Sendable {
+    /// Informational warning threshold in personal Codex credits; never used for routing.
+    public static let lowCreditThreshold: Double = 10
+
     public struct Options: Sendable {
         public var timeZone: TimeZone
 
@@ -109,7 +112,7 @@ public struct AccountPolicyEngine: Sendable {
             atFloor: atFloor,
             latched: latched)
         var warnings: [PolicyWarning] = []
-        if let balance = view.creditBalance, balance < 10 { warnings.append(.creditsLow) }
+        if let balance = view.creditBalance, balance < Self.lowCreditThreshold { warnings.append(.creditsLow) }
         if let warn = provider.warnPercent {
             if let remaining, remaining <= warn { warnings.append(.low(view.provider)) }
             if exhausted { warnings.append(.exhausted(view.provider)) }

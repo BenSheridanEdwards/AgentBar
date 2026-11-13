@@ -479,5 +479,6 @@ Heartbeat requires leaving it even when usage is unknown. Explicit switches retu
 
 Codex account list/status JSON exposes `creditBalance` (null when unknown). Text shows known balances.
 The fixed low-credit threshold is 10 credits: balances strictly below it produce `credits-low`
-policy warnings. Credits never affect eligibility, ranking, quota floors or recommendations.
+warnings in recommend/guard/switch output for the current or target account, not in list/status output.
+Credits never affect eligibility, ranking, quota floors or recommendations. A zero or low balance never blocks work.
 Shared workspace balances are excluded.
