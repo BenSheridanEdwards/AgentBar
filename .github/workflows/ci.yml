@@ -169,6 +169,8 @@ jobs:
 
       - name: Identify SwiftPM build context
         id: build-context
+        env:
+          CACHE_PR: ${{ github.event.pull_request.number }}
         run: python3 Scripts/ci_swiftpm_cache.py context --lane xcode27-arm64
 
       - name: Restore compiled SwiftPM cache
@@ -178,8 +180,10 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .build
-          key: ${{ steps.build-context.outputs.prefix }}${{ github.sha }}
-          restore-keys: ${{ steps.build-context.outputs.prefix }}
+          key: ${{ steps.build-context.outputs.save-prefix }}${{ github.sha }}
+          restore-keys: |
+            ${{ steps.build-context.outputs.save-prefix }}
+            ${{ steps.build-context.outputs.prefix }}
 
       - name: Restore legacy dependency cache on a compiled-cache miss
         if: ${{ !steps.compiled-cache.outputs.cache-matched-key && hashFiles('.build/ci-inputs.json') == '' }}
@@ -257,15 +261,15 @@ jobs:
         run: ./Scripts/test-plugin-engines.sh
 
       - name: Verify checkout before publishing compiled cache
-        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-        run: git diff --exit-code HEAD --
+        if: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+        run: test -z "$(git status --porcelain --untracked-files=normal)"
 
-      - name: Save successful main build for subsequent checkouts
-        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.compiled-cache.outputs.cache-hit != 'true' }}
+      - name: Save successful scoped build for subsequent checkouts
+        if: ${{ (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && steps.compiled-cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .build
-          key: ${{ steps.build-context.outputs.prefix }}${{ github.sha }}
+          key: ${{ steps.build-context.outputs.save-prefix }}${{ github.sha }}
 
       - name: Collect crash reports on failure
         if: ${{ failure() }}
@@ -308,6 +312,7 @@ jobs:
     permissions:
       contents: read
       actions: write
+      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

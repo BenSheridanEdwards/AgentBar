@@ -18,6 +18,13 @@ GUARD = "github.event_name != 'pull_request' || github.event.pull_request.head.r
 
 
 class StudioWorkflowTests(unittest.TestCase):
+    def test_scoped_cache_publication(self):
+        job = self.job('ci.yml', 'swift-test-macos')
+        self.assertIn('outputs.save-prefix', job)
+        self.assertIn('git status --porcelain --untracked-files=normal', job)
+        self.assertNotIn('always()', job[job.index('name: Save successful scoped build'):job.index('name: Collect crash')])
+        self.assertIn('outputs.save-prefix }}\n            ${{ steps.build-context.outputs.prefix', job)
+
     def job(self, workflow, name):
         source = (ROOT / '.github/workflows' / workflow).read_text()
         match = re.search(rf'(?ms)^  {name}:\n(.*?)(?=^  [\w-]+:|\Z)', source)

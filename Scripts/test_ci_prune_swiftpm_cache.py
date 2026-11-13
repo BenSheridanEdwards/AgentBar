@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
 import unittest
+from datetime import datetime, timezone
 
 from ci_prune_swiftpm_cache import ACTIVE_LANES, obsolete_caches
 from ci_swiftpm_cache import LANES
@@ -23,6 +24,15 @@ class PruneCacheTests(unittest.TestCase):
     def test_deletes_every_snapshot_from_retired_lanes(self):
         caches = [entry(1), entry(2, "macos26-arm64"), entry(3, "macos15-arm64"), entry(4, "macos15-arm64")]
         self.assertEqual(obsolete_caches(caches), [2, 3, 4])
+
+    def test_pr_retention(self):
+        caches = [entry(i, ref="refs/pull/12/merge",
+                        key="swiftpm-pr-12-" + entry(i)["key"]) for i in (1, 2, 3)]
+        now = datetime(2026, 1, 4, tzinfo=timezone.utc)
+        self.assertEqual(obsolete_caches(caches, {12}, now), [1, 2])
+        self.assertEqual(obsolete_caches(caches, set(), now), [1, 2, 3])
+        later = datetime(2026, 1, 8, tzinfo=timezone.utc)
+        self.assertEqual(obsolete_caches(caches, {12}, later), [1, 2, 3])
 
     def test_active_lanes_match_the_cache_builder(self):
         self.assertEqual(ACTIVE_LANES, LANES)

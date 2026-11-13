@@ -15,6 +15,11 @@ import ci_swiftpm_cache as cache
 
 
 class SwiftPMCacheTests(unittest.TestCase):
+    def test_pr_namespace_is_isolated(self):
+        main = "swiftpm-compiled-v1-lane-context-"
+        self.assertEqual(cache.scoped_prefix(main, "12"), "swiftpm-pr-12-" + main)
+        self.assertEqual(cache.scoped_prefix(main, ""), main)
+
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory(prefix="ci-input-cache-test-")
         self.addCleanup(self.temporary.cleanup)

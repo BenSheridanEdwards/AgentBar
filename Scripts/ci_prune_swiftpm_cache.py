@@ -2,7 +2,7 @@
 """Keep one completed compiled-input cache per active macOS lane on main; drop retired lanes."""
 
 import argparse
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 import json
 import re
 import subprocess
@@ -15,7 +15,34 @@ KEY = re.compile(
 )
 
 
-def obsolete_caches(entries):
+PR_KEY = re.compile(r"swiftpm-pr-([1-9][0-9]*)-" + KEY.pattern)
+
+
+def obsolete_caches(entries, open_prs=(), now=None):
+    now = now or datetime.now(timezone.utc)
+    pr_values = {}
+    pr_obsolete = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        match = PR_KEY.fullmatch(str(entry.get("key", "")))
+        if not match or type(entry.get("id")) is not int or entry["id"] <= 0:
+            continue
+        number = int(match[1])
+        if entry.get("ref") != f"refs/pull/{number}/merge":
+            continue
+        try:
+            created = datetime.fromisoformat(entry["created_at"].replace("Z", "+00:00"))
+            if created.tzinfo is None:
+                continue
+        except (KeyError, ValueError, TypeError, AttributeError):
+            continue
+        if number not in open_prs or created < now - timedelta(days=3):
+            pr_obsolete.append(entry["id"])
+        else:
+            pr_values.setdefault(number, []).append((created, entry["id"]))
+    for values in pr_values.values():
+        pr_obsolete.extend(identifier for _, identifier in sorted(values, reverse=True)[1:])
     lanes = {}
     for entry in entries:
         if not isinstance(entry, dict) or entry.get("ref") != "refs/heads/main":
@@ -36,7 +63,7 @@ def obsolete_caches(entries):
     for lane, values in lanes.items():
         keep = 0 if lane in RETIRED_LANES else 1
         obsolete.extend(identifier for _, identifier in sorted(values, reverse=True)[keep:])
-    return sorted(obsolete)
+    return sorted(obsolete + pr_obsolete)
 
 
 def main():
@@ -50,7 +77,11 @@ def main():
         ["gh", "api", "--paginate", "--slurp", f"{endpoint}?per_page=100"], text=True
     ))
     entries = [entry for page in pages for entry in page["actions_caches"]]
-    identifiers = obsolete_caches(entries)
+    pull_pages = json.loads(subprocess.check_output(
+        ["gh", "api", "--paginate", "--slurp", f"repos/{args.repository}/pulls?state=open&per_page=100"],
+        text=True,
+    ))
+    identifiers = obsolete_caches(entries, {pr["number"] for page in pull_pages for pr in page})
     for identifier in identifiers:
         subprocess.run(["gh", "api", "--method", "DELETE", f"{endpoint}/{identifier}"], check=True)
     print(json.dumps({"deleted": len(identifiers)}))
