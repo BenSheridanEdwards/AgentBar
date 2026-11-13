@@ -1212,15 +1212,12 @@ struct SpendDashboardControllerRevisionTests {
     }
 
     private static func revisionStore(suiteName: String) -> (SettingsStore, UsageStore) {
-        let settings = testSettingsStore(suiteName: suiteName)
+        // Configure the fixture once instead of persisting one change per registered provider.
+        let config = CodexBarConfig(providers: UsageProvider.allCases.map {
+            ProviderConfig(id: $0.instanceID, enabled: $0 == .claude)
+        })
+        let settings = testSettingsStore(suiteName: suiteName, config: config)
         settings.costUsageEnabled = true
-        for provider in UsageProvider.allCases {
-            guard let metadata = ProviderRegistry.shared.metadata[provider] else { continue }
-            settings.setProviderEnabled(
-                provider: provider,
-                metadata: metadata,
-                enabled: provider == .claude)
-        }
         let store = UsageStore(
             fetcher: UsageFetcher(environment: [:]),
             browserDetection: BrowserDetection(cacheTTL: 0),
