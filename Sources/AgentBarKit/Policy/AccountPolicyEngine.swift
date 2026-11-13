@@ -183,8 +183,8 @@ public struct AccountPolicyEngine: Sendable {
         let unrestricted = self.policy.providerPolicy(view.provider).unrestricted
         let exhausted = remaining.map { $0 <= 0 } ?? false
         if view.credentialState == .expired || view.credentialState == .needsReauth { return .credential }
-        if let retryAt = view.usageRetryAt, retryAt > now { return .usageUnknown }
         if !unrestricted {
+            if remaining == nil, let retryAt = view.usageRetryAt, retryAt > now { return .usageUnknown }
             if view.credentialState != .ok { return .credential }
             if remaining == nil, !Self.canUseUnknownUsage(view) { return .usageUnknown }
         }

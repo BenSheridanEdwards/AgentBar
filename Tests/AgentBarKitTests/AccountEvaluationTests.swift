@@ -326,8 +326,8 @@ struct AccountEvaluationTests {
         let engine = AccountPolicyEngine(policy: Fixtures.workedPolicy)
         let result = engine.evaluate(PolicyInput(accounts: [view], now: Fixtures.now))
         let evaluation = try #require(result.evaluation(for: key("claude-1")))
-        #expect(!evaluation.allowedNow)
-        #expect(evaluation.reason == .usageUnknown)
+        #expect(evaluation.allowedNow == (age <= 600))
+        #expect(evaluation.reason == (age <= 600 ? nil : .usageUnknown))
         #expect(evaluation.remainingPercentBinding == (age <= 600 ? 80 : nil))
         #expect(view.usageRetryAt == utc("2026-10-23T14:51:35Z"))
         let latch = FloorLatch(
@@ -338,6 +338,18 @@ struct AccountEvaluationTests {
         let updated = engine.updatedLatches(
             previous: [key("claude-1"): latch], accounts: [view], now: Fixtures.now)
         #expect((updated[key("claude-1")] == nil) == (age <= 600))
+    }
+
+    @Test func `unrestricted unknown usage ignores retry pauses`() {
+        let view = AccountUsageView(
+            ref: .init(provider: .opencodego, source: .opencodegoAmbient, opaqueID: "default"),
+            accountKey: key("opencodego"),
+            label: "OpenCode",
+            credentialState: .ok,
+            usageRetryAt: Fixtures.now.addingTimeInterval(60))
+        let result = AccountPolicyEngine(policy: Fixtures.workedPolicy).evaluate(
+            .init(accounts: [view], now: Fixtures.now)).accounts[0]
+        #expect(result.allowedNow)
     }
 
     private static func grokView(_ account: String, remaining: Double?) -> AccountUsageView {

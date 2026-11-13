@@ -192,8 +192,7 @@ public struct AccountUsageDTO: Codable, Hashable, Sendable {
              usageRetryAt,
              localLoginState
         case tier, windows, bindingWindow, remainingPercentBinding, floorPercent, atOrBelowFloor, exhausted
-        case warnings
-        case eligibleAt, preferenceRank, allowedNow, reason, unrestricted, requiresApproval, claims, inUseBy
+        case eligibleAt, preferenceRank, allowedNow, reason, warnings, unrestricted, requiresApproval, claims, inUseBy
         case dataConfidence, measuredAt, measuredBy, usageFresh, error
         case status, expiresAt, note
     }

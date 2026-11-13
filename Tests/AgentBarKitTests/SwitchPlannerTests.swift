@@ -80,7 +80,10 @@ struct SwitchPlannerTests {
             target: .account(key("codex-1")),
             overrideFloor: true,
             reason: reason)
-        let result = SwitchPlanner.plan(intent, outcome: self.outcome(accounts: [view]), policy: Fixtures.workedPolicy)
+        let result = SwitchPlanner.plan(
+            intent,
+            outcome: self.outcome(accounts: [view]),
+            policy: Fixtures.workedPolicy)
         if reason?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false {
             #expect(Self.refusalCode(result) == .overrideReasonRequired)
         } else {
@@ -92,14 +95,34 @@ struct SwitchPlannerTests {
     }
 
     @Test(arguments: Self.unknownUsageCases, [false, true])
-    func `an override cannot authorize unknown floored usage`(_ view: AccountUsageView, _ overrideFloor: Bool) {
+    func `healthy unknown usage switches with a warning`(_ view: AccountUsageView, _ overrideFloor: Bool) throws {
         let intent = SwitchIntent(
             agentID: Self.agentID,
             target: .account(key("codex-1")),
             overrideFloor: overrideFloor,
             reason: "Continue explicitly")
-        let result = SwitchPlanner.plan(intent, outcome: self.outcome(accounts: [view]), policy: Fixtures.workedPolicy)
-        #expect(Self.refusalCode(result) == .usageUnknown)
+        let result = SwitchPlanner.plan(
+            intent,
+            outcome: self.outcome(accounts: [view]),
+            policy: Fixtures.workedPolicy)
+        let plan = try result.get()
+        #expect(plan.warnings.contains(.usageUnknown))
+        #expect(SwitchResult(plan: plan, applied: false).warnings.contains("usage-unknown"))
+    }
+
+    @Test(arguments: [true, false])
+    func `unknown usage respects retry cooldown until expiry`(_ active: Bool) {
+        let view = AccountUsageView(
+            ref: .init(provider: .codex, source: .codexSystem, opaqueID: "live"),
+            accountKey: key("codex-1"),
+            label: "Codex",
+            credentialState: .ok,
+            usageRetryAt: Fixtures.now.addingTimeInterval(active ? 60 : -1))
+        let result = SwitchPlanner.plan(
+            .init(agentID: Self.agentID, target: .account(key("codex-1"))),
+            outcome: self.outcome(accounts: [view]),
+            policy: Fixtures.workedPolicy)
+        #expect(Self.refusalCode(result) == (active ? .usageUnknown : nil))
     }
 
     private static var unknownUsageCases: [AccountUsageView] {
@@ -124,7 +147,10 @@ struct SwitchPlannerTests {
         let account = unrestricted ? "opencodego" : "codex-1"
         let view = Fixtures.view(account, credentialState: credential, windows: [Fixtures.sample(.session, 80)])
         let intent = SwitchIntent(agentID: Self.agentID, target: .account(key(account)))
-        let result = SwitchPlanner.plan(intent, outcome: self.outcome(accounts: [view]), policy: Fixtures.workedPolicy)
+        let result = SwitchPlanner.plan(
+            intent,
+            outcome: self.outcome(accounts: [view]),
+            policy: Fixtures.workedPolicy)
         if credential == .ok || (unrestricted && credential == .unknown) {
             #expect(try result.get().to == key(account))
         } else {
@@ -140,7 +166,10 @@ struct SwitchPlannerTests {
             target: .account(key("codex-1")),
             overrideFloor: true,
             reason: "Continue explicitly")
-        let result = SwitchPlanner.plan(intent, outcome: self.outcome(accounts: [view]), policy: Fixtures.workedPolicy)
+        let result = SwitchPlanner.plan(
+            intent,
+            outcome: self.outcome(accounts: [view]),
+            policy: Fixtures.workedPolicy)
         #expect(Self.refusalCode(result) == .credential)
     }
 
