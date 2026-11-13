@@ -11,6 +11,7 @@ enum ClaudeSwapSwitchPhase: Equatable, Sendable {
 /// External credential transactions must run to completion; configuration changes hide their state but do not
 /// cancel the subprocess halfway through a claude-swap transaction.
 struct ClaudeSwapTransientState {
+    var nativeRefreshTimeoutSeconds: Double = 30
     var lastError: String?
     var lastWarning: String?
     var lastErrorAccountID: ProviderAccountIdentity?
@@ -23,6 +24,11 @@ struct ClaudeSwapTransientState {
 }
 
 extension UsageStore {
+    var claudeNativeRefreshTimeoutSeconds: Double {
+        get { self.claudeSwapTransientState.nativeRefreshTimeoutSeconds }
+        set { self.claudeSwapTransientState.nativeRefreshTimeoutSeconds = newValue }
+    }
+
     func shouldFetchClaudeSwapAccounts() -> Bool {
         self.isEnabled(.claude) && self.settings.effectiveSelectedTokenAccount(for: .claude) == nil
     }
