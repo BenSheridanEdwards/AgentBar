@@ -43,6 +43,7 @@ struct CLIFloorCheckCommandTests {
                 let breaches = try json ? decoder.decode(Document.self, from: Data(result.stdout.utf8)).breaches
                     : await store.load().breaches
                 let breach = try #require(breaches.first)
+                #expect(breach.notifiedAt == nil)
                 #expect(breach.accountKey.rawValue == "codex-1" && breach.provider == .codex)
                 #expect(breach.window.kind == .weekly && breach.window.minutes == 10080)
                 #expect(breach.baseline.usedPercent == 86 && breach.latest.usedPercent == used)

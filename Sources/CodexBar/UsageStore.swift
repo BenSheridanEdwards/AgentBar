@@ -9,6 +9,10 @@ import SweetCookieKit
 
 @MainActor
 extension UsageStore {
+    func fetchAttempts(for provider: UsageProvider) -> [ProviderFetchAttempt] {
+        self.lastFetchAttempts[provider.instanceID] ?? []
+    }
+
     enum CodexCreditsSource {
         case none
         case api
@@ -293,6 +297,7 @@ final class UsageStore {
     @ObservationIgnored var lastCodexUsagePublicationGuard: CodexAccountScopedRefreshGuard?
     @ObservationIgnored var lastKnownLiveSystemCodexEmail: String?
     @ObservationIgnored var openAIWebAccountDidChange: Bool = false
+    @ObservationIgnored var floorBreachTask: Task<Void, Never>?
     @ObservationIgnored var creditsRefreshTask: Task<Void, Never>?
     @ObservationIgnored var creditsRefreshTaskKey: String?
     @ObservationIgnored var creditsRefreshTaskToken: UUID?
@@ -740,10 +745,6 @@ final class UsageStore {
             }
         }
         return implementation?.decorateSourceLabel(context: context, baseLabel: label) ?? label
-    }
-
-    func fetchAttempts(for provider: UsageProvider) -> [ProviderFetchAttempt] {
-        self.lastFetchAttempts[provider.instanceID] ?? []
     }
 
     func style(for provider: UsageProvider) -> IconStyle {

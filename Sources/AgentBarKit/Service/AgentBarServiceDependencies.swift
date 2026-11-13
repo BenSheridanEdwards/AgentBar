@@ -37,6 +37,7 @@ public struct AgentBarServiceDependencies: Sendable {
     public var liveAccounts: any LiveAccountSource
     public var inUse: any InUseSource
     public var idGenerator: any LeaseIDGenerating
+    public var floorBreachRecorder: (@Sendable ([AccountUsageView], AccountPolicy, Date) async -> Void)?
     public var engineOptions: AccountPolicyEngine.Options
 
     public init(

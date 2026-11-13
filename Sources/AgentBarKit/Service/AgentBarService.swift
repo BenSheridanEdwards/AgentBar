@@ -210,9 +210,11 @@ public actor AgentBarService {
         if sequence == self.latestLatchRefresh {
             let previousSave = self.latchSave
             let store = self.dependencies.latchStore
+            let recorder = self.dependencies.floorBreachRecorder
             let save = Task {
                 await previousSave?.value
                 await store.save(updatedLatches)
+                await recorder?(snapshot.accounts, snapshot.config.accountPolicy, now)
             }
             self.latchSave = save
             await save.value

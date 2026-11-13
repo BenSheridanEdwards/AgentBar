@@ -11,17 +11,37 @@ public struct FileFloorBreachStore: Sendable {
         return state
     }
 
-    public func load() async throws -> FloorBreachState { try await self.mutate() }
+    public func claimUnnotified(now: Date) async throws -> [FloorBreach] {
+        try await self.mutate { (state: inout FloorBreachState) in
+            let indices = state.breaches.indices.filter { state.breaches[$0].notifiedAt == nil }
+            for index in indices {
+                state.breaches[index].notifiedAt = now
+            }
+            return indices.map { state.breaches[$0] }
+        }
+    }
+
+    public func load() async throws -> FloorBreachState { try await self.mutate(persist: false) { $0 } }
     public func mutate(
-        _ update: (@Sendable (FloorBreachState) -> FloorBreachState)? = nil) async throws -> FloorBreachState
+        _ update: @escaping @Sendable (FloorBreachState) -> FloorBreachState) async throws -> FloorBreachState
     {
-        let result: Result<FloorBreachState, any Error> = try await FileSwitchLock(
+        try await self.mutate { (state: inout FloorBreachState) in
+            state = update(state)
+            return state
+        }
+    }
+
+    private func mutate<T: Sendable>(
+        persist: Bool = true,
+        _ update: @escaping @Sendable (inout FloorBreachState) -> T) async throws -> T
+    {
+        let result: Result<T, any Error> = try await FileSwitchLock(
             fileURL: self.fileURL.appendingPathExtension("lock")).withLock(timeout: .milliseconds(500)) {
                 Result {
-                    let state = try self.read(); guard let update else { return state }
-                    let next = update(state)
-                    try PrivateFile.write(AgentBarJSON.encoder().encode(next), to: self.fileURL)
-                    return next
+                    var state = try self.read()
+                    let result = update(&state)
+                    if persist { try PrivateFile.write(AgentBarJSON.encoder().encode(state), to: self.fileURL) }
+                    return result
                 }
             }
         return try result.get()
