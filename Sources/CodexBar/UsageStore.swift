@@ -228,6 +228,7 @@ final class UsageStore {
     var claudeSwapRevision: UInt64 = 0
     @ObservationIgnored var claudeNativeCollectorOverride: ClaudeNativeAccountCollector?
     @ObservationIgnored var claudeNativeDiscoveryTask: Task<Void, Never>?
+    @ObservationIgnored var claudeNativeCollectorTask: Task<[ProviderAccountUsageSnapshot], Never>?
     @ObservationIgnored var claudeNativeRefreshIsManual = false
     @ObservationIgnored var claudeNativeRefreshGeneration: UInt64 = 0
     @ObservationIgnored var claudeSwapRefreshTask: Task<Void, Never>?
