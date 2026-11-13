@@ -18,7 +18,7 @@ KEY = re.compile(
 PR_KEY = re.compile(r"swiftpm-pr-([1-9][0-9]*)-" + KEY.pattern)
 
 
-def obsolete_caches(entries, open_prs=(), now=None):
+def obsolete_caches(entries, open_prs=(), now=None, pr=None, keep_key=None):
     now = now or datetime.now(timezone.utc)
     pr_values = {}
     pr_obsolete = []
@@ -37,12 +37,21 @@ def obsolete_caches(entries, open_prs=(), now=None):
                 continue
         except (KeyError, ValueError, TypeError, AttributeError):
             continue
+        if pr is not None:
+            if number == pr and entry["key"] != keep_key:
+                pr_obsolete.append(entry["id"])
+            continue
         if number not in open_prs or created < now - timedelta(days=3):
             pr_obsolete.append(entry["id"])
         else:
             pr_values.setdefault(number, []).append((created, entry["id"]))
+    newest = []
     for values in pr_values.values():
+        newest.append(max(values))
         pr_obsolete.extend(identifier for _, identifier in sorted(values, reverse=True)[1:])
+    pr_obsolete.extend(identifier for _, identifier in sorted(newest, reverse=True)[3:])
+    if pr is not None:
+        return sorted(pr_obsolete)
     lanes = {}
     for entry in entries:
         if not isinstance(entry, dict) or entry.get("ref") != "refs/heads/main":
@@ -69,7 +78,11 @@ def obsolete_caches(entries, open_prs=(), now=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repository", required=True)
+    parser.add_argument("--pr", type=int)
+    parser.add_argument("--keep-key")
     args = parser.parse_args()
+    if args.pr is not None and (args.pr <= 0 or not args.keep_key):
+        parser.error("--pr requires a positive number and --keep-key")
     if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", args.repository):
         parser.error("invalid GitHub repository")
     endpoint = f"repos/{args.repository}/actions/caches"
@@ -77,11 +90,12 @@ def main():
         ["gh", "api", "--paginate", "--slurp", f"{endpoint}?per_page=100"], text=True
     ))
     entries = [entry for page in pages for entry in page["actions_caches"]]
-    pull_pages = json.loads(subprocess.check_output(
+    pull_pages = [] if args.pr is not None else json.loads(subprocess.check_output(
         ["gh", "api", "--paginate", "--slurp", f"repos/{args.repository}/pulls?state=open&per_page=100"],
         text=True,
     ))
-    identifiers = obsolete_caches(entries, {pr["number"] for page in pull_pages for pr in page})
+    identifiers = obsolete_caches(entries, {pr["number"] for page in pull_pages for pr in page},
+                                  pr=args.pr, keep_key=args.keep_key)
     for identifier in identifiers:
         subprocess.run(["gh", "api", "--method", "DELETE", f"{endpoint}/{identifier}"], check=True)
     print(json.dumps({"deleted": len(identifiers)}))

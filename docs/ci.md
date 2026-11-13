@@ -95,3 +95,5 @@ Values above about 450 seconds mean one stuck group can reach the 75-minute
 step limit before the harness reports which test hung, so 300 seconds is the
 advised ceiling.
 Pull requests restore their own compiled SwiftPM cache before falling back to main. Successful runs with a clean checkout save under a PR-specific prefix bound to dependencies, toolchain, lane, and commit. Main never restores PR prefixes. Main-push pruning keeps only the newest cache per open PR and deletes closed-PR caches and snapshots older than three days.
+
+After a PR cache save, older snapshots for that PR are removed. Main-push pruning also caps retained PR snapshots at three across all open PRs, newest first. PR cleanup never selects main caches. A dirty PR checkout skips cache publication without failing the job; main retains its tracked-diff check.

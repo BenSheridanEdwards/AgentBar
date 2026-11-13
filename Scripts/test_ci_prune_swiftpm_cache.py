@@ -34,6 +34,17 @@ class PruneCacheTests(unittest.TestCase):
         later = datetime(2026, 1, 8, tzinfo=timezone.utc)
         self.assertEqual(obsolete_caches(caches, {12}, later), [1, 2, 3])
 
+    def test_global_cap_and_pr_cleanup_preserve_main_and_wrong_refs(self):
+        caches = [entry(10)]
+        for i in range(1, 6):
+            caches.append(entry(i, ref=f"refs/pull/{i}/merge",
+                                key=f"swiftpm-pr-{i}-" + entry(i)["key"]))
+        caches.append(entry(11, key="swiftpm-pr-1-" + entry(11)["key"]))
+        now = datetime(2026, 1, 6, tzinfo=timezone.utc)
+        self.assertEqual(obsolete_caches(caches, set(range(1, 6)), now), [1, 2])
+        self.assertEqual(obsolete_caches(caches, pr=1, keep_key=caches[1]["key"]), [])
+        self.assertEqual(obsolete_caches(caches, pr=1, keep_key="new"), [1])
+
     def test_active_lanes_match_the_cache_builder(self):
         self.assertEqual(ACTIVE_LANES, LANES)
 

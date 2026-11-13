@@ -20,6 +20,11 @@ class SwiftPMCacheTests(unittest.TestCase):
         self.assertEqual(cache.scoped_prefix(main, "12"), "swiftpm-pr-12-" + main)
         self.assertEqual(cache.scoped_prefix(main, ""), main)
 
+    def test_invalid_pr_numbers_are_rejected(self):
+        for value in ("abc", "1/2", "-1", "0", "01", "12\n"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                cache.scoped_prefix("main-", value)
+
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory(prefix="ci-input-cache-test-")
         self.addCleanup(self.temporary.cleanup)

@@ -114,6 +114,9 @@ jobs:
         run: ./Scripts/lint.sh lint-portable
 
   swift-test-macos:
+    permissions:
+      contents: read
+      actions: write
     # Start only after Linux lint passes so lint failures do not occupy the macOS VM.
     needs: [lint]
     if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.lint.outputs.macos-tests == 'true' && needs.lint.outputs.macos-tests-deferred != 'true' }}
@@ -181,9 +184,7 @@ jobs:
         with:
           path: .build
           key: ${{ steps.build-context.outputs.save-prefix }}${{ github.sha }}
-          restore-keys: |
-            ${{ steps.build-context.outputs.save-prefix }}
-            ${{ steps.build-context.outputs.prefix }}
+          restore-keys: ${{ steps.build-context.outputs.restore-prefixes }}
 
       - name: Restore legacy dependency cache on a compiled-cache miss
         if: ${{ !steps.compiled-cache.outputs.cache-matched-key && hashFiles('.build/ci-inputs.json') == '' }}
@@ -261,15 +262,33 @@ jobs:
         run: ./Scripts/test-plugin-engines.sh
 
       - name: Verify checkout before publishing compiled cache
+        id: cache-clean
         if: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
-        run: test -z "$(git status --porcelain --untracked-files=normal)"
+        env:
+          CACHE_EVENT: ${{ github.event_name }}
+        run: |
+          if [[ "$CACHE_EVENT" == push ]]; then
+            git diff --exit-code HEAD --
+            echo "clean=true" >> "$GITHUB_OUTPUT"
+          elif [[ -z "$(git status --porcelain --untracked-files=normal)" ]]; then
+            echo "clean=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Save successful scoped build for subsequent checkouts
-        if: ${{ (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && steps.compiled-cache.outputs.cache-hit != 'true' }}
+        id: save-cache
+        if: ${{ (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && steps.cache-clean.outputs.clean == 'true' && steps.compiled-cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .build
           key: ${{ steps.build-context.outputs.save-prefix }}${{ github.sha }}
+
+      - name: Remove older snapshots for this PR
+        if: ${{ github.event_name == 'pull_request' && steps.save-cache.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CACHE_PR: ${{ github.event.pull_request.number }}
+          CACHE_KEY: ${{ steps.build-context.outputs.save-prefix }}${{ github.sha }}
+        run: python3 Scripts/ci_prune_swiftpm_cache.py --repository "$GITHUB_REPOSITORY" --pr "$CACHE_PR" --keep-key "$CACHE_KEY"
 
       - name: Collect crash reports on failure
         if: ${{ failure() }}

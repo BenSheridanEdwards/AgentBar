@@ -23,7 +23,11 @@ class StudioWorkflowTests(unittest.TestCase):
         self.assertIn('outputs.save-prefix', job)
         self.assertIn('git status --porcelain --untracked-files=normal', job)
         self.assertNotIn('always()', job[job.index('name: Save successful scoped build'):job.index('name: Collect crash')])
-        self.assertIn('outputs.save-prefix }}\n            ${{ steps.build-context.outputs.prefix', job)
+        self.assertIn('steps.cache-clean.outputs.clean', job)
+        self.assertIn('steps.save-cache.outcome', job)
+        self.assertIn('actions: write', job)
+        self.assertRegex(job, r'ci_prune_swiftpm_cache.py.*--pr')
+        self.assertIn('git diff --exit-code HEAD', job)
 
     def job(self, workflow, name):
         source = (ROOT / '.github/workflows' / workflow).read_text()

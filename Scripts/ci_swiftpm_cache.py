@@ -336,10 +336,12 @@ def main():
             parser.error("a cache lane is required")
         result = build_context(args.root, args.lane)
         result["save-prefix"] = scoped_prefix(result["prefix"], os.environ.get("CACHE_PR", ""))
+        result["restore-prefixes"] = (result["save-prefix"] + "\n" + result["prefix"]
+                                      if os.environ.get("CACHE_PR") else result["prefix"])
         if path := os.environ.get("GITHUB_OUTPUT"):
             with open(path, "a", encoding="utf-8") as output:
                 for key, value in result.items():
-                    output.write(f"{key}={value}\n")
+                    output.write(f"{key}<<CACHE_OUTPUT\n{value}\nCACHE_OUTPUT\n")
         print(json.dumps(result, sort_keys=True))
         return
     if not args.context:
