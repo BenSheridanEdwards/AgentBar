@@ -82,3 +82,5 @@ Only same-repository pull requests may execute in a Studio Space. Push, schedule
 manual events retain their existing triggers. This guard does not sandbox trusted
 repository code; keep runner access limited to trusted maintainers. No additional
 secrets or token permissions are required.
+
+On main pushes, CI reuses Swift test results only when the associated merged PR head has the identical Git tree and a successful completed `swift-test-macos` check. Missing evidence or API errors run full tests. Reused results still build tests, run lint, and save the compiled cache; the step summary records the PR, head SHA, and tree hash.

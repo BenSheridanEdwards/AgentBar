@@ -118,6 +118,10 @@ jobs:
     needs: [lint]
     if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.lint.outputs.macos-tests == 'true' && needs.lint.outputs.macos-tests-deferred != 'true' }}
     runs-on: [self-hosted, macOS, ARM64, cua-macos, agentbar-macos]
+    permissions:
+      contents: read
+      checks: read
+      pull-requests: read
     timeout-minutes: 90
     env:
       # Existing test-process safety controls; the runner has a Background session, no Dock.
@@ -219,7 +223,18 @@ jobs:
           git worktree remove --force "$RUNNER_TEMP/lint-macos"
           exit "$(cat "$RUNNER_TEMP/lint-macos.status")"
 
+      - name: Verify merged PR test evidence
+        id: same-tree
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 Scripts/ci_same_tree_skip.py
+
+      - name: Build tests when reusing PR results
+        if: ${{ steps.same-tree.outputs.skip-tests == 'true' }}
+        run: swift build --build-tests
+
       - name: Swift Test
+        if: ${{ steps.same-tree.outputs.skip-tests != 'true' }}
         # Batch short suites; the runner isolates expensive suites without changing their deadlines.
         timeout-minutes: 75
         run: |
@@ -231,6 +246,7 @@ jobs:
             ./Scripts/test.sh --direct-workers 4
 
       - name: Provider plugin engine A/B goldens
+        if: ${{ steps.same-tree.outputs.skip-tests != 'true' }}
         run: ./Scripts/test-plugin-engines.sh
 
       - name: Verify checkout before publishing compiled cache
