@@ -56,9 +56,10 @@ struct FloorBreachNotificationTests {
         let views = AccountInventoryBuilder.build(mappings: mappings, observations: app)
         let expected = AccountInventoryBuilder.build(mappings: mappings, observations: cli)
         #expect(views.map { $0.accountKey?.rawValue } == ["codex-1", "claude-2"])
-        #expect(views.map { $0.window(.weekly)?.usedPercent } == [86, 86])
+        #expect(views.map { $0.window(.weekly)?.remainingPercent } == [14, 14])
+        #expect(views.map(\.accountKey) == expected.map(\.accountKey))
         #expect(views.map(\.measuredAt) == expected.map(\.measuredAt))
-        #expect(views.map { $0.window(.weekly)?.usedPercent } == expected.map { $0.window(.weekly)?.usedPercent })
+        #expect(views.map { $0.window(.weekly) } == expected.map { $0.window(.weekly) })
     }
 
     @Test func `the replay posts exactly one notification for one breach`() async throws {
