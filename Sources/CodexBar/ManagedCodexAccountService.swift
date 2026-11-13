@@ -7,6 +7,8 @@ extension ManagedCodexAccountServiceError {
         switch self {
         case let .loginFailed(result):
             CodexLoginAlertPresentation.managedLoginFailureMessage(for: result)
+        case .savedAccountConflict:
+            L("Agent Bar could not update managed account storage.")
         case .missingEmail:
             L("managed_login_missing_email")
         case .workspaceSelectionCancelled:

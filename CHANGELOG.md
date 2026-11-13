@@ -21,8 +21,9 @@
 
 ### Fixed
 
-- Confirm delayed Codex weekly resets for idle accounts with one account-scoped background check.
-- Claude weekly-only plans keep the session empty and retain weekly quota warning lanes.
+- Codex: preserve saved accounts when a same-email login belongs to another workspace or owner.
+- Codex: confirm delayed weekly resets for idle accounts with one account-scoped background check.
+- Claude: weekly-only plans keep the session empty and retain weekly quota warning lanes.
 - Claude: accept weekly-only saved-token quota responses without inventing or retaining a session window. (#64)
 - About: translate the open-source attribution link in the remaining 21 locales, preserving the MIT license label (#44).
 - CLI: always emit the target account environment from `accounts switch --format sh|json`, including already-on-target and stay results; isolate system-home resolution from inherited `CODEX_HOME` in switches and account usage/status; fail closed when no process environment is available (#26).

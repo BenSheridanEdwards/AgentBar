@@ -19,6 +19,7 @@ package protocol ManagedCodexWorkspaceSelecting: Sendable {
 package enum ManagedCodexAccountServiceError: Error, Equatable {
     case loginFailed(CLILoginRunner.Result)
     case missingEmail
+    case savedAccountConflict
     case workspaceSelectionCancelled
     case unsafeManagedHome(String)
 }
@@ -163,7 +164,6 @@ package final class ManagedCodexAccountService {
     private func replacedAccountIDs(
         authenticatedEmail: String,
         providerAccountID: String?,
-        existingAccountID: UUID?,
         matchedAccountID: UUID?,
         snapshot: ManagedCodexAccountSet) -> Set<UUID>
     {
@@ -184,20 +184,29 @@ package final class ManagedCodexAccountService {
             ids.formUnion(legacySameEmailIDs)
         }
 
-        guard let existingAccountID,
-              existingAccountID != matchedAccountID,
-              let existingByID = snapshot.account(id: existingAccountID)
-        else {
-            return ids
-        }
-
-        if existingByID.effectiveWorkspaceAccountID == nil,
-           existingByID.email == normalizedEmail,
-           providerAccountID != nil
-        {
-            ids.insert(existingAccountID)
-        }
         return ids
+    }
+
+    private func canReplaceLegacyAccount(_ account: ManagedCodexAccount, providerAccountID: String?) -> Bool {
+        do {
+            let data = try CodexCredentialFileAccess.read(at: CodexAuthFingerprint.authFileURL(
+                homePath: account.managedHomePath))
+            let identity = try PreparedPromotionContextBuilder.runtimeAccount(from: data)
+            // Email-only metadata cannot authorize deleting another workspace or owner's credentials.
+            guard identity.email == nil || identity.email == account.email else { return false }
+            switch identity.identity {
+            case let .providerAccount(id):
+                return id == providerAccountID
+            case let .emailOnly(normalizedEmail):
+                return providerAccountID == nil && normalizedEmail == account.email
+            case .unresolved:
+                return false
+            }
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            return true
+        } catch {
+            return false
+        }
     }
 
     private static func normalizeEmail(_ email: String) -> String {
@@ -328,11 +337,22 @@ extension ManagedCodexAccountService {
         let now = self.now().timeIntervalSince1970
         return try ManagedCodexAccountLock.withLock(at: self.store.lockURL) {
             let snapshot = try self.store.loadAccounts()
+            let replacementSnapshot = try ManagedCodexAccountSet(
+                version: snapshot.version,
+                accounts: snapshot.accounts.filter {
+                    guard $0.email == Self.normalizeEmail(request.rawEmail), $0.effectiveWorkspaceAccountID == nil
+                    else { return true }
+                    let canReplace = self.canReplaceLegacyAccount($0, providerAccountID: request.providerAccountID)
+                    guard canReplace || request.providerAccountID != nil else {
+                        throw ManagedCodexAccountServiceError.savedAccountConflict
+                    }
+                    return canReplace
+                })
             let existing = self.reconciledExistingAccount(
                 authenticatedEmail: request.rawEmail,
                 providerAccountID: request.providerAccountID,
                 existingAccountID: request.existingAccountID,
-                snapshot: snapshot)
+                snapshot: replacementSnapshot)
             let persistedMetadata = self.persistedProviderMetadata(
                 authenticatedProviderAccountID: request.providerAccountID,
                 resolvedWorkspaceIdentity: request.workspaceIdentity,
@@ -354,9 +374,8 @@ extension ManagedCodexAccountService {
             let replacedAccountIDs = self.replacedAccountIDs(
                 authenticatedEmail: request.rawEmail,
                 providerAccountID: request.providerAccountID,
-                existingAccountID: request.existingAccountID,
                 matchedAccountID: existing?.id,
-                snapshot: snapshot)
+                snapshot: replacementSnapshot)
             let replacedHomes = snapshot.accounts
                 .filter { replacedAccountIDs.contains($0.id) }
                 .map(\.managedHomePath)

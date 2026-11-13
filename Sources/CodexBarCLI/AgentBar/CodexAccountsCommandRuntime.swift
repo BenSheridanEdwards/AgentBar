@@ -315,6 +315,11 @@ extension CodexBarCLI {
         switch error {
         case let .loginFailed(result):
             self.failure(for: result.outcome)
+        case .savedAccountConflict:
+            CodexAccountsFailure(
+                code: .failure,
+                message: "Agent Bar could not update managed account storage.",
+                kind: .runtime)
         case .missingEmail:
             CodexAccountsFailure(
                 code: .failure,
