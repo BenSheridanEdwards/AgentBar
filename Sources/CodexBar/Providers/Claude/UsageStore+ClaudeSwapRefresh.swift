@@ -11,6 +11,7 @@ enum ClaudeSwapSwitchPhase: Equatable, Sendable {
 /// External credential transactions must run to completion; configuration changes hide their state but do not
 /// cancel the subprocess halfway through a claude-swap transaction.
 struct ClaudeSwapTransientState {
+    // Test timeout seam; clearing Claude transient state restores the production 30-second default.
     var nativeRefreshTimeoutSeconds: Double = 30
     var lastError: String?
     var lastWarning: String?

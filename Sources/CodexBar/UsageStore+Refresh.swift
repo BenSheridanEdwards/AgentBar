@@ -814,7 +814,8 @@ extension UsageStore {
         }
     }
 
-    private func applyProviderRefreshFailure(
+    /// Internal so tests can exercise publication guards independently of the outer refresh guards.
+    func applyProviderRefreshFailure(
         provider: UsageProvider,
         error: Error,
         attempts: [ProviderFetchAttempt],
