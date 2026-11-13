@@ -137,15 +137,15 @@ if not job_match:
     raise SystemExit("swift-test-macos job not found in CI workflow")
 
 job = job_match.group("body")
-if not re.search(r"(?m)^    needs: \[changes, lint\]$", job):
+if not re.search(r"(?m)^    needs: \[lint\]$", job):
     raise SystemExit("swift-test-macos must start only after lint passes")
 if "./Scripts/lint.sh lint-macos || status=$?\n" not in job:
     raise SystemExit("swift-test-macos must run macOS-only lint")
 if "./Scripts/lint.sh lint\n" in job or "./Scripts/lint.sh lint-portable" in job:
     raise SystemExit("swift-test-macos must leave portable checks to Linux lint")
 required_not_deferred = (
-    "needs.changes.outputs.macos-tests == 'true' && "
-    "needs.changes.outputs.macos-tests-deferred != 'true' }}"
+    "needs.lint.outputs.macos-tests == 'true' && "
+    "needs.lint.outputs.macos-tests-deferred != 'true' }}"
 )
 if required_not_deferred not in job:
     raise SystemExit("swift-test-macos must skip only required tests explicitly deferred for drafts")

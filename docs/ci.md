@@ -4,7 +4,7 @@ CI runs in throwaway Cua Spaces on Ben's Mac Studio, one job per Space:
 
 - `swift-test-macos` runs in a macOS VM with labels
   `[self-hosted, macOS, ARM64, cua-macos, agentbar-macos]`.
-- `lint`, `prune-swiftpm-caches` and the light jobs (`changes`, `lint-build-test`,
+- `lint` (which also runs the path gates), `prune-swiftpm-caches` and the light jobs (`lint-build-test`,
   release policy checks and the upstream monitor) run in an Ubuntu container with labels `[self-hosted, Linux, ARM64, cua-linux, agentbar]`.
 
 Existing workflow permissions remain unchanged. For each queued job the Studio's Space

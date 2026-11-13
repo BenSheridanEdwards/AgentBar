@@ -396,8 +396,8 @@ if command is None:
 arguments = shlex.split(command.group(0).replace("\\\n", ""))
 if len(arguments) != 11 or arguments[8] != "${{ needs.build-linux-cli.result }}":
     sys.exit("aggregate verifier argument eight must be needs.build-linux-cli.result")
-if arguments[9] != "${{ needs.changes.outputs.linux-cli-build }}":
-    sys.exit("aggregate verifier argument nine must be needs.changes.outputs.linux-cli-build")
+if arguments[9] != "${{ needs.lint.outputs.linux-cli-build }}":
+    sys.exit("aggregate verifier argument nine must be needs.lint.outputs.linux-cli-build")
 
 if arguments[10] != "${{ vars.AGENTBAR_HOSTED_LINUX_CI }}":
     sys.exit("aggregate verifier argument ten must be vars.AGENTBAR_HOSTED_LINUX_CI")
@@ -406,9 +406,9 @@ linux_job = re.search(r"(?ms)^  build-linux-cli:\n(.*?)(?=^  [\w-]+:|\Z)", workf
 if linux_job is None:
     sys.exit("missing build-linux-cli matrix")
 linux_body = linux_job.group(1)
-if not re.search(r"(?m)^    needs: changes$", linux_body):
-    sys.exit("build-linux-cli must need changes")
-if "    if: ${{ vars.AGENTBAR_HOSTED_LINUX_CI == 'true' && needs.changes.outputs.linux-cli-build == 'true' }}" not in linux_body.splitlines():
+if not re.search(r"(?m)^    needs: lint$", linux_body):
+    sys.exit("build-linux-cli must need lint, which runs the path gates")
+if "    if: ${{ !cancelled() && vars.AGENTBAR_HOSTED_LINUX_CI == 'true' && needs.lint.outputs.linux-cli-build == 'true' }}" not in linux_body.splitlines():
     sys.exit("build-linux-cli must require an explicit true path gate")
 # Cold release and debug test builds must each fit their own existing job budget.
 # Every architecture still requires both lanes; the aggregate needs the entire matrix.
@@ -441,9 +441,9 @@ for name, checks in required_steps.items():
             sys.exit("Linux CI must run the complete parallel test inventory")
         if "          source Scripts/test_environment.sh" not in step.group(1).splitlines():
             sys.exit("Linux CI must preserve test environment isolation")
-changes = re.search(r"(?ms)^  changes:\n(.*?)(?=^  [\w-]+:|\Z)", workflow)
-if changes is None or "      linux-cli-build: ${{ steps.macos-tests.outputs.linux-cli-build }}" not in changes.group(1).splitlines():
-    sys.exit("changes must expose the Linux glibc path gate output")
+gates = re.search(r"(?ms)^  lint:\n(.*?)(?=^  [\w-]+:|\Z)", workflow)
+if gates is None or "      linux-cli-build: ${{ steps.macos-tests.outputs.linux-cli-build }}" not in gates.group(1).splitlines():
+    sys.exit("lint must expose the Linux glibc path gate output")
 PY
 
 printf 'CI path gate tests passed.\n'
