@@ -11,6 +11,8 @@ enum ClaudeSwapSwitchPhase: Equatable, Sendable {
 /// External credential transactions must run to completion; configuration changes hide their state but do not
 /// cancel the subprocess halfway through a claude-swap transaction.
 struct ClaudeSwapTransientState {
+    // Test timeout seam; clearing Claude transient state restores the production 30-second default.
+    var nativeRefreshTimeoutSeconds: Double = 30
     var lastError: String?
     var lastWarning: String?
     var lastErrorAccountID: ProviderAccountIdentity?
@@ -23,6 +25,11 @@ struct ClaudeSwapTransientState {
 }
 
 extension UsageStore {
+    var claudeNativeRefreshTimeoutSeconds: Double {
+        get { self.claudeSwapTransientState.nativeRefreshTimeoutSeconds }
+        set { self.claudeSwapTransientState.nativeRefreshTimeoutSeconds = newValue }
+    }
+
     func shouldFetchClaudeSwapAccounts() -> Bool {
         self.isEnabled(.claude) && self.settings.effectiveSelectedTokenAccount(for: .claude) == nil
     }
@@ -100,9 +107,9 @@ extension UsageStore {
     }
 
     private func makeClaudeNativeCollector() -> ClaudeNativeAccountCollector? {
+        if let injected = self.claudeNativeCollectorOverride { return injected }
         guard self._test_providerFetchOutcomeOverride == nil,
               self._test_providerRefreshOverride == nil else { return nil }
-        if let injected = self.claudeNativeCollectorOverride { return injected }
         guard !CodexCredentialFileAccess.isTestContext,
               let paths = try? AgentBarStatePaths.production() else { return nil }
         let mappings = (try? AgentBarConfigLoader.decode(self.settings.configSnapshot.encodedData()).config
@@ -125,7 +132,9 @@ extension UsageStore {
         let manual = ProviderInteractionContext.current == .userInitiated
         let interval = self.normalRefreshIntervalForHeuristics()
         // Do not join a non-cooperative credential/transport operation forever. Late results cannot publish.
-        let rows = await Self.runWithTimeout(seconds: 30, timeoutValue: [ProviderAccountUsageSnapshot]()) {
+        let result: [ProviderAccountUsageSnapshot]? = await Self.runWithTimeout(
+            seconds: self.claudeNativeRefreshTimeoutSeconds, timeoutValue: nil)
+        {
             await collector.refresh(manual: manual, refreshInterval: interval, manualFollowup: manualFollowup)
         }
         guard !Task.isCancelled, request == self.claudeNativeRefreshGeneration,
@@ -135,6 +144,7 @@ extension UsageStore {
             if self.settings.effectiveSelectedTokenAccount(for: .claude) != nil { self.publishClaudeNative([]) }
             return
         }
+        let rows = result ?? collector.cachedAccounts()
         self.publishClaudeNative(rows)
         await self.recordClaudeSwapPlanUtilizationHistory(rows)
     }

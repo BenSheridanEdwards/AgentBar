@@ -61,8 +61,9 @@ extension UsageStore {
         self.codexCostCatchUpMode = mode
         self.codexCostCatchUpStopRequested = false
         self.codexCostCatchUpPassIsRunning = false
-        let priority: TaskPriority = mode == .accelerated ? .utility : .background
-        self.codexCostCatchUpTask = Task(priority: priority) { @MainActor [weak self] in
+        // Match the scan executor's utility QoS. A background continuation can starve after yielding
+        // while higher-priority refresh/status tasks remain runnable, before a bounded pass even starts.
+        self.codexCostCatchUpTask = Task(priority: .utility) { @MainActor [weak self] in
             guard let self else { return }
             defer {
                 if self.codexCostCatchUpToken == token {

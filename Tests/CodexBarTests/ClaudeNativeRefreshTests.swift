@@ -647,3 +647,149 @@ private struct SelectedClaudeFailureStrategy: ProviderFetchStrategy {
 
     func shouldFallback(on _: Error, context _: ProviderFetchContext) -> Bool { false }
 }
+
+extension ClaudeNativeRefreshTests {
+    @Test func `a fetch outcome override still exercises the injected native collector`() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try self.store(root: root)
+        let calls = ClaudeNativeFixtureBox(0)
+        store._test_providerFetchOutcomeOverride = { _ in
+            ProviderFetchOutcome(result: .failure(CancellationError()), attempts: [])
+        }
+        store.claudeNativeCollectorOverride = .init(
+            mappings: ClaudeNativeAccountBindingTests.mappings,
+            environment: ["HOME": root.path],
+            store: .init(root: root),
+            reader: ClaudeNativeUsageServiceTests.reader,
+            refresh: {
+                calls.update { $0 += 1 }
+                return .init(identity: .init(email: "fixture@gmail.com"), state: .signedIn)
+            })
+        await ProviderInteractionContext.$current.withValue(.userInitiated) {
+            await store.refreshClaudeSwapAccounts()
+        }
+        #expect(calls.read() == 1)
+    }
+}
+
+extension ClaudeNativeRefreshTests {
+    @Test(arguments: [false, true])
+    func `selected cancellation without a prior shows no login line`(cancelled: Bool) async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try self.store(root: root)
+        store.settings.addTokenAccount(provider: .claude, label: "Selected", token: "sk-ant-oat-fixture")
+        store._test_providerFetchOutcomeOverride = { _ in
+            let error: Error = cancelled ? CancellationError() : URLError(.networkConnectionLost)
+            return ProviderFetchOutcome(result: .failure(error), attempts: [])
+        }
+        await store.refreshProvider(.claude)
+        #expect(store.snapshot(for: .claude) == nil)
+        #expect((store.errors[.claude] == nil) == cancelled)
+        if !cancelled {
+            let selected = try #require(store.settings.effectiveSelectedTokenAccount(for: .claude))
+            let row = try #require(store.accountSnapshots[.claude]?.first { $0.account.id == selected.id })
+            #expect(row.error == URLError(.networkConnectionLost).localizedDescription)
+            #expect(row.snapshot == nil)
+        }
+    }
+}
+
+extension ClaudeNativeRefreshTests {
+    @Test(arguments: [false, true])
+    func `ambient timeout preserves cached rows unless an account is selected`(select: Bool) async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try self.store(root: root)
+        store.claudeNativeRefreshTimeoutSeconds = 0.05
+        let native = ClaudeNativeUsageStore(root: root)
+        let now = ClaudeNativeUsageServiceTests.now
+        try native.bind(accountKey: "claude-2", binding: .init(email: "fixture@gmail.com", source: "claude-swap:2"))
+        try native.save(
+            email: "fixture@gmail.com",
+            usage: ClaudeNativePresentationTests.usage(email: "fixture@gmail.com", now: now),
+            accountKey: "claude-2")
+        let release = AsyncStream<Void>.makeStream()
+        defer { release.continuation.finish() }
+        let started = ClaudeNativeFixtureBox(false)
+        store.claudeNativeCollectorOverride = .init(
+            mappings: ClaudeNativeAccountBindingTests.mappings,
+            environment: ["HOME": root.path],
+            store: native,
+            reader: ClaudeNativeUsageServiceTests.reader,
+            refresh: {
+                started.update { $0 = true }
+                for await _ in release.stream {
+                    break
+                }
+                return .init(identity: .init(email: "fixture@gmail.com"), state: .signedIn)
+            }, now: { now.addingTimeInterval(120) })
+        let task = Task {
+            await ProviderInteractionContext.$current.withValue(.userInitiated) {
+                await store.refreshClaudeSwapAccounts()
+            }
+        }
+        defer { task.cancel() }
+        try await self.withinDeadline {
+            while !started.read() {
+                await Task.yield()
+            }
+        }
+        if select {
+            store.settings.addTokenAccount(provider: .claude, label: "Selected", token: "sk-ant-oat-fixture")
+        }
+        try await self.withinDeadline { await task.value }
+        if select {
+            #expect(store.claudeSwapAccountSnapshots.isEmpty)
+            #expect(store.snapshot(for: .claude) == nil)
+        } else {
+            #expect(store.claudeSwapAccountSnapshots.contains { $0.snapshot?.updatedAt == now })
+        }
+    }
+}
+
+extension ClaudeNativeRefreshTests {
+    @Test func `a stale generation cancellation does not restore`() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try self.store(root: root)
+        store.settings.setCookieSource(.manual, provider: .claude)
+        store.settings.addTokenAccount(provider: .claude, label: "Selected", token: "sk-ant-oat-fixture")
+        let selected = try #require(store.settings.effectiveSelectedTokenAccount(for: .claude))
+        let prior = ClaudeNativePresentationTests.usage(email: "selected@example.com", now: Date())
+        store.cacheTokenAccountSnapshot(provider: .claude, account: selected, snapshot: prior, sourceLabel: "oauth")
+        let cached = try #require(store.accountSnapshots[.claude]?.first { $0.account.id == selected.id })
+        #expect(cached.snapshot?.updatedAt == prior.updatedAt)
+
+        // Exercise the failure-publication seam directly: the outer refresh path has an earlier generation guard.
+        // First prove that this exact prior result reaches restoration; then change generation during the fetch.
+        for stale in [false, true] {
+            let request = store.providerRefreshCoordinator.beginReplacingRequest(for: .claude)
+            store.providerRefreshPublicationContexts[.claude] = .init(
+                generation: request.generation,
+                enablementRevision: store.settings.providerEnablementRevision(for: .claude),
+                configRevision: store.settings.providerConfigRevision(for: .claude),
+                tokenCostScopeSignature: nil,
+                allowDisabled: false)
+            let context = UsageStore.ProviderRefreshOutcomeContext(
+                generation: request.generation,
+                includesCredits: false,
+                claudeUsesConsumerAutoPipeline: false,
+                codexExpectedGuard: nil,
+                tokenAccount: selected,
+                priorTokenAccountSnapshot: cached,
+                codexLimitResetOwnerKey: nil,
+                claudeOAuthHistoryPersistentRefHash: nil,
+                claudeOAuthActiveAccountObservation: .changed)
+            let fetch: @MainActor () async -> Error = {
+                store.snapshots[.claude] = nil
+                if stale { store.providerRefreshCoordinator.invalidateRequests(for: .claude) }
+                return CancellationError()
+            }
+            let error = await fetch()
+            await store.applyProviderRefreshFailure(provider: .claude, error: error, attempts: [], context: context)
+            #expect((store.snapshot(for: .claude)?.updatedAt == prior.updatedAt) == !stale)
+        }
+    }
+}
