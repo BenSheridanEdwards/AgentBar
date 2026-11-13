@@ -867,7 +867,7 @@ extension ManagedCodexAccountServiceTests {
     @Test
     func `fresh provider login preserves a legacy row with different saved workspace credentials`() async throws {
         let root = CodexCredentialFixtures.root.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        let legacyHome = root.appendingPathComponent("accounts/legacy", isDirectory: true)
+        let legacyHome = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: legacyHome, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
 
@@ -915,7 +915,7 @@ extension ManagedCodexAccountServiceTests {
     @Test
     func `email only login cannot replace legacy credentials with a known workspace`() async throws {
         let root = CodexCredentialFixtures.root.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        let legacyHome = root.appendingPathComponent("accounts/legacy", isDirectory: true)
+        let legacyHome = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: legacyHome, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
 
@@ -969,7 +969,7 @@ extension ManagedCodexAccountServiceTests {
         _ credentialState: LegacyCredentialState) async throws
     {
         let root = CodexCredentialFixtures.root
-        let legacyHome = root.appendingPathComponent("accounts/legacy", isDirectory: true)
+        let legacyHome = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
         let authURL = legacyHome.appendingPathComponent("auth.json")
         let originalAuth = Data("not valid JSON".utf8)
         if credentialState != .missingHome {
@@ -1046,7 +1046,7 @@ extension ManagedCodexAccountServiceTests {
         _ sameOwner: Bool) async throws
     {
         let root = CodexCredentialFixtures.root
-        let legacyHome = root.appendingPathComponent("accounts/legacy", isDirectory: true)
+        let legacyHome = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: legacyHome, withIntermediateDirectories: true)
         let legacyAccount = ManagedCodexAccount(
             id: UUID(),
