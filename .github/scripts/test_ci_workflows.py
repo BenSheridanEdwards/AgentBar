@@ -219,3 +219,11 @@ class SameTreeWiringTests(unittest.TestCase):
         self.assertIn('checks: read', job)
         self.assertIn('pull-requests: read', job)
         self.assertIn('Save successful main build for subsequent checkouts', job)
+
+    def test_reused_summary_reports_evidence(self):
+        source = (ROOT / '.github/workflows/ci.yml').read_text()
+        summary = source.split('      - name: Summarize macOS tests\n')[1].split('  prune-swiftpm-caches:')[0]
+        self.assertIn('REUSED_TESTS: ${{ steps.same-tree.outputs.skip-tests }}', summary)
+        self.assertIn('REUSED_EVIDENCE: ${{ steps.same-tree.outputs.evidence }}', summary)
+        self.assertIn("if [[ \"$REUSED_TESTS\" == 'true' ]]; then", summary)
+        self.assertIn('Reused PR evidence: %s', summary)

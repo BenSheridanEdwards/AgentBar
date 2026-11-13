@@ -75,6 +75,20 @@ class SameTreeTests(unittest.TestCase):
                     skip.main()
             self.assertEqual(output.read_text(), "skip-tests=false\n")
 
+    def test_main_emits_validated_evidence(self):
+        head, tree = "a" * 40, "b" * 40
+        reason = f"Skipped Swift tests: PR #7, head {head}, tree {tree} passed."
+        with tempfile.TemporaryDirectory() as directory:
+            output, summary = Path(directory) / "output", Path(directory) / "summary"
+            with patch.dict(os.environ, {"GITHUB_OUTPUT": str(output),
+                                        "GITHUB_STEP_SUMMARY": str(summary),
+                                        "GITHUB_REPOSITORY": "o/r", "GITHUB_SHA": "sha"}):
+                with patch.object(skip.subprocess, "check_output", return_value=tree):
+                    with patch.object(skip, "decide", return_value=(True, reason)):
+                        skip.main()
+            self.assertEqual(output.read_text(), f"skip-tests=true\nevidence={reason}\n")
+            self.assertEqual(summary.read_text(), reason + "\n")
+
     def test_matching_success(self):
         self.assertTrue(self.decide()[0])
 
