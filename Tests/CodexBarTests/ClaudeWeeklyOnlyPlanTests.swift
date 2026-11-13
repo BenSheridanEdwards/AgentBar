@@ -5,6 +5,19 @@ import Testing
 
 struct ClaudeWeeklyOnlyPlanTests {
     @Test
+    func `a weekly-only native OAuth reading leaves the session window nil`() throws {
+        let response = try JSONDecoder().decode(OAuthUsageResponse.self, from: Data(
+            #"{"five_hour":null,"seven_day":{"utilization":23}}"#.utf8))
+        let reading = try ClaudeUsageFetcher.mapOAuthUsage(
+            response,
+            subscriptionType: nil,
+            rateLimitTier: nil,
+            now: Date(timeIntervalSince1970: 1_793_000_000))
+        #expect(reading.primary == nil)
+        #expect(reading.secondary?.usedPercent == 23)
+    }
+
+    @Test
     func `parse claude status weekly only plan has no session`() throws {
         // When /usage omits "Current session", the weekly percentage must not be
         // promoted into the session slot by the order-based fallback.
