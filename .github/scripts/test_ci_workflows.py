@@ -207,3 +207,23 @@ class XcodeSelectionTests(unittest.TestCase):
             xcode.main()
             self.assertEqual(os.environ['DEVELOPER_DIR'], 'unchanged')
         self.assertEqual(output.read_text(), f'DEVELOPER_DIR={expected[0]}\n')
+
+
+class SameTreeWiringTests(unittest.TestCase):
+    def test_reuse_keeps_build_and_cache_in_successful_job(self):
+        source = (ROOT / '.github/workflows/ci.yml').read_text()
+        job = source.split('  swift-test-macos:\n')[1].split('\n  prune-swiftpm-caches:')[0]
+        self.assertIn('run: python3 Scripts/ci_same_tree_skip.py', job)
+        self.assertIn('run: swift build --build-tests', job)
+        self.assertEqual(job.count("steps.same-tree.outputs.skip-tests != 'true'"), 2)
+        self.assertIn('checks: read', job)
+        self.assertIn('pull-requests: read', job)
+        self.assertIn('Save successful main build for subsequent checkouts', job)
+
+    def test_reused_summary_reports_evidence(self):
+        source = (ROOT / '.github/workflows/ci.yml').read_text()
+        summary = source.split('      - name: Summarize macOS tests\n')[1].split('  prune-swiftpm-caches:')[0]
+        self.assertIn('REUSED_TESTS: ${{ steps.same-tree.outputs.skip-tests }}', summary)
+        self.assertIn('REUSED_EVIDENCE: ${{ steps.same-tree.outputs.evidence }}', summary)
+        self.assertIn("if [[ \"$REUSED_TESTS\" == 'true' ]]; then", summary)
+        self.assertIn('Reused PR evidence: %s', summary)
