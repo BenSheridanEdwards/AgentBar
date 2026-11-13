@@ -485,6 +485,12 @@ unchanged. A failed implied update reports
 scope gates described under `serve`. The [MCP server](#mcp-server) exposes the same operations to local agents.
 Peer synchronization, `agents handoff` and handoff-note validation, and menu UI remain separate workstreams.
 
+#### Floor breach check
+`agentbar floor-check [--json [--pretty]]` reads saved Codex/Claude session/weekly usage without the app or `serve` running; it privately saves continued use after a floor crossing to `floor-breaches.json` (0600). Readings older than `maxUsageAgeSeconds` (default 600 seconds) are ignored; saved active breaches remain reportable. Until the follow-up PR, detection runs only when `floor-check` runs; fresh readings are needed at the crossing and afterwards, or a breach can be missed.
+| JSON fields | Values |
+| --- | --- |
+| `schemaVersion`, `generatedAt`, `status`, `breaches` | 1, UTC time, clean/breach, active breaches |
+| Breach `id`, `accountKey`, `provider`, `floorPercent`, `window`, `baseline`, `latest`, `detectedAt` | Account/window/reset identity; key; codex/claude; remaining floor; kind/minutes/resetsAt; usedPercent/measuredAt readings; first detection UTC |
 ### Agent registry
 
 Register a local agent once, then send a heartbeat every 120 seconds and unregister when it finishes:
@@ -858,6 +864,7 @@ separate from quota percentages; zero is retained and unavailable or invalid bal
 - 3: parse/format error
 - 4: CLI timeout
 - 1: unexpected failure
+Floor-check exits: 0 clean; 1 breach; 64 invalid arguments; 69 unavailable config, usage or state (corrupt state untouched).
 
 Account switching uses these exit codes:
 

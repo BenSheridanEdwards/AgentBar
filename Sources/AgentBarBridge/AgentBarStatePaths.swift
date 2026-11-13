@@ -63,6 +63,10 @@ public struct AgentBarStatePaths: Sendable {
         self.root.appendingPathComponent("account-switch-audit.jsonl")
     }
 
+    public var floorBreaches: URL {
+        self.root.appendingPathComponent("floor-breaches.json")
+    }
+
     public var latches: URL {
         self.root.appendingPathComponent("floor-latches.json")
     }

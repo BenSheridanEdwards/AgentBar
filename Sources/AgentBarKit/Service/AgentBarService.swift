@@ -159,6 +159,10 @@ public actor AgentBarService {
         self.latchesLoaded ? self.latches : await self.dependencies.latchStore.load()
     }
 
+    package func floorReadings() async throws -> [AccountUsageView] {
+        try await self.refresh(suppressSwitchMaintenance: true).accounts
+    }
+
     func refresh(
         caller: AgentID? = nil,
         suppressSwitchMaintenance: Bool = false) async throws(AgentBarServiceError) -> Snapshot
