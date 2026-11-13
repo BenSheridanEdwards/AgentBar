@@ -237,11 +237,18 @@ jobs:
         if: ${{ steps.same-tree.outputs.skip-tests != 'true' }}
         # Batch short suites; the runner isolates expensive suites without changing their deadlines.
         timeout-minutes: 75
+        env:
+          AGENTBAR_TEST_SUITE_TIMEOUT: ${{ vars.AGENTBAR_TEST_SUITE_TIMEOUT }}
         run: |
           touch "$RUNNER_TEMP/codexbar-tests-started"
           echo "Self-hosted tests run the complete inventory with four verified direct workers, one per VM CPU."
+          suite_timeout=120
+          if [[ "${AGENTBAR_TEST_SUITE_TIMEOUT}" =~ ^[1-5][0-9]{2}$|^600$ ]] &&
+            (( AGENTBAR_TEST_SUITE_TIMEOUT >= 120 )); then
+            suite_timeout="${AGENTBAR_TEST_SUITE_TIMEOUT}"
+          fi
           CODEXBAR_TEST_GROUP_SIZE=8 \
-            CODEXBAR_TEST_SUITE_TIMEOUT=120 \
+            CODEXBAR_TEST_SUITE_TIMEOUT="${suite_timeout}" \
             CODEXBAR_TEST_RETRY_NON_TIMEOUT_FAILURES=0 \
             ./Scripts/test.sh --direct-workers 4
 
