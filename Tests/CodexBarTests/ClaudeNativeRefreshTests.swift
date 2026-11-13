@@ -410,13 +410,12 @@ extension ClaudeNativeRefreshTests {
                 }
                 return .init(identity: .init(email: "fixture@gmail.com"), state: .signedIn)
             }, now: { clock.read() })
-        // Cancellation ends the timeout race while the deliberately noncooperative read stays alive.
+        // Let the production 30-second deadline expire while the read stays alive.
         let first = Task { await store.refreshClaudeSwapAccounts() }
         while calls.read() == 0 {
             await Task.yield()
         }
-        store.claudeSwapRefreshTask?.cancel()
-        try await self.withinDeadline { await first.value }
+        try await self.withinDeadline(seconds: 35) { await first.value }
         for _ in 0..<3 {
             clock.update { $0 = $0.addingTimeInterval(180) }
             try await self.withinDeadline {
@@ -427,10 +426,9 @@ extension ClaudeNativeRefreshTests {
             #expect(calls.read() == 1)
             #expect(store.claudeSwapAccountSnapshots.first { $0.isActive }?.accountEmail == "fixture@gmail.com")
         }
+        let collection = try #require(store.claudeNativeCollectorTask)
         release.continuation.finish()
-        for _ in 0..<100 {
-            await Task.yield()
-        }
+        try await self.withinDeadline { _ = await collection.value }
         clock.update { $0 = $0.addingTimeInterval(180) }
         try await self.withinDeadline {
             await ProviderInteractionContext.$current.withValue(.userInitiated) {
@@ -454,14 +452,14 @@ extension ClaudeNativeRefreshTests {
         store.snapshots[.claude] = snapshot
     }
 
-    private func withinDeadline(_ action: @escaping @MainActor () async -> Void) async throws {
+    private func withinDeadline(seconds: Double = 5, _ action: @escaping @MainActor () async -> Void) async throws {
         var finished = false
         let task = Task { @MainActor in
             await action()
             finished = true
         }
         defer { task.cancel() }
-        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        let deadline = ContinuousClock.now.advanced(by: .seconds(seconds))
         while !finished {
             try #require(ContinuousClock.now < deadline, "Refresh did not finish")
             try await Task.sleep(for: .milliseconds(10))

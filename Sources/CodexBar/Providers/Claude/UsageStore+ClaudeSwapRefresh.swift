@@ -129,13 +129,22 @@ extension UsageStore {
         // The 30-second pass always discovers identity without credentials or network. The collector's
         // persisted gate permits HTTP only when the configured cadence (including adaptive) is due.
         self.publishClaudeNative(collector.cachedAccounts())
+        guard self.claudeNativeCollectorTask == nil else { return }
         let manual = ProviderInteractionContext.current == .userInitiated
         let interval = self.normalRefreshIntervalForHeuristics()
-        // Do not join a non-cooperative credential/transport operation forever. Late results cannot publish.
-        let result: [ProviderAccountUsageSnapshot]? = await Self.runWithTimeout(
-            seconds: self.claudeNativeRefreshTimeoutSeconds, timeoutValue: nil)
+        // Keep ownership until the actual read finishes, even after the bounded waiter returns.
+        // Configuration clearing cancels only the waiter; it must not permit overlapping collectors.
+        let collection = Task { @MainActor [weak self] in
+            let rows = await collector.refresh(
+                manual: manual, refreshInterval: interval, manualFollowup: manualFollowup)
+            self?.claudeNativeCollectorTask = nil
+            return rows
+        }
+        self.claudeNativeCollectorTask = collection
+        let result = await Self.runWithTimeout(
+            seconds: self.claudeNativeRefreshTimeoutSeconds, timeoutValue: [ProviderAccountUsageSnapshot]?.none)
         {
-            await collector.refresh(manual: manual, refreshInterval: interval, manualFollowup: manualFollowup)
+            await collection.value
         }
         guard !Task.isCancelled, request == self.claudeNativeRefreshGeneration,
               self.isCurrentProviderRefreshGeneration(.claude, generation: generation),

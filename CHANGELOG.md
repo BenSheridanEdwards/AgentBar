@@ -21,6 +21,7 @@
 
 ### Fixed
 
+- Claude: keep timed-out native collectors single flight while refreshes continue showing cached accounts. (#45)
 - Codex: preserve saved accounts when a same-email login belongs to another workspace or owner.
 - Codex: confirm delayed weekly resets for idle accounts with one account-scoped background check.
 - Claude: weekly-only plans keep the session empty and retain weekly quota warning lanes.
