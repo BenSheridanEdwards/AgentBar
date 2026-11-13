@@ -494,7 +494,11 @@ for notifications. Stale, unknown, estimated readings and Grok never create a br
 Bots can select an account, run a step, then check the saved readings:
 
 ```sh
-eval "$(agentbar accounts switch --scope agent --format sh --provider codex --account codex-1)"
+if switch_env=$(agentbar accounts switch --agent worker-1 --target codex-1 --scope agent --apply --format sh); then
+  eval "$switch_env"
+else
+  exit 1
+fi
 # Run the bot step here.
 agentbar floor-check --json
 ```

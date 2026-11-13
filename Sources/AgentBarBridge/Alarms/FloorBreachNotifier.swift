@@ -2,6 +2,11 @@ import AgentBarKit
 import Foundation
 
 public enum FloorBreachNotifier {
+    public static func body(for breach: FloorBreach) -> String {
+        "\(breach.accountKey.rawValue) continued using its \(breach.window.kind.rawValue) window " +
+            "after reaching \(breach.floorPercent.formatted(.number.precision(.fractionLength(0))))% remaining."
+    }
+
     public static func check(
         accounts: [AccountUsageView],
         policy: AccountPolicy,
