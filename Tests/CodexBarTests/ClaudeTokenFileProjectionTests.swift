@@ -462,11 +462,18 @@ extension ClaudeTokenFileProjectionTests {
         for role in [AgentRole.planner, .reviewer, .verify] {
             let unknownEvaluation = AccountPolicyEngine(policy: policy).evaluate(.init(
                 role: role, accounts: unknown, now: now))
-            #expect(unknownEvaluation.accounts.first?.allowedNow == false)
+            #expect(unknownEvaluation.accounts.first?.allowedNow == true)
+            #expect(unknownEvaluation.accounts.first?.warnings.contains(.usageUnknown) == true)
             for age in [0.0, 7200.0] {
                 let evaluation = AccountPolicyEngine(policy: policy).evaluate(.init(
                     role: role, accounts: inventory, now: now.addingTimeInterval(age)))
-                #expect(evaluation.accounts.first?.allowedNow == (used < 85 && age == 0))
+                #expect(evaluation.accounts.first?.allowedNow == (age > 0 || used < 85))
+                if age > 0 {
+                    #expect(evaluation.accounts.first?.remainingPercentBinding == nil)
+                    #expect(evaluation.accounts.first?.warnings.contains(.usageUnknown) == true)
+                } else if used >= 85 {
+                    #expect(evaluation.accounts.first?.atOrBelowFloor == true)
+                }
             }
         }
     }

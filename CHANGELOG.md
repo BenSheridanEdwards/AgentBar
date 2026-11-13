@@ -8,7 +8,7 @@
 - Claude: weekly-only plans keep the session empty and retain weekly quota warning lanes.
 - Notify once when saved Codex or Claude usage continues past its configured floor; record breaches on service refreshes.
 - Account policy: the default switch floor is now 15% remaining of the binding window (was 25%). Explicit `switchFloorPercent` and per-provider `floorPercent` values still win; OpenCode Go stays unfloored.
-- Codex/Claude: keep signed-in accounts with healthy credentials eligible for recommendations when usage is unknown or stale, with a `usage-unknown` warning. Stale or missing current readings do not initiate heartbeat switch advice. Guard remains conservative.
+- Codex/Claude: keep signed-in accounts with healthy credentials eligible for recommendations when usage is unknown or stale, with a `usage-unknown` warning. Stale or missing current readings do not initiate heartbeat switch advice. A usable saved token supersedes native credential-read failures. Guard remains conservative.
 - Roles: add verify/experiment and plan/build/review aliases; planners no longer fall back to Codex or Grok.
 - Account policy: Grok is excluded from all work role chains by default; reserved for Grok Bot. Existing configs also exclude Grok automatically, including empty exclusion lists.
 - Accounts: remove subscription claim caps and their effect on switching; concurrent claims per account are uncapped. Legacy `leases.maxClaimsPerAccount` is accepted and ignored in configuration. `policy.maxClaimsPerAccount` is no longer included in CLI `--json` or `serve` output.

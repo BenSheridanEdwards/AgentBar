@@ -387,6 +387,6 @@ extension ClaudeNativeAccountCollector {
             sourceLabel: "Saved token",
             localLoginState: state,
             hasUsableCredential: row.isActive || token.hasCredential,
-            credentialUnavailable: row.credentialUnavailable)
+            credentialUnavailable: row.credentialUnavailable && !token.hasCredential)
     }
 }
