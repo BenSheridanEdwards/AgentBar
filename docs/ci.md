@@ -84,3 +84,5 @@ repository code; keep runner access limited to trusted maintainers. No additiona
 secrets or token permissions are required.
 
 On main pushes, CI reuses Swift test results only when the associated merged PR head has the identical Git tree and a successful completed `swift-test-macos` check. Missing evidence or API errors run full tests. Reused results still build tests, run lint, and save the compiled cache; the step summary records the PR, head SHA, and tree hash.
+
+PR checks may execute on a synthetic merge ref; reuse compares the main tree to the PR head tree, so merge-ref changes that differ from the head prevent reuse. The macOS image must provide `gh`; without it, the decision fails safe and runs full tests.

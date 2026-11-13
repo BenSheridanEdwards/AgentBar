@@ -25,9 +25,11 @@ def decide(event, ref, repository, sha, tree, api):
             matches = [c for c in checks["check_runs"] if c["name"] == "swift-test-macos"]
             if matches and all(c.get("conclusion") == "success"
                                and c.get("status") == "completed"
-                               and c.get("head_sha") == head for c in matches):
+                               and c.get("head_sha") == head
+                               and (c.get("app") or {}).get("slug") == "github-actions"
+                               for c in matches):
                 return True, f"Skipped Swift tests: PR #{int(pr['number'])}, head {head}, tree {tree} passed."
-    except (KeyError, TypeError, ValueError, RuntimeError, OSError, subprocess.SubprocessError):
+    except Exception:
         return False, "Full tests: PR evidence unavailable."
     return False, "Full tests: no matching merged PR with successful Swift tests."
 
@@ -47,10 +49,12 @@ def main():
         if result and not re.fullmatch(
                 r"Skipped Swift tests: PR #\d+, head [0-9a-f]{40}, tree [0-9a-f]{40} passed\.", reason):
             result, reason = False, "Full tests: invalid PR evidence."
-    except (KeyError, OSError, subprocess.SubprocessError):
-        pass
+    except Exception:
+        result, reason = False, "Full tests: unexpected evidence error."
     with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
         output.write(f"skip-tests={str(result).lower()}\n")
+        if result:
+            output.write(f"evidence={reason}\n")
     with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a") as summary:
         summary.write(reason + "\n")
     print(reason)

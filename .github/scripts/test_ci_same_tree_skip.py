@@ -1,6 +1,9 @@
 import importlib.util
 from pathlib import Path
 import unittest
+import os
+import tempfile
+from unittest.mock import patch
 
 SPEC = importlib.util.spec_from_file_location(
     "skip", Path(__file__).resolve().parents[2] / "Scripts/ci_same_tree_skip.py")
@@ -9,17 +12,68 @@ SPEC.loader.exec_module(skip)
 
 
 class SameTreeTests(unittest.TestCase):
-    def decide(self, tree="tree", checks=None, event="push", ref="refs/heads/main"):
+    def decide(self, tree="tree", checks=None, event="push", ref="refs/heads/main", pr_updates=None, total_count=1):
         def api(path):
             if path.endswith("/pulls"):
-                return [{"number": 7, "merged_at": "today", "merge_commit_sha": "sha",
-                         "base": {"ref": "main"}, "head": {"sha": "head"}}]
+                pr = {"number": 7, "merged_at": "today", "merge_commit_sha": "sha",
+                         "base": {"ref": "main"}, "head": {"sha": "head"}}
+                pr.update(pr_updates or {})
+                return [pr]
             if "/commits/head/check-runs" in path:
-                return {"check_runs": checks if checks is not None else [
+                return {"total_count": total_count, "check_runs": checks if checks is not None else [
                     {"name": "swift-test-macos", "conclusion": "success", "status": "completed",
-                     "head_sha": "head"}]}
+                     "head_sha": "head", "app": {"slug": "github-actions"}}]}
             return {"tree": {"sha": tree}}
         return skip.decide(event, ref, "owner/repo", "sha", "tree", api)
+
+    def check(self, **updates):
+        check = {"name": "swift-test-macos", "conclusion": "success",
+                 "status": "completed", "head_sha": "head",
+                 "app": {"slug": "github-actions"}}
+        check.update(updates)
+        return check
+
+    def test_non_success_conclusions(self):
+        for conclusion in ("skipped", "neutral", "cancelled"):
+            with self.subTest(conclusion=conclusion):
+                self.assertFalse(self.decide(checks=[self.check(conclusion=conclusion)])[0])
+
+    def test_incomplete_status(self):
+        self.assertFalse(self.decide(checks=[self.check(status="in_progress")])[0])
+
+    def test_wrong_check_head(self):
+        self.assertFalse(self.decide(checks=[self.check(head_sha="other")])[0])
+
+    def test_duplicate_failure(self):
+        self.assertFalse(self.decide(checks=[self.check(), self.check(conclusion="failure")])[0])
+
+    def test_invalid_pr(self):
+        for updates in ({"merged_at": None}, {"merge_commit_sha": "other"},
+                        {"base": {"ref": "develop"}}):
+            with self.subTest(updates=updates):
+                self.assertFalse(self.decide(pr_updates=updates)[0])
+
+    def test_truncated_checks(self):
+        self.assertFalse(self.decide(total_count=101)[0])
+
+    def test_wrong_or_missing_app(self):
+        for app in (None, {}, {"slug": "other"}):
+            with self.subTest(app=app):
+                self.assertFalse(self.decide(checks=[self.check(app=app)])[0])
+
+    def test_unexpected_api_error(self):
+        def fail(path):
+            raise AttributeError("unexpected")
+        self.assertFalse(skip.decide("push", "refs/heads/main", "o/r", "s", "t", fail)[0])
+
+    def test_main_unexpected_error_writes_false(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output, summary = Path(directory) / "output", Path(directory) / "summary"
+            with patch.dict(os.environ, {"GITHUB_OUTPUT": str(output),
+                                        "GITHUB_STEP_SUMMARY": str(summary)}):
+                with patch.object(skip.subprocess, "check_output", side_effect=AttributeError("unexpected")):
+                    skip.main()
+            self.assertEqual(output.read_text(), "skip-tests=false\n")
 
     def test_matching_success(self):
         self.assertTrue(self.decide()[0])
@@ -28,7 +82,7 @@ class SameTreeTests(unittest.TestCase):
         self.assertFalse(self.decide(tree="other")[0])
 
     def test_missing_or_failed(self):
-        for checks in ([], [{"name": "swift-test-macos", "conclusion": "failure"}]):
+        for checks in ([], [self.check(conclusion="failure")]):
             self.assertFalse(self.decide(checks=checks)[0])
 
     def test_other_events(self):

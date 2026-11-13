@@ -272,6 +272,8 @@ jobs:
         if: ${{ always() }}
         shell: bash
         env:
+          REUSED_TESTS: ${{ steps.same-tree.outputs.skip-tests }}
+          REUSED_EVIDENCE: ${{ steps.same-tree.outputs.evidence }}
           COMPILED_CACHE_KEY: ${{ steps.compiled-cache.outputs.cache-matched-key }}
         run: |
           set -euo pipefail
@@ -280,7 +282,11 @@ jobs:
             printf '### macOS Swift tests\n\n'
             printf '| Field | Value |\n'
             printf '| --- | --- |\n'
-            printf '| Coverage | Full discovered inventory |\n'
+            if [[ "$REUSED_TESTS" == 'true' ]]; then
+              printf '| Coverage | Reused PR evidence: %s |\n' "$REUSED_EVIDENCE"
+            else
+              printf '| Coverage | Full discovered inventory |\n'
+            fi
             printf '| Workers | `4` direct workers on one runner |\n'
             printf '| Runner | `%s` |\n' "${RUNNER_NAME:-unknown}"
             printf '| Xcode | `%s` |\n' "${xcode_version:-unknown}"
