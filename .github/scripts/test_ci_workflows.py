@@ -229,7 +229,7 @@ class SameTreeWiringTests(unittest.TestCase):
         self.assertEqual(job.count("steps.same-tree.outputs.skip-tests != 'true'"), 2)
         self.assertIn('checks: read', job)
         self.assertIn('pull-requests: read', job)
-        self.assertIn('Save successful main build for subsequent checkouts', job)
+        self.assertIn('Save successful scoped build for subsequent checkouts', job)
 
     def test_reused_summary_reports_evidence(self):
         source = (ROOT / '.github/workflows/ci.yml').read_text()

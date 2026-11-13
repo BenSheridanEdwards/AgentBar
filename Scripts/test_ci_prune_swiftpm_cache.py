@@ -38,7 +38,8 @@ class PruneCacheTests(unittest.TestCase):
         caches = [entry(10)]
         for i in range(1, 6):
             caches.append(entry(i, ref=f"refs/pull/{i}/merge",
-                                key=f"swiftpm-pr-{i}-" + entry(i)["key"]))
+                                key=f"swiftpm-pr-{i}-" + entry(i)["key"],
+                                created_at=f"2026-01-05T00:00:0{i}Z"))
         caches.append(entry(11, key="swiftpm-pr-1-" + entry(11)["key"]))
         now = datetime(2026, 1, 6, tzinfo=timezone.utc)
         self.assertEqual(obsolete_caches(caches, set(range(1, 6)), now), [1, 2])
