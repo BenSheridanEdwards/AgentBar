@@ -146,6 +146,7 @@ private struct ServeResponseRequest: Sendable {
     let refreshInterval: TimeInterval
     let deadline: ContinuousClock.Instant?
     let allowsStaleWhileRevalidate: Bool
+    var forceRefresh = false
 }
 
 struct CLIServeCoordinatedResponse: Sendable {
@@ -163,6 +164,7 @@ struct ServeUsageContext: Sendable {
     let includeAllCodexAccounts: Bool
     let includeAllAccounts: Bool
     let persistCLISessions: Bool
+    let forceRefresh: Bool
 
     init(
         config: CodexBarConfig,
@@ -173,7 +175,8 @@ struct ServeUsageContext: Sendable {
         providerOperations: CLIServeOperationCoordinator<UsageCommandOutput>,
         includeAllCodexAccounts: Bool = true,
         includeAllAccounts: Bool = false,
-        persistCLISessions: Bool = true)
+        persistCLISessions: Bool = true,
+        forceRefresh: Bool = false)
     {
         self.config = config
         self.configFingerprint = configFingerprint
@@ -184,6 +187,7 @@ struct ServeUsageContext: Sendable {
         self.includeAllCodexAccounts = includeAllCodexAccounts
         self.includeAllAccounts = includeAllAccounts
         self.persistCLISessions = persistCLISessions
+        self.forceRefresh = forceRefresh
     }
 }
 
@@ -837,7 +841,11 @@ extension CodexBarCLI {
         switch runtime.gate.authorize(request.apiRequest, requiring: route.apiRoute?.requiredScope ?? .read) {
         case let .allowed(principal):
             return await Self.serveAuthorizedRoute(
-                route, principal: principal, runtime: runtime, startedAt: startedAt)
+                route,
+                principal: principal,
+                forceRefresh: request.queryItems["refresh"] == "1",
+                runtime: runtime,
+                startedAt: startedAt)
         case let .rejected(response):
             return CLILocalHTTPResponse(api: response)
         }
@@ -846,6 +854,7 @@ extension CodexBarCLI {
     private static func serveAuthorizedRoute(
         _ route: CLIServeRoute,
         principal: APIPrincipal,
+        forceRefresh: Bool,
         runtime: ServeRuntime,
         startedAt: ContinuousClock.Instant) async -> CLILocalHTTPResponse
     {
@@ -886,7 +895,8 @@ extension CodexBarCLI {
                     configFingerprint: snapshot.cacheToken,
                     refreshInterval: runtime.refreshInterval,
                     deadline: requestDeadline,
-                    allowsStaleWhileRevalidate: true),
+                    allowsStaleWhileRevalidate: true,
+                    forceRefresh: forceRefresh),
                 cache: runtime.cache,
                 makeResponse: {
                     await Self.serveUsage(
@@ -898,7 +908,8 @@ extension CodexBarCLI {
                             refreshInterval: runtime.refreshInterval,
                             providerTimeout: providerTimeout,
                             providerDeadline: providerDeadline,
-                            providerOperations: runtime.providerOperations))
+                            providerOperations: runtime.providerOperations,
+                            forceRefresh: forceRefresh))
                 }))
         case let .cost(provider):
             let preferences = runtime.preferences()
@@ -946,9 +957,9 @@ extension CodexBarCLI {
                 }))
         case let .dashboardSnapshot(provider, rawDetail):
             return await Self.serveDashboardSnapshotRoute(
-                principal: principal,
                 provider: provider,
                 rawDetail: rawDetail,
+                forceRefresh: forceRefresh,
                 runtime: runtime,
                 startedAt: startedAt)
         }
@@ -957,9 +968,9 @@ extension CodexBarCLI {
     /// Handles `/dashboard/v1/snapshot`. Split out of ``handleServeRequest`` so the route's
     /// argument, shell, and cached-snapshot phases stay readable in one place after authorization.
     private static func serveDashboardSnapshotRoute(
-        principal _: APIPrincipal,
         provider: String?,
         rawDetail: String?,
+        forceRefresh: Bool,
         runtime: ServeRuntime,
         startedAt: ContinuousClock.Instant) async -> CLILocalHTTPResponse
     {
@@ -1008,7 +1019,8 @@ extension CodexBarCLI {
                 configFingerprint: snapshot.cacheToken,
                 refreshInterval: runtime.refreshInterval,
                 deadline: requestDeadline,
-                allowsStaleWhileRevalidate: false),
+                allowsStaleWhileRevalidate: false,
+                forceRefresh: forceRefresh),
             cache: runtime.cache,
             makeResponse: {
                 await Self.serveDashboardSnapshot(
@@ -1022,7 +1034,8 @@ extension CodexBarCLI {
                             providerDeadline: providerDeadline,
                             providerOperations: runtime.providerOperations,
                             includeAllCodexAccounts: runtime.dashboardAllAccounts,
-                            includeAllAccounts: runtime.dashboardAllAccounts),
+                            includeAllAccounts: runtime.dashboardAllAccounts,
+                            forceRefresh: forceRefresh),
                         costCollection: ServeCostCollectionContext(
                             configFingerprint: snapshot.cacheToken,
                             providerTimeout: providerTimeout,
@@ -1118,6 +1131,8 @@ extension CodexBarCLI {
         return String(hash, radix: 16)
     }
 
+    static let serveForcedRefreshMinimumInterval: Duration = .seconds(5)
+
     static func cachedServeResponse(
         key: String,
         cache: CLIServeResponseCache,
@@ -1125,6 +1140,7 @@ extension CodexBarCLI {
         requestTimeout: TimeInterval = CodexBarCLI.defaultServeRequestTimeout,
         configFingerprint: String = "",
         staleWhileRevalidate: Bool = false,
+        forceRefresh: Bool = false,
         makeResponse: @Sendable @escaping () async -> CLILocalHTTPResponse) async -> CLILocalHTTPResponse
     {
         await self.cachedServeResponse(
@@ -1135,7 +1151,8 @@ extension CodexBarCLI {
                 deadline: self.serveRequestDeadline(
                     startedAt: ContinuousClock().now,
                     requestTimeout: requestTimeout),
-                allowsStaleWhileRevalidate: staleWhileRevalidate),
+                allowsStaleWhileRevalidate: staleWhileRevalidate,
+                forceRefresh: forceRefresh),
             cache: cache,
             makeResponse: makeResponse)
     }
@@ -1148,14 +1165,14 @@ extension CodexBarCLI {
         let cacheKey = Self.serveCacheKey(
             operationKey: request.key,
             configToken: request.configFingerprint)
-        if let response = await cache.cachedResponse(for: cacheKey, now: cache.wallClock()) {
+        if !request.forceRefresh, let response = await cache.cachedResponse(for: cacheKey, now: cache.wallClock()) {
             return response
         }
 
         let policy = CLIServeResponseCache.CachePolicy(
             ttl: request.refreshInterval,
             staleTTL: Self.serveStaleTTL(refreshInterval: request.refreshInterval))
-        if request.allowsStaleWhileRevalidate,
+        if !request.forceRefresh, request.allowsStaleWhileRevalidate,
            let stale = await cache.staleResponseForRevalidation(
                for: cacheKey,
                staleTTL: policy.staleTTL,
@@ -1203,7 +1220,9 @@ extension CodexBarCLI {
                 return CLIServeCoordinatedResponse(response: committed, isCommitted: true)
             },
             operation: {
-                if let response = await cache.cachedResponse(for: cacheKey, now: cache.wallClock()) {
+                if !request.forceRefresh,
+                   let response = await cache.cachedResponse(for: cacheKey, now: cache.wallClock())
+                {
                     return CLIServeCoordinatedResponse(response: response, isCommitted: false)
                 }
                 let response = await makeResponse()
@@ -1379,6 +1398,7 @@ extension CodexBarCLI {
         configFingerprint: String,
         deadline: ContinuousClock.Instant?,
         operations: CLIServeOperationCoordinator<UsageCommandOutput>,
+        forceRefresh: Bool = false,
         fetch: @Sendable @escaping (
             UsageProvider,
             @escaping CLIServeOperationCoordinator<UsageCommandOutput>.PublishPartial) async -> UsageCommandOutput)
@@ -1394,7 +1414,14 @@ extension CodexBarCLI {
                         deadline: deadline,
                         timeoutValue: timeout,
                         operationWithProgress: { publish in
-                            await fetch(provider, publish)
+                            do {
+                                try await operations.waitForRefreshInterval(
+                                    for: provider.rawValue,
+                                    minimumInterval: forceRefresh ? Self.serveForcedRefreshMinimumInterval : .zero)
+                            } catch {
+                                return timeout
+                            }
+                            return await fetch(provider, publish)
                         })
                     return (index, output)
                 }
