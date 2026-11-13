@@ -5,6 +5,19 @@ import Foundation
 import Testing
 
 struct AccountObservationMapperTests {
+    @Test(arguments: [Double?.none, 0, 5, 20])
+    func `Codex personal credits reach account observations`(_ balance: Double?) throws {
+        let cost = ProviderCostSnapshot(
+            used: 0,
+            limit: 0,
+            currencyCode: "Credits",
+            updatedAt: Self.now,
+            codexAccountCreditBalance: balance)
+        let snapshot = UsageSnapshot(primary: nil, secondary: nil, updatedAt: Self.now).with(providerCost: cost)
+        let observation = try #require(AccountObservationMapper.map(provider: .codex, snapshot: snapshot))
+        #expect(observation.creditBalance == balance)
+    }
+
     private static let now = Date(timeIntervalSince1970: 1_800_000_000)
     private static let accountID = "11111111-2222-4333-8444-555555555555"
 

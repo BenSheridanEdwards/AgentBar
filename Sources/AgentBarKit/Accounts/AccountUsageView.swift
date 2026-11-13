@@ -67,6 +67,7 @@ public struct AccountUsageObservation: Codable, Sendable {
     public let error: String?
     /// Earliest permitted usage refresh; independent of quota reset and account eligibility.
     public let localLoginState: AccountLocalLoginState?
+    public let creditBalance: Double?
     public let usageRetryAt: Date?
 
     public init(
@@ -82,7 +83,8 @@ public struct AccountUsageObservation: Codable, Sendable {
         error: String? = nil,
         usageRetryAt: Date? = nil,
         localLoginState: AccountLocalLoginState? = nil,
-        displayLabel: String? = nil)
+        displayLabel: String? = nil,
+        creditBalance: Double? = nil)
     {
         self.displayLabel = displayLabel
         self.ref = ref
@@ -96,6 +98,8 @@ public struct AccountUsageObservation: Codable, Sendable {
         self.measuredBy = measuredBy
         self.error = error
         self.localLoginState = localLoginState
+        self.creditBalance = ref.provider.supportsPersonalCreditBalance ? creditBalance
+            .flatMap { $0.isFinite ? $0 : nil } : nil
         self.usageRetryAt = usageRetryAt
     }
 }
@@ -115,6 +119,7 @@ public struct AccountUsageView: Codable, Sendable {
     public let error: String?
     /// Earliest permitted usage refresh; independent of quota reset and account eligibility.
     public let localLoginState: AccountLocalLoginState?
+    public let creditBalance: Double?
     public let usageRetryAt: Date?
     /// Manual restriction. Nil means no annotation status; it is unrelated to `isActive`.
     public let status: AccountStatus?
@@ -138,7 +143,8 @@ public struct AccountUsageView: Codable, Sendable {
         status: AccountStatus? = nil,
         expiresAt: AccountExpiry? = nil,
         note: String? = nil,
-        localLoginState: AccountLocalLoginState? = nil)
+        localLoginState: AccountLocalLoginState? = nil,
+        creditBalance: Double? = nil)
     {
         self.ref = ref
         self.accountKey = accountKey
@@ -153,6 +159,8 @@ public struct AccountUsageView: Codable, Sendable {
         self.measuredBy = measuredBy
         self.error = error
         self.localLoginState = localLoginState
+        self.creditBalance = ref.provider.supportsPersonalCreditBalance ? creditBalance
+            .flatMap { $0.isFinite ? $0 : nil } : nil
         self.usageRetryAt = usageRetryAt
         self.status = status
         self.expiresAt = expiresAt

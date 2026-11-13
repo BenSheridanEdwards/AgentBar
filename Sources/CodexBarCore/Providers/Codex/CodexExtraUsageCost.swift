@@ -26,7 +26,9 @@ public enum CodexExtraUsageCost {
             balanceUpdatedAt: balanceUpdatedAt,
             balanceIsWorkspace: credits.hasWorkspaceBalance ? true : nil,
             // The cap ages on its own, even when preserved beside a newer balance fetch.
-            updatedAt: limit?.updatedAt ?? credits.updatedAt)
+            updatedAt: limit?.updatedAt ?? credits.updatedAt,
+            codexAccountCreditBalance: credits.balanceReadSucceeded && !credits.hasWorkspaceBalance
+                ? credits.remaining : nil)
         cost.balanceIsUnavailable = balanceIsUnavailable ? true : nil
         return cost
     }
@@ -75,11 +77,13 @@ public enum CodexExtraUsageCost {
         } else {
             live
         }
-        return capSource.replacing(
+        var result = capSource.replacing(
             balance: balanceSource.balance,
             balanceUpdatedAt: self.balanceDate(balanceSource),
             balanceIsWorkspace: balanceSource.balanceIsWorkspace,
             balanceIsUnavailable: balanceSource.balanceIsUnavailable)
+        result.codexAccountCreditBalance = balanceSource.codexAccountCreditBalance
+        return result
     }
 
     /// The legacy Credits row and menu-bar fallback must use the same account-paired observations.

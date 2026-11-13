@@ -65,6 +65,7 @@ public enum AccountInventoryBuilder: Sendable {
             note: note,
             // Provider-specific by design: Missing native Claude login observations mean unavailable login state.
             localLoginState: observation?
-                .localLoginState ?? (observation == nil && ref.provider == .claude ? .unavailable : nil))
+                .localLoginState ?? (observation == nil && ref.provider == .claude ? .unavailable : nil),
+            creditBalance: observation?.creditBalance)
     }
 }

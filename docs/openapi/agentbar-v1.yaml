@@ -1161,6 +1161,9 @@ components:
       required: [accountKey, accountId, provider, label, isActive, credentialState, canSwitchTo]
       properties:
         accountKey: { oneOf: [{ $ref: '#/components/schemas/AccountKey' }, { type: 'null' }] }
+        creditBalance:
+          type: [number, 'null']
+          description: Personal Codex credits; null when unknown. Workspace pools are excluded. Informational only.
         accountId: { type: string, description: Machine-local opaque id }
         provider: { $ref: '#/components/schemas/Provider' }
         label: { type: string }

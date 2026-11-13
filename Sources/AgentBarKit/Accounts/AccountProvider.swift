@@ -3,6 +3,13 @@ import Foundation
 public enum AccountProvider: String, Codable, CaseIterable, CodingKeyRepresentable, Sendable {
     case claude, codex, grok, opencodego
 
+    /// Whether the account adapter supplies a personal, informational credit balance.
+    public var supportsPersonalCreditBalance: Bool {
+        // Provider-specific by design: only Codex currently supplies confirmed personal credits separately from quota
+        // windows; Grok's credit window is quota, and Claude's extra usage is a spend budget.
+        self == .codex
+    }
+
     public var displayName: String {
         // Provider-specific by design: AgentBarKit's Foundation-only four-provider vocabulary names each subscription;
         // it has no descriptor registry.

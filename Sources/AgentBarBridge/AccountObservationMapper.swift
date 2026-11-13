@@ -72,7 +72,9 @@ public enum AccountObservationMapper {
             error: self.safeError(error, credentialState: credential),
             usageRetryAt: usageRetryAt,
             localLoginState: localLoginState,
-            displayLabel: displayLabel)
+            displayLabel: displayLabel,
+            creditBalance: provider.supportsPersonalCreditBalance && snapshot?.providerCost?.balanceIsWorkspace != true
+                ? snapshot?.providerCost?.codexAccountCreditBalance : nil)
     }
 
     public static func reference(

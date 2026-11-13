@@ -476,3 +476,9 @@ override exclusions. Excluded chain/status rows keep measured usage, show `allow
 an excluded current provider requires an immediate handoff with reason `current-provider-excluded`.
 Heartbeat requires leaving it even when usage is unknown. Explicit switches return `excluded-provider`
 (CLI exit 1, HTTP 422, MCP error). Grok tracking and the menu remain enabled.
+
+Codex account list/status JSON exposes `creditBalance` (null when unknown). Text shows known balances.
+The fixed low-credit threshold is 10 credits: balances strictly below it produce `credits-low`
+warnings in recommend/guard/switch output for the current or target account, not in list/status output.
+Credits never affect eligibility, ranking, quota floors or recommendations. A zero or low balance never blocks work.
+Shared workspace balances are excluded.

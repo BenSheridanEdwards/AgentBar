@@ -4,6 +4,17 @@ import Testing
 
 struct CodexExtraUsageCostTests {
     @Test
+    func `account credits preserve zero and exclude unread and workspace balances`() {
+        let now = Date(timeIntervalSince1970: 1_780_000_000)
+        let zero = CreditsSnapshot(remaining: 0, events: [], updatedAt: now)
+        #expect(CodexExtraUsageCost.providerCost(from: zero)?.codexAccountCreditBalance == 0)
+        let unknown = CreditsSnapshot(remaining: 0, events: [], updatedAt: now, balanceReadSucceeded: false)
+        #expect(CodexExtraUsageCost.providerCost(from: unknown)?.codexAccountCreditBalance == nil)
+        let workspace = CreditsSnapshot(remaining: 5, events: [], updatedAt: now, balanceIsWorkspace: true)
+        #expect(CodexExtraUsageCost.providerCost(from: workspace)?.codexAccountCreditBalance == nil)
+    }
+
+    @Test
     func `monthly credit maps to extra usage used versus limit`() throws {
         let now = Date(timeIntervalSince1970: 1_780_000_000)
         let credits = CreditsSnapshot(
