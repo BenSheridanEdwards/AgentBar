@@ -20,6 +20,20 @@ PR_KEY = re.compile(r"swiftpm-pr-([1-9][0-9]*)-" + KEY.pattern)
 
 def obsolete_caches(entries, open_prs=(), now=None, pr=None, keep_key=None):
     now = now or datetime.now(timezone.utc)
+    kept_created = None
+    if pr is not None:
+        for entry in entries:
+            if (isinstance(entry, dict) and entry.get("key") == keep_key
+                    and entry.get("ref") == f"refs/pull/{pr}/merge"
+                    and PR_KEY.fullmatch(str(keep_key))):
+                try:
+                    kept_created = datetime.fromisoformat(entry["created_at"].replace("Z", "+00:00"))
+                    if kept_created.tzinfo is None:
+                        kept_created = None
+                except (KeyError, ValueError, TypeError, AttributeError):
+                    pass
+        if kept_created is None:
+            return []
     pr_values = {}
     pr_obsolete = []
     for entry in entries:
@@ -38,7 +52,7 @@ def obsolete_caches(entries, open_prs=(), now=None, pr=None, keep_key=None):
         except (KeyError, ValueError, TypeError, AttributeError):
             continue
         if pr is not None:
-            if number == pr and entry["key"] != keep_key:
+            if number == pr and entry["key"] != keep_key and created < kept_created:
                 pr_obsolete.append(entry["id"])
             continue
         if number not in open_prs or created < now - timedelta(days=3):

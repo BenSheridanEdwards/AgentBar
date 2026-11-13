@@ -114,9 +114,6 @@ jobs:
         run: ./Scripts/lint.sh lint-portable
 
   swift-test-macos:
-    permissions:
-      contents: read
-      actions: write
     # Start only after Linux lint passes so lint failures do not occupy the macOS VM.
     needs: [lint]
     if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.lint.outputs.macos-tests == 'true' && needs.lint.outputs.macos-tests-deferred != 'true' }}
@@ -125,6 +122,8 @@ jobs:
       contents: read
       checks: read
       pull-requests: read
+    outputs:
+      saved-cache-key: ${{ steps.save-cache.outcome == 'success' && format('{0}{1}', steps.build-context.outputs.save-prefix, github.sha) || '' }}
     timeout-minutes: 90
     env:
       # Existing test-process safety controls; the runner has a Background session, no Dock.
@@ -282,14 +281,6 @@ jobs:
           path: .build
           key: ${{ steps.build-context.outputs.save-prefix }}${{ github.sha }}
 
-      - name: Remove older snapshots for this PR
-        if: ${{ github.event_name == 'pull_request' && steps.save-cache.outcome == 'success' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          CACHE_PR: ${{ github.event.pull_request.number }}
-          CACHE_KEY: ${{ steps.build-context.outputs.save-prefix }}${{ github.sha }}
-        run: python3 Scripts/ci_prune_swiftpm_cache.py --repository "$GITHUB_REPOSITORY" --pr "$CACHE_PR" --keep-key "$CACHE_KEY"
-
       - name: Collect crash reports on failure
         if: ${{ failure() }}
         shell: bash
@@ -322,6 +313,27 @@ jobs:
             printf '| Xcode | `%s` |\n' "${xcode_version:-unknown}"
             printf '| Compiled cache | `%s` |\n' "${COMPILED_CACHE_KEY:-miss}"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  cleanup-pr-swiftpm-cache:
+    needs: [swift-test-macos]
+    if: ${{ github.event_name == 'pull_request' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.swift-test-macos.outputs.saved-cache-key != '' }}
+    runs-on: [self-hosted, Linux, ARM64, cua-linux, agentbar]
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: Scripts/ci_prune_swiftpm_cache.py
+          sparse-checkout-cone-mode: false
+      - name: Remove older snapshots for this PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CACHE_PR: ${{ github.event.pull_request.number }}
+          CACHE_KEY: ${{ needs.swift-test-macos.outputs.saved-cache-key }}
+        run: python3 Scripts/ci_prune_swiftpm_cache.py --repository "$GITHUB_REPOSITORY" --pr "$CACHE_PR" --keep-key "$CACHE_KEY"
 
   prune-swiftpm-caches:
     needs: [swift-test-macos]

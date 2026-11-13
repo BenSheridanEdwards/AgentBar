@@ -24,10 +24,28 @@ class StudioWorkflowTests(unittest.TestCase):
         self.assertIn('git status --porcelain --untracked-files=normal', job)
         self.assertNotIn('always()', job[job.index('name: Save successful scoped build'):job.index('name: Collect crash')])
         self.assertIn('steps.cache-clean.outputs.clean', job)
-        self.assertIn('steps.save-cache.outcome', job)
-        self.assertIn('actions: write', job)
-        self.assertRegex(job, r'ci_prune_swiftpm_cache.py.*--pr')
+        permissions = self.permissions(job)
+        self.assertEqual(permissions, {'contents': 'read', 'checks': 'read', 'pull-requests': 'read'})
+        cleanup = self.job('ci.yml', 'cleanup-pr-swiftpm-cache')
+        self.assertEqual(self.permissions(cleanup), {'contents': 'read', 'actions': 'write'})
+        self.assertIn('needs: [swift-test-macos]', cleanup)
+        self.assertIn('persist-credentials: false', cleanup)
+        self.assertIn(GUARD, cleanup)
+        self.assertIn('runs-on: ' + LINUX_SPACE, cleanup)
+        self.assertRegex(cleanup, r'ci_prune_swiftpm_cache.py.*--pr')
         self.assertIn('git diff --exit-code HEAD', job)
+
+    def permissions(self, job):
+        # Reject duplicate job mapping keys without adding a YAML dependency.
+        keys = re.findall(r'^    ([\w-]+):', job, re.M)
+        self.assertEqual(len(keys), len(set(keys)), 'duplicate job YAML key')
+        block = re.search(r'^    permissions:\n((?:      [\w-]+: \w+\n)+)', job, re.M)
+        self.assertIsNotNone(block)
+        return dict(re.findall(r'      ([\w-]+): (\w+)', block[1]))
+
+    def test_duplicate_permissions_are_rejected(self):
+        with self.assertRaises(AssertionError):
+            self.permissions('    permissions:\n      contents: read\n    permissions:\n      actions: write\n')
 
     def job(self, workflow, name):
         source = (ROOT / '.github/workflows' / workflow).read_text()

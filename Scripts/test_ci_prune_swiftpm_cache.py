@@ -44,7 +44,17 @@ class PruneCacheTests(unittest.TestCase):
         now = datetime(2026, 1, 6, tzinfo=timezone.utc)
         self.assertEqual(obsolete_caches(caches, set(range(1, 6)), now), [1, 2])
         self.assertEqual(obsolete_caches(caches, pr=1, keep_key=caches[1]["key"]), [])
-        self.assertEqual(obsolete_caches(caches, pr=1, keep_key="new"), [1])
+        self.assertEqual(obsolete_caches(caches, pr=1, keep_key="new"), [])
+
+    def test_cleanup_keeps_newer_equal_and_missing_anchor(self):
+        caches = [entry(i, ref="refs/pull/12/merge",
+                        key="swiftpm-pr-12-" + entry(i)["key"] + str(i)) for i in (1, 2, 3)]
+        for i, cache in enumerate(caches):
+            cache["key"] = "swiftpm-pr-12-" + entry(i + 1)["key"][:-40] + str(i + 1) * 40
+        self.assertEqual(obsolete_caches(caches, pr=12, keep_key=caches[1]["key"]), [1])
+        self.assertEqual(obsolete_caches(caches, pr=12, keep_key="missing"), [])
+        caches[0]["created_at"] = caches[1]["created_at"]
+        self.assertEqual(obsolete_caches(caches, pr=12, keep_key=caches[1]["key"]), [])
 
     def test_active_lanes_match_the_cache_builder(self):
         self.assertEqual(ACTIVE_LANES, LANES)
