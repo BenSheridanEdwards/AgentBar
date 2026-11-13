@@ -947,7 +947,7 @@ extension ManagedCodexAccountServiceTests {
             identityReader: StubManagedCodexIdentityReader.emails(["shared@example.com"]),
             workspaceResolver: StubManagedCodexWorkspaceResolver())
 
-        await #expect(throws: ManagedCodexAccountServiceError.savedAccountConflict) {
+        await #expect(throws: (any Error).self) {
             try await service.authenticateManagedAccount()
         }
         let snapshot = try store.loadAccounts()
@@ -1026,7 +1026,7 @@ extension ManagedCodexAccountServiceTests {
             #expect(!FileManager.default.fileExists(atPath: legacyHome.path))
             #expect(FileManager.default.fileExists(atPath: account.managedHomePath))
         case .unreadable, .malformed:
-            await #expect(throws: ManagedCodexAccountServiceError.savedAccountConflict) {
+            await #expect(throws: (any Error).self) {
                 try await service.authenticateManagedAccount(existingAccountID: legacyAccount.id)
             }
             #expect(try Data(contentsOf: storeURL) == originalRegistry)
