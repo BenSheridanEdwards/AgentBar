@@ -19,11 +19,23 @@ struct NeverReachZeroPropertyTests {
             let target = try #require(outcome.target)
             #expect(target.isEligible)
             #expect(!target.exhausted)
+            #expect(!target.atOrBelowFloor)
             #expect(result.accountKey == target.accountKey)
             if let floor = target.floorPercent {
-                #expect(target.usageFresh)
                 #expect(target.view.credentialState == .ok)
-                #expect(try #require(target.remainingPercentBinding) > floor)
+                if target.usageFresh, let remaining = target.remainingPercentBinding {
+                    #expect(remaining > floor)
+                } else {
+                    #expect(target.remainingPercentBinding == nil)
+                    #expect(target.warnings.contains(.usageUnknown))
+                    // Off-chain stays are singleton groups; otherwise inspect the target's consecutive provider run.
+                    let group = candidates.split(whereSeparator: { $0.provider != target.provider })
+                        .first { group in group.contains { $0.accountKey == target.accountKey } } ?? [target][...]
+                    #expect(!group.contains { candidate in
+                        candidate.isEligible && candidate.usageFresh &&
+                            candidate.remainingPercentBinding.map { $0 > floor } == true
+                    })
+                }
             }
         }
 
