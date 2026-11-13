@@ -3,6 +3,17 @@ import Foundation
 import Testing
 
 struct CreditBalanceTests {
+    @Test(arguments: AccountProvider.allCases)
+    func `personal credit capability controls balance projection`(_ provider: AccountProvider) {
+        let observation = AccountUsageObservation(
+            ref: AccountRef(provider: provider, source: .tokenAccount, opaqueID: "fixture"), creditBalance: 5)
+        let view = AccountUsageView(
+            ref: observation.ref, accountKey: nil, label: "Fixture", creditBalance: 5)
+        #expect(view.creditBalance == (provider.supportsPersonalCreditBalance ? 5 : nil))
+        #expect(observation.creditBalance == (provider.supportsPersonalCreditBalance ? 5 : nil))
+        #expect(provider.supportsPersonalCreditBalance == (provider == .codex))
+    }
+
     @Test(arguments: [Double?.none, 0, 9, 10, 50])
     func `credits are informational and appear in accounts JSON`(_ balance: Double?) throws {
         let view = AccountUsageView(

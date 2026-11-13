@@ -73,7 +73,7 @@ public enum AccountObservationMapper {
             usageRetryAt: usageRetryAt,
             localLoginState: localLoginState,
             displayLabel: displayLabel,
-            creditBalance: provider == .codex && snapshot?.providerCost?.balanceIsWorkspace != true
+            creditBalance: provider.supportsPersonalCreditBalance && snapshot?.providerCost?.balanceIsWorkspace != true
                 ? snapshot?.providerCost?.codexAccountCreditBalance : nil)
     }
 

@@ -98,7 +98,8 @@ public struct AccountUsageObservation: Codable, Sendable {
         self.measuredBy = measuredBy
         self.error = error
         self.localLoginState = localLoginState
-        self.creditBalance = ref.provider == .codex ? creditBalance.flatMap { $0.isFinite ? $0 : nil } : nil
+        self.creditBalance = ref.provider.supportsPersonalCreditBalance ? creditBalance
+            .flatMap { $0.isFinite ? $0 : nil } : nil
         self.usageRetryAt = usageRetryAt
     }
 }
@@ -158,7 +159,8 @@ public struct AccountUsageView: Codable, Sendable {
         self.measuredBy = measuredBy
         self.error = error
         self.localLoginState = localLoginState
-        self.creditBalance = ref.provider == .codex ? creditBalance.flatMap { $0.isFinite ? $0 : nil } : nil
+        self.creditBalance = ref.provider.supportsPersonalCreditBalance ? creditBalance
+            .flatMap { $0.isFinite ? $0 : nil } : nil
         self.usageRetryAt = usageRetryAt
         self.status = status
         self.expiresAt = expiresAt
