@@ -24,6 +24,21 @@ class StudioWorkflowTests(unittest.TestCase):
         self.assertIsNotNone(match, name)
         return match[1]
 
+    def test_upstream_tracker_has_one_serialized_bootstrap(self):
+        job = self.job('upstream-monitor.yml', 'check-upstreams')
+        source = (ROOT / '.github/workflows/upstream-monitor.yml').read_text()
+        script = (ROOT / '.github/scripts/upstream_tracker.cjs').read_text()
+        self.assertIn(f'runs-on: {LINUX_SPACE}', job)
+        self.assertNotIn('gh issue create', source)
+        self.assertNotIn('issues.create(', source)
+        self.assertEqual(script.count('issues.create('), 1)
+        self.assertIn('if (created) {', script)
+        self.assertIn("state: 'open'", script)
+        self.assertIn('github.paginate', script)
+        self.assertIn('cancel-in-progress: false', source)
+        self.assertIn('pinIssue', script)
+        self.assertIn('issues.createComment', script)
+
     def test_every_studio_job_has_a_job_level_same_repository_guard(self):
         for workflow, jobs in {
             'ci.yml': {'lint': LINUX_SPACE, 'swift-test-macos': MACOS_SPACE,

@@ -789,3 +789,5 @@ Save it as an executable file, then invoke
 Wrappers may add build options; test-selection or runtime-environment changes inside a wrapper
 cannot be reproduced by direct launch and are unsupported. Live/opt-in tests remain disabled by
 their existing test conditions; this flag does not enable them.
+
+The upstream monitor posts full reports as comments on the open `upstream-tracker` issue. It bootstraps the tracker when absent and attempts to pin it after posting the first report; pin failures only warn. Lookup uses only `upstream-tracker`, so legacy `upstream-sync` issue #63 is intentionally not reused (the coordinator will close it and link the fresh tracker). serialized runs prevent duplicate bootstrap issues. Keep the tracker open.
