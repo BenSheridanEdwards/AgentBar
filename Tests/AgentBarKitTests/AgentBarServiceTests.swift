@@ -908,7 +908,7 @@ private actor FloorRecorder {
 }
 
 extension AgentBarServiceTests {
-    @Test func `serve refresh records a breach without claiming it`() async throws {
+    @Test func `account refresh passes views policy and time to the injected recorder`() async throws {
         let recorder = FloorRecorder()
         var dependencies = AgentBarServiceDependencies(
             usage: StubUsageSource(), registry: ServiceFixture().registry, clock: ManualClock())

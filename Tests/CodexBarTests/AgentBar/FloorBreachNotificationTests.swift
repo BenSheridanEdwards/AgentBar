@@ -1,9 +1,66 @@
 import AgentBarBridge
 import AgentBarKit
+import CodexBarCore
 import Foundation
 import Testing
+@testable import CodexBar
+@testable import CodexBarCLI
 
 struct FloorBreachNotificationTests {
+    @Test @MainActor func `app snapshot readings match CLI accounts`() async throws {
+        let world = try AgentBarTempWorld(); defer { world.remove() }
+        let window = RateWindow(usedPercent: 86, windowMinutes: 10080, resetsAt: nil, resetDescription: nil)
+        let snapshot = UsageSnapshot(primary: nil, secondary: window, updatedAt: world.now, dataConfidence: .exact)
+        let codex = CodexVisibleAccount(
+            id: "live",
+            email: "fixture@example.test",
+            storedAccountID: nil,
+            selectionSource: .liveSystem,
+            isActive: true,
+            isLive: true,
+            canReauthenticate: false,
+            canRemove: false)
+        let rows = [UsageProvider.codex, .claude].map { provider in
+            ProviderAccountUsageSnapshot(
+                id: .init(
+                    source: provider == .codex ? "codex" : "claude-swap",
+                    opaqueID: provider == .codex ? "live" : "2"),
+                provider: provider,
+                displayLabel: "",
+                isActive: true,
+                snapshot: snapshot,
+                error: nil,
+                sourceLabel: nil)
+        }
+        let app = UsageStore.floorBreachObservations(codex: [.init(
+            account: codex, snapshot: snapshot, error: nil, sourceLabel: nil)], claude: [rows[1]])
+        let source = CLIAgentBarUsageSource(
+            config: .init(providers: [
+                .init(id: .codex, enabled: true), .init(id: .claude, enabled: true),
+            ]),
+            paths: .init(root: world.root),
+            homes: .init(baseEnvironment: ["HOME": world.root.path], userHome: world.root),
+            configURL: world.root.appendingPathComponent("config.json"),
+            cached: false,
+            collectLive: { provider in rows.filter { $0.provider == provider } })
+        let cli = try await source.observations()
+        let mappings = rows.enumerated().map { index, row in
+            AccountMapping(
+                accountKey: AccountKey(rawValue: index == 0 ? "codex-1" : "claude-2")!,
+                provider: index == 0 ? .codex : .claude,
+                label: "Fixture",
+                source: .init(
+                    kind: index == 0 ? .codexSystem : .claudeSwap,
+                    id: row.id.opaqueID))
+        }
+        let views = AccountInventoryBuilder.build(mappings: mappings, observations: app)
+        let expected = AccountInventoryBuilder.build(mappings: mappings, observations: cli)
+        #expect(views.map { $0.accountKey?.rawValue } == ["codex-1", "claude-2"])
+        #expect(views.map { $0.window(.weekly)?.usedPercent } == [86, 86])
+        #expect(views.map(\.measuredAt) == expected.map(\.measuredAt))
+        #expect(views.map { $0.window(.weekly)?.usedPercent } == expected.map { $0.window(.weekly)?.usedPercent })
+    }
+
     @Test func `the replay posts exactly one notification for one breach`() async throws {
         let world = try AgentBarTempWorld(); defer { world.remove() }
         for (index, used) in [84.0, 86, 90, 95, 98].enumerated() {
@@ -12,7 +69,10 @@ struct FloorBreachNotificationTests {
         try await world.pass(98, at: 240)
         let posted = await world.posts.values
         #expect(posted.count == 1)
-        #expect(posted.first?.contains("claude-2 weekly") == true)
+        #expect(posted.first?.contains("claude-2") == true)
+        #expect(posted.first?.contains("weekly") == true)
+        #expect(posted.first?.contains("15%") == true)
+        #expect(posted.first?.contains("15.0%") == false)
     }
 
     @Test func `a floor-check run between passes does not claim the breach`() async throws {
@@ -59,7 +119,7 @@ struct FloorBreachNotificationTests {
 private actor FloorPosts {
     var values: [String] = []
     func append(_ breach: FloorBreach) {
-        self.values.append("\(breach.accountKey.rawValue) \(breach.window.kind.rawValue)")
+        self.values.append(FloorBreachNotifier.body(for: breach))
     }
 }
 

@@ -31,6 +31,7 @@ struct CLIFloorCheckCommandTests {
                 usage: usage,
                 clock: FloorTestClock(instant: at.addingTimeInterval(30)),
                 inUse: NoInUseProcesses())
+            _ = try await runtime.service.accounts()
             let result = await CodexBarCLI.floorCheckOutput(
                 arguments: json ? ["--json"] : [],
                 runtime: runtime,
