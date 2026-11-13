@@ -841,7 +841,11 @@ extension CodexBarCLI {
         switch runtime.gate.authorize(request.apiRequest, requiring: route.apiRoute?.requiredScope ?? .read) {
         case let .allowed(principal):
             return await Self.serveAuthorizedRoute(
-                route, principal: principal, runtime: runtime, startedAt: startedAt)
+                route,
+                principal: principal,
+                forceRefresh: request.queryItems["refresh"] == "1",
+                runtime: runtime,
+                startedAt: startedAt)
         case let .rejected(response):
             return CLILocalHTTPResponse(api: response)
         }
@@ -850,6 +854,7 @@ extension CodexBarCLI {
     private static func serveAuthorizedRoute(
         _ route: CLIServeRoute,
         principal: APIPrincipal,
+        forceRefresh: Bool,
         runtime: ServeRuntime,
         startedAt: ContinuousClock.Instant) async -> CLILocalHTTPResponse
     {
@@ -891,7 +896,7 @@ extension CodexBarCLI {
                     refreshInterval: runtime.refreshInterval,
                     deadline: requestDeadline,
                     allowsStaleWhileRevalidate: true,
-                    forceRefresh: request.queryItems["refresh"] == "1"),
+                    forceRefresh: forceRefresh),
                 cache: runtime.cache,
                 makeResponse: {
                     await Self.serveUsage(
@@ -904,7 +909,7 @@ extension CodexBarCLI {
                             providerTimeout: providerTimeout,
                             providerDeadline: providerDeadline,
                             providerOperations: runtime.providerOperations,
-                            forceRefresh: request.queryItems["refresh"] == "1"))
+                            forceRefresh: forceRefresh))
                 }))
         case let .cost(provider):
             let preferences = runtime.preferences()
@@ -952,9 +957,9 @@ extension CodexBarCLI {
                 }))
         case let .dashboardSnapshot(provider, rawDetail):
             return await Self.serveDashboardSnapshotRoute(
-                principal: principal,
                 provider: provider,
                 rawDetail: rawDetail,
+                forceRefresh: forceRefresh,
                 runtime: runtime,
                 startedAt: startedAt)
         }
@@ -963,9 +968,9 @@ extension CodexBarCLI {
     /// Handles `/dashboard/v1/snapshot`. Split out of ``handleServeRequest`` so the route's
     /// argument, shell, and cached-snapshot phases stay readable in one place after authorization.
     private static func serveDashboardSnapshotRoute(
-        principal _: APIPrincipal,
         provider: String?,
         rawDetail: String?,
+        forceRefresh: Bool,
         runtime: ServeRuntime,
         startedAt: ContinuousClock.Instant) async -> CLILocalHTTPResponse
     {
@@ -1015,7 +1020,7 @@ extension CodexBarCLI {
                 refreshInterval: runtime.refreshInterval,
                 deadline: requestDeadline,
                 allowsStaleWhileRevalidate: false,
-                forceRefresh: request.queryItems["refresh"] == "1"),
+                forceRefresh: forceRefresh),
             cache: runtime.cache,
             makeResponse: {
                 await Self.serveDashboardSnapshot(
@@ -1030,7 +1035,7 @@ extension CodexBarCLI {
                             providerOperations: runtime.providerOperations,
                             includeAllCodexAccounts: runtime.dashboardAllAccounts,
                             includeAllAccounts: runtime.dashboardAllAccounts,
-                            forceRefresh: request.queryItems["refresh"] == "1"),
+                            forceRefresh: forceRefresh),
                         costCollection: ServeCostCollectionContext(
                             configFingerprint: snapshot.cacheToken,
                             providerTimeout: providerTimeout,
