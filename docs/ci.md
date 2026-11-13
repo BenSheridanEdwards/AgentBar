@@ -86,3 +86,11 @@ secrets or token permissions are required.
 On main pushes, CI reuses Swift test results only when the associated merged PR head has the identical Git tree and a successful completed `swift-test-macos` check. Missing evidence or API errors run full tests. Reused results still build tests, run lint, and save the compiled cache; the step summary records the PR, head SHA, and tree hash.
 
 PR checks may execute on a synthetic merge ref; reuse compares the main tree to the PR head tree, so merge-ref changes that differ from the head prevent reuse. The macOS image must provide `gh`; without it, the decision fails safe and runs full tests.
+The self-hosted macOS Swift Test step accepts the repository variable
+`AGENTBAR_TEST_SUITE_TIMEOUT` as a per-group timeout in seconds. It defaults to
+120; only integers from 120 through 600 are accepted, and unset or invalid values
+fall back to 120. The step and job deadlines remain unchanged.
+
+Values above about 450 seconds mean one stuck group can reach the 75-minute
+step limit before the harness reports which test hung, so 300 seconds is the
+advised ceiling.

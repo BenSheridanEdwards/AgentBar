@@ -163,10 +163,25 @@ if "continue-on-error" in test_step.group(1) or conditions != [
 if any(value in job for value in ["--limit-groups", "--shard-index", "--shard-count", "CODEXBAR_TEST_SHARD_"]):
     raise SystemExit("required hosted tests must not limit or shard the full inventory")
 if any(value not in test_step.group(1) for value in [
-    "CODEXBAR_TEST_GROUP_SIZE=8", "CODEXBAR_TEST_SUITE_TIMEOUT=120",
+    "CODEXBAR_TEST_GROUP_SIZE=8", "CODEXBAR_TEST_SUITE_TIMEOUT=",
     "CODEXBAR_TEST_RETRY_NON_TIMEOUT_FAILURES=0",
 ]):
     raise SystemExit("required hosted tests must retain group size, deadlines and failure policy")
+# Execute the actual workflow run block with test.sh replaced by an environment probe.
+import os
+import subprocess
+step = test_step.group(1)
+assert "AGENTBAR_TEST_SUITE_TIMEOUT: ${{ vars.AGENTBAR_TEST_SUITE_TIMEOUT }}" in step
+run = step.split("        run: |\n", 1)[1]
+run = "\n".join(line[10:] for line in run.splitlines())
+run = "\n".join(line for line in run.splitlines() if not line.startswith(("touch ", "echo ")))
+run = run.replace("./Scripts/test.sh --direct-workers 4", """bash -c 'printf "%s" "$CODEXBAR_TEST_SUITE_TIMEOUT"'""")
+for value, expected in [("", "120"), ("120", "120"), ("300", "300"), ("600", "600"),
+                        ("119", "120"), ("601", "120"), ("abc", "120"),
+                        ("1.5", "120"), ("999999999999999999999999", "120")]:
+    result = subprocess.run(["bash", "-eu", "-c", run], capture_output=True, text=True,
+                            env={**os.environ, "AGENTBAR_TEST_SUITE_TIMEOUT": value})
+    assert result.returncode == 0 and result.stdout == expected, (value, result)
 diagnostics = re.search(r"(?ms)^      - name: Collect crash reports on failure\n(.*?)(?=^      - |\Z)", job)
 if not diagnostics or "if: ${{ failure() }}" not in diagnostics.group(1):
     raise SystemExit("crash diagnostics must run for required test failures")
