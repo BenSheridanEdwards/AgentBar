@@ -4,6 +4,8 @@
 
 ### Changed
 
+- CI: warm later PR pushes with isolated SwiftPM caches, bounded retention, and separate cache-cleanup permissions (#49, #74).
+
 - Notify once when saved Codex or Claude usage continues past its configured floor; record breaches on service refreshes.
 - Account policy: the default switch floor is now 15% remaining of the binding window (was 25%). Explicit `switchFloorPercent` and per-provider `floorPercent` values still win; OpenCode Go stays unfloored.
 - Roles: add verify/experiment and plan/build/review aliases; planners no longer fall back to Codex or Grok.
