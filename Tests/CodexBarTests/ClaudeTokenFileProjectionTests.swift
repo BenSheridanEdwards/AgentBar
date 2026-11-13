@@ -415,3 +415,59 @@ extension ClaudeTokenFileProjectionTests {
         #expect(measured.first?.localLoginState == .signedIn)
     }
 }
+
+extension ClaudeTokenFileProjectionTests {
+    @Test(arguments: [2.0, 94.0])
+    func `weekly only saved usage projects one window and respects role floors`(_ used: Double) async throws {
+        let fixture = try ClaudeTokenFileFixture()
+        defer { fixture.clean() }
+        let now = ClaudeTokenFileUsageTests.now
+        let store = ClaudeNativeUsageStore(root: fixture.root.appendingPathComponent("state"))
+        var headers = ClaudeTokenFileUsageTests.headers.filter { !$0.key.contains("-5h-") }
+        headers["anthropic-ratelimit-unified-status"] = "allowed"
+        headers["anthropic-ratelimit-unified-7d-status"] = "allowed"
+        headers["anthropic-ratelimit-unified-representative-claim"] = "seven_day"
+        headers["anthropic-ratelimit-unified-7d-utilization"] = String(used / 100)
+        _ = await ClaudeTokenFileUsageService(
+            store: store,
+            transport: ClaudeTokenFileUsageTests.transport(
+                calls: ClaudeNativeFixtureBox(0), headers: headers)).refresh(
+            accountKey: "claude-2", fileURL: fixture.token, now: now)
+        var mapping = ClaudeNativeAccountBindingTests.mappings[1]
+        mapping.email = "fixture@gmail.com"
+        mapping.tokenFile = fixture.token.path
+        let collector = ClaudeNativeAccountCollector(
+            mappings: [mapping],
+            environment: ["HOME": fixture.root.path],
+            store: store,
+            reader: ClaudeNativeUsageServiceTests.reader,
+            now: { now })
+        let rows = collector.cachedAccounts()
+        let observation = try #require(rows.first.flatMap { AccountObservationMapper.map($0) })
+        #expect(observation.localLoginState == .signedIn)
+        #expect(observation.windows.count == 1)
+        #expect(observation.windows.first?.kind == .weekly)
+        let inventory = AccountInventoryBuilder.build(mappings: [mapping], observations: [observation])
+        let unknown = AccountInventoryBuilder.build(
+            mappings: [mapping],
+            observations: [.init(
+                ref: observation.ref, credentialState: .ok, measuredAt: now, localLoginState: .signedIn)])
+        var policy = AccountPolicy.default
+        policy.providers[.claude]?.floor = .percent(15)
+        if used < 85 {
+            let recommendation = AccountPolicyEngine(policy: policy).recommend(.init(
+                role: .reviewer, accounts: inventory, now: now))
+            #expect(recommendation.target?.accountKey == mapping.accountKey)
+        }
+        for role in [AgentRole.planner, .reviewer, .verify] {
+            let unknownEvaluation = AccountPolicyEngine(policy: policy).evaluate(.init(
+                role: role, accounts: unknown, now: now))
+            #expect(unknownEvaluation.accounts.first?.allowedNow == false)
+            for age in [0.0, 7200.0] {
+                let evaluation = AccountPolicyEngine(policy: policy).evaluate(.init(
+                    role: role, accounts: inventory, now: now.addingTimeInterval(age)))
+                #expect(evaluation.accounts.first?.allowedNow == (used < 85 && age == 0))
+            }
+        }
+    }
+}

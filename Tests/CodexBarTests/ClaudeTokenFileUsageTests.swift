@@ -1,5 +1,7 @@
+import AgentBarBridge
 import Foundation
 import Testing
+@testable import AgentBarKit
 @testable import CodexBarCore
 
 struct ClaudeTokenFileUsageTests {
@@ -295,5 +297,118 @@ extension ClaudeTokenFileUsageTests {
             #expect(result.hasCredential)
             try Self.assertNoPersistedSecret(root: store.fileURL.deletingLastPathComponent())
         }
+    }
+}
+
+extension ClaudeTokenFileUsageTests {
+    @Test(arguments: ["allowed", "allowed_warning"])
+    func `weekly only response replaces session measurement`(_ status: String) async throws {
+        let fixture = try ClaudeTokenFileFixture()
+        defer { fixture.clean() }
+        let store = ClaudeNativeUsageStore(root: fixture.root.appendingPathComponent("state"))
+        let calls = ClaudeNativeFixtureBox(0)
+        _ = await ClaudeTokenFileUsageService(
+            store: store,
+            transport: Self.transport(calls: calls)).refresh(
+            accountKey: "claude-2", fileURL: fixture.token, now: Self.now)
+        var headers = Self.headers.filter { !$0.key.contains("-5h-") }
+        headers["anthropic-ratelimit-unified-status"] = status
+        headers["anthropic-ratelimit-unified-7d-status"] = status
+        headers["anthropic-ratelimit-unified-representative-claim"] = "seven_day"
+        let result = await ClaudeTokenFileUsageService(
+            store: store,
+            transport: Self.transport(calls: calls, headers: headers)).refresh(
+            accountKey: "claude-2", fileURL: fixture.token, now: Self.now.addingTimeInterval(601))
+        #expect(try store.load().tokenFiles?["claude-2"]?.usage?.primary == nil)
+        #expect(result.issue == nil)
+        #expect(result.usage?.primary == nil)
+        #expect(result.usage?.secondary?.usedPercent == 94)
+        #expect(result.usage?.updatedAt == Self.now.addingTimeInterval(601))
+    }
+}
+
+extension ClaudeTokenFileUsageTests {
+    @Test(arguments: [
+        "missing-status",
+        "missing-utilization",
+        "missing-reset",
+        "bad-utilization",
+        "bad-reset",
+        "partial-session",
+        "weekly-only-overall-rejected",
+        "warning",
+        "missing-overall",
+        "empty",
+    ])
+    func `invalid weekly responses retain original measurement age`(_ variant: String) async throws {
+        let fixture = try ClaudeTokenFileFixture()
+        defer { fixture.clean() }
+        let store = ClaudeNativeUsageStore(root: fixture.root.appendingPathComponent("state"))
+        let calls = ClaudeNativeFixtureBox(0)
+        _ = await ClaudeTokenFileUsageService(
+            store: store, transport: Self.transport(calls: calls)).refresh(
+            accountKey: "claude-2", fileURL: fixture.token, now: Self.now)
+        var headers = Self.headers.filter { !$0.key.contains("-5h-") }
+        headers["anthropic-ratelimit-unified-status"] = "allowed"
+        headers["anthropic-ratelimit-unified-7d-status"] = "allowed"
+        headers["anthropic-ratelimit-unified-representative-claim"] = "seven_day"
+        switch variant {
+        case "missing-status": headers["anthropic-ratelimit-unified-7d-status"] = nil
+        case "missing-utilization": headers["anthropic-ratelimit-unified-7d-utilization"] = nil
+        case "missing-reset": headers["anthropic-ratelimit-unified-7d-reset"] = nil
+        case "bad-utilization": headers["anthropic-ratelimit-unified-7d-utilization"] = "NaN"
+        case "bad-reset": headers["anthropic-ratelimit-unified-7d-reset"] = "bad"
+        case "partial-session": headers["anthropic-ratelimit-unified-5h-status"] = "allowed"
+        case "weekly-only-overall-rejected": headers["anthropic-ratelimit-unified-status"] = "rejected"
+        case "warning": headers["anthropic-ratelimit-unified-status"] = "allowed_warning"
+        case "missing-overall": headers["anthropic-ratelimit-unified-status"] = nil
+        default: headers = [:]
+        }
+        let service = ClaudeTokenFileUsageService(
+            store: store, transport: Self.transport(calls: calls, headers: headers))
+        let result = await service.refresh(
+            accountKey: "claude-2", fileURL: fixture.token, now: Self.now.addingTimeInterval(7200))
+        #expect(result.issue == .usageUnavailable)
+        #expect(result.usage?.updatedAt == Self.now)
+        #expect(try store.load().tokenFiles?["claude-2"]?.usage?.updatedAt == Self.now)
+    }
+}
+
+extension ClaudeTokenFileUsageTests {
+    @Test func `rejected complete headers replace stored measurement`() async throws {
+        let fixture = try ClaudeTokenFileFixture()
+        defer { fixture.clean() }
+        let store = ClaudeNativeUsageStore(root: fixture.root.appendingPathComponent("state"))
+        let calls = ClaudeNativeFixtureBox(0)
+        _ = await ClaudeTokenFileUsageService(
+            store: store, transport: Self.transport(calls: calls)).refresh(
+            accountKey: "claude-2", fileURL: fixture.token, now: Self.now)
+        var headers = Self.headers
+        headers["anthropic-ratelimit-unified-status"] = "rejected"
+        headers["anthropic-ratelimit-unified-7d-utilization"] = "1.0"
+        headers["Retry-After"] = "900"
+        let now = Self.now.addingTimeInterval(61)
+        let result = await ClaudeTokenFileUsageService(
+            store: store, transport: Self.transport(calls: calls, status: 429, headers: headers)).refresh(
+            accountKey: "claude-2", fileURL: fixture.token, manual: true, now: now)
+        #expect(result.retryAt != nil)
+        let usage = try #require(store.load().tokenFiles?["claude-2"]?.usage)
+        #expect(usage.updatedAt == now)
+        #expect(usage.secondary?.usedPercent == 100)
+        var mapping = ClaudeNativeAccountBindingTests.mappings[1]
+        mapping.email = "fixture@gmail.com"
+        mapping.tokenFile = fixture.token.path
+        let collector = ClaudeNativeAccountCollector(
+            mappings: [mapping],
+            environment: ["HOME": fixture.root.path],
+            store: store,
+            reader: ClaudeNativeUsageServiceTests.reader,
+            now: { now })
+        let observation = try #require(collector.cachedAccounts().first.flatMap { AccountObservationMapper.map($0) })
+        let inventory = AccountInventoryBuilder.build(mappings: [mapping], observations: [observation])
+        let evaluation = AccountPolicyEngine(policy: .default).evaluate(.init(
+            role: .reviewer, accounts: inventory, now: now))
+        #expect(evaluation.accounts.first?.allowedNow == false)
+        #expect(evaluation.accounts.first?.reason == .exhausted || evaluation.accounts.first?.reason == .atFloor)
     }
 }

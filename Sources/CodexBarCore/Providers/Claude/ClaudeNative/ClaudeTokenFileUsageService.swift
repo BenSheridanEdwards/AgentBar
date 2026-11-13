@@ -261,17 +261,22 @@ public struct ClaudeTokenFileUsageService: Sendable {
         from response: HTTPURLResponse,
         now: Date) -> UsageSnapshot?
     {
-        guard self.status(response, name: "status") != nil,
-              self.status(response, name: "5h-status") != nil,
-              self.status(response, name: "7d-status") != nil,
-              let session = window(
-                  response,
-                  prefix: "5h",
-                  minutes: 300),
-              let weekly = window(
-                  response,
-                  prefix: "7d",
-                  minutes: 10080) else { return nil }
+        guard let status = self.status(response, name: "status"),
+              let weeklyStatus = self.status(response, name: "7d-status"),
+              let weekly = window(response, prefix: "7d", minutes: 10080) else { return nil }
+        let session: RateWindow?
+        let hasSessionHeaders = response.allHeaderFields.keys.contains {
+            String(describing: $0).lowercased().hasPrefix("anthropic-ratelimit-unified-5h-")
+        }
+        if hasSessionHeaders {
+            guard self.status(response, name: "5h-status") != nil,
+                  let parsed = window(response, prefix: "5h", minutes: 300) else { return nil }
+            session = parsed
+        } else {
+            guard status == "allowed" || (status == "allowed_warning" && weeklyStatus == "allowed_warning")
+            else { return nil }
+            session = nil
+        }
         return UsageSnapshot(
             primary: session,
             secondary: weekly,
