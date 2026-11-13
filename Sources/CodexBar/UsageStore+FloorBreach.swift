@@ -9,6 +9,7 @@ extension UsageStore {
         guard !SettingsStore.isRunningTests else { return }
         var observations = Self.floorBreachObservations(
             codex: self.codexAccountSnapshots, claude: self.claudeSwapAccountSnapshots)
+        // Provider-specific by design: FloorBreachDetector only allows Codex/Claude quota windows.
         if self.settings.codexActiveSource == .liveSystem,
            self.lastCodexUsagePublicationGuard?.source == .liveSystem,
            !observations.contains(where: { $0.ref.source == .codexSystem }),
@@ -65,6 +66,7 @@ extension UsageStore {
     {
         let observations: [AccountUsageObservation] = codex.compactMap { account in
             let identity: ProviderAccountIdentity
+            // Provider-specific by design: Codex saved/live IDs feed the Codex/Claude-only floor detector.
             if let id = account.account.storedAccountID {
                 identity = .init(source: "codex-managed", opaqueID: id.uuidString.lowercased())
             } else if account.account.selectionSource == .liveSystem {
