@@ -200,7 +200,6 @@ public struct AccountUsageDTO: Codable, Hashable, Sendable {
 
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encodeIfPresent(self.warnings, forKey: .warnings)
         try container.encodeNullable(self.accountKey, forKey: .accountKey)
         try container.encodeNullable(self.creditBalance, forKey: .creditBalance)
         try container.encode(self.accountId, forKey: .accountId)
@@ -222,6 +221,7 @@ public struct AccountUsageDTO: Codable, Hashable, Sendable {
         try container.encodeNullable(self.preferenceRank, forKey: .preferenceRank)
         try container.encode(self.allowedNow, forKey: .allowedNow)
         try container.encodeNullable(self.reason, forKey: .reason)
+        try container.encodeIfPresent(self.warnings, forKey: .warnings)
         try container.encode(self.unrestricted, forKey: .unrestricted)
         try container.encode(self.requiresApproval, forKey: .requiresApproval)
         try container.encode(self.claims, forKey: .claims)

@@ -6,7 +6,7 @@ extension AccountPolicyEngine {
         let current = input.current.flatMap { evaluation.evaluation(for: $0) }
         let recommendation = self.selectRecommendation(input, evaluation: evaluation, current: current)
         let target = recommendation.accountKey.flatMap { evaluation.evaluation(for: $0) }
-        var warnings = (current?.warnings ?? []) + (target?.warnings ?? [])
+        var warnings = (current?.warnings.filter { $0 != .usageUnknown } ?? []) + (target?.warnings ?? [])
         if input.current != nil, current == nil {
             warnings.append(PolicyWarning(rawValue: "unknown-current"))
         }
@@ -57,7 +57,14 @@ extension AccountPolicyEngine {
             }
         }
         context.informationalWait = context.isFallback ? primaryReset : nil
-        if let best = candidates.first(where: \.isEligible) {
+        if var best = candidates.first(where: \.isEligible) {
+            if best.remainingPercentBinding == nil,
+               let index = candidates.firstIndex(where: { $0.accountKey == best.accountKey }),
+               let known = candidates[index...].prefix(while: { $0.provider == best.provider })
+                   .first(where: { $0.isEligible && $0.remainingPercentBinding != nil })
+            {
+                best = known
+            }
             if let current, current.isEligible,
                candidates.contains(where: { $0.accountKey == current.accountKey })
             {

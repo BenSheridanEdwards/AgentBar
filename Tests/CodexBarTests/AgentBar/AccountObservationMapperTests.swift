@@ -254,7 +254,7 @@ struct AccountObservationMapperTests {
     }
 
     @Test
-    func `synthetic placeholder has unknown remaining and is ineligible for floored providers`() throws {
+    func `synthetic placeholder has unknown remaining and warns with healthy credentials`() throws {
         let snapshot = UsageSnapshot(
             primary: .init(
                 usedPercent: 0,
@@ -268,7 +268,8 @@ struct AccountObservationMapperTests {
         let window = try #require(observation.windows.first)
         #expect(window.isSyntheticPlaceholder)
         #expect(AccountWindowView(sample: window).remainingPercent == nil)
-        #expect(try Self.evaluation(observation).reason == .usageUnknown)
+        #expect(try Self.evaluation(observation).allowedNow)
+        #expect(try Self.evaluation(observation).warnings.contains(.usageUnknown))
     }
 
     @Test

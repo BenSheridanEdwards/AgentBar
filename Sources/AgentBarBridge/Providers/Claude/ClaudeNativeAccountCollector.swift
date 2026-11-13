@@ -307,7 +307,8 @@ public struct ClaudeNativeAccountCollector: Sendable {
             snapshot: usage,
             error: state == .signedIn && issue == nil && !unmapped ? nil : message,
             sourceLabel: "Claude Code",
-            localLoginState: state)
+            localLoginState: state,
+            credentialUnavailable: (issue?.isCredentialUnavailable == true && issue != .timedOut) || issue == .denied)
     }
 }
 
@@ -385,6 +386,7 @@ extension ClaudeNativeAccountCollector {
             error: message,
             sourceLabel: "Saved token",
             localLoginState: state,
-            hasUsableCredential: row.isActive || token.hasCredential)
+            hasUsableCredential: row.isActive || token.hasCredential,
+            credentialUnavailable: row.credentialUnavailable)
     }
 }

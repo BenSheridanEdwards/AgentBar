@@ -83,7 +83,14 @@ public struct AccountPolicyEngine: Sendable {
         let floor = self.policy.floorPercent(for: view.provider)
         let binding = self.binding(for: view, now: input.now)
         let fresh = self.usageFresh(view, now: input.now)
-        let remaining = self.quotaMeasurementFresh(view, now: input.now) ? binding?.remaining : nil
+        let knownLow = floor.map { threshold in
+            self.policy.bindingWindows(for: view.provider).contains { kind in
+                guard let window = view.window(kind), let reset = window.resetsAt, reset > input.now,
+                      let value = self.effectiveRemaining(window, for: view, now: input.now) else { return false }
+                return value <= threshold
+            }
+        } ?? false
+        let remaining = self.quotaMeasurementFresh(view, now: input.now) || knownLow ? binding?.remaining : nil
         let atFloor = floor.flatMap { floor in remaining.map { $0 <= floor } } ?? false
         let exhausted = remaining.map { $0 <= 0 } ?? false
         let latch = view.accountKey.flatMap { input.latches[$0] }
@@ -110,11 +117,12 @@ public struct AccountPolicyEngine: Sendable {
             view: view,
             remaining: remaining,
             atFloor: atFloor,
-            latched: latched)
+            latched: latched,
+            now: input.now)
         var warnings: [PolicyWarning] = []
         if let balance = view.creditBalance, balance < Self.lowCreditThreshold { warnings.append(.creditsLow) }
         if remaining == nil,
-           view.localLoginState == .signedIn { warnings.append(PolicyWarning(rawValue: "usage-unknown")) }
+           Self.canUseUnknownUsage(view) { warnings.append(.usageUnknown) }
         if let warn = provider.warnPercent {
             if let remaining, remaining <= warn { warnings.append(.low(view.provider)) }
             if exhausted { warnings.append(.exhausted(view.provider)) }
@@ -159,18 +167,26 @@ public struct AccountPolicyEngine: Sendable {
         }
     }
 
+    private static func canUseUnknownUsage(_ view: AccountUsageView) -> Bool {
+        view.provider == .claude
+            ? view.localLoginState == .signedIn
+            : view.localLoginState == nil && view.credentialState == .ok
+    }
+
     private func ineligibilityReason(
         view: AccountUsageView,
         remaining: Double?,
         atFloor: Bool,
-        latched: Bool) -> IneligibilityReason?
+        latched: Bool,
+        now: Date) -> IneligibilityReason?
     {
         let unrestricted = self.policy.providerPolicy(view.provider).unrestricted
         let exhausted = remaining.map { $0 <= 0 } ?? false
         if view.credentialState == .expired || view.credentialState == .needsReauth { return .credential }
+        if let retryAt = view.usageRetryAt, retryAt > now { return .usageUnknown }
         if !unrestricted {
             if view.credentialState != .ok { return .credential }
-            if remaining == nil, view.localLoginState != .signedIn { return .usageUnknown }
+            if remaining == nil, !Self.canUseUnknownUsage(view) { return .usageUnknown }
         }
         if exhausted { return .exhausted }
         if atFloor { return .atFloor }

@@ -23,7 +23,8 @@ struct ClaudeNativePolicyTests {
     @Test func `fresh live Gmail is eligible and a non live cached account is excluded`() {
         let engine = AccountPolicyEngine(policy: .default)
         let active = engine.evaluate(.init(accounts: [Self.view(.signedIn)], now: Self.now)).accounts[0]
-        let inactive = engine.evaluate(.init(accounts: [Self.view(.notSignedInHere)], now: Self.now)).accounts[0]
+        let inactive = engine.evaluate(.init(accounts: [Self.view(.notSignedInHere, measured: false)], now: Self.now))
+            .accounts[0]
         #expect(active.allowedNow)
         #expect(!inactive.allowedNow)
         #expect(inactive.reason == .notSignedInHere)
@@ -50,12 +51,17 @@ struct ClaudeNativePolicyTests {
         let result = AccountPolicyEngine(policy: .default).evaluate(
             .init(accounts: [Self.view(.signedIn, measured: false)], now: Self.now)).accounts[0]
         #expect(result.allowedNow)
-        #expect(result.warnings.contains(PolicyWarning(rawValue: "usage-unknown")))
+        #expect(result.warnings.contains(.usageUnknown))
     }
 
     @Test(arguments: [AgentRole.planner, .reviewer, .verify])
     func `unknown Claude precedes builder fallback`(_ role: AgentRole) {
-        let outcome = AccountPolicyEngine(policy: .default).recommend(.init(
+        var policy = AccountPolicy.default
+        policy.roles[role] = .init(
+            chain: .links([.allAccounts(of: .claude)]),
+            onExhausted: .fallback,
+            fallbackChain: .some(.links([.allAccounts(of: .codex)])))
+        let outcome = AccountPolicyEngine(policy: policy).recommend(.init(
             role: role,
             accounts: [
                 Self.view(.signedIn, measured: false),
@@ -63,17 +69,19 @@ struct ClaudeNativePolicyTests {
             ],
             now: Self.now))
         #expect(outcome.recommendation.accountKey?.rawValue == "claude-2")
-        #expect(outcome.warnings.contains(PolicyWarning(rawValue: "usage-unknown")))
+        #expect(outcome.warnings.contains(.usageUnknown))
     }
 
     @Test(arguments: [AccountProvider.claude, .codex])
-    func `known usage precedes unknown and restrictions still block`(_ provider: AccountProvider) {
+    func `known usage precedes unknown and restrictions still block`(_ provider: AccountProvider) throws {
         func view(
             _ id: String,
             remaining: Double? = nil,
             status: AccountStatus? = nil,
             stale: Bool = false,
-            login: AccountLocalLoginState = .signedIn) -> AccountUsageView
+            retryAt: Date? = nil,
+            reset: Date? = nil,
+            login: AccountLocalLoginState? = nil) -> AccountUsageView
         {
             AccountUsageView(
                 ref: .init(provider: provider, source: .codexSystem, opaqueID: id),
@@ -83,25 +91,44 @@ struct ClaudeNativePolicyTests {
                 windows: remaining.map { [.init(
                     kind: .session,
                     remainingPercent: $0,
-                    resetsAt: nil,
+                    resetsAt: reset,
                     windowMinutes: 300)] } ?? [],
                 measuredAt: stale ? Self.now.addingTimeInterval(-86400) : Self.now,
+                usageRetryAt: retryAt,
                 status: status,
-                localLoginState: login)
+                localLoginState: login ?? (provider == .claude ? .signedIn : nil))
         }
         let engine = AccountPolicyEngine(policy: .default)
         let role: AgentRole = provider == .claude ? .planner : .executor
         let unknown = view("1")
         let stale = view("1", remaining: 80, stale: true)
         #expect(engine.evaluate(.init(accounts: [stale], now: Self.now)).accounts[0].allowedNow)
+        let low = view("1", remaining: 10, stale: true, reset: Self.now.addingTimeInterval(3600))
+        let lowResult = engine.evaluate(.init(accounts: [low], now: Self.now)).accounts[0]
+        #expect(lowResult.reason == .atFloor)
+        #expect(lowResult.eligibleAt == Self.now.addingTimeInterval(3600))
         let known = view("2", remaining: 80)
         let outcome = engine.recommend(.init(role: role, accounts: [unknown, known], now: Self.now))
         #expect(outcome.recommendation.accountKey == known.accountKey)
+        let fromUnknown = engine.recommend(.init(
+            role: role, accounts: [unknown, known], current: unknown.accountKey, now: Self.now))
+        #expect(fromUnknown.recommendation.accountKey == known.accountKey)
+        #expect(!fromUnknown.warnings.contains(.usageUnknown))
+        let latch = try FloorLatch(
+            accountKey: #require(unknown.accountKey),
+            window: .session,
+            releaseAt: Self.now.addingTimeInterval(60),
+            latchedAt: Self.now)
+        let latched = try engine.evaluate(.init(
+            accounts: [unknown], latches: [#require(unknown.accountKey): latch], now: Self.now)).accounts[0]
+        #expect(latched.reason == .hysteresis)
         let onlyUnknown = engine.recommend(.init(role: role, accounts: [unknown], now: Self.now))
         #expect(onlyUnknown.target?.allowedNow == true)
-        #expect(onlyUnknown.warnings.contains(PolicyWarning("usage-unknown")))
+        #expect(onlyUnknown.warnings.contains(.usageUnknown))
         for blocked in [
             view("1", remaining: 0),
+            view("1", remaining: 10),
+            view("1", retryAt: Self.now.addingTimeInterval(60)),
             view("1", status: .disabled),
             view("1", status: .exhausted),
         ] {
