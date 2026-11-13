@@ -486,7 +486,23 @@ scope gates described under `serve`. The [MCP server](#mcp-server) exposes the s
 Peer synchronization, `agents handoff` and handoff-note validation, and menu UI remain separate workstreams.
 
 #### Floor breach check
-`agentbar floor-check [--json [--pretty]]` reads saved Codex/Claude session/weekly usage without the app or `serve` running; it privately saves continued use after a floor crossing to `floor-breaches.json` (0600). Readings older than `maxUsageAgeSeconds` (default 600 seconds) are ignored; saved active breaches remain reportable. Until the follow-up PR, detection runs only when `floor-check` runs; fresh readings are needed at the crossing and afterwards, or a breach can be missed.
+`agentbar floor-check [--json [--pretty]]` reads saved Codex/Claude session/weekly usage without the app or `serve` running; it privately saves continued use after a floor crossing to `floor-breaches.json` (0600). Readings older than `maxUsageAgeSeconds` (default 600 seconds) are ignored; saved active breaches remain reportable. Detection runs on app, `serve`, and account-command refreshes as well as `floor-check`; fresh readings are needed at the crossing and afterwards, or a breach can be missed.
+The menu app claims each breach once and posts through the existing notification authorisation. CLI and
+`serve` refreshes only record breaches. No provider fetch, credential read, or process inspection is started
+for notifications. Stale, unknown, estimated readings and Grok never create a breach.
+
+Bots can select an account, run a step, then check the saved readings:
+
+```sh
+if switch_env=$(agentbar accounts switch --agent worker-1 --target codex-1 --scope agent --apply --format sh); then
+  eval "$switch_env"
+else
+  exit 1
+fi
+# Run the bot step here.
+agentbar floor-check --json
+```
+
 | JSON fields | Values |
 | --- | --- |
 | `schemaVersion`, `generatedAt`, `status`, `breaches` | 1, UTC time, clean/breach, active breaches |

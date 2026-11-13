@@ -26,6 +26,7 @@ public struct FloorBreach: Codable, Sendable {
     public let baseline: FloorReading
     public var latest: FloorReading
     public let detectedAt: Date
+    public var notifiedAt: Date?
 }
 
 public struct FloorBreachState: Codable, Sendable {

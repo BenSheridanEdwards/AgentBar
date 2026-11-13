@@ -77,3 +77,18 @@ struct FloorBreachDetectorTests {
         #expect(self.step(first, nil, 120, v: 5, who: account).breaches.isEmpty)
     }
 }
+
+extension FloorBreachDetectorTests {
+    @Test func `a saved breach without notifiedAt still decodes`() throws {
+        let state = self.step(self.step(.init(), 86), 90, 60)
+        let data = try JSONEncoder().encode(state)
+        let decoded = try JSONDecoder().decode(FloorBreachState.self, from: data)
+        #expect(decoded.breaches.first?.notifiedAt == nil)
+    }
+
+    @Test func `updating a breach latest keeps notifiedAt`() {
+        var state = self.step(self.step(.init(), 86), 90, 60)
+        state.breaches[0].notifiedAt = self.start
+        #expect(self.step(state, 95, 120).breaches.first?.notifiedAt == self.start)
+    }
+}

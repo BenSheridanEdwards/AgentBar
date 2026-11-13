@@ -71,7 +71,7 @@ struct AgentBarCLIRuntime: Sendable {
             registeredPIDs: {
                 await self.registeredPIDs(in: registry, machine: machine)
             })
-        let dependencies = AgentBarServiceDependencies(
+        var dependencies = AgentBarServiceDependencies(
             usage: source,
             registry: registry,
             switcher: adapters,
@@ -84,6 +84,15 @@ struct AgentBarCLIRuntime: Sendable {
             postChecks: FilePostCheckStore(fileURL: paths.postChecks),
             liveAccounts: adapters,
             inUse: processes)
+        dependencies.floorBreachRecorder = { accounts, policy, now in
+            do {
+                _ = try await FileFloorBreachStore(fileURL: paths.floorBreaches).mutate {
+                    FloorBreachDetector.update(state: $0, accounts: accounts, policy: policy, now: now)
+                }
+            } catch {
+                // Detection is best effort; floor-check reports unavailable state explicitly.
+            }
+        }
         return Self(
             service: AgentBarService(config: loaded.config, issues: loaded.issues, dependencies: dependencies),
             switchAdapters: adapters,

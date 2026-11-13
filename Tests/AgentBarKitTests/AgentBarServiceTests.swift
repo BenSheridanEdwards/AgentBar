@@ -901,3 +901,25 @@ private actor SuspendedAgentUsageSource: UsageSource {
         self.continuation = nil
     }
 }
+
+private actor FloorRecorder {
+    var count = 0
+    func record() { self.count += 1 }
+}
+
+extension AgentBarServiceTests {
+    @Test func `account refresh passes views policy and time to the injected recorder`() async throws {
+        let recorder = FloorRecorder()
+        var dependencies = AgentBarServiceDependencies(
+            usage: StubUsageSource(), registry: ServiceFixture().registry, clock: ManualClock())
+        dependencies.floorBreachRecorder = { accounts, policy, now in
+            #expect(!accounts.isEmpty)
+            #expect(policy.switchFloorPercent == 25)
+            #expect(now == Fixtures.now)
+            await recorder.record()
+        }
+        let service = AgentBarService(config: Fixtures.standardConfig, dependencies: dependencies)
+        _ = try await service.accounts()
+        #expect(await recorder.count == 1)
+    }
+}

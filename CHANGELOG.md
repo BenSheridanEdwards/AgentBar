@@ -6,6 +6,7 @@
 
 ### Changed
 
+- Notify once when saved Codex or Claude usage continues past its configured floor; record breaches on service refreshes.
 - Account policy: the default switch floor is now 15% remaining of the binding window (was 25%). Explicit `switchFloorPercent` and per-provider `floorPercent` values still win; OpenCode Go stays unfloored.
 - Roles: add verify/experiment and plan/build/review aliases; planners no longer fall back to Codex or Grok.
 - Account policy: Grok is excluded from all work role chains by default; reserved for Grok Bot. Existing configs also exclude Grok automatically, including empty exclusion lists.
