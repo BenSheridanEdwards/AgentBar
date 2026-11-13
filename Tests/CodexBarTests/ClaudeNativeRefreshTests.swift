@@ -443,6 +443,53 @@ extension ClaudeNativeRefreshTests {
         #expect(calls.read() == 2)
     }
 
+    @Test func `native timeout after token selection clears ambient rows`() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try self.store(root: root)
+        store.settings.refreshFrequency = .oneMinute
+        store.claudeNativeRefreshTimeoutSeconds = 0.2
+        let started = AsyncStream<Void>.makeStream()
+        let release = AsyncStream<Void>.makeStream()
+        defer {
+            started.continuation.finish()
+            release.continuation.finish()
+        }
+        store.claudeNativeCollectorOverride = .init(
+            mappings: ClaudeNativeAccountBindingTests.mappings,
+            environment: ["HOME": root.path],
+            store: .init(root: root),
+            reader: ClaudeNativeUsageServiceTests.reader,
+            refresh: {
+                await withCheckedContinuation { continuation in
+                    started.continuation.yield(())
+                    Task {
+                        for await _ in release.stream {
+                            break
+                        }
+                        continuation.resume()
+                    }
+                }
+                return .init(identity: .init(email: "fixture@gmail.com"), state: .signedIn)
+            })
+        let refresh = Task { await store.refreshClaudeSwapAccounts() }
+        try await self.withinDeadline {
+            var iterator = started.stream.makeAsyncIterator()
+            _ = await iterator.next()
+        }
+        let collection = try #require(store.claudeNativeCollectorTask)
+        store.settings.addTokenAccount(provider: .claude, label: "Selected", token: "sk-ant-oat-fixture")
+        self.seedAmbientRows(store)
+        let selected = ClaudeNativePresentationTests.usage(email: "selected@example.com", now: Date())
+        store.snapshots[.claude] = selected
+        try await self.withinDeadline { await refresh.value }
+        #expect(store.claudeSwapAccountSnapshots.isEmpty)
+        #expect(store.snapshot(for: .claude)?.accountEmail(for: .claude) == "selected@example.com")
+        release.continuation.finish()
+        try await self.withinDeadline { _ = await collection.value }
+        #expect(store.claudeSwapAccountSnapshots.isEmpty)
+    }
+
     private func seedAmbientRows(_ store: UsageStore) {
         let snapshot = ClaudeNativePresentationTests.usage(email: "ambient@example.com", now: Date())
         store.claudeSwapAccountSnapshots = [.init(

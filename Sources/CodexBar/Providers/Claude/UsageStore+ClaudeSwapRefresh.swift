@@ -137,6 +137,7 @@ extension UsageStore {
         let collection = Task { @MainActor [weak self] in
             let rows = await collector.refresh(
                 manual: manual, refreshInterval: interval, manualFollowup: manualFollowup)
+            // Only the owning collector task may clear this slot, after the read actually finishes.
             self?.claudeNativeCollectorTask = nil
             return rows
         }
