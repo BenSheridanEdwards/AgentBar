@@ -14,6 +14,8 @@ public struct ProviderCostSnapshot: Equatable, Codable, Sendable {
     /// This account's own contribution when `used`/`limit` describe a shared/pooled budget
     /// (e.g. Cursor team on-demand pool). nil when the budget is already personal.
     public let personalUsed: Double?
+    /// Confirmed personal Codex credits, including zero; excludes shared workspace pools.
+    public internal(set) var codexAccountCreditBalance: Double?
     /// Remaining prepaid balance, when the provider exposes it separately from spend and budget.
     public let balance: Double?
     /// Balance observation, including a confirmed absent or unavailable balance; independent of the budget age.
@@ -35,8 +37,10 @@ public struct ProviderCostSnapshot: Equatable, Codable, Sendable {
         balance: Double? = nil,
         balanceUpdatedAt: Date? = nil,
         balanceIsWorkspace: Bool? = nil,
-        updatedAt: Date)
+        updatedAt: Date,
+        codexAccountCreditBalance: Double? = nil)
     {
+        self.codexAccountCreditBalance = codexAccountCreditBalance
         self.used = used
         self.limit = limit
         self.currencyCode = currencyCode
@@ -91,7 +95,8 @@ public struct ProviderCostSnapshot: Equatable, Codable, Sendable {
             balance: balance,
             balanceUpdatedAt: balanceUpdatedAt,
             balanceIsWorkspace: balanceIsWorkspace,
-            updatedAt: self.updatedAt)
+            updatedAt: self.updatedAt,
+            codexAccountCreditBalance: self.codexAccountCreditBalance)
         result.balanceIsUnavailable = balanceIsUnavailable
         return result
     }

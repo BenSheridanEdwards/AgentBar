@@ -1016,3 +1016,8 @@ browser cookies, or make provider requests other than the scoped login that `add
 
 Promotion does not renew expired credentials. Reauthenticate that managed row from Settings. Ordinary
 browser login remains available when device-code login is disabled.
+
+Codex account list/status JSON exposes `creditBalance` (null when unknown). Text shows known balances.
+The fixed low-credit threshold is 10 credits: balances strictly below it produce `credits-low`
+policy warnings. Credits never affect eligibility, ranking, quota floors or recommendations.
+Shared workspace balances are excluded.

@@ -158,7 +158,7 @@ extension CodexBarCLI {
                         base = "\(account.isActive ? "*" : " ") \(account.accountKey?.rawValue ?? "unmapped") "
                             + "\(account.accountId) \(account.label) [\(account.credentialState.rawValue)]"
                     }
-                    return base + self.annotationSuffix(
+                    return base + (account.creditBalance.map { "; credits: \($0)" } ?? "") + self.annotationSuffix(
                         status: account.status, expiresAt: account.expiresAt, note: account.note, separator: " — ")
                 }.joined(separator: "\n")
             }
@@ -178,7 +178,7 @@ extension CodexBarCLI {
                     } else {
                         "\(account.accountKey?.rawValue ?? account.accountId): \(remaining) remaining; " + decision
                     }
-                    return base + self.annotationSuffix(
+                    return base + (account.creditBalance.map { "; credits: \($0)" } ?? "") + self.annotationSuffix(
                         status: account.status, expiresAt: account.expiresAt, note: account.note, separator: "; ")
                 }
                 return (rows + (document.warnings ?? []).map { "Warning: \($0.rawValue)" }).joined(separator: "\n")

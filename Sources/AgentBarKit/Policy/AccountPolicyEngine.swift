@@ -109,6 +109,7 @@ public struct AccountPolicyEngine: Sendable {
             atFloor: atFloor,
             latched: latched)
         var warnings: [PolicyWarning] = []
+        if let balance = view.creditBalance, balance < 10 { warnings.append(.creditsLow) }
         if let warn = provider.warnPercent {
             if let remaining, remaining <= warn { warnings.append(.low(view.provider)) }
             if exhausted { warnings.append(.exhausted(view.provider)) }

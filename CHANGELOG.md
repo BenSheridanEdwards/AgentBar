@@ -1,5 +1,7 @@
 # Changelog
 
+- Show Codex account credit balances and warn below 10 credits without changing routing.
+
 ## 0.80.1 — Unreleased
 
 ### Changed
