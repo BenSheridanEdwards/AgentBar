@@ -103,7 +103,6 @@ jobs:
         if: steps.check.outputs.upstream_commits > 0 || steps.check.outputs.quotio_commits > 0
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
-          GH_TOKEN: ${{ github.token }}
           UPSTREAM_COMMITS: ${{ steps.check.outputs.upstream_commits }}
           QUOTIO_COMMITS: ${{ steps.check.outputs.quotio_commits }}
           UPSTREAM_REF: ${{ steps.check.outputs.upstream_ref }}
@@ -112,13 +111,11 @@ jobs:
           QUOTIO_SUMMARY: ${{ steps.check.outputs.quotio_summary }}
         with:
           script: |
-            const {execFileSync} = require('node:child_process');
-            await require('./.github/scripts/upstream_tracker.cjs')({
-              github, context,
-              pin: number => execFileSync('gh', ['issue', 'pin', String(number),
-                '--repo', context.repo.owner + '/' + context.repo.repo], {stdio: 'inherit'})
-            });
+            await require('./.github/scripts/upstream_tracker.cjs')({github, context, core});
 
       - name: No changes detected
         if: steps.check.outputs.upstream_commits == 0 && steps.check.outputs.quotio_commits == 0
-        run: echo '✅ No new upstream changes detected'
+        run: |
+          echo "✅ No new upstream changes detected"
+          echo "steipete/CodexBar: up to date"
+          echo "quotio: no commits in last 7 days"

@@ -40,6 +40,7 @@ check_plugin_javascript() {
 
 check_package_resolved() {
   node --test "${ROOT_DIR}/Scripts/test_package_resolved.mjs"
+  node --test "${ROOT_DIR}/.github/scripts/test_upstream_tracker.cjs"
   node "${ROOT_DIR}/Scripts/check-package-resolved.mjs"
 }
 

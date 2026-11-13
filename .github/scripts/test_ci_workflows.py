@@ -32,11 +32,11 @@ class StudioWorkflowTests(unittest.TestCase):
         self.assertNotIn('gh issue create', source)
         self.assertNotIn('issues.create(', source)
         self.assertEqual(script.count('issues.create('), 1)
-        self.assertIn('if (!tracker) {', script)
+        self.assertIn('if (created) {', script)
         self.assertIn("state: 'open'", script)
         self.assertIn('github.paginate', script)
         self.assertIn('cancel-in-progress: false', source)
-        self.assertIn("['issue', 'pin'", source)
+        self.assertIn('pinIssue', script)
         self.assertIn('issues.createComment', script)
 
     def test_every_studio_job_has_a_job_level_same_repository_guard(self):

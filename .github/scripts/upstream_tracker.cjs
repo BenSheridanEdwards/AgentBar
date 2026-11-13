@@ -1,5 +1,5 @@
 // Keep GitHub operations injectable for offline tests.
-module.exports = async ({github, context, pin}) => {
+module.exports = async ({github, context, core}) => {
 const upstreamCommits = process.env.UPSTREAM_COMMITS;
 const quotioCommits = process.env.QUOTIO_COMMITS;
 const upstreamRef = process.env.UPSTREAM_REF;
@@ -58,8 +58,9 @@ await github.rest.issues.getLabel({...context.repo, name: label}).catch(async er
 const issues = await github.paginate(github.rest.issues.listForRepo, {
   ...context.repo, labels: label, state: 'open', per_page: 100
 });
-let tracker = issues.filter(issue => !issue.pull_request).sort((a, b) => a.number - b.number)[0];
-if (!tracker) {
+let tracker = issues.filter(issue => !issue.pull_request && issue.state === 'open').sort((a, b) => a.number - b.number)[0];
+const created = !tracker;
+if (created) {
   // Single bootstrap path; workflow concurrency serializes lookup and creation.
   const result = await github.rest.issues.create({
     ...context.repo, title: 'Upstream CodexBar changes (tracker)',
@@ -67,7 +68,16 @@ if (!tracker) {
   });
   tracker = result.data;
 }
-await pin(tracker.number);
 await github.rest.issues.createComment({...context.repo, issue_number: tracker.number, body});
+if (created) {
+  try {
+    await github.graphql(
+      'mutation($issueId: ID!) { pinIssue(input: {issueId: $issueId}) { issue { id } } }',
+      {issueId: tracker.node_id}
+    );
+  } catch (error) {
+    core.warning('Could not pin upstream tracker: ' + error.message);
+  }
+}
 return tracker.number;
 };
