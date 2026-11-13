@@ -415,7 +415,7 @@ extension ClaudeNativeRefreshTests {
         while calls.read() == 0 {
             await Task.yield()
         }
-        first.cancel()
+        store.claudeSwapRefreshTask?.cancel()
         try await self.withinDeadline { await first.value }
         for _ in 0..<3 {
             clock.update { $0 = $0.addingTimeInterval(180) }
