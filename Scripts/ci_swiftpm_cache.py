@@ -25,6 +25,12 @@ CONTEXT_INPUTS = (
 BUILD_INPUT_PREFIXES = ("Sources/", "Tests/", "TestsPlugin/", "TestsLinux/", "WidgetExtension/")
 
 
+def scoped_prefix(prefix, pr):
+    if pr and not re.fullmatch(r"[1-9][0-9]*", pr):
+        raise ValueError("invalid PR number")
+    return f"swiftpm-pr-{pr}-{prefix}" if pr else prefix
+
+
 def build_context(root, lane):
     """Bind build reuse to the selected toolchain, SDK, dependencies and flags."""
     root = Path(root).resolve()
@@ -329,10 +335,13 @@ def main():
         if not args.lane:
             parser.error("a cache lane is required")
         result = build_context(args.root, args.lane)
+        result["save-prefix"] = scoped_prefix(result["prefix"], os.environ.get("CACHE_PR", ""))
+        result["restore-prefixes"] = (result["save-prefix"] + "\n" + result["prefix"]
+                                      if os.environ.get("CACHE_PR") else result["prefix"])
         if path := os.environ.get("GITHUB_OUTPUT"):
             with open(path, "a", encoding="utf-8") as output:
                 for key, value in result.items():
-                    output.write(f"{key}={value}\n")
+                    output.write(f"{key}<<CACHE_OUTPUT\n{value}\nCACHE_OUTPUT\n")
         print(json.dumps(result, sort_keys=True))
         return
     if not args.context:

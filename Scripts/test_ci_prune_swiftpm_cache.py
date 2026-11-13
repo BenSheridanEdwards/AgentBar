@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
 import unittest
+from datetime import datetime, timezone
 
 from ci_prune_swiftpm_cache import ACTIVE_LANES, obsolete_caches
 from ci_swiftpm_cache import LANES
@@ -23,6 +24,37 @@ class PruneCacheTests(unittest.TestCase):
     def test_deletes_every_snapshot_from_retired_lanes(self):
         caches = [entry(1), entry(2, "macos26-arm64"), entry(3, "macos15-arm64"), entry(4, "macos15-arm64")]
         self.assertEqual(obsolete_caches(caches), [2, 3, 4])
+
+    def test_pr_retention(self):
+        caches = [entry(i, ref="refs/pull/12/merge",
+                        key="swiftpm-pr-12-" + entry(i)["key"]) for i in (1, 2, 3)]
+        now = datetime(2026, 1, 4, tzinfo=timezone.utc)
+        self.assertEqual(obsolete_caches(caches, {12}, now), [1, 2])
+        self.assertEqual(obsolete_caches(caches, set(), now), [1, 2, 3])
+        later = datetime(2026, 1, 8, tzinfo=timezone.utc)
+        self.assertEqual(obsolete_caches(caches, {12}, later), [1, 2, 3])
+
+    def test_global_cap_and_pr_cleanup_preserve_main_and_wrong_refs(self):
+        caches = [entry(10)]
+        for i in range(1, 6):
+            caches.append(entry(i, ref=f"refs/pull/{i}/merge",
+                                key=f"swiftpm-pr-{i}-" + entry(i)["key"],
+                                created_at=f"2026-01-05T00:00:0{i}Z"))
+        caches.append(entry(11, key="swiftpm-pr-1-" + entry(11)["key"]))
+        now = datetime(2026, 1, 6, tzinfo=timezone.utc)
+        self.assertEqual(obsolete_caches(caches, set(range(1, 6)), now), [1, 2])
+        self.assertEqual(obsolete_caches(caches, pr=1, keep_key=caches[1]["key"]), [])
+        self.assertEqual(obsolete_caches(caches, pr=1, keep_key="new"), [])
+
+    def test_cleanup_keeps_newer_equal_and_missing_anchor(self):
+        caches = [entry(i, ref="refs/pull/12/merge",
+                        key="swiftpm-pr-12-" + entry(i)["key"] + str(i)) for i in (1, 2, 3)]
+        for i, cache in enumerate(caches):
+            cache["key"] = "swiftpm-pr-12-" + entry(i + 1)["key"][:-40] + str(i + 1) * 40
+        self.assertEqual(obsolete_caches(caches, pr=12, keep_key=caches[1]["key"]), [1])
+        self.assertEqual(obsolete_caches(caches, pr=12, keep_key="missing"), [])
+        caches[0]["created_at"] = caches[1]["created_at"]
+        self.assertEqual(obsolete_caches(caches, pr=12, keep_key=caches[1]["key"]), [])
 
     def test_active_lanes_match_the_cache_builder(self):
         self.assertEqual(ACTIVE_LANES, LANES)

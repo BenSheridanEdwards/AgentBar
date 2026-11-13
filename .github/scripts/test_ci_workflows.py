@@ -18,6 +18,35 @@ GUARD = "github.event_name != 'pull_request' || github.event.pull_request.head.r
 
 
 class StudioWorkflowTests(unittest.TestCase):
+    def test_scoped_cache_publication(self):
+        job = self.job('ci.yml', 'swift-test-macos')
+        self.assertIn('outputs.save-prefix', job)
+        self.assertIn('git status --porcelain --untracked-files=normal', job)
+        self.assertNotIn('always()', job[job.index('name: Save successful scoped build'):job.index('name: Collect crash')])
+        self.assertIn('steps.cache-clean.outputs.clean', job)
+        permissions = self.permissions(job)
+        self.assertEqual(permissions, {'contents': 'read', 'checks': 'read', 'pull-requests': 'read'})
+        cleanup = self.job('ci.yml', 'cleanup-pr-swiftpm-cache')
+        self.assertEqual(self.permissions(cleanup), {'contents': 'read', 'actions': 'write'})
+        self.assertIn('needs: [swift-test-macos]', cleanup)
+        self.assertIn('persist-credentials: false', cleanup)
+        self.assertIn(GUARD, cleanup)
+        self.assertIn('runs-on: ' + LINUX_SPACE, cleanup)
+        self.assertRegex(cleanup, r'ci_prune_swiftpm_cache.py.*--pr')
+        self.assertIn('git diff --exit-code HEAD', job)
+
+    def permissions(self, job):
+        # Reject duplicate job mapping keys without adding a YAML dependency.
+        keys = re.findall(r'^    ([\w-]+):', job, re.M)
+        self.assertEqual(len(keys), len(set(keys)), 'duplicate job YAML key')
+        block = re.search(r'^    permissions:\n((?:      [\w-]+: \w+\n)+)', job, re.M)
+        self.assertIsNotNone(block)
+        return dict(re.findall(r'      ([\w-]+): (\w+)', block[1]))
+
+    def test_duplicate_permissions_are_rejected(self):
+        with self.assertRaises(AssertionError):
+            self.permissions('    permissions:\n      contents: read\n    permissions:\n      actions: write\n')
+
     def job(self, workflow, name):
         source = (ROOT / '.github/workflows' / workflow).read_text()
         match = re.search(rf'(?ms)^  {name}:\n(.*?)(?=^  [\w-]+:|\Z)', source)
@@ -233,7 +262,7 @@ class SameTreeWiringTests(unittest.TestCase):
         self.assertEqual(job.count("steps.same-tree.outputs.skip-tests != 'true'"), 2)
         self.assertIn('checks: read', job)
         self.assertIn('pull-requests: read', job)
-        self.assertIn('Save successful main build for subsequent checkouts', job)
+        self.assertIn('Save successful scoped build for subsequent checkouts', job)
 
     def test_reused_summary_reports_evidence(self):
         source = (ROOT / '.github/workflows/ci.yml').read_text()

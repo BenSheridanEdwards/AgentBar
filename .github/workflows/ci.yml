@@ -122,6 +122,8 @@ jobs:
       contents: read
       checks: read
       pull-requests: read
+    outputs:
+      saved-cache-key: ${{ steps.save-cache.outcome == 'success' && format('{0}{1}', steps.build-context.outputs.save-prefix, github.sha) || '' }}
     timeout-minutes: 90
     env:
       # Existing test-process safety controls; the runner has a Background session, no Dock.
@@ -169,6 +171,8 @@ jobs:
 
       - name: Identify SwiftPM build context
         id: build-context
+        env:
+          CACHE_PR: ${{ github.event.pull_request.number }}
         run: python3 Scripts/ci_swiftpm_cache.py context --lane xcode27-arm64
 
       - name: Restore compiled SwiftPM cache
@@ -178,8 +182,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .build
-          key: ${{ steps.build-context.outputs.prefix }}${{ github.sha }}
-          restore-keys: ${{ steps.build-context.outputs.prefix }}
+          key: ${{ steps.build-context.outputs.save-prefix }}${{ github.sha }}
+          restore-keys: ${{ steps.build-context.outputs.restore-prefixes }}
 
       - name: Restore legacy dependency cache on a compiled-cache miss
         if: ${{ !steps.compiled-cache.outputs.cache-matched-key && hashFiles('.build/ci-inputs.json') == '' }}
@@ -257,15 +261,25 @@ jobs:
         run: ./Scripts/test-plugin-engines.sh
 
       - name: Verify checkout before publishing compiled cache
-        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-        run: git diff --exit-code HEAD --
+        id: cache-clean
+        if: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+        env:
+          CACHE_EVENT: ${{ github.event_name }}
+        run: |
+          if [[ "$CACHE_EVENT" == push ]]; then
+            git diff --exit-code HEAD --
+            echo "clean=true" >> "$GITHUB_OUTPUT"
+          elif [[ -z "$(git status --porcelain --untracked-files=normal)" ]]; then
+            echo "clean=true" >> "$GITHUB_OUTPUT"
+          fi
 
-      - name: Save successful main build for subsequent checkouts
-        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.compiled-cache.outputs.cache-hit != 'true' }}
+      - name: Save successful scoped build for subsequent checkouts
+        id: save-cache
+        if: ${{ (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && steps.cache-clean.outputs.clean == 'true' && steps.compiled-cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .build
-          key: ${{ steps.build-context.outputs.prefix }}${{ github.sha }}
+          key: ${{ steps.build-context.outputs.save-prefix }}${{ github.sha }}
 
       - name: Collect crash reports on failure
         if: ${{ failure() }}
@@ -300,6 +314,27 @@ jobs:
             printf '| Compiled cache | `%s` |\n' "${COMPILED_CACHE_KEY:-miss}"
           } >> "$GITHUB_STEP_SUMMARY"
 
+  cleanup-pr-swiftpm-cache:
+    needs: [swift-test-macos]
+    if: ${{ github.event_name == 'pull_request' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.swift-test-macos.outputs.saved-cache-key != '' }}
+    runs-on: [self-hosted, Linux, ARM64, cua-linux, agentbar]
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: Scripts/ci_prune_swiftpm_cache.py
+          sparse-checkout-cone-mode: false
+      - name: Remove older snapshots for this PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CACHE_PR: ${{ github.event.pull_request.number }}
+          CACHE_KEY: ${{ needs.swift-test-macos.outputs.saved-cache-key }}
+        run: python3 Scripts/ci_prune_swiftpm_cache.py --repository "$GITHUB_REPOSITORY" --pr "$CACHE_PR" --keep-key "$CACHE_KEY"
+
   prune-swiftpm-caches:
     needs: [swift-test-macos]
     if: ${{ always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
@@ -308,6 +343,7 @@ jobs:
     permissions:
       contents: read
       actions: write
+      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -94,3 +94,5 @@ fall back to 120. The step and job deadlines remain unchanged.
 Values above about 450 seconds mean one stuck group can reach the 75-minute
 step limit before the harness reports which test hung, so 300 seconds is the
 advised ceiling.
+
+Pull requests restore their scoped SwiftPM cache before main, with keys bound to PR number, dependencies, toolchain/lane, and commit. Successful clean runs save; dirty PR checkouts skip publication without failing, while main retains its tracked-diff check and never restores PR prefixes. A separate cleanup job removes only snapshots created before the saved key for that PR, preserving main caches and newer concurrent saves. Main-push pruning expires closed-PR caches and snapshots older than three days, keeps one per open PR, and caps PR snapshots at three globally, newest first.
