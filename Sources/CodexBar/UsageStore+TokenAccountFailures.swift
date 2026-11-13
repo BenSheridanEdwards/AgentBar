@@ -18,9 +18,14 @@ extension UsageStore {
     {
         guard provider == .claude, let account,
               self.settings.effectiveSelectedTokenAccount(for: provider)?.id == account.id,
-              let prior = self.matchingTokenAccountSnapshot(prior, provider: provider, account: account),
-              let snapshot = prior.snapshot,
-              Self.shouldSuppressProviderCancellation(error, priorSnapshot: snapshot) else { return false }
+              Self.errorIsCancellation(error) else { return false }
+        guard let prior = self.matchingTokenAccountSnapshot(prior, provider: provider, account: account),
+              let snapshot = prior.snapshot
+        else {
+            self.clearClaudeCredentialDerivedStateForCredentialSwap()
+            self.errors[provider.instanceID] = nil
+            return true
+        }
         self.cacheTokenAccountSnapshot(
             provider: provider, account: account, snapshot: snapshot, sourceLabel: prior.sourceLabel)
         self.activateCachedTokenAccountSnapshot(provider: provider, accountID: account.id)

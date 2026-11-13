@@ -829,8 +829,6 @@ extension UsageStore {
                 generation: context.generation)
             return
         }
-        if self.restoreCancelledSelectedClaudeAccount(
-            provider, error: error, account: context.tokenAccount, prior: context.priorTokenAccountSnapshot) { return }
         // Credential-change cleanup already ran above; cancellation is now safe to suppress.
         if !(provider == .claude && context.tokenAccount != nil),
            Self.shouldSuppressProviderCancellation(error, priorSnapshot: self.snapshots[provider.instanceID])
@@ -843,6 +841,8 @@ extension UsageStore {
             return
         }
         guard self.isCurrentProviderRefreshGeneration(provider, generation: context.generation) else { return }
+        if self.restoreCancelledSelectedClaudeAccount(
+            provider, error: error, account: context.tokenAccount, prior: context.priorTokenAccountSnapshot) { return }
         if provider == .deepseek {
             self.markDeepSeekProfileTransitionUnavailable()
         }
