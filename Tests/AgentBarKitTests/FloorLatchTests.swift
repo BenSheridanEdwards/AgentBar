@@ -33,6 +33,7 @@ struct FloorLatchTests {
     @Test(arguments: [
         RecoveryScenario(remaining: 22, hysteresis: 5, kept: true),
         RecoveryScenario(remaining: 28, hysteresis: 5, kept: true),
+        RecoveryScenario(remaining: 60, hysteresis: 5, kept: true),
         RecoveryScenario(remaining: 30, hysteresis: 5, kept: true),
         RecoveryScenario(remaining: 30.5, hysteresis: 5, kept: true),
         RecoveryScenario(remaining: 25, hysteresis: 0, kept: true),
@@ -174,8 +175,10 @@ struct FloorLatchTests {
         #expect(latch.releaseAt == weeklyReset)
     }
 
-    @Test
-    func `a cooldown with no known end ends on a fresh reading above floor plus hysteresis`() throws {
+    @Test(arguments: [30.0, 30.01])
+    func `a cooldown with no known end ends on a fresh reading above floor plus hysteresis`(
+        _ remaining: Double) throws
+    {
         let account = key("codex-1")
         let view = Fixtures.view(
             "codex-1",
@@ -187,8 +190,9 @@ struct FloorLatchTests {
         #expect(try #require(previous[account]).releaseAt == nil)
         let recovered = Fixtures.view(
             "codex-1",
-            windows: [Fixtures.sample(.session, 31)])
-        #expect(engine.updatedLatches(previous: previous, accounts: [recovered], now: Fixtures.now).isEmpty)
+            windows: [Fixtures.sample(.session, remaining)])
+        #expect(engine.updatedLatches(previous: previous, accounts: [recovered], now: Fixtures.now)
+            .isEmpty == (remaining > 30))
     }
 
     @Test
@@ -227,7 +231,7 @@ struct FloorLatchTests {
         let view = Fixtures.view(
             "codex-1",
             windows: [
-                Fixtures.sample(.session, 10, resetsAt: Self.reset.addingTimeInterval(18000)),
+                Fixtures.sample(.session, 10, resetsAt: Self.reset),
             ], measuredAt: Fixtures.now.addingTimeInterval(-601))
         let previous = [key("codex-1"): Self.latch]
         #expect(AccountPolicyEngine(policy: Fixtures.workedPolicy).updatedLatches(
@@ -260,5 +264,41 @@ struct FloorLatchTests {
         let previous = [key("codex-1"): latch]
         #expect(AccountPolicyEngine(policy: Fixtures.workedPolicy).updatedLatches(
             previous: previous, accounts: [view], now: Fixtures.now) == previous)
+    }
+
+    @Test(arguments: [0, 1, 2])
+    func `a rollover of either low window releases cooldown even with stale or unknown usage`(_ reading: Int) throws {
+        let engine = AccountPolicyEngine(policy: Fixtures.workedPolicy)
+        let end = Fixtures.now.addingTimeInterval(3 * 86400)
+        let low = Fixtures.view("codex-1", windows: [
+            Fixtures.sample(.session, 10), Fixtures.sample(.weekly, 20, resetsAt: end),
+        ])
+        let previous = engine.updatedLatches(previous: [:], accounts: [low], now: Fixtures.now)
+        #expect(try #require(previous[key("codex-1")]).releaseAt == end)
+        let now = Fixtures.now.addingTimeInterval(3 * 3600)
+        let recovered = Fixtures.view(
+            "codex-1",
+            windows: [
+                Fixtures.sample(.session, reading == 2 ? nil : 100, resetsAt: now.addingTimeInterval(18000)),
+                Fixtures.sample(.weekly, reading == 2 ? nil : 100, resetsAt: now.addingTimeInterval(7 * 86400)),
+            ],
+            measuredAt: reading == 1 ? Fixtures.now : now)
+        let updated = engine.updatedLatches(previous: previous, accounts: [recovered], now: now)
+        #expect(updated.isEmpty)
+        #expect(engine.evaluate(PolicyInput(accounts: [recovered], latches: updated, now: now)).accounts[0].allowedNow)
+    }
+
+    @Test
+    func `an old latch with no release time ends after one window length once a reading reports it`() {
+        let engine = AccountPolicyEngine(policy: Fixtures.workedPolicy)
+        let latch = FloorLatch(
+            accountKey: key("codex-1"),
+            window: .session,
+            releaseAt: nil,
+            latchedAt: Fixtures.now.addingTimeInterval(-18000))
+        let view = Fixtures.view("codex-1", windows: [
+            WindowSample(kind: .session, usedPercent: nil, resetsAt: nil, windowMinutes: 300),
+        ])
+        #expect(engine.updatedLatches(previous: [key("codex-1"): latch], accounts: [view], now: Fixtures.now).isEmpty)
     }
 }

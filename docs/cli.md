@@ -389,7 +389,7 @@ persisted signed-in status. Measurement freshness determines eligibility indepen
 Other providers retain their existing refresh behavior.
 
 The default floor is **15% remaining in the tighter of the session and weekly windows** for Codex and Claude;
-Grok uses its credits window. An account at or below the floor is ineligible. A persisted hysteresis latch
+Grok uses its credits window. An account at or below the floor is ineligible. A persisted cooldown
 keeps it out of automatic recommendations until its window resets (one window length at most when no reset time is reported). The stored
 plan/review/verify chains: `claude-1 → claude-2 → opencodego → opencodego-2`; build (no Claude): `codex-1 → codex-2 → opencodego → opencodego-2`.
 Experiment: `opencodego → opencodego-2`; subagent: `codex-1 → codex-2 → opencodego`. Unmapped `opencodego-2` emits an `unmapped-account-key` warning and is skipped. OpenCode Go ranks third for build/subagent.
@@ -1022,5 +1022,3 @@ The fixed low-credit threshold is 10 credits: balances strictly below it produce
 warnings in recommend/guard/switch output for the current or target account, not in list/status output.
 Credits never affect eligibility, ranking, quota floors or recommendations. A zero or low balance never blocks work.
 Shared workspace balances are excluded.
-
-An account at the floor stays on cooldown until the latest reset of its low windows. Stale or unknown readings never start or extend a cooldown and never count as at the floor. Without a future reset time, fresh headroom above floor plus `hysteresisPercent` (default 5) or one window length ends it. The JSON reason remains `hysteresis`.

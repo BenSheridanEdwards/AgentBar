@@ -3,6 +3,17 @@ import Foundation
 import Testing
 
 struct AccountEvaluationTests {
+    @Test
+    func `a cooled-down account reports its window reset as eligibleAt`() {
+        let view = Fixtures.view("codex-1", windows: [Fixtures.sample(.session, 60)])
+        let latch = FloorLatchTests.latch
+        let engine = AccountPolicyEngine(policy: Fixtures.workedPolicy)
+        let latches = engine.updatedLatches(previous: [key("codex-1"): latch], accounts: [view], now: Fixtures.now)
+        let result = engine.evaluate(PolicyInput(accounts: [view], latches: latches, now: Fixtures.now)).accounts[0]
+        #expect(result.reason == .hysteresis)
+        #expect(result.eligibleAt == latch.releaseAt)
+    }
+
     struct Scenario: Sendable {
         let name: String
         var account = "codex-1"

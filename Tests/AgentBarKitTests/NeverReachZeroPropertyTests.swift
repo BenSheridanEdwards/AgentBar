@@ -10,23 +10,33 @@ struct NeverReachZeroPropertyTests {
         var policy = Fixtures.workedPolicy
         policy.selection = selection
         let engine = AccountPolicyEngine(policy: policy)
+        var generator = SeededGenerator(seed: UInt64(seed) + 1)
+        var now = Fixtures.now
         var latches: [AccountKey: FloorLatch] = [:]
         for step in 0..<6 {
-            let now = Fixtures.now.addingTimeInterval(Double(step * 3600))
-            let fresh = (seed + step) % 3 == 0
-            let known = (seed + step) % 3 != 2
-            let reset = Fixtures.now.addingTimeInterval(7200)
+            now = now.addingTimeInterval(Double(generator.next() % 20000))
+            let fresh = step == 0 || generator.next() % 3 == 0
+            let known = step == 0 || generator.next() % 3 != 2
+            let reset: Date? = seed % 2 == 0 ? nil : Fixtures.now.addingTimeInterval(7200)
             let view = Fixtures.view(
                 "codex-1",
-                windows: known ? [
-                    Fixtures.sample(.session, step == 0 ? 10 : 60, resetsAt: reset),
-                ] : [],
+                windows: [
+                    WindowSample(
+                        kind: .session,
+                        usedPercent: known ? (step == 0 ? 90 : 40) : nil,
+                        resetsAt: reset,
+                        windowMinutes: 300),
+                ],
                 measuredAt: fresh ? now : now.addingTimeInterval(-601))
             let previous = latches
             latches = engine.updatedLatches(previous: previous, accounts: [view], now: now)
             for (key, latch) in latches {
                 #expect(previous[key] != nil || (fresh && known && step == 0))
-                if let end = latch.releaseAt { #expect(now < end) }
+                if let end = latch.releaseAt {
+                    #expect(now < end)
+                } else {
+                    #expect(now < latch.latchedAt.addingTimeInterval(300 * 60))
+                }
                 if let old = previous[key], old.latchedAt == latch.latchedAt {
                     #expect(old.releaseAt == latch.releaseAt)
                 }

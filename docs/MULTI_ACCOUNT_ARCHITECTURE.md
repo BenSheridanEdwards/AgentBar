@@ -758,7 +758,9 @@ claude-1 session 18% (resets 16:40), claude-2 weekly 12% (resets in 3 days); Cod
 | `wait` | `wait`, `waitUntil: 16:40`, target claude-1, `reason: "planner-wait"`, detail "Wait until 16:40 (Claude 1 session resets)" |
 | `wait`, `maxWaitMinutes: 60`, now 14:02 | 158 minutes to the reset > 60, so it falls back as in the first row |
 
-Hysteresis applies to the reset: claude-1 is eligible at 16:40 because its binding window resets.
+Cooldown ends at the reset: claude-1 is eligible at 16:40 because its binding window resets.
+
+An account at the floor stays on cooldown until the latest reset of its low windows. Stale or unknown readings never start or extend a cooldown and never count as at the floor. Without a future reset time, fresh headroom above floor plus `hysteresisPercent` (default 5) or one window length ends it. The JSON reason remains `hysteresis`.
 
 ---
 
@@ -2309,5 +2311,3 @@ token. Draft 1's D1 is now (a); Q2 is now (b); Q7 is now (c); Q5 is now a risk b
 | Does `cswap --switch-to` ever prompt the Keychain headlessly? | Agent-triggered Claude switches must not prompt | claude-swap source |
 | Ad-hoc builds can't use app groups or CloudKit | Widget snapshot and sync need Developer ID | Check `AppGroupSupport` fallback with an ad-hoc dev build |
 | Is TCP 8080 free on both Macs at cutover, and does anything (scripts, FLEET, tools) already call `codexbar` or `:8080` expecting upstream's unauthenticated loopback behavior? | Cutover moves Agent Bar to 8080 with bearer auth and a Tailscale bind; old callers would get 401 or no route | Cutover pre-checks (`lsof` on 8080, `command -v codexbar`); grep Ben's scripts and FLEET config for `codexbar` / `:8080` |
-
-An account at the floor stays on cooldown until the latest reset of its low windows. Stale or unknown readings never start or extend a cooldown and never count as at the floor. Without a future reset time, fresh headroom above floor plus `hysteresisPercent` (default 5) or one window length ends it. The JSON reason remains `hysteresis`.
