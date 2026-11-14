@@ -484,3 +484,15 @@ The fixed low-credit threshold is 10 credits: balances strictly below it produce
 warnings in recommend/guard/switch output for the current or target account, not in list/status output.
 Credits never affect eligibility, ranking, quota floors or recommendations. A zero or low balance never blocks work.
 Shared workspace balances are excluded.
+
+### Balanced account selection
+
+Set `accountPolicy.selection` to `balanced` to choose the eligible account with
+the most room above its floor within the first eligible consecutive provider group.
+The default remains `priority`; provider chains are unchanged. Unknown usage is
+chosen only when that group has no eligible account with a reading and never blocks.
+`accountPolicy.balance.stayMarginPercent` defaults to 8; a current eligible account
+stays within this margin. `leasePenaltyPercent` defaults to 2 per other live lease.
+Equal scores prefer the earliest binding reset, then chain order. Both settings
+accept percentages from 0 through 100. Recommendation JSON includes `selection`
+and nullable candidate `score` fields; older documents decode as priority.

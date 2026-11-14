@@ -3,10 +3,13 @@ import Testing
 @testable import AgentBarKit
 
 struct NeverReachZeroPropertyTests {
-    @Test(arguments: Array(0..<500))
-    func `seeded inventories never recommend exhausted or floored accounts`(_ iteration: Int) throws {
+    @Test(arguments: Array(0..<500), [AccountSelection.priority, .balanced])
+    func `seeded inventories never recommend exhausted or floored accounts`(
+        _ iteration: Int, _ selection: AccountSelection) throws
+    {
         var generator = SeededGenerator(seed: 0xA6E1_7BA2 &+ UInt64(iteration))
-        let policy = self.policy(using: &generator)
+        var policy = self.policy(using: &generator)
+        policy.selection = selection
         let input = self.input(policy: policy, using: &generator)
         let engine = Fixtures.policyEngine(policy: policy)
         let outcome = engine.recommend(input)
@@ -18,6 +21,7 @@ struct NeverReachZeroPropertyTests {
         if result.action != .wait {
             let target = try #require(outcome.target)
             #expect(target.isEligible)
+            #expect(target.provider != .grok)
             #expect(!target.exhausted)
             #expect(!target.atOrBelowFloor)
             #expect(result.accountKey == target.accountKey)
@@ -51,7 +55,7 @@ struct NeverReachZeroPropertyTests {
         }
 
         // I4: a new caller receives the first eligible preference, including fallback ranks.
-        if outcome.current == nil, result.action != .wait {
+        if selection == .priority, outcome.current == nil, result.action != .wait {
             #expect(result.accountKey == eligible.first?.accountKey)
             #expect(result.preferenceRank == eligible.first?.preferenceRank)
         }

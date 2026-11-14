@@ -109,6 +109,7 @@ public struct ChainEntry: Codable, Hashable, Sendable {
     public let tier: Tier
     public let allowedNow: Bool
     public let remainingPercentBinding: Double?
+    public let score: Double?
     public let reason: IneligibilityReason?
 
     public init(
@@ -118,7 +119,8 @@ public struct ChainEntry: Codable, Hashable, Sendable {
         tier: Tier,
         allowedNow: Bool,
         remainingPercentBinding: Double?,
-        reason: IneligibilityReason? = nil)
+        reason: IneligibilityReason? = nil,
+        score: Double? = nil)
     {
         self.rank = rank
         self.accountKey = accountKey
@@ -127,10 +129,11 @@ public struct ChainEntry: Codable, Hashable, Sendable {
         self.allowedNow = allowedNow
         self.remainingPercentBinding = remainingPercentBinding
         self.reason = reason
+        self.score = score
     }
 
     private enum CodingKeys: String, CodingKey {
-        case rank, accountKey, provider, tier, allowedNow, remainingPercentBinding, reason
+        case rank, accountKey, provider, tier, allowedNow, remainingPercentBinding, reason, score
     }
 
     public init(from decoder: any Decoder) throws {
@@ -142,6 +145,7 @@ public struct ChainEntry: Codable, Hashable, Sendable {
         self.allowedNow = try container.decode(Bool.self, forKey: .allowedNow)
         self.remainingPercentBinding = try container.decodeIfPresent(Double.self, forKey: .remainingPercentBinding)
         self.reason = try container.decodeIfPresent(IneligibilityReason.self, forKey: .reason)
+        self.score = try container.decodeIfPresent(Double.self, forKey: .score)
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -152,6 +156,7 @@ public struct ChainEntry: Codable, Hashable, Sendable {
         try container.encode(self.tier, forKey: .tier)
         try container.encode(self.allowedNow, forKey: .allowedNow)
         try container.encodeNullable(self.remainingPercentBinding, forKey: .remainingPercentBinding)
+        try container.encodeNullable(self.score, forKey: .score)
         try container.encodeNullable(self.reason, forKey: .reason)
     }
 }

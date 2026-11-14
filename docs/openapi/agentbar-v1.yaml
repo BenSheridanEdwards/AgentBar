@@ -1107,6 +1107,12 @@ components:
           items: { $ref: '#/components/schemas/Provider' }
           default: [grok]
           description: Providers excluded from work recommendations, guard targets and switches. An explicit empty list allows all providers.
+        selection: { type: string, enum: [priority, balanced], default: priority }
+        balance:
+          type: object
+          properties:
+            stayMarginPercent: { type: number, minimum: 0, maximum: 100, default: 8 }
+            leasePenaltyPercent: { type: number, minimum: 0, maximum: 100, default: 2 }
         switchFloorPercent: { type: number }
         hysteresisPercent: { type: number }
         maxUsageAgeSeconds: { type: integer }
@@ -1285,6 +1291,7 @@ components:
         provider: { $ref: '#/components/schemas/Provider' }
         tier: { $ref: '#/components/schemas/Tier' }
         allowedNow: { type: boolean }
+        score: { type: [number, 'null'] }
         remainingPercentBinding: { type: [number, 'null'] }
         reason:
           type: [string, 'null']
@@ -1336,6 +1343,7 @@ components:
       type: object
       required: [schemaVersion, machine, role, recommendedNext, exhausted]
       properties:
+        selection: { type: string, enum: [priority, balanced], default: priority }
         schemaVersion: { $ref: '#/components/schemas/SchemaVersion' }
         machine: { $ref: '#/components/schemas/MachineId' }
         role: { $ref: '#/components/schemas/Role' }

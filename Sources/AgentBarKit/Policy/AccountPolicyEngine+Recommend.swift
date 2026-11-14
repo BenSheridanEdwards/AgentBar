@@ -57,7 +57,10 @@ extension AccountPolicyEngine {
             }
         }
         context.informationalWait = context.isFallback ? primaryReset : nil
-        if var best = candidates.first(where: \.isEligible) {
+        let tier = self.policy.selection == .balanced ? self.firstEligibleTier(in: candidates) : []
+        let selected = self.policy.selection == .balanced
+            ? self.bestBalancedAccount(in: tier) : candidates.first(where: \.isEligible)
+        if var best = selected {
             if best.remainingPercentBinding == nil,
                let index = candidates.firstIndex(where: { $0.accountKey == best.accountKey }),
                let known = candidates[index...].prefix(while: { $0.provider == best.provider })
@@ -68,7 +71,12 @@ extension AccountPolicyEngine {
             if let current, current.isEligible,
                candidates.contains(where: { $0.accountKey == current.accountKey })
             {
-                if best.accountKey == current.accountKey {
+                let withinMargin = self.policy.selection == .balanced &&
+                    tier.contains(where: { $0.accountKey == current.accountKey }) &&
+                    self.score(best).flatMap { bestScore in
+                        self.score(current).map { bestScore - $0 <= self.policy.balance.stayMarginPercent }
+                    } == true
+                if best.accountKey == current.accountKey || withinMargin {
                     return context.stay(on: current, reason: context.reason(.currentPreferred))
                 }
                 return context.move(to: best, urgency: .atNextBoundary, reason: context.reason(.chainPreferred))
