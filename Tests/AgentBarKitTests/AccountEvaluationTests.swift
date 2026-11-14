@@ -30,14 +30,14 @@ struct AccountEvaluationTests {
         Scenario(name: "E2 at floor", remaining: 25, reason: .atFloor, atFloor: true),
         Scenario(name: "E3 just above floor", remaining: 25.01),
         Scenario(name: "E4 exhausted", remaining: 0, reason: .exhausted, atFloor: true, exhausted: true),
-        Scenario(name: "E5 stale", age: 601, reason: .usageUnknown, known: false, fresh: false),
+        Scenario(name: "E5 stale", age: 601, known: false, fresh: false, warnings: ["usage-unknown"]),
         Scenario(name: "E6 freshness boundary", age: 600),
         Scenario(
             name: "E7 estimated floored",
             remaining: 80,
             confidence: .estimated,
-            reason: .usageUnknown,
-            known: false),
+            known: false,
+            warnings: ["usage-unknown"]),
         Scenario(name: "E8 estimated OpenCode", account: "opencodego", remaining: 50, confidence: .estimated),
         Scenario(
             name: "E9 estimated OpenCode empty",
@@ -47,7 +47,12 @@ struct AccountEvaluationTests {
             reason: .exhausted,
             exhausted: true,
             warnings: ["opencodego-low", "opencodego-exhausted"]),
-        Scenario(name: "E10 OpenCode unknown", account: "opencodego", remaining: nil, known: false),
+        Scenario(
+            name: "E10 OpenCode unknown",
+            account: "opencodego",
+            remaining: nil,
+            known: false,
+            warnings: ["usage-unknown"]),
         Scenario(name: "E11 OpenCode low", account: "opencodego", remaining: 8, warnings: ["opencodego-low"]),
         Scenario(
             name: "E12 OpenCode soft floor",
@@ -89,7 +94,7 @@ struct AccountEvaluationTests {
             atFloor: true,
             exhausted: true,
             warnings: ["codex-low", "codex-exhausted"]),
-        Scenario(name: "missing measurement", age: nil, reason: .usageUnknown, known: false, fresh: false),
+        Scenario(name: "missing measurement", age: nil, known: false, fresh: false, warnings: ["usage-unknown"]),
         Scenario(name: "future measurement fresh", age: -1),
         Scenario(name: "unknown confidence with known percentage", confidence: .unknown),
         Scenario(name: "percent only confidence", confidence: .percentOnly),
@@ -103,7 +108,8 @@ struct AccountEvaluationTests {
             remaining: 0,
             age: 601,
             known: false,
-            fresh: false),
+            fresh: false,
+            warnings: ["usage-unknown"]),
         Scenario(name: "warning equality included", account: "opencodego", remaining: 10, warnings: ["opencodego-low"]),
         Scenario(name: "no warning above threshold", account: "opencodego", remaining: 10.01),
     ]
@@ -332,6 +338,18 @@ struct AccountEvaluationTests {
         let updated = engine.updatedLatches(
             previous: [key("claude-1"): latch], accounts: [view], now: Fixtures.now)
         #expect((updated[key("claude-1")] == nil) == (age <= 600))
+    }
+
+    @Test func `unrestricted unknown usage ignores retry pauses`() {
+        let view = AccountUsageView(
+            ref: .init(provider: .opencodego, source: .opencodegoAmbient, opaqueID: "default"),
+            accountKey: key("opencodego"),
+            label: "OpenCode",
+            credentialState: .ok,
+            usageRetryAt: Fixtures.now.addingTimeInterval(60))
+        let result = AccountPolicyEngine(policy: Fixtures.workedPolicy).evaluate(
+            .init(accounts: [view], now: Fixtures.now)).accounts[0]
+        #expect(result.allowedNow)
     }
 
     private static func grokView(_ account: String, remaining: Double?) -> AccountUsageView {

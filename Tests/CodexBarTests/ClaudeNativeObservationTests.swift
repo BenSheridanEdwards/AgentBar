@@ -46,6 +46,24 @@ struct ClaudeNativeObservationTests {
         #expect(!observation.isActive)
     }
 
+    @Test(arguments: [ClaudeNativeReadError.missing, .denied, .timedOut, .usageUnavailable])
+    func `collector credential failures remain distinct from missing usage`(
+        _ issue: ClaudeNativeReadError) async throws
+    {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let collector = ClaudeNativeAccountCollector(
+            mappings: ClaudeNativeAccountBindingTests.mappings,
+            environment: ["HOME": root.path],
+            store: .init(root: root),
+            reader: ClaudeNativeUsageServiceTests.reader,
+            refresh: { .init(identity: .init(email: "fixture@gmail.com"), state: .signedIn, issue: issue) })
+        let rows = await collector.refresh(manual: true, probeSavedTokens: false)
+        let row = try #require(rows.first { $0.isActive })
+        let observation = try #require(AccountObservationMapper.map(row))
+        #expect(observation.credentialState == (issue == .missing ? .needsReauth : .ok))
+    }
+
     @Test func `other provider observations retain their existing behavior`() throws {
         for (provider, source, id) in [
             (UsageProvider.codex, "codex", "live"),

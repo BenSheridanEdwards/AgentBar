@@ -46,11 +46,13 @@ extension AgentBarService {
         // The authoritative write must succeed before a lease is renewed: expiry can cross an await above.
         try await self.renewLease(caller: heartbeat.agentID, snapshot: snapshot)
         let outcome = snapshot.recommend(role: record.role, current: record.current?.accountKey)
-        // Missing observations can report credential-unknown before usage-unknown in the policy engine.
-        let unknownUsage = outcome.current?.remainingPercentBinding == nil
+        // Stale low readings remain floor evidence, but cannot initiate heartbeat switch advice.
+        let unknownUsage = outcome.current.map {
+            $0.remainingPercentBinding == nil || !snapshot.engine.quotaMeasurementFresh($0.view, now: snapshot.now)
+        } ?? true
         let excluded = outcome.current?.reason == .excludedProvider
         var warnings = snapshot.warnings + pruneWarnings + outcome.warnings
-        if unknownUsage { warnings.append(PolicyWarning("usage-unknown")) }
+        if unknownUsage { warnings.append(.usageUnknown) }
         var seen: Set<PolicyWarning> = []
         return HeartbeatResult(
             agent: snapshot.agentDTO(record),

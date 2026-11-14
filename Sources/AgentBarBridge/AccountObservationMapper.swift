@@ -18,7 +18,8 @@ public enum AccountObservationMapper {
             isActive: account.isActive,
             isDisplaySelected: isDisplaySelected,
             canSwitchTo: account.canActivate,
-            credentialState: account.hasUsableCredential ? .ok : credentialState,
+            credentialState: account.credentialUnavailable ? .needsReauth :
+                account.hasUsableCredential ? .ok : credentialState,
             error: account.localLoginState == nil
                 ? account.error ?? (account.usesLastKnownUsage ? "usage-unavailable" : nil) : nil,
             measuredBy: measuredBy,
@@ -45,7 +46,9 @@ public enum AccountObservationMapper {
               let ref = self.reference(provider: provider, identity: identity)
         else { return nil }
         let rules = Rules(provider: provider)
-        let credential: CredentialState = if let localLoginState {
+        let credential: CredentialState = if credentialState == .needsReauth || credentialState == .expired {
+            credentialState!
+        } else if let localLoginState {
             localLoginState == .signedInAwaitingRefresh || localLoginState == .signedIn ||
                 credentialState == .ok ? .ok : .unknown
         } else {

@@ -86,6 +86,7 @@ struct CLIAccountGuardTests {
             runtime: fixture.runtime))
         #expect(output.exitCode == (failOpen ? 0 : 69))
         #expect(output.stdout.contains("unknown"))
+        #expect(output.stdout.contains("window-unavailable"))
     }
 
     @Test

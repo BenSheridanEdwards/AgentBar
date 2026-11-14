@@ -219,7 +219,7 @@ public enum SwitchPlanner {
             if target.exhausted { warnings.append(.exhausted(target.provider)) }
             if target.atOrBelowFloor { warnings.append(PolicyWarning("floor-override")) }
         } else {
-            guard target.remainingPercentBinding != nil else {
+            guard target.remainingPercentBinding != nil || target.allowedNow else {
                 throw SwitchRefusal(code: .usageUnknown, detail: "Target account usage is unknown")
             }
             if target.atOrBelowFloor || target.exhausted {

@@ -14,6 +14,8 @@ public enum IneligibilityReason: String, Codable, CaseIterable, Sendable {
 
 public struct PolicyWarning: RawRepresentable, Hashable, Codable, Sendable {
     public static let creditsLow = Self(rawValue: "credits-low")
+    public static let usageUnknown = PolicyWarning("usage-unknown")
+
     public let rawValue: String
 
     public init(rawValue: String) {

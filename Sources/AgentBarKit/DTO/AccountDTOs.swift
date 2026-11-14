@@ -142,6 +142,8 @@ public struct AccountUsageDTO: Codable, Hashable, Sendable {
     public let expiresAt: AccountExpiry?
     public let note: String?
 
+    public let warnings: [PolicyWarning]?
+
     public init(evaluation: AccountEvaluation, inUseBy: [String] = []) {
         let view = evaluation.view
         self.accountKey = view.accountKey
@@ -170,6 +172,7 @@ public struct AccountUsageDTO: Codable, Hashable, Sendable {
         self.preferenceRank = evaluation.preferenceRank
         self.allowedNow = evaluation.allowedNow
         self.reason = evaluation.reason
+        self.warnings = evaluation.warnings.isEmpty ? nil : evaluation.warnings
         self.unrestricted = evaluation.unrestricted
         self.requiresApproval = evaluation.requiresApproval
         self.claims = evaluation.claims
@@ -189,7 +192,7 @@ public struct AccountUsageDTO: Codable, Hashable, Sendable {
              usageRetryAt,
              localLoginState
         case tier, windows, bindingWindow, remainingPercentBinding, floorPercent, atOrBelowFloor, exhausted
-        case eligibleAt, preferenceRank, allowedNow, reason, unrestricted, requiresApproval, claims, inUseBy
+        case eligibleAt, preferenceRank, allowedNow, reason, warnings, unrestricted, requiresApproval, claims, inUseBy
         case dataConfidence, measuredAt, measuredBy, usageFresh, error
         case status, expiresAt, note
     }
@@ -217,6 +220,7 @@ public struct AccountUsageDTO: Codable, Hashable, Sendable {
         try container.encodeNullable(self.preferenceRank, forKey: .preferenceRank)
         try container.encode(self.allowedNow, forKey: .allowedNow)
         try container.encodeNullable(self.reason, forKey: .reason)
+        try container.encodeIfPresent(self.warnings, forKey: .warnings)
         try container.encode(self.unrestricted, forKey: .unrestricted)
         try container.encode(self.requiresApproval, forKey: .requiresApproval)
         try container.encode(self.claims, forKey: .claims)

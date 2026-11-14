@@ -39,6 +39,7 @@ struct RecommendationTests {
             expected.reason = .chainPreferred
             expected.warnings = [PolicyWarning(rawValue: "unknown-current")]
         case .staleCurrent:
+            expected.reason = .chainPreferred
             input.accounts = self.replacing(Fixtures.view(
                 "codex-1",
                 windows: [Fixtures.sample(.session, 60)],
