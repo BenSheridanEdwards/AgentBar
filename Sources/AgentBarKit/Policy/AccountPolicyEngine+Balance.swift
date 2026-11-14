@@ -9,26 +9,29 @@ extension AccountPolicyEngine {
 
     /// Tiers are consecutive provider runs, including skipped accounts; never group across another provider.
     func firstEligibleTier(in candidates: [AccountEvaluation]) -> [AccountEvaluation] {
-        guard let first = candidates.firstIndex(where: \.isEligible) else { return [] }
-        let provider = candidates[first].provider
-        var start = first
-        while start > 0, candidates[start - 1].provider == provider {
-            start -= 1
+        var start = candidates.startIndex
+        while start < candidates.endIndex {
+            let provider = candidates[start].provider
+            let end = candidates[start...].firstIndex { $0.provider != provider } ?? candidates.endIndex
+            let tier = Array(candidates[start..<end])
+            if self.bestBalancedAccount(in: tier) != nil { return tier }
+            start = end
         }
-        let end = candidates[first...].firstIndex { $0.provider != provider } ?? candidates.endIndex
-        return Array(candidates[start..<end])
+        return []
     }
 
     func bestBalancedAccount(in tier: [AccountEvaluation]) -> AccountEvaluation? {
-        tier.filter(\.isEligible).reduce(nil) { best, candidate in
-            guard let best else { return candidate }
-            let candidateScore = self.score(candidate) ?? -.infinity
-            let bestScore = self.score(best) ?? -.infinity
-            if candidateScore != bestScore { return candidateScore > bestScore ? candidate : best }
-            let candidateReset = self.bindingReset(candidate) ?? .distantFuture
-            let bestReset = self.bindingReset(best) ?? .distantFuture
-            return candidateReset < bestReset ? candidate : best
-        }
+        let hasReading = tier.contains { $0.remainingPercentBinding != nil }
+        return tier.filter { $0.isEligible && (!hasReading || $0.remainingPercentBinding != nil) }
+            .reduce(nil) { best, candidate in
+                guard let best else { return candidate }
+                let candidateScore = self.score(candidate) ?? -.infinity
+                let bestScore = self.score(best) ?? -.infinity
+                if candidateScore != bestScore { return candidateScore > bestScore ? candidate : best }
+                let candidateReset = self.bindingReset(candidate) ?? .distantFuture
+                let bestReset = self.bindingReset(best) ?? .distantFuture
+                return candidateReset < bestReset ? candidate : best
+            }
     }
 
     private func bindingReset(_ account: AccountEvaluation) -> Date? {

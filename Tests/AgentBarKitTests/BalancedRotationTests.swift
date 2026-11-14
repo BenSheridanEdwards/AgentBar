@@ -5,17 +5,21 @@ import Testing
 struct BalancedRotationTests {
     private func policy(_ extra: String = "") throws -> AccountPolicy {
         let json = """
-        {"accountPolicy": {"selection":"balanced","switchFloorPercent":15,\(extra)
+        {"accountPolicy": {"switchFloorPercent":15,\(extra)
           "roles": {
-            "planner": {"chain": [{"accountKey":"claude-2"},{"accountKey":"claude-1"}]},
-            "reviewer": {"chain": [{"accountKey":"claude-2"},{"accountKey":"claude-1"}]},
+            "planner": {"fallbackChain":"executor","onExhausted":"fallback",
+              "chain": [{"accountKey":"claude-2"},{"accountKey":"claude-1"}]},
+            "reviewer": {"fallbackChain":"executor","onExhausted":"fallback",
+              "chain": [{"accountKey":"claude-2"},{"accountKey":"claude-1"}]},
             "executor": {"chain": [{"accountKey":"codex-1"},{"accountKey":"codex-2"},
               {"accountKey":"claude-2"},{"accountKey":"claude-1"},
               {"accountKey":"opencodego"},{"accountKey":"opencodego-2"}]}
           }
         }}
         """
-        return try AgentBarConfigLoader.decode(Data(json.utf8)).config.accountPolicy
+        var policy = try AgentBarConfigLoader.decode(Data(json.utf8)).config.accountPolicy
+        if !extra.contains("selection") { policy.selection = .balanced }
+        return policy
     }
 
     private func view(_ name: String, _ remaining: Double, reset: Date? = nil) -> AccountUsageView {
@@ -223,6 +227,8 @@ struct BalancedRotationTests {
         let unknown = Fixtures.view("codex-1")
         #expect(try self.recommend([unknown, self.view("codex-2", 40)])
             .recommendation.accountKey == key("codex-2"))
+        #expect(try self.recommend([unknown, self.view("codex-2", 15), self.view("claude-1", 80)])
+            .recommendation.accountKey == key("claude-1"))
         let alone = try self.recommend([unknown])
         #expect(alone.recommendation.accountKey == key("codex-1"))
         #expect(alone.recommendation.action != .wait)
