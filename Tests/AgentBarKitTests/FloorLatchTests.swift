@@ -301,4 +301,30 @@ struct FloorLatchTests {
         ])
         #expect(engine.updatedLatches(previous: [key("codex-1"): latch], accounts: [view], now: Fixtures.now).isEmpty)
     }
+
+    @Test(arguments: [false, true])
+    func `a session rollover cannot release a still low weekly cooldown`(_ stale: Bool) throws {
+        let engine = AccountPolicyEngine(policy: Fixtures.workedPolicy)
+        let end = Fixtures.now.addingTimeInterval(3 * 86400)
+        let low = Fixtures.view("codex-1", windows: [
+            Fixtures.sample(.session, 10), Fixtures.sample(.weekly, 20, resetsAt: end),
+        ])
+        let previous = engine.updatedLatches(previous: [:], accounts: [low], now: Fixtures.now)
+        let now = end.addingTimeInterval(-40 * 60)
+        let view = Fixtures.view(
+            "codex-1",
+            windows: [
+                Fixtures.sample(.session, 100, resetsAt: now.addingTimeInterval(5 * 3600)),
+                Fixtures.sample(.weekly, 20, resetsAt: end),
+            ],
+            measuredAt: stale ? now.addingTimeInterval(-20 * 60) : now)
+        let updated = engine.updatedLatches(previous: previous, accounts: [view], now: now)
+        #expect(try #require(updated[key("codex-1")]).releaseAt == end)
+        let row = engine.evaluate(PolicyInput(accounts: [view], latches: updated, now: now)).accounts[0]
+        #expect(!row.allowedNow)
+        #expect(row.reason == (stale ? .hysteresis : .atFloor))
+        let started = engine.updatedLatches(previous: [:], accounts: [view], now: now)
+        #expect(started.isEmpty == stale)
+        if !stale { #expect(started[key("codex-1")]?.releaseAt == end) }
+    }
 }

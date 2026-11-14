@@ -13,7 +13,6 @@
 - Account policy: Grok is excluded from all work role chains by default; reserved for Grok Bot. Existing configs also exclude Grok automatically, including empty exclusion lists.
 - Accounts: remove subscription claim caps and their effect on switching; concurrent claims per account are uncapped. Legacy `leases.maxClaimsPerAccount` is accepted and ignored in configuration. `policy.maxClaimsPerAccount` is no longer included in CLI `--json` or `serve` output.
 - Branding: use Agent Bar throughout the app, CLI and translations, including the `agentbar` install command. Remove retired Claude adapter settings and labels. Export filenames now start with `agentbar-`, and cached CLI usage uses the source label `agentbar-app`.
-
 - Account policy: an account at the 15% floor stays on cooldown until its usage window resets, instead of returning at floor + 5%; stale readings never count as at the floor (#27).
 
 ### Added

@@ -27,10 +27,16 @@ extension AccountPolicyEngine {
             let binding = self.quotaMeasurementFresh(view, now: now) ? self.binding(for: view, now: now) : nil
             if let latch = previous[key] {
                 let releasedByReset = latch.releaseAt.map { releaseAt in
-                    now >= releaseAt ||
-                        self.policy.bindingWindows(for: view.provider).contains { kind in
-                            view.window(kind)?.resetsAt.map { $0 > releaseAt } ?? false
-                        }
+                    let windows = self.policy.bindingWindows(for: view.provider).compactMap { view.window($0) }
+                    // Even stale quota can disprove rollover; it cannot create or extend this latch.
+                    let stillLow = windows.contains { window in
+                        guard let remaining = Self.remaining(window), remaining <= floor,
+                              let reset = window.resetsAt else { return false }
+                        return now < reset && reset <= releaseAt
+                    }
+                    return now >= releaseAt || (!stillLow && windows.contains { window in
+                        window.resetsAt.map { $0 > releaseAt } ?? false
+                    })
                 } ?? false
                 let releasedByHeadroom = latch
                     .releaseAt == nil && (binding.map { $0.remaining > floor + self.policy.hysteresisPercent } ?? false)
