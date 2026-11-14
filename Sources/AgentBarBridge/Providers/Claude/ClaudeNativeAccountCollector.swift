@@ -308,7 +308,7 @@ public struct ClaudeNativeAccountCollector: Sendable {
             error: state == .signedIn && issue == nil && !unmapped ? nil : message,
             sourceLabel: "Claude Code",
             localLoginState: state,
-            credentialUnavailable: (issue?.isCredentialUnavailable == true && issue != .timedOut) || issue == .denied)
+            credentialUnavailable: issue?.isCredentialUnavailable == true && issue != .timedOut && issue != .denied)
     }
 }
 

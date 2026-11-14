@@ -459,6 +459,7 @@ extension ClaudeTokenFileProjectionTests {
                 role: .reviewer, accounts: inventory, now: now))
             #expect(recommendation.target?.accountKey == mapping.accountKey)
         }
+        // Rule: signed-in, healthy, non-exhausted accounts may use unknown/stale quota; fresh known floors block.
         for role in [AgentRole.planner, .reviewer, .verify] {
             let unknownEvaluation = AccountPolicyEngine(policy: policy).evaluate(.init(
                 role: role, accounts: unknown, now: now))

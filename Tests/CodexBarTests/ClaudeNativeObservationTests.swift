@@ -61,7 +61,7 @@ struct ClaudeNativeObservationTests {
         let rows = await collector.refresh(manual: true, probeSavedTokens: false)
         let row = try #require(rows.first { $0.isActive })
         let observation = try #require(AccountObservationMapper.map(row))
-        #expect(observation.credentialState == (issue == .missing || issue == .denied ? .needsReauth : .ok))
+        #expect(observation.credentialState == (issue == .missing ? .needsReauth : .ok))
     }
 
     @Test func `other provider observations retain their existing behavior`() throws {
