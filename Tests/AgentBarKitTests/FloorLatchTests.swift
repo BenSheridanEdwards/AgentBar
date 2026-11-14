@@ -32,12 +32,14 @@ struct FloorLatchTests {
         RecoveryScenario(remaining: 22, hysteresis: 5, kept: true),
         RecoveryScenario(remaining: 28, hysteresis: 5, kept: true),
         RecoveryScenario(remaining: 30, hysteresis: 5, kept: true),
-        RecoveryScenario(remaining: 30.5, hysteresis: 5, kept: false),
+        RecoveryScenario(remaining: 30.5, hysteresis: 5, kept: true),
         RecoveryScenario(remaining: 25, hysteresis: 0, kept: true),
-        RecoveryScenario(remaining: 25.01, hysteresis: 0, kept: false),
+        RecoveryScenario(remaining: 25.01, hysteresis: 0, kept: true),
         RecoveryScenario(remaining: 100, hysteresis: 75, kept: true),
     ])
-    func `hysteresis releases only strictly above the configured recovery threshold`(_ scenario: RecoveryScenario) {
+    func `a cooldown with a known reset holds through any fresh headroom until that reset`(
+        _ scenario: RecoveryScenario)
+    {
         var policy = Fixtures.workedPolicy
         policy.hysteresisPercent = scenario.hysteresis
         let view = Fixtures.view("codex-1", windows: [Fixtures.sample(.session, scenario.remaining)])
