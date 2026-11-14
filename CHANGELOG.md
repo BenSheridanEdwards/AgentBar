@@ -15,6 +15,7 @@
 - Branding: use Agent Bar throughout the app, CLI and translations, including the `agentbar` install command. Remove retired Claude adapter settings and labels. Export filenames now start with `agentbar-`, and cached CLI usage uses the source label `agentbar-app`.
 
 ### Added
+- AgentBar: opt-in balanced rotation selects accounts within each provider group by room above the floor, with lease penalties and a stay margin.
 
 - CLI: let serve clients request fresh usage with `refresh=1`, coalescing active measurements and spacing provider starts by five seconds (#80).
 - Codex: show account credit balances and warn below 10 credits without changing routing.

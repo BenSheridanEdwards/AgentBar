@@ -176,9 +176,25 @@ public struct LeasesPolicy: Codable, Hashable, Sendable {
     }
 }
 
+public enum AccountSelection: String, Codable, CaseIterable, Sendable {
+    case balanced, priority
+}
+
+public struct BalancePolicy: Codable, Hashable, Sendable {
+    public var stayMarginPercent: Double
+    public var leasePenaltyPercent: Double
+
+    public init(stayMarginPercent: Double = 8, leasePenaltyPercent: Double = 2) {
+        self.stayMarginPercent = stayMarginPercent
+        self.leasePenaltyPercent = leasePenaltyPercent
+    }
+}
+
 public struct AccountPolicy: Codable, Hashable, Sendable {
     /// Provider-specific by design: Grok is reserved for Grok Bot, including legacy configs.
     public var excludedProviders: [AccountProvider]
+    public var selection: AccountSelection
+    public var balance: BalancePolicy
     public var switchFloorPercent: Double
     public var hysteresisPercent: Double
     public var maxUsageAgeSeconds: Int
@@ -194,6 +210,8 @@ public struct AccountPolicy: Codable, Hashable, Sendable {
     public static let `default` = AccountPolicy()
 
     public init(
+        selection: AccountSelection = .priority,
+        balance: BalancePolicy = BalancePolicy(),
         // Provider-specific by design: Ben's 1 Nov 2026 instruction reserves Grok for Grok Bot.
         excludedProviders: [AccountProvider] = [.grok],
         switchFloorPercent: Double = 15,
@@ -209,6 +227,8 @@ public struct AccountPolicy: Codable, Hashable, Sendable {
         audit: AuditPolicy = AuditPolicy())
     {
         self.excludedProviders = excludedProviders
+        self.selection = selection
+        self.balance = balance
         self.switchFloorPercent = switchFloorPercent
         self.hysteresisPercent = hysteresisPercent
         self.maxUsageAgeSeconds = maxUsageAgeSeconds

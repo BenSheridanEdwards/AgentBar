@@ -274,6 +274,16 @@ struct ConfigParser {
         if let excluded = object["excludedProviders"] {
             result.excludedProviders = self.excludedProviders(excluded, path: "\(path).excludedProviders")
         }
+        if let selection = object["selection"] {
+            result.selection = self.enumValue(selection, as: AccountSelection.self, path: "\(path).selection")
+                ?? .priority
+        }
+        if let balance = self.object(object["balance"], path: "\(path).balance") {
+            result.balance.stayMarginPercent = self.value(
+                balance, "stayMarginPercent", path: "\(path).balance", default: 8)
+            result.balance.leasePenaltyPercent = self.value(
+                balance, "leasePenaltyPercent", path: "\(path).balance", default: 2)
+        }
         result.switchFloorPercent = self.value(
             object,
             "switchFloorPercent",
@@ -539,6 +549,8 @@ extension AccountPolicy {
         if includeExclusions {
             try container.encode(self.excludedProviders, forKey: .init("excludedProviders"))
         }
+        try container.encode(self.selection, forKey: .init("selection"))
+        try container.encode(self.balance, forKey: .init("balance"))
         try container.encode(self.switchFloorPercent, forKey: .init("switchFloorPercent"))
         try container.encode(self.hysteresisPercent, forKey: .init("hysteresisPercent"))
         try container.encode(self.maxUsageAgeSeconds, forKey: .init("maxUsageAgeSeconds"))

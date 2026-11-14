@@ -4,6 +4,7 @@ public struct RecommendationDocument: Codable, Hashable, Sendable {
     public let schemaVersion: Int
     public let machine: MachineID
     public let role: AgentRole
+    public let selection: AccountSelection
     public let roleDefaulted: Bool
     public let localLoginState: AccountLocalLoginState?
     public let measuredAt: Date?
@@ -19,6 +20,7 @@ public struct RecommendationDocument: Codable, Hashable, Sendable {
         self.schemaVersion = AgentBarKit.schemaVersion
         self.machine = machine
         self.role = outcome.evaluation.role
+        self.selection = outcome.evaluation.selection
         self.roleDefaulted = outcome.evaluation.roleDefaulted
         self.localLoginState = outcome.target?.view.localLoginState
         self.measuredAt = self.localLoginState == nil ? nil : outcome.target?.view.measuredAt
@@ -48,7 +50,7 @@ public struct RecommendationDocument: Codable, Hashable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case schemaVersion, machine, role, roleDefaulted, localLoginState, measuredAt, usageRetryAt
-        case recommendedNext, modelHint, exhausted, exhaustedReason, fallbackChain, warnings
+        case selection, recommendedNext, modelHint, exhausted, exhaustedReason, fallbackChain, warnings
     }
 
     public init(from decoder: any Decoder) throws {
@@ -56,6 +58,7 @@ public struct RecommendationDocument: Codable, Hashable, Sendable {
         self.schemaVersion = try container.decode(Int.self, forKey: .schemaVersion)
         self.machine = try container.decode(MachineID.self, forKey: .machine)
         self.role = try container.decode(AgentRole.self, forKey: .role)
+        self.selection = try container.decodeIfPresent(AccountSelection.self, forKey: .selection) ?? .priority
         self.roleDefaulted = try container.decode(Bool.self, forKey: .roleDefaulted)
         self.localLoginState = try container.decodeIfPresent(AccountLocalLoginState.self, forKey: .localLoginState)
         self.measuredAt = try container.decodeIfPresent(Date.self, forKey: .measuredAt)

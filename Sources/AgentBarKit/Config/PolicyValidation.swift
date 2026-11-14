@@ -189,6 +189,10 @@ private struct ConfigValidator {
             default: AccountPolicy.default.switchFloorPercent,
             path: "\(path).switchFloorPercent",
             floor: true)
+        result.balance.stayMarginPercent = self.percent(
+            policy.balance.stayMarginPercent, default: 8, path: "\(path).balance.stayMarginPercent")
+        result.balance.leasePenaltyPercent = self.percent(
+            policy.balance.leasePenaltyPercent, default: 2, path: "\(path).balance.leasePenaltyPercent")
         result.hysteresisPercent = self.percent(policy.hysteresisPercent, default: 5, path: "\(path).hysteresisPercent")
         result.maxUsageAgeSeconds = self.integer(
             policy.maxUsageAgeSeconds, minimum: 1, default: 600, path: "\(path).maxUsageAgeSeconds")

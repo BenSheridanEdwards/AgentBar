@@ -42,9 +42,11 @@ public struct AccountPolicyEngine: Sendable {
                 tier: account.tier,
                 allowedNow: account.allowedNow,
                 remainingPercentBinding: account.remainingPercentBinding,
-                reason: account.reason)
+                reason: account.reason,
+                score: self.score(account))
         }
         return PolicyEvaluation(
+            selection: self.policy.selection,
             role: role,
             roleDefaulted: input.role == nil,
             accounts: accounts,
