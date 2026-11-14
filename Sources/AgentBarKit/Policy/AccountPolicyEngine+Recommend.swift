@@ -57,7 +57,7 @@ extension AccountPolicyEngine {
             }
         }
         context.informationalWait = context.isFallback ? primaryReset : nil
-        let tier = self.firstEligibleTier(in: candidates)
+        let tier = self.policy.selection == .balanced ? self.firstEligibleTier(in: candidates) : []
         let selected = self.policy.selection == .balanced
             ? self.bestBalancedAccount(in: tier) : candidates.first(where: \.isEligible)
         if var best = selected {

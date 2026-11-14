@@ -21,7 +21,7 @@ extension AccountPolicyEngine {
     }
 
     func bestBalancedAccount(in tier: [AccountEvaluation]) -> AccountEvaluation? {
-        let hasReading = tier.contains { $0.remainingPercentBinding != nil }
+        let hasReading = tier.contains { $0.isEligible && $0.remainingPercentBinding != nil }
         return tier.filter { $0.isEligible && (!hasReading || $0.remainingPercentBinding != nil) }
             .reduce(nil) { best, candidate in
                 guard let best else { return candidate }

@@ -222,14 +222,14 @@ struct BalancedRotationTests {
         #expect(encoded["selection"] as? String == "priority")
     }
 
-    @Test
-    func `unknown loses to a reading and remains eligible alone`() throws {
+    @Test(arguments: [false, true])
+    func `unknown loses to a reading and remains eligible alone`(_ withFlooredPeer: Bool) throws {
         let unknown = Fixtures.view("codex-1")
         #expect(try self.recommend([unknown, self.view("codex-2", 40)])
             .recommendation.accountKey == key("codex-2"))
         #expect(try self.recommend([unknown, self.view("codex-2", 15), self.view("claude-1", 80)])
-            .recommendation.accountKey == key("claude-1"))
-        let alone = try self.recommend([unknown])
+            .recommendation.accountKey == key("codex-1"))
+        let alone = try self.recommend([unknown] + (withFlooredPeer ? [self.view("codex-2", 15)] : []))
         #expect(alone.recommendation.accountKey == key("codex-1"))
         #expect(alone.recommendation.action != .wait)
     }
