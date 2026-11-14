@@ -46,7 +46,7 @@ struct ModelRoleTests {
 
     @Test(arguments: [
         (AgentRole.executor, ["codex-1"], "codex-2"),
-        (.executor, ["codex-1", "codex-2"], "opencodego"),
+        (.executor, ["codex-1", "codex-2"], "claude-1"),
         (.planner, ["claude-1", "claude-2"], "opencodego"),
         (.reviewer, ["claude-1", "claude-2"], "opencodego"),
         (.verify, ["claude-1", "claude-2"], "opencodego"),
@@ -70,12 +70,12 @@ struct ModelRoleTests {
     }
 
     @Test
-    func `build waits when only Claude is available`() {
+    func `build uses Claude when only Claude is available`() {
         let inventory = Self.inventory.filter { $0.provider == .claude }
         let outcome = AccountPolicyEngine(policy: .default).recommend(
             PolicyInput(role: .executor, accounts: inventory, now: Fixtures.now))
-        #expect(outcome.recommendation.action == .wait)
-        #expect(outcome.evaluation.accounts.allSatisfy { $0.preferenceRank == nil })
+        #expect(outcome.recommendation.accountKey == key("claude-1"))
+        #expect(outcome.recommendation.preferenceRank == 1)
     }
 
     @Test

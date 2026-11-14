@@ -70,6 +70,7 @@ struct RecommendationTests {
             expected.urgency = .none
             expected.reason = .currentPreferred
         case .offChain:
+            expected.reason = .chainPreferred
             input.accounts = self.replacing(self.healthy("claude-1"), in: self.replacing(self.healthy("codex-1")))
             input.current = key("claude-1")
             expected.action = .switchProvider
@@ -85,7 +86,6 @@ struct RecommendationTests {
             expected.target = "claude-1"
             expected.urgency = .none
             expected.reason = .currentPreferred
-            expected.waitUntil = utc("2026-10-23T16:40:00Z")
         case .noKnownReset:
             input.current = nil
             input.accounts = [Fixtures.view("codex-1", windows: [

@@ -36,7 +36,7 @@ struct AgentBarServiceTests {
             #expect(row.bindingWindow == window)
             #expect(row.remainingPercentBinding == remaining)
             #expect(row.floorPercent == (account == "opencodego" ? nil : 25))
-            #expect(row.preferenceRank == index + 1)
+            #expect(row.preferenceRank == (account == "opencodego" ? 5 : index + 1))
             #expect(row.allowedNow == allowed)
             #expect(row.atOrBelowFloor == (account == "codex-1"))
             #expect(!row.exhausted)

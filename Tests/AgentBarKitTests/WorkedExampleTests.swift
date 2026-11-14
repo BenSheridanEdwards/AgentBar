@@ -36,7 +36,7 @@ struct WorkedExampleTests {
             remaining: 70,
             floor: nil,
             atFloor: false,
-            rank: 3,
+            rank: 5,
             allowed: true),
     ]
 
@@ -81,7 +81,7 @@ struct WorkedExampleTests {
             exhaustOpenCode: false,
             action: .switchProvider,
             target: "opencodego",
-            rank: 3,
+            rank: 5,
             reason: .currentAtFloor),
         ExecutorStep(
             current: "grok-1",
@@ -90,7 +90,7 @@ struct WorkedExampleTests {
             exhaustOpenCode: false,
             action: .switchProvider,
             target: "opencodego",
-            rank: 3,
+            rank: 5,
             reason: .currentProviderExcluded),
         ExecutorStep(
             current: "opencodego",

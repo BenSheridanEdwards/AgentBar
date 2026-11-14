@@ -20,8 +20,8 @@ struct AgentTierResolverTests {
             executor: .opencodego,
             current: "opencodego",
             expectedTier: .opencodego,
-            expectedRank: 3),
-        TierCase(role: .executor, executor: .claude, current: "claude-1", expectedTier: .offChain, expectedRank: nil),
+            expectedRank: 5),
+        TierCase(role: .executor, executor: .claude, current: "claude-1", expectedTier: .claude, expectedRank: 3),
         TierCase(role: .executor, executor: nil, current: "codex-2", expectedTier: .offChain, expectedRank: nil),
         TierCase(role: .executor, executor: .codex, current: nil, expectedTier: .codex, expectedRank: nil),
         TierCase(role: .planner, executor: .claude, current: "claude-1", expectedTier: .claude, expectedRank: 1),
@@ -128,7 +128,7 @@ struct AgentTierResolverTests {
             Self.record(executor: .grok, currentKey: "grok-gmail"),
             Self.record(executor: .claude, currentKey: "claude-1"),
         ]
-        let tiers: [Tier] = [.offChain, .codex, .offChain, .offChain, .offChain, .offChain]
+        let tiers: [Tier] = [.offChain, .codex, .offChain, .offChain, .offChain, .claude]
         for (record, tier) in zip(records, tiers) {
             let result = AgentTierResolver.resolve(record: record, policy: .default, evaluation: nil)
             #expect(result.tier == tier)
@@ -145,7 +145,7 @@ struct AgentTierResolverTests {
         #expect(result.preferenceRank == nil)
         let knownInventory = AgentTierResolver.resolve(
             record: record, policy: .default, evaluation: Self.evaluation())
-        #expect(knownInventory.tier == .offChain)
+        #expect(knownInventory.tier == .claude)
         #expect(knownInventory.preferenceRank == nil)
     }
 

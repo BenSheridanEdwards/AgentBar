@@ -4,6 +4,7 @@
 
 ### Changed
 
+- Agent Bar: default build chain is Codex, then Claude, then OpenCode Go; Grok stays excluded (#27).
 - CI: warm later PR pushes with isolated SwiftPM caches, bounded retention, and separate cache-cleanup permissions (#49, #74).
 - Claude: weekly-only plans keep the session empty and retain weekly quota warning lanes.
 - Notify once when saved Codex or Claude usage continues past its configured floor; record breaches on service refreshes.
