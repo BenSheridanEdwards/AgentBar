@@ -1114,7 +1114,9 @@ components:
             stayMarginPercent: { type: number, minimum: 0, maximum: 100, default: 8 }
             leasePenaltyPercent: { type: number, minimum: 0, maximum: 100, default: 2 }
         switchFloorPercent: { type: number }
-        hysteresisPercent: { type: number }
+        hysteresisPercent:
+          type: number
+          description: Fresh headroom margin proving reset when cooldown has no reported reset time.
         maxUsageAgeSeconds: { type: integer }
         roles:
           type: object
@@ -1232,7 +1234,7 @@ components:
             allowedNow: { type: boolean }
             reason:
               type: [string, 'null']
-              description: 'Why allowedNow is false: at-floor, usage-unknown, claimed, credential, exhausted, hysteresis, account-disabled, account-expired, account-exhausted, excluded-provider, not-signed-in-here, login-state-unavailable'
+              description: 'Why allowedNow is false: at-floor, usage-unknown, claimed, credential, exhausted, hysteresis (on cooldown until its window resets; see eligibleAt), account-disabled, account-expired, account-exhausted, excluded-provider, not-signed-in-here, login-state-unavailable'
             unrestricted: { type: boolean }
             requiresApproval: { type: boolean }
             claims: { type: integer, minimum: 0 }

@@ -105,8 +105,10 @@ struct ClaudeNativePolicyTests {
         #expect(engine.evaluate(.init(accounts: [stale], now: Self.now)).accounts[0].allowedNow)
         let low = view("1", remaining: 10, stale: true, reset: Self.now.addingTimeInterval(3600))
         let lowResult = engine.evaluate(.init(accounts: [low], now: Self.now)).accounts[0]
-        #expect(lowResult.reason == .atFloor)
-        #expect(lowResult.eligibleAt == Self.now.addingTimeInterval(3600))
+        #expect(lowResult.reason == nil)
+        #expect(!lowResult.atOrBelowFloor)
+        #expect(lowResult.allowedNow)
+        #expect(lowResult.eligibleAt == nil)
         let known = view("2", remaining: 80)
         let outcome = engine.recommend(.init(role: role, accounts: [unknown, known], now: Self.now))
         #expect(outcome.recommendation.accountKey == known.accountKey)

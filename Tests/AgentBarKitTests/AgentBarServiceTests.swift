@@ -309,13 +309,15 @@ struct AgentBarServiceTests {
     }
 
     @Test
-    func `successive usage refreshes preserve the floor latch`() async throws {
+    func `an account at the floor stays on cooldown across refreshes until its window resets`() async throws {
         let fixture = ServiceFixture()
         let initial = try await fixture.service.usage()
         #expect(initial.accounts.first { $0.accountKey == key("codex-1") }?.reason == .atFloor)
         let observations = Fixtures.observations.map { observation in
             observation.ref == Fixtures.standardConfig.accounts[0].ref
-                ? Fixtures.observation("codex-1", windows: [Fixtures.sample(.session, 28)]) : observation
+                ? Fixtures.observation(
+                    "codex-1",
+                    windows: [Fixtures.sample(.session, 60)]) : observation
         }
         await fixture.usage.replace(observations)
         let updated = try await fixture.service.usage()
@@ -323,8 +325,20 @@ struct AgentBarServiceTests {
         #expect(row.reason == .hysteresis)
         #expect(!row.atOrBelowFloor)
         #expect(!row.allowedNow)
-        #expect(row.remainingPercentBinding == 28)
+        #expect(row.remainingPercentBinding == 60)
         #expect(await fixture.usage.calls == 2)
+        fixture.clock.advance(by: 3 * 3600)
+        let resetObservations = Fixtures.observations.map { observation in
+            observation.ref == Fixtures.standardConfig.accounts[0].ref
+                ? Fixtures.observation(
+                    "codex-1",
+                    windows: [
+                        Fixtures.sample(.session, 90, resetsAt: fixture.clock.now().addingTimeInterval(18000)),
+                    ], measuredAt: fixture.clock.now()) : observation
+        }
+        await fixture.usage.replace(resetObservations)
+        let resetUsage = try await fixture.service.usage()
+        #expect(resetUsage.accounts.first { $0.accountKey == key("codex-1") }?.allowedNow == true)
     }
 
     @Test(arguments: [false, true])
@@ -334,7 +348,9 @@ struct AgentBarServiceTests {
         let fixture = ServiceFixture()
         _ = try await fixture.service.usage()
         var observations = Fixtures.observations
-        observations[0] = Fixtures.observation("codex-1", windows: [Fixtures.sample(.session, 28)])
+        observations[0] = Fixtures.observation(
+            "codex-1",
+            windows: [Fixtures.sample(.session, 28)])
         await fixture.usage.replace(observations)
         let before = try await fixture.service.usage()
         #expect(before.accounts.first { $0.accountKey == key("codex-1") }?.reason == .hysteresis)

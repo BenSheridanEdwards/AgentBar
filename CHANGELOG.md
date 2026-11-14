@@ -4,6 +4,8 @@
 
 ### Changed
 
+- Account policy: an account at the 15% floor stays on cooldown until its usage window resets, instead of returning at floor + 5%; stale readings never count as at the floor (#27).
+
 - CI: warm later PR pushes with isolated SwiftPM caches, bounded retention, and separate cache-cleanup permissions (#49, #74).
 - Claude: weekly-only plans keep the session empty and retain weekly quota warning lanes.
 - Notify once when saved Codex or Claude usage continues past its configured floor; record breaches on service refreshes.

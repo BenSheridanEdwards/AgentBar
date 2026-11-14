@@ -59,8 +59,10 @@ struct RecommendationDetail: Sendable {
             return "\(current.view.label) is marked exhausted; switch to \(target.view.label)"
         case .notSignedInHere, .loginStateUnavailable:
             return "\(current.view.label) is unavailable on this Mac; use \(target.view.label)"
-        case .atFloor, .usageUnknown, .claimed, .credential, .exhausted,
-             .hysteresis, nil:
+        case .hysteresis:
+            let until = current.eligibleAt.map { " until \(self.time($0))" } ?? ""
+            return "\(current.view.label) is on cooldown\(until); switch to \(target.view.label)"
+        case .atFloor, .usageUnknown, .claimed, .credential, .exhausted, nil:
             break
         }
         if current.exhausted {

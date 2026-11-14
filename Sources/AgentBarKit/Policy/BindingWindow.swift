@@ -57,4 +57,14 @@ extension AccountPolicyEngine {
         }
         return latest
     }
+
+    func cooldownEnd(for view: AccountUsageView, floor: Double, now: Date) -> Date? {
+        for kind in self.policy.bindingWindows(for: view.provider) {
+            guard let window = view.window(kind),
+                  let remaining = self.effectiveRemaining(window, for: view, now: now), remaining <= floor
+            else { continue }
+            guard let reset = window.resetsAt, reset > now else { return nil }
+        }
+        return self.eligibleAt(for: view, threshold: floor, now: now)
+    }
 }

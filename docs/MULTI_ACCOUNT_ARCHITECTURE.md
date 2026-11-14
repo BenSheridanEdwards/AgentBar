@@ -608,8 +608,8 @@ exhausted         = remainingBinding != nil && remainingBinding <= 0
 After provider exclusions and manual restrictions, unknown usage (fetch failed, stale, estimated-only) makes a floored account **not eligible**
 (`allowedNow: false`, `reason: "usage-unknown"`). OpenCode Go with unknown usage stays `allowedNow: true` (P4).
 
-**Hysteresis.** An account an agent left at the floor becomes eligible again only when
-`remainingBinding > floorPercent + hysteresisPercent` (default 5, so above 20%) or its binding window has reset.
+**Cooldown.** An account an agent left at the floor becomes eligible again only when
+its binding window resets. Without a valid reset time, a fresh reading above floor plus `hysteresisPercent` (default 5) or one window length ends the cooldown.
 The CLI persists latches in `floor-latches.json`, so separate invocations retain hysteresis. Applied switches
 refresh usage and re-plan under the switch lock before claiming a lease or invoking an adapter. Live usage is the
 default; `--cached` uses saved observations only, and stale or missing data still refuses a floored target.
@@ -2309,3 +2309,5 @@ token. Draft 1's D1 is now (a); Q2 is now (b); Q7 is now (c); Q5 is now a risk b
 | Does `cswap --switch-to` ever prompt the Keychain headlessly? | Agent-triggered Claude switches must not prompt | claude-swap source |
 | Ad-hoc builds can't use app groups or CloudKit | Widget snapshot and sync need Developer ID | Check `AppGroupSupport` fallback with an ad-hoc dev build |
 | Is TCP 8080 free on both Macs at cutover, and does anything (scripts, FLEET, tools) already call `codexbar` or `:8080` expecting upstream's unauthenticated loopback behavior? | Cutover moves Agent Bar to 8080 with bearer auth and a Tailscale bind; old callers would get 401 or no route | Cutover pre-checks (`lsof` on 8080, `command -v codexbar`); grep Ben's scripts and FLEET config for `codexbar` / `:8080` |
+
+An account at the floor stays on cooldown until the latest reset of its low windows. Stale or unknown readings never start or extend a cooldown and never count as at the floor. Without a future reset time, fresh headroom above floor plus `hysteresisPercent` (default 5) or one window length ends it. The JSON reason remains `hysteresis`.

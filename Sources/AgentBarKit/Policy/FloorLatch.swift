@@ -27,10 +27,15 @@ extension AccountPolicyEngine {
             let binding = self.quotaMeasurementFresh(view, now: now) ? self.binding(for: view, now: now) : nil
             if let latch = previous[key] {
                 let releasedByReset = latch.releaseAt.map { releaseAt in
-                    now >= releaseAt || (view.window(latch.window)?.resetsAt.map { $0 > releaseAt } ?? false)
+                    now >= releaseAt ||
+                        (binding != nil && (view.window(latch.window)?.resetsAt.map { $0 > releaseAt } ?? false))
                 } ?? false
-                let releasedByHeadroom = binding.map { $0.remaining > floor + self.policy.hysteresisPercent } ?? false
-                if !releasedByReset, !releasedByHeadroom {
+                let releasedByHeadroom = latch
+                    .releaseAt == nil && (binding.map { $0.remaining > floor + self.policy.hysteresisPercent } ?? false)
+                let releasedByLength = latch.releaseAt == nil && (view.window(latch.window)?.windowMinutes.map {
+                    now >= latch.latchedAt.addingTimeInterval(Double($0) * 60)
+                } ?? false)
+                if !releasedByReset, !releasedByHeadroom, !releasedByLength {
                     result[key] = latch
                     continue
                 }
@@ -39,7 +44,7 @@ extension AccountPolicyEngine {
                 result[key] = FloorLatch(
                     accountKey: key,
                     window: binding.kind,
-                    releaseAt: self.eligibleAt(for: view, threshold: floor, now: now),
+                    releaseAt: self.cooldownEnd(for: view, floor: floor, now: now),
                     latchedAt: now)
             }
         }

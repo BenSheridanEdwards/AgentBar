@@ -496,3 +496,5 @@ stays within this margin. `leasePenaltyPercent` defaults to 2 per other live lea
 Equal scores prefer the earliest binding reset, then chain order. Both settings
 accept percentages from 0 through 100. Recommendation JSON includes `selection`
 and nullable candidate `score` fields; older documents decode as priority.
+
+An account at the floor stays on cooldown until the latest reset of its low windows. Stale or unknown readings never start or extend a cooldown and never count as at the floor. Without a future reset time, fresh headroom above floor plus `hysteresisPercent` (default 5) or one window length ends it. The JSON reason remains `hysteresis`.

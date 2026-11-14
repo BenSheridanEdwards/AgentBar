@@ -103,7 +103,7 @@ struct CLIAccountGuardTests {
         await fixture.usage.setRemaining(61)
         let recovered = try #require(await CodexBarCLI.accountGuardOutput(
             values: AccountGuardFixture.values(["--account", "codex-1"]), runtime: fixture.runtime))
-        #expect(recovered.exitCode == 0)
+        #expect(recovered.exitCode == 1)
     }
 
     @Test

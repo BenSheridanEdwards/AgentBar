@@ -207,7 +207,7 @@ private struct ConfigValidator {
             self.issue(
                 "\(path).hysteresisPercent",
                 .outOfRange,
-                "Floor plus hysteresis exceeds 100; latched accounts can release only on reset.")
+                "Floor plus hysteresis exceeds 100; no-reset cooldown lasts one window.")
         }
         for provider in AccountProvider.allCases {
             if case let .percent(floor) = result.providerPolicy(provider).floor,
@@ -216,7 +216,7 @@ private struct ConfigValidator {
                 self.issue(
                     "\(path).providers.\(provider.rawValue).floorPercent",
                     .outOfRange,
-                    "Provider floor plus hysteresis exceeds 100; latched accounts can release only on reset.")
+                    "Provider floor plus hysteresis exceeds 100; no-reset cooldown lasts one window.")
             }
         }
         for role in AgentRole.allCases {
