@@ -458,6 +458,8 @@ Migration: Grok remains excluded automatically, including existing configs with 
 
 Signed-in accounts with healthy credentials remain eligible when usage is missing or stale, with a `usage-unknown` warning on the account and recommendation. Within any consecutive run of same-provider accounts in a chain, including explicit account chains and provider wildcards, eligible accounts with known usage rank ahead of unknown usage. Floor latches, restrictions, credential failures and unavailable local logins still block. Supported account switches also allow healthy unknown usage and include the warning. Active retry pauses block only unknown readings on restricted providers; fresh known quota remains usable. Guard remains conservative: unknown usage exits 69.
 
+An account at the floor stays on cooldown until the latest reset of its low windows. Stale or unknown readings never start or extend a cooldown and never count as at the floor. Without a future reset time, fresh headroom above floor plus `hysteresisPercent` (default 5) or one window length ends it. The JSON reason remains `hysteresis`.
+
 Default plan/review/verify: `claude-1 → claude-2 → opencodego → opencodego-2`; build (no Claude): `codex-1 → codex-2 → opencodego → opencodego-2`.
 Experiment: `opencodego → opencodego-2`; subagent stays `codex-1 → codex-2 → opencodego`. Unmapped `opencodego-2` emits an `unmapped-account-key` warning and is skipped.
 Exclusions block recommendations, guard targets

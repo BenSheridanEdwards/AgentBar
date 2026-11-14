@@ -608,8 +608,8 @@ exhausted         = remainingBinding != nil && remainingBinding <= 0
 After provider exclusions and manual restrictions, unknown usage (fetch failed, stale, estimated-only) makes a floored account **not eligible**
 (`allowedNow: false`, `reason: "usage-unknown"`). OpenCode Go with unknown usage stays `allowedNow: true` (P4).
 
-**Hysteresis.** An account an agent left at the floor becomes eligible again only when
-`remainingBinding > floorPercent + hysteresisPercent` (default 5, so above 20%) or its binding window has reset.
+**Cooldown.** An account an agent left at the floor becomes eligible again only when
+its binding window resets. Without a valid reset time, a fresh reading above floor plus `hysteresisPercent` (default 5) or one window length ends the cooldown.
 The CLI persists latches in `floor-latches.json`, so separate invocations retain hysteresis. Applied switches
 refresh usage and re-plan under the switch lock before claiming a lease or invoking an adapter. Live usage is the
 default; `--cached` uses saved observations only, and stale or missing data still refuses a floored target.
@@ -758,7 +758,9 @@ claude-1 session 18% (resets 16:40), claude-2 weekly 12% (resets in 3 days); Cod
 | `wait` | `wait`, `waitUntil: 16:40`, target claude-1, `reason: "planner-wait"`, detail "Wait until 16:40 (Claude 1 session resets)" |
 | `wait`, `maxWaitMinutes: 60`, now 14:02 | 158 minutes to the reset > 60, so it falls back as in the first row |
 
-Hysteresis applies to the reset: claude-1 is eligible at 16:40 because its binding window resets.
+Cooldown ends at the reset: claude-1 is eligible at 16:40 because its binding window resets.
+
+An account at the floor stays on cooldown until the latest reset of its low windows. Stale or unknown readings never start or extend a cooldown and never count as at the floor. Without a future reset time, fresh headroom above floor plus `hysteresisPercent` (default 5) or one window length ends it. The JSON reason remains `hysteresis`.
 
 ---
 

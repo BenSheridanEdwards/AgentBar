@@ -3,6 +3,20 @@ import Testing
 @testable import AgentBarKit
 
 struct RecommendationTests {
+    @Test
+    func `moving off a cooled-down account names the cooldown end`() {
+        let input = PolicyInput(
+            accounts: [
+                Fixtures.view("codex-1", windows: [Fixtures.sample(.session, 60)]),
+                Fixtures.view("codex-2", windows: [Fixtures.sample(.session, 80)]),
+            ],
+            latches: [key("codex-1"): FloorLatchTests.latch],
+            current: key("codex-1"),
+            now: Fixtures.now)
+        let result = self.engine().recommend(input).recommendation
+        #expect(result.detail == "Codex 1 is on cooldown until 16:40; switch to Codex 2")
+    }
+
     enum EdgeCase: CaseIterable, Sendable {
         case currentBest, preferredRecovered, unknownCurrent, staleCurrent, expiredCurrent, claimedCurrent
         case offChain, offChainOnlyEligible, noKnownReset, defaultRole, emptyInventory, hysteresis

@@ -3,6 +3,47 @@ import Testing
 @testable import AgentBarKit
 
 struct NeverReachZeroPropertyTests {
+    @Test(arguments: Array(0..<200), [AccountSelection.priority, .balanced])
+    func `seeded reading sequences never hold a cooldown past its end or start one from unknown usage`(
+        _ seed: Int, _ selection: AccountSelection)
+    {
+        var policy = Fixtures.workedPolicy
+        policy.selection = selection
+        let engine = AccountPolicyEngine(policy: policy)
+        var generator = SeededGenerator(seed: UInt64(seed) + 1)
+        var now = Fixtures.now
+        var latches: [AccountKey: FloorLatch] = [:]
+        for step in 0..<6 {
+            now = now.addingTimeInterval(Double(generator.next() % 20000))
+            let fresh = step == 0 || generator.next() % 3 == 0
+            let known = step == 0 || generator.next() % 3 != 2
+            let reset: Date? = seed % 2 == 0 ? nil : Fixtures.now.addingTimeInterval(7200)
+            let view = Fixtures.view(
+                "codex-1",
+                windows: [
+                    WindowSample(
+                        kind: .session,
+                        usedPercent: known ? (step == 0 ? 90 : 40) : nil,
+                        resetsAt: reset,
+                        windowMinutes: 300),
+                ],
+                measuredAt: fresh ? now : now.addingTimeInterval(-601))
+            let previous = latches
+            latches = engine.updatedLatches(previous: previous, accounts: [view], now: now)
+            for (key, latch) in latches {
+                #expect(previous[key] != nil || (fresh && known && step == 0))
+                if let end = latch.releaseAt {
+                    #expect(now < end)
+                } else {
+                    #expect(now < latch.latchedAt.addingTimeInterval(300 * 60))
+                }
+                if let old = previous[key], old.latchedAt == latch.latchedAt {
+                    #expect(old.releaseAt == latch.releaseAt)
+                }
+            }
+        }
+    }
+
     @Test(arguments: Array(0..<500), [AccountSelection.priority, .balanced])
     func `seeded inventories never recommend exhausted or floored accounts`(
         _ iteration: Int, _ selection: AccountSelection) throws
@@ -56,8 +97,10 @@ struct NeverReachZeroPropertyTests {
 
         // I4: a new caller receives the first eligible preference, including fallback ranks.
         if selection == .priority, outcome.current == nil, result.action != .wait {
-            #expect(result.accountKey == eligible.first?.accountKey)
-            #expect(result.preferenceRank == eligible.first?.preferenceRank)
+            let firstGroup = eligible.prefix { $0.provider == eligible.first?.provider }
+            let preferred = firstGroup.first { $0.remainingPercentBinding != nil } ?? eligible.first
+            #expect(result.accountKey == preferred?.accountKey)
+            #expect(result.preferenceRank == preferred?.preferenceRank)
         }
         if result.action == .stay {
             #expect(outcome.current?.isEligible == true)

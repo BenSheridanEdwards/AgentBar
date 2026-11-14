@@ -3,6 +3,17 @@ import Foundation
 import Testing
 
 struct AccountEvaluationTests {
+    @Test
+    func `a cooled-down account reports its window reset as eligibleAt`() {
+        let view = Fixtures.view("codex-1", windows: [Fixtures.sample(.session, 60)])
+        let latch = FloorLatchTests.latch
+        let engine = AccountPolicyEngine(policy: Fixtures.workedPolicy)
+        let latches = engine.updatedLatches(previous: [key("codex-1"): latch], accounts: [view], now: Fixtures.now)
+        let result = engine.evaluate(PolicyInput(accounts: [view], latches: latches, now: Fixtures.now)).accounts[0]
+        #expect(result.reason == .hysteresis)
+        #expect(result.eligibleAt == latch.releaseAt)
+    }
+
     struct Scenario: Sendable {
         let name: String
         var account = "codex-1"
@@ -69,6 +80,14 @@ struct AccountEvaluationTests {
         Scenario(name: "E15 caller claim subtracted", claims: 2, callerHoldsClaim: true),
         Scenario(name: "E15 OpenCode ignores claims", account: "opencodego", claims: 5),
         Scenario(name: "E18 hysteresis", remaining: 28, latched: true, reason: .hysteresis),
+        Scenario(name: "E18b cooldown at 60", remaining: 60, latched: true, reason: .hysteresis),
+        Scenario(
+            name: "a stale reading at the floor is not at the floor and does not block",
+            remaining: 10,
+            age: 601,
+            known: false,
+            fresh: false,
+            warnings: ["usage-unknown"]),
         Scenario(name: "E19 zero floor positive remaining", remaining: 0.5, floor: .percent(0)),
         Scenario(
             name: "E19 zero floor exhausted",
@@ -337,7 +356,7 @@ struct AccountEvaluationTests {
             latchedAt: Fixtures.now.addingTimeInterval(-120))
         let updated = engine.updatedLatches(
             previous: [key("claude-1"): latch], accounts: [view], now: Fixtures.now)
-        #expect((updated[key("claude-1")] == nil) == (age <= 600))
+        #expect(updated[key("claude-1")] == latch)
     }
 
     @Test func `unrestricted unknown usage ignores retry pauses`() {
