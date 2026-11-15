@@ -24,9 +24,19 @@ struct ExecutorOpenCodeRecommendationTests {
         #expect(!outcome.evaluation.chain.contains { $0.provider == .grok })
     }
 
-    private func recommend(firstRemaining: Double, secondRemaining: Double) -> RecommendationOutcome {
+    @Test func `a default balanced build prefers the OpenCode Go account with more room`() {
+        let outcome = self.recommend(firstRemaining: 5, secondRemaining: 60, selection: AccountPolicy.default.selection)
+        #expect(outcome.recommendation.accountKey == key("opencodego-2"))
+    }
+
+    private func recommend(
+        firstRemaining: Double,
+        secondRemaining: Double,
+        selection: AccountSelection = .priority) -> RecommendationOutcome
+    {
         let chain = ["codex-1", "codex-2", "claude-2", "claude-1", "opencodego", "opencodego-2"]
         var policy = AccountPolicy.default
+        policy.selection = selection
         policy.switchFloorPercent = 15
         policy.roles[.executor] = RolePolicy(chain: .links(chain.map { .account(key($0)) }), onExhausted: .wait)
         let second = AccountMapping(
