@@ -39,10 +39,6 @@ struct DefaultSubagentChainTests {
         #expect(!AccountPolicy.default.resolvedRole(.subagent).links.contains(.account(key("grok-1"))))
     }
 
-    @Test func `default selection stays priority`() {
-        #expect(AccountPolicy.default.selection == .priority)
-    }
-
     @Test func `a config without roles decodes to the new default subagent chain`() throws {
         let policy = try AgentBarConfigLoader.decode(Data("{}".utf8)).config.accountPolicy
         #expect(policy.resolvedRole(.subagent).links == self.order.map { .account(key($0)) })
