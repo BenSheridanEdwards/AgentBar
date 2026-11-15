@@ -4,6 +4,8 @@
 
 ### Changed
 
+- Agent Bar: default sub-agent chain is Codex, then Claude (Opus), then OpenCode Go, matching builds; configs with their own subagent chain are unchanged and Grok stays excluded (#27).
+
 - Agent Bar: default build chain is Codex, then Claude, then OpenCode Go; Grok stays excluded (#27).
 - CI: warm later PR pushes with isolated SwiftPM caches, bounded retention, and separate cache-cleanup permissions (#49, #74).
 - Claude: weekly-only plans keep the session empty and retain weekly quota warning lanes.

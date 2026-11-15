@@ -276,15 +276,14 @@ public struct AccountPolicy: Codable, Hashable, Sendable {
     ]
 
     static let defaultRoles: [AgentRole: RolePolicy] = {
-        let subagent: [ChainLink] = [
+        let build: [ChainLink] = [
             .account(AccountKey(rawValue: "codex-1")!),
             .account(AccountKey(rawValue: "codex-2")!),
-            .account(AccountKey(rawValue: "opencodego")!),
-        ]
-        let build: [ChainLink] = Array(subagent.prefix(2)) + [
             .account(AccountKey(rawValue: "claude-1")!),
             .account(AccountKey(rawValue: "claude-2")!),
-        ] + [.account(AccountKey(rawValue: "opencodego")!), .account(AccountKey(rawValue: "opencodego-2")!)]
+            .account(AccountKey(rawValue: "opencodego")!),
+            .account(AccountKey(rawValue: "opencodego-2")!),
+        ]
         let openCode: [ChainLink] = [
             .account(AccountKey(rawValue: "opencodego")!), .account(AccountKey(rawValue: "opencodego-2")!),
         ]
@@ -299,7 +298,7 @@ public struct AccountPolicy: Codable, Hashable, Sendable {
         return [
             .executor: RolePolicy(
                 chain: .links(build), onExhausted: .fallback),
-            .subagent: RolePolicy(chain: .links(subagent), onExhausted: .fallback),
+            .subagent: RolePolicy(chain: .links(build), onExhausted: .fallback),
             .planner: planner,
             .reviewer: RolePolicy(chain: .role(.planner)),
             .verify: planner,

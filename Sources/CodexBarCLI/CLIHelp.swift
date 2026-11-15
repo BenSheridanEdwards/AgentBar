@@ -72,7 +72,7 @@ extension CodexBarCLI {
           also enables apply without the flag. Omit --target or use recommended to follow the role chain.
           A registered --agent supplies its current account; --current explicitly overrides it.
           Grok is never used for work; reserved for Grok Bot (policy.excludedProviders defaults to ["grok"]).
-          Builders: Codex 1, Codex 2, OpenCode Go.
+          Build and subagent: Codex 1, Codex 2, Claude 1, Claude 2 (Opus), OpenCode Go.
           Plan/review/verify: Claude, then OpenCode Go. Experiment: OpenCode Go. JSON keeps planner/executor/reviewer.
           Excluded rows retain usage with allowedNow=false and excluded-provider. Explicit targets are refused.
           Exclusions block explicit targets; --override-floor cannot bypass them.

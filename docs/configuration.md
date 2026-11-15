@@ -461,7 +461,7 @@ Signed-in accounts with healthy credentials remain eligible when usage is missin
 An account at the floor stays on cooldown until the latest reset of its low windows. Stale or unknown readings never start or extend a cooldown and never count as at the floor. Without a future reset time, fresh headroom above floor plus `hysteresisPercent` (default 5) or one window length ends it. The JSON reason remains `hysteresis`.
 
 Default plan/review/verify: `claude-1 → claude-2 → opencodego → opencodego-2`; build: `codex-1 → codex-2 → claude-1 → claude-2 → opencodego → opencodego-2`.
-Experiment: `opencodego → opencodego-2`; subagent stays `codex-1 → codex-2 → opencodego`. Unmapped `opencodego-2` emits an `unmapped-account-key` warning and is skipped.
+Experiment: `opencodego → opencodego-2`; subagent uses the build order. Unmapped `opencodego-2` emits an `unmapped-account-key` warning and is skipped.
 Exclusions block recommendations, guard targets
 and switches, including explicit targets; `--override-floor` and `--allow-in-use` do not bypass them.
 

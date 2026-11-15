@@ -392,7 +392,7 @@ The default floor is **15% remaining in the tighter of the session and weekly wi
 Grok uses its credits window. An account at or below the floor is ineligible. A persisted cooldown
 keeps it out of automatic recommendations until its window resets (one window length at most when no reset time is reported). The stored
 plan/review/verify chains: `claude-1 → claude-2 → opencodego → opencodego-2`; build: `codex-1 → codex-2 → claude-1 → claude-2 → opencodego → opencodego-2`.
-Experiment: `opencodego → opencodego-2`; subagent: `codex-1 → codex-2 → opencodego`. Unmapped `opencodego-2` emits an `unmapped-account-key` warning and is skipped. OpenCode Go ranks fifth for build and third for subagent.
+Experiment: `opencodego → opencodego-2`; subagent: same order as build. Unmapped `opencodego-2` emits an `unmapped-account-key` warning and is skipped. OpenCode Go ranks fifth for build and subagent.
 
 Grok is never used for work; Ben’s Grok subscription is reserved for Grok Bot (1 Nov 2026).
 `policy.excludedProviders` defaults to `["grok"]`.
