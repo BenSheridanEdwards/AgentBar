@@ -664,7 +664,7 @@ Each role has its own settings under `accountPolicy.roles.<role>`:
 
 | Role | Stored shipped chain | `onExhausted` | Floor | Status |
 | --- | --- | --- | --- | --- |
-| `executor` | codex-1 → codex-2 → opencodego | `fallback` (no fallback chain, so `wait`) | 25 for Codex; none for OpenCode Go | Fixed (P2) |
+| `executor` | codex-1 → codex-2 → claude-1 → claude-2 → opencodego → opencodego-2 | `fallback` (no fallback chain, so `wait`) | 15% for Codex and Claude; none for OpenCode Go | Fixed (P2) |
 | `subagent` | codex-1 → codex-2 → opencodego, its own explicit list | same as executor | Same | **DECIDED** (a), 2026-10-23 16:01 BST |
 | `planner` | claude-1 → claude-2 | `fallback` to opencodego → opencodego-2 | 25 | **DECIDED** (b), 2026-10-23 16:01 BST |
 | `reviewer` | `"planner"` (copies planner's chain and settings) | same as planner | 25 | Same as planner |

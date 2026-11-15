@@ -634,6 +634,7 @@ struct AccountPolicyDecodingTests {
         },
         "roles": {
           "executor": { "chain": [ { "accountKey": "codex-1" }, { "accountKey": "codex-2" },
+                                   { "accountKey": "claude-1" }, { "accountKey": "claude-2" },
                                    { "accountKey": "opencodego" },
                                    { "accountKey": "opencodego-2" } ], "fallbackChain": null },
           "subagent": { "chain": [ { "accountKey": "codex-1" }, { "accountKey": "codex-2" },

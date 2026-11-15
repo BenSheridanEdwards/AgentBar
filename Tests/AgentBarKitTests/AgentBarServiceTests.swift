@@ -36,7 +36,7 @@ struct AgentBarServiceTests {
             #expect(row.bindingWindow == window)
             #expect(row.remainingPercentBinding == remaining)
             #expect(row.floorPercent == (account == "opencodego" ? nil : 25))
-            #expect(row.preferenceRank == index + 1)
+            #expect(row.preferenceRank == (account == "opencodego" ? 5 : index + 1))
             #expect(row.allowedNow == allowed)
             #expect(row.atOrBelowFloor == (account == "codex-1"))
             #expect(!row.exhausted)
@@ -96,7 +96,9 @@ struct AgentBarServiceTests {
         if let role {
             #expect(result.role == role)
             let prefix = role == .planner || role == .reviewer ? ["claude-1", "claude-2"] : []
-            let expected = (prefix + ["codex-1", "codex-2", "opencodego"]).map(key)
+            let expected =
+                (prefix + ["codex-1", "codex-2"] + (role == .executor ? ["claude-1", "claude-2"] : []) + ["opencodego"])
+                .map(key)
             #expect(result.fallbackChain?.map(\.accountKey) == expected)
             #expect(result.fallbackChain?.map(\.rank) == Array(1...expected.count))
             #expect(result.fallbackChains == nil)

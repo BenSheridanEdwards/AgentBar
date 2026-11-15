@@ -281,6 +281,10 @@ public struct AccountPolicy: Codable, Hashable, Sendable {
             .account(AccountKey(rawValue: "codex-2")!),
             .account(AccountKey(rawValue: "opencodego")!),
         ]
+        let build: [ChainLink] = Array(subagent.prefix(2)) + [
+            .account(AccountKey(rawValue: "claude-1")!),
+            .account(AccountKey(rawValue: "claude-2")!),
+        ] + [.account(AccountKey(rawValue: "opencodego")!), .account(AccountKey(rawValue: "opencodego-2")!)]
         let openCode: [ChainLink] = [
             .account(AccountKey(rawValue: "opencodego")!), .account(AccountKey(rawValue: "opencodego-2")!),
         ]
@@ -294,7 +298,7 @@ public struct AccountPolicy: Codable, Hashable, Sendable {
             maxWaitMinutes: .some(nil))
         return [
             .executor: RolePolicy(
-                chain: .links(subagent + [.account(AccountKey(rawValue: "opencodego-2")!)]), onExhausted: .fallback),
+                chain: .links(build), onExhausted: .fallback),
             .subagent: RolePolicy(chain: .links(subagent), onExhausted: .fallback),
             .planner: planner,
             .reviewer: RolePolicy(chain: .role(.planner)),
