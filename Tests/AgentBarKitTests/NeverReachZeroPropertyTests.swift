@@ -321,6 +321,7 @@ struct NeverReachZeroPropertyTests {
             ref: mapping.ref,
             accountKey: mapping.accountKey,
             label: mapping.label,
+            isActive: mapping.accountKey == key("claude-1"),
             canSwitchTo: generator.element(of: [true, false]),
             credentialState: generator.element(of: credentials),
             windows: windows,

@@ -34,7 +34,7 @@ struct DefaultBalancedSelectionTests {
     @Test(arguments: ["{}", #"{"accountPolicy":{}}"#, #"{"accountPolicy":{"switchFloorPercent":15}}"#])
     func `a config without a selection key decodes as balanced`(_ json: String) throws {
         #expect(try AgentBarConfigLoader.decode(Data(json.utf8)).config.accountPolicy.selection == .balanced)
-        #expect(try JSONDecoder().decode(AccountPolicy.self, from: Data("{}".utf8)).selection == .balanced)
+        #expect(try JSONDecoder().decode(AccountPolicy.self, from: Data(json.utf8)).selection == .balanced)
     }
 
     @Test func `an explicit priority selection decodes as priority and keeps strict chain order`() throws {

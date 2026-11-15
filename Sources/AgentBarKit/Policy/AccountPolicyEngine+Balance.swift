@@ -39,6 +39,7 @@ extension AccountPolicyEngine {
         guard self.policy.defaultScope(for: best.provider) == .machine,
               let bestScore = self.score(best)
         else { return nil }
+        // Claude has one signed-in slot per Mac, so the first signed-in account is the incumbent.
         return tier.first { candidate in
             guard candidate.view.isActive, let score = self.score(candidate) else { return false }
             return bestScore - score <= self.policy.balance.stayMarginPercent
