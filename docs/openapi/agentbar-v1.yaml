@@ -1107,7 +1107,11 @@ components:
           items: { $ref: '#/components/schemas/Provider' }
           default: [grok]
           description: Providers excluded from work recommendations, guard targets and switches. An explicit empty list allows all providers.
-        selection: { type: string, enum: [priority, balanced], default: priority }
+        selection:
+          type: string
+          enum: [priority, balanced]
+          default: balanced
+          description: Absent means balanced. Set `priority` to keep strict chain order.
         balance:
           type: object
           properties:
@@ -1345,7 +1349,11 @@ components:
       type: object
       required: [schemaVersion, machine, role, recommendedNext, exhausted]
       properties:
-        selection: { type: string, enum: [priority, balanced], default: priority }
+        selection:
+          type: string
+          enum: [priority, balanced]
+          default: priority
+          description: Always present from 0.80.1. Older servers omit it and always used priority.
         schemaVersion: { $ref: '#/components/schemas/SchemaVersion' }
         machine: { $ref: '#/components/schemas/MachineId' }
         role: { $ref: '#/components/schemas/Role' }

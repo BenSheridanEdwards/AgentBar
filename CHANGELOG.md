@@ -5,6 +5,7 @@
 ### Changed
 
 - Agent Bar: default sub-agent chain is Codex, then Claude (Opus), then OpenCode Go, matching builds; configs with their own subagent chain are unchanged and Grok stays excluded (#27).
+- Account policy: balanced selection is the default; each job goes to the account with the most room above the 15% floor in its provider group, and a signed-in Claude account is kept within the stay margin. Set `accountPolicy.selection` to `priority` to keep strict chain order (#27).
 - Agent Bar: default build chain is Codex, then Claude, then OpenCode Go; Grok stays excluded (#27).
 - CI: warm later PR pushes with isolated SwiftPM caches, bounded retention, and separate cache-cleanup permissions (#49, #74).
 - Claude: weekly-only plans keep the session empty and retain weekly quota warning lanes.
@@ -18,7 +19,7 @@
 - Account policy: an account at the 15% floor stays on cooldown until its usage window resets, instead of returning at floor + 5%; stale readings never count as at the floor (#27).
 
 ### Added
-- Account policy: opt-in balanced rotation selects accounts within each provider group by room above the floor, with lease penalties and a stay margin. Recommendation JSON always includes additive `selection` and chain-entry `score` fields.
+- Account policy: balanced rotation selects accounts within each provider group by room above the floor, with lease penalties and a stay margin. Recommendation JSON always includes additive `selection` and chain-entry `score` fields.
 - CLI: let serve clients request fresh usage with `refresh=1`, coalescing active measurements and spacing provider starts by five seconds (#80).
 - Codex: show account credit balances and warn below 10 credits without changing routing.
 - Recommendations: JSON adds a model hint (Opus for Claude, best for other providers) and explicit exhaustion with a reason across CLI, HTTP and MCP. Wait responses retain existing actions and reset details and omit model hints.

@@ -61,6 +61,11 @@ extension AccountPolicyEngine {
         let selected = self.policy.selection == .balanced
             ? self.bestBalancedAccount(in: tier) : candidates.first(where: \.isEligible)
         if var best = selected {
+            if self.policy.selection == .balanced, input.current == nil,
+               let incumbent = self.machineIncumbent(in: tier, best: best)
+            {
+                best = incumbent
+            }
             if best.remainingPercentBinding == nil,
                let index = candidates.firstIndex(where: { $0.accountKey == best.accountKey }),
                let known = candidates[index...].prefix(while: { $0.provider == best.provider })

@@ -489,12 +489,15 @@ Shared workspace balances are excluded.
 
 ### Balanced account selection
 
-Set `accountPolicy.selection` to `balanced` to choose the eligible account with
-the most room above its floor within the first eligible consecutive provider group.
-The default remains `priority`; the build chain is Codex, then Claude, then OpenCode Go. Unknown usage is
-chosen only when that group has no eligible account with a reading and never blocks.
-`accountPolicy.balance.stayMarginPercent` defaults to 8; a current eligible account
-stays within this margin. `leasePenaltyPercent` defaults to 2 per other live lease.
-Equal scores prefer the earliest binding reset, then chain order. Both settings
-accept percentages from 0 through 100. Recommendation JSON includes `selection`
-and nullable candidate `score` fields; older documents decode as priority.
+Balanced selection is the default: each job chooses the eligible account with the most room above
+its floor within the first eligible consecutive provider group. Set `"selection": "priority"` under
+`accountPolicy` to keep strict chain order. An absent selection means balanced; an unknown value
+warns and uses balanced. The build chain remains Codex, then Claude, then OpenCode Go.
+Unknown usage is chosen only when that group has no eligible account with a reading and never blocks.
+`accountPolicy.balance.stayMarginPercent` defaults to 8; a current eligible account stays within
+this margin. For a new job without a current account, an eligible signed-in Claude account with a
+fresh reading also stays within the margin, avoiding a machine-wide login. This rule does not apply
+to agent-scoped Codex. `leasePenaltyPercent` defaults to 2 per other live lease.
+Equal scores prefer the earliest binding reset, then chain order. Both settings accept percentages
+from 0 through 100. Recommendation JSON includes `selection` and nullable candidate `score` fields;
+older recommendation documents decode as priority because older servers used priority.

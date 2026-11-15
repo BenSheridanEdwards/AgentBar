@@ -34,6 +34,17 @@ extension AccountPolicyEngine {
             }
     }
 
+    /// New machine-scoped jobs avoid a login when the signed-in account is close enough.
+    func machineIncumbent(in tier: [AccountEvaluation], best: AccountEvaluation) -> AccountEvaluation? {
+        guard self.policy.defaultScope(for: best.provider) == .machine,
+              let bestScore = self.score(best)
+        else { return nil }
+        return tier.first { candidate in
+            guard candidate.view.isActive, let score = self.score(candidate) else { return false }
+            return bestScore - score <= self.policy.balance.stayMarginPercent
+        }
+    }
+
     private func bindingReset(_ account: AccountEvaluation) -> Date? {
         account.bindingWindow.flatMap { account.view.window($0)?.resetsAt }
     }
