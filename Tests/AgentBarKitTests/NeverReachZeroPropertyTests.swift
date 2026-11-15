@@ -102,6 +102,20 @@ struct NeverReachZeroPropertyTests {
             #expect(result.accountKey == preferred?.accountKey)
             #expect(result.preferenceRank == preferred?.preferenceRank)
         }
+        // I4b: balanced new callers stay in the first eligible group within its score margin.
+        if selection == .balanced, input.current == nil, let target = outcome.target,
+           let targetScore = engine.score(target)
+        {
+            let group = engine.firstEligibleTier(in: candidates)
+            #expect(group.contains { $0.accountKey == target.accountKey })
+            let margin = policy.defaultScope(for: target.provider) == .machine
+                ? policy.balance.stayMarginPercent : 0
+            for candidate in group {
+                if let score = engine.score(candidate) {
+                    #expect(score - targetScore <= margin)
+                }
+            }
+        }
         if result.action == .stay {
             #expect(outcome.current?.isEligible == true)
             #expect(outcome.target?.accountKey == outcome.current?.accountKey)
@@ -307,6 +321,7 @@ struct NeverReachZeroPropertyTests {
             ref: mapping.ref,
             accountKey: mapping.accountKey,
             label: mapping.label,
+            isActive: mapping.accountKey == key("claude-1"),
             canSwitchTo: generator.element(of: [true, false]),
             credentialState: generator.element(of: credentials),
             windows: windows,

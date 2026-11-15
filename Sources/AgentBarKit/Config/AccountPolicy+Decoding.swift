@@ -276,7 +276,7 @@ struct ConfigParser {
         }
         if let selection = object["selection"] {
             result.selection = self.enumValue(selection, as: AccountSelection.self, path: "\(path).selection")
-                ?? .priority
+                ?? AccountPolicy.default.selection
         }
         if let balance = self.object(object["balance"], path: "\(path).balance") {
             result.balance.stayMarginPercent = self.value(

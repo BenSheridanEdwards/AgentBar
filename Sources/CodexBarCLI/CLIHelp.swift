@@ -79,6 +79,8 @@ extension CodexBarCLI {
           Default scopes: Codex agent (CODEX_HOME), Grok agent
           (GROK_HOME). OpenCode Go is a paid, unrestricted final handoff with no floor or environment change.
           An account at the floor stays on cooldown until its window resets.
+          Within each provider group the account with the most room above the floor is chosen;
+          accountPolicy.selection "priority" keeps strict chain order.
           The default floor is 15% of the tighter session/weekly window (Grok uses credits).
           Stale or unknown usage cannot satisfy a floor. --override-floor requires a non-empty --reason.
           Codex --scope machine promotes credentials; existing app-server processes may need restarting.

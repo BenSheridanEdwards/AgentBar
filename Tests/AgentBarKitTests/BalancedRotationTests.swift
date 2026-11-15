@@ -17,9 +17,7 @@ struct BalancedRotationTests {
           }
         }}
         """
-        var policy = try AgentBarConfigLoader.decode(Data(json.utf8)).config.accountPolicy
-        if !extra.contains("selection") { policy.selection = .balanced }
-        return policy
+        return try AgentBarConfigLoader.decode(Data(json.utf8)).config.accountPolicy
     }
 
     private func view(_ name: String, _ remaining: Double, reset: Date? = nil) -> AccountUsageView {
