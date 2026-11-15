@@ -281,6 +281,7 @@ public struct AccountPolicy: Codable, Hashable, Sendable {
             .account(AccountKey(rawValue: "codex-2")!),
             .account(AccountKey(rawValue: "claude-1")!),
             .account(AccountKey(rawValue: "claude-2")!),
+            // Provider-specific by design: OpenCode Go accounts finish the decided build and subagent chain.
             .account(AccountKey(rawValue: "opencodego")!),
             .account(AccountKey(rawValue: "opencodego-2")!),
         ]
