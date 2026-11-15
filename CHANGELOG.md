@@ -4,6 +4,7 @@
 
 ### Changed
 
+- Agent Bar: default sub-agent chain is Codex, then Claude (Opus), then OpenCode Go, matching builds; configs with their own subagent chain are unchanged and Grok stays excluded (#27).
 - Agent Bar: default build chain is Codex, then Claude, then OpenCode Go; Grok stays excluded (#27).
 - CI: warm later PR pushes with isolated SwiftPM caches, bounded retention, and separate cache-cleanup permissions (#49, #74).
 - Claude: weekly-only plans keep the session empty and retain weekly quota warning lanes.
@@ -25,6 +26,7 @@
 - Plugins: support custom usage-window titles, shared reset text, and existing external usage/quota hooks for installed providers (#4722, #4723, #4724). Thanks @coygeek!
 
 ### Fixed
+- Account policy: avoid spurious missing-fallback warnings for custom executor, subagent and experiment chains that intentionally have no fallback.
 
 - Claude: keep timed-out native collectors single flight while refreshes continue showing cached accounts. (#45)
 - Codex: preserve saved accounts when a same-email login belongs to another workspace or owner.

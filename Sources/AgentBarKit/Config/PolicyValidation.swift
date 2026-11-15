@@ -345,7 +345,7 @@ private struct ConfigValidator {
             // Executor/subagent defaults intentionally fall through to wait without a fallback chain.
             let defaults = AccountPolicy.default.resolvedRole(role)
             if resolved.onExhausted == .fallback, resolved.fallbackLinks.isEmpty,
-               resolved != defaults
+               !defaults.fallbackLinks.isEmpty, resolved != defaults
             {
                 self.issue("\(path).fallbackChain", .fallbackWithoutChain, "No fallback chain; exhaustion will wait.")
             }

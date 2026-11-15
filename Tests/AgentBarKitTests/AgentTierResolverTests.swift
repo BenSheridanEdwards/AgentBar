@@ -32,7 +32,7 @@ struct AgentTierResolverTests {
             executor: .opencodego,
             current: "opencodego",
             expectedTier: .opencodego,
-            expectedRank: 3),
+            expectedRank: 5),
     ]
 
     @Test(arguments: Self.tierCases)
@@ -98,7 +98,7 @@ struct AgentTierResolverTests {
         let result = AgentTierResolver.resolve(
             record: record, policy: policy, evaluation: Self.evaluation(role: .subagent, policy: policy))
         #expect(result.tier == .opencodego)
-        #expect(result.preferenceRank == (first ? 1 : 3))
+        #expect(result.preferenceRank == (first ? 1 : 5))
     }
 
     @Test

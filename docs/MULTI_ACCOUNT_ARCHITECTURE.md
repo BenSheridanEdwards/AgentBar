@@ -223,7 +223,7 @@ See [Work provider exclusions](configuration.md#work-provider-exclusions) for co
 | P3 | **Ranking, not a block.** The chain drives `recommend` and automatic fallback only. An explicit choice of any allowed account works. | n/a |
 | P4 | **OpenCode Go is a paid subscription with no restrictions.** Any agent or sub-agent may use it at any time: no approval, no floor, in every role and at any chain position. In the executor chain it ranks last; for sub-agents its position is P6. Its usage is tracked and shown like every other account. **Zero rule:** because it has no floor, P1 cannot stop it reaching zero; instead Agent Bar warns at 10% remaining (menu, `guard` `warnings`) and, at 0, marks it `exhausted` and stops recommending it, while an explicit choice still works. Whether to add a soft OpenCode Go floor is open question Q16. | `providers.opencodego: {unrestricted: true, floorPercent: null, requiresApproval: false, warnPercent: 10}` |
 | P5 | **Planners and reviewers** use Claude 1 → Claude 2, then OpenCode Go. **DECIDED** (b): default `fallback`; waiting for reset remains configurable. | `roles.planner.onExhausted`, `fallbackChain`, optional `maxWaitMinutes` |
-| P6 | **Sub-agents** have their own chain. OpenCode Go ranks **last but always allowed** (no approval, no floor). **DECIDED** (a), Ben, 2026-10-23 16:01 BST. **Default: last but always allowed.** Ranking it first remains supported through config. | `roles.subagent.chain` (stored default: codex-1 → codex-2 → opencodego) |
+| P6 | **Sub-agents** have their own chain. OpenCode Go ranks **last but always allowed** (no approval, no floor). **DECIDED** (a), Ben, 2026-10-23 16:01 BST. **Default: last but always allowed.** Ranking it first remains supported through config. | `roles.subagent.chain` (stored default: codex-1 → codex-2 → claude-1 → claude-2 → opencodego → opencodego-2) |
 | P7 | **Exhaustion.** If nothing in a role's chain (and, with `onExhausted: "fallback"`, its fallback chain) is usable, `recommend` returns `action: "wait"` with `waitUntil`, the earliest time an account becomes eligible. | n/a |
 | P8 | **Agent registry with heartbeat and TTL**, shown in the menu bar on both Macs. | `agents.ttlSeconds: 600` |
 | P9 | **Leases.** Concurrent claims are unlimited; claims expire. Legacy `leases.maxClaimsPerAccount` is deprecated and ignored. | `leases.ttlSeconds: 600` |
@@ -665,12 +665,12 @@ Each role has its own settings under `accountPolicy.roles.<role>`:
 | Role | Stored shipped chain | `onExhausted` | Floor | Status |
 | --- | --- | --- | --- | --- |
 | `executor` | codex-1 → codex-2 → claude-1 → claude-2 → opencodego → opencodego-2 | `fallback` (no fallback chain, so `wait`) | 15% for Codex and Claude; none for OpenCode Go | Fixed (P2) |
-| `subagent` | codex-1 → codex-2 → opencodego, its own explicit list | same as executor | Same | **DECIDED** (a), 2026-10-23 16:01 BST |
+| `subagent` | codex-1 → codex-2 → claude-1 → claude-2 → opencodego → opencodego-2, its own explicit list | same as executor | Same | **DECIDED** (a), 2026-10-23 16:01 BST |
 | `planner` | claude-1 → claude-2 | `fallback` to opencodego → opencodego-2 | 25 | **DECIDED** (b), 2026-10-23 16:01 BST |
 | `reviewer` | `"planner"` (copies planner's chain and settings) | same as planner | 25 | Same as planner |
 
 Excluded rows retain their chain positions. OpenCode Go has
-`preferenceRank: 3`, while the default executor/subagent order is Codex 1 → Codex 2 → OpenCode Go.
+`preferenceRank: 5`, while the default executor/subagent order is Codex 1 → Codex 2 → Claude 1 → Claude 2 → OpenCode Go.
 Callers without a role get `executor`, flagged `roleDefaulted: true`.
 
 **Decision (a) in config: sub-agent ranking.** `roles.subagent.chain` is an explicit list, not an alias of
@@ -678,7 +678,7 @@ Callers without a role get `executor`, flagged `roleDefaulted: true`.
 
 | Option | `roles.subagent.chain` | Consequences |
 | --- | --- | --- |
-| **Last but always allowed** (decided default) | codex-1 → codex-2 → opencodego | Sub-agents get Codex models while Codex has headroom and compete with executors for it (the configurable lease cap defaults to 1000 per account, imposing no practical cap). OpenCode Go is used mostly once Codex are at the floor, so its paid capacity can sit idle. Fewer provider handoffs for sub-agents. A sub-agent may still pick OpenCode Go explicitly at any time. |
+| **Last but always allowed** (decided default) | codex-1 → codex-2 → claude-1 → claude-2 → opencodego → opencodego-2 | Sub-agents get Codex models while Codex has headroom and compete with executors for it (the configurable lease cap defaults to 1000 per account, imposing no practical cap). Once Codex accounts reach the floor, sub-agents move to Claude (Opus), requiring a machine-wide provider handoff and manual login. OpenCode Go follows once both Codex and Claude accounts are at the floor. A sub-agent may still pick OpenCode Go explicitly at any time. |
 | **First** | opencodego → codex-1 → codex-2 | Codex headroom is kept for main executors; the paid OpenCode Go subscription does the bulk of sub-agent work. OpenCode Go has no floor, so it reaches zero sooner (warning at 10%); at 0 it is `exhausted` and sub-agents move on to codex-1. Sub-agent output comes from OpenCode Go models, a different quality profile. A sub-agent that fell back to Codex is told to return to OpenCode Go only at its next boundary (`atNextBoundary`, a provider handoff), which in practice is its next spawn. |
 
 In both options OpenCode Go stays `allowedNow: true` unless `exhausted`, needs no approval, and has no floor or lease
@@ -688,7 +688,7 @@ cap. The engine has no OpenCode Go special case for ranking; position comes only
 
 | Option | Config | `recommend` / `guard` output | Consequences |
 | --- | --- | --- | --- |
-| **Fall back** (decided default) | `"onExhausted": "fallback"`, `"fallbackChain": "executor"` | `action: "switch-provider"`, `handoffRequired: true`, target the first eligible in the effective order codex-1 → codex-2 → opencodego, `reason: "planner-fallback"`, `waitUntil` = when Claude is eligible again (informational) | Planning keeps going. Plans come from a non-Claude model. Planners take Codex headroom that executors would use (the lease cap and floor still apply). Each fallback is a task handoff with a handoff note. When a Claude window resets, the planner is told to move back at its next boundary. |
+| **Fall back** (decided default) | `"onExhausted": "fallback"`, `"fallbackChain": "executor"` | `action: "switch-provider"`, `handoffRequired: true`, target the first eligible in the effective order codex-1 → codex-2 → opencodego → opencodego-2 (Claude accounts already in the planner chain are skipped for executor or subagent fallback), `reason: "planner-fallback"`, `waitUntil` = when Claude is eligible again (informational) | Planning keeps going. Plans come from a non-Claude model. Planners take Codex headroom that executors would use (the lease cap and floor still apply). Each fallback is a task handoff with a handoff note. When a Claude window resets, the planner is told to move back at its next boundary. |
 | **Wait** | `"onExhausted": "wait"` (optional `"maxWaitMinutes"`) | `action: "wait"`, `waitUntil` = earliest `eligibleAt` among claude-1/claude-2, `target.accountKey` = the account that frees first, `reason: "planner-wait"`, `detail: "Wait until 16:40 (Claude 1 session resets)"` | Plans stay on Claude/Opus. Planners (and executors waiting on new plans) idle until the reset, which can be days for a weekly window; `maxWaitMinutes` bounds that by falling back when the reset is too far away. No planner traffic on executor accounts. |
 
 Reviewers copy the planner setting unless `roles.reviewer` sets its own `onExhausted`.
@@ -1900,10 +1900,12 @@ plain JSON; the `//` comments below are annotations for this document only. See 
     },
     "roles": {
       "executor": { "chain": [ { "accountKey": "codex-1" }, { "accountKey": "codex-2" },
+                               { "accountKey": "claude-1" }, { "accountKey": "claude-2" },
                                { "accountKey": "opencodego" } ] },
       // DECIDED (a), Ben, 2026-10-23 16:01 BST: OpenCode Go last but always allowed. "First" remains configurable.
       "subagent": { "chain": [ { "accountKey": "codex-1" }, { "accountKey": "codex-2" },
-                               { "accountKey": "opencodego" } ] },
+                               { "accountKey": "claude-1" }, { "accountKey": "claude-2" },
+                               { "accountKey": "opencodego" }, { "accountKey": "opencodego-2" } ] },
       // DECIDED (b), Ben, 2026-10-23 16:01 BST: "fallback" to OpenCode Go. "wait" remains configurable.
       // Grok is excluded by default (1 Nov 2026).
       "planner":  { "chain": [ { "accountKey": "claude-1" }, { "accountKey": "claude-2" } ],

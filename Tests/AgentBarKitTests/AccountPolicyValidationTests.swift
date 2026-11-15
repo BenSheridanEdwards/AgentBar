@@ -18,7 +18,7 @@ struct AccountPolicyValidationTests {
         #expect(policy.agents.ttlSeconds == 600)
         #expect(policy.agents.maxAgents == 64)
         #expect(policy.leases.ttlSeconds == 600)
-        #expect(policy.resolvedRole(.subagent).links.last == .account(key("opencodego")))
+        #expect(policy.resolvedRole(.subagent).links.last == .account(key("opencodego-2")))
         #expect(policy.resolvedRole(.planner).onExhausted == .fallback)
         #expect(policy.defaultScope(for: .codex) == .agent)
     }

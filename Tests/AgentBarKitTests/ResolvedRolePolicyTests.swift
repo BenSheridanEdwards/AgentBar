@@ -21,8 +21,7 @@ struct ResolvedRolePolicyTests {
             #expect(result.fallbackSource == nil)
         case .executor, .subagent, .experiment:
             let build = Array(executor.prefix(2)) + planner + openCode
-            let links = role == .executor ? build : role == .experiment ? openCode : executor +
-                (role == .executor ? [.account(key("opencodego-2"))] : [])
+            let links = role == .experiment ? openCode : build
             #expect(result.links == links)
             #expect(result.fallbackLinks.isEmpty)
             #expect(result.fallbackSource == nil)
@@ -48,7 +47,7 @@ struct ResolvedRolePolicyTests {
         case .planner, .reviewer, .verify: ["claude-1", "claude-2", "opencodego"]
         case .experiment: ["opencodego"]
         case .executor: ["codex-1", "codex-2", "claude-1", "claude-2", "opencodego"]
-        case .subagent: ["codex-1", "codex-2", "opencodego"]
+        case .subagent: ["codex-1", "codex-2", "claude-1", "claude-2", "opencodego"]
         }
         #expect(evaluated.chain.map(\.accountKey) == expected.map(key))
         #expect(evaluated.evaluation(for: key("grok-gmail"))?.preferenceRank == nil)

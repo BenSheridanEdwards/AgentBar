@@ -97,7 +97,8 @@ struct AgentBarServiceTests {
             #expect(result.role == role)
             let prefix = role == .planner || role == .reviewer ? ["claude-1", "claude-2"] : []
             let expected =
-                (prefix + ["codex-1", "codex-2"] + (role == .executor ? ["claude-1", "claude-2"] : []) + ["opencodego"])
+                (prefix + ["codex-1", "codex-2"] +
+                    ((role == .executor || role == .subagent) ? ["claude-1", "claude-2"] : []) + ["opencodego"])
                 .map(key)
             #expect(result.fallbackChain?.map(\.accountKey) == expected)
             #expect(result.fallbackChain?.map(\.rank) == Array(1...expected.count))
