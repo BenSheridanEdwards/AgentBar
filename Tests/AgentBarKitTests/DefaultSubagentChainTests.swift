@@ -74,13 +74,17 @@ struct DefaultSubagentChainTests {
     }
 
     @Test func `a planner falling back to the subagent chain skips the Claude accounts it already tried`() {
-        var policy = AccountPolicy.default
+        var policy = Fixtures.workedPolicy
         policy.roles[.planner]?.fallbackChain = .some(.role(.subagent))
+        let accounts = Fixtures.workedInventory.map { account in
+            account.ref.provider == .claude
+                ? Fixtures.view(account.accountKey!.rawValue, windows: [Fixtures.sample(.session, 15)]) : account
+        }
         let engine = Fixtures.policyEngine(policy: policy)
-        let result = engine.evaluate(.init(role: .planner, accounts: Fixtures.workedInventory, now: Fixtures.now))
+        let result = engine.evaluate(.init(role: .planner, accounts: accounts, now: Fixtures.now))
         #expect(result.chain.map(\.accountKey) ==
             ["claude-1", "claude-2", "codex-1", "codex-2", "opencodego"].map(key))
-        let outcome = engine.recommend(.init(role: .planner, accounts: Fixtures.workedInventory, now: Fixtures.now))
+        let outcome = engine.recommend(.init(role: .planner, accounts: accounts, now: Fixtures.now))
         #expect(outcome.recommendation.accountKey == key("codex-2"))
     }
 }
