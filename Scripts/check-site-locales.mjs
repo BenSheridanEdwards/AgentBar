@@ -17,8 +17,9 @@ assert(providerIDs.length > 0, "UsageProvider must define at least one provider"
 assertEqual(new Set(providerIDs).size, providerIDs.length, "UsageProvider IDs");
 const providerCount = providerIDs.length;
 
-// README and its rendered social card are fork-owned, versioned marketing assets.
+// UPSYNC plan Q6 keeps README fork-owned; generated website counts stay current.
 const publicCountFiles = [
+  ["docs/social.html", `<strong>${providerCount} providers</strong>`],
   ["docs/providers.md", `CodexBar currently registers ${providerCount} provider IDs.`],
   ["docs/llms.txt", `across ${providerCount} providers`],
 ];
