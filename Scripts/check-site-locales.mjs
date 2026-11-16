@@ -89,10 +89,40 @@ const appCatalogCodes = [...appLanguageEnumBody.matchAll(/case \w+ = "([^"]+)"/g
   .map((code) => ({ "zh-Hans": "zh-CN", "zh-Hant": "zh-TW", ja: "ja-JP" })[code] ?? code);
 assertEqual(appCatalogCodes, expectedCodes, "app language catalog");
 
+// Open-source claims removed by the fork in 8b3a7a0e0, including every translation.
+const removedFineprintClaims = [
+  "Free & open source",
+  "免费开源",
+  "免費開源",
+  "無料・オープンソース",
+  "Gratis y de código abierto",
+  "Gratuito e de código aberto",
+  "무료 오픈 소스",
+  "Kostenlos und Open Source",
+  "Gratuit et open source",
+  "مجاني ومفتوح المصدر",
+  "Gratuito e open source",
+  "Miễn phí và nguồn mở",
+  "Gratis en open source",
+  "Ücretsiz ve açık kaynak",
+  "Безкоштовний і відкритий код",
+  "Бесплатно и с открытым исходным кодом",
+  "Gratis dan sumber terbuka",
+  "Darmowe i otwarte oprogramowanie",
+  "رایگان و متن‌باز",
+  "ฟรีและโอเพ่นซอร์ส",
+  "Gratuíto e de código aberto",
+  "Gratuït i de codi obert",
+  "Gratis och öppen källkod"
+];
+
 const englishKeys = Object.keys(localeMessages.en).sort();
 for (const locale of localeCatalog) {
   const messages = localeMessages[locale.code];
   assert(messages, `missing messages for ${locale.code}`);
+  for (const claim of removedFineprintClaims) {
+    assert(!messages["hero.fineprint"].includes(claim), `${locale.code}.hero.fineprint contains removed claim: ${claim}`);
+  }
   assertEqual(Object.keys(messages).sort(), englishKeys, `${locale.code} message keys`);
 
   for (const key of ["meta.description", "meta.ogDescription", "providers.title"]) {
