@@ -2778,4 +2778,4 @@
 "Chatbox AI denied access. Check your license." = "Chatbox AI がアクセスを拒否しました。ライセンスを確認してください。";
 "Chatbox AI is rate limiting requests. Try again later." = "Chatbox AI がリクエストの頻度を制限しています。後でもう一度お試しください。";
 "Chatbox AI request failed. Try refreshing later." = "Chatbox AI へのリクエストに失敗しました。後でもう一度更新してください。";
-"Chatbox AI returned an unrecognized response. Update CodexBar and try again." = "Chatbox AI から認識できない応答が返されました。CodexBar を更新して、もう一度お試しください。";
+"Chatbox AI returned an unrecognized response. Update Agent Bar and try again." = "Chatbox AI から認識できない応答が返されました。Agent Bar を更新して、もう一度お試しください。";

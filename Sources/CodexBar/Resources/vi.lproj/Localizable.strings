@@ -2779,4 +2779,4 @@
 "Chatbox AI denied access. Check your license." = "Chatbox AI đã từ chối truy cập. Hãy kiểm tra giấy phép của bạn.";
 "Chatbox AI is rate limiting requests. Try again later." = "Chatbox AI đang giới hạn tần suất yêu cầu. Hãy thử lại sau.";
 "Chatbox AI request failed. Try refreshing later." = "Yêu cầu Chatbox AI không thành công. Hãy thử làm mới sau.";
-"Chatbox AI returned an unrecognized response. Update CodexBar and try again." = "Chatbox AI trả về phản hồi không nhận dạng được. Hãy cập nhật CodexBar rồi thử lại.";
+"Chatbox AI returned an unrecognized response. Update Agent Bar and try again." = "Chatbox AI trả về phản hồi không nhận dạng được. Hãy cập nhật Agent Bar rồi thử lại.";

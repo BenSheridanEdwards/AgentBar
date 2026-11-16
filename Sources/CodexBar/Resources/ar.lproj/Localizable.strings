@@ -2782,4 +2782,4 @@
 "Chatbox AI denied access. Check your license." = "رفض Chatbox AI الوصول. تحقّق من ترخيصك.";
 "Chatbox AI is rate limiting requests. Try again later." = "يفرض Chatbox AI حدًا على عدد الطلبات. حاول لاحقًا.";
 "Chatbox AI request failed. Try refreshing later." = "فشل طلب Chatbox AI. حاول التحديث لاحقًا.";
-"Chatbox AI returned an unrecognized response. Update CodexBar and try again." = "أعاد Chatbox AI استجابة غير معروفة. حدّث CodexBar وحاول مجددًا.";
+"Chatbox AI returned an unrecognized response. Update Agent Bar and try again." = "أعاد Chatbox AI استجابة غير معروفة. حدّث Agent Bar وحاول مجددًا.";

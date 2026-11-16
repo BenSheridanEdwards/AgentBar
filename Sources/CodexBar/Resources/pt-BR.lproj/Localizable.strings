@@ -2778,4 +2778,4 @@
 "Chatbox AI denied access. Check your license." = "O Chatbox AI negou o acesso. Verifique sua licença.";
 "Chatbox AI is rate limiting requests. Try again later." = "O Chatbox AI está limitando a frequência das solicitações. Tente novamente mais tarde.";
 "Chatbox AI request failed. Try refreshing later." = "A solicitação ao Chatbox AI falhou. Tente atualizar mais tarde.";
-"Chatbox AI returned an unrecognized response. Update CodexBar and try again." = "O Chatbox AI retornou uma resposta desconhecida. Atualize o CodexBar e tente novamente.";
+"Chatbox AI returned an unrecognized response. Update Agent Bar and try again." = "O Chatbox AI retornou uma resposta desconhecida. Atualize o Agent Bar e tente novamente.";

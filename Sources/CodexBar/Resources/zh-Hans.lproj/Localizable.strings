@@ -2770,4 +2770,4 @@
 "Chatbox AI denied access. Check your license." = "Chatbox AI 拒绝了访问。请检查许可证。";
 "Chatbox AI is rate limiting requests. Try again later." = "Chatbox AI 正在限制请求频率。请稍后重试。";
 "Chatbox AI request failed. Try refreshing later." = "Chatbox AI 请求失败。请稍后尝试刷新。";
-"Chatbox AI returned an unrecognized response. Update CodexBar and try again." = "Chatbox AI 返回了无法识别的响应。请更新 CodexBar 后重试。";
+"Chatbox AI returned an unrecognized response. Update Agent Bar and try again." = "Chatbox AI 返回了无法识别的响应。请更新 Agent Bar 后重试。";
