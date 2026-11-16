@@ -24,7 +24,7 @@ struct DeepInfraSetupTests {
                     "configFields": ["apiKey", "tokenAccounts.accounts[].token"],
                     "environmentVariables": ["DEEPINFRA_API_KEY", "DEEPINFRA_TOKEN"],
                 ]],
-                "command": "codexbar config set-api-key --provider deepinfra --stdin",
+                "command": "agentbar config set-api-key --provider deepinfra --stdin",
                 "hint": UsageFormatter.localized(
                     "The command reads a piped API key and saves it as a standalone key. " +
                         "A selected API token account overrides the standalone key."),
@@ -43,7 +43,7 @@ struct DeepInfraSetupTests {
         let route = try #require(DeepInfraProviderDescriptor.descriptor.setup.routes.first)
         let command = try #require(route.command)
         let arguments = command.split(separator: " ").map(String.init)
-        #expect(arguments.first == "codexbar")
+        #expect(arguments.first == "agentbar")
         let program = Program(descriptors: CodexBarCLI.commandDescriptors(for: "config"))
         let invocation = try program.resolve(arguments: Array(arguments.dropFirst()))
         #expect(invocation.path == ["config", "set-api-key"])

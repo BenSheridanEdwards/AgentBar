@@ -9,7 +9,7 @@ struct FactoryAPIKeyGuidanceTests {
         let message = try #require(FactoryStatusProbeError.missingAPIKey.errorDescription)
         let command = try #require(message.split(separator: "`").dropFirst().first)
         let arguments = command.split(separator: " ").map(String.init)
-        #expect(arguments.first == "codexbar")
+        #expect(arguments.first == "agentbar")
 
         let program = Program(descriptors: CodexBarCLI.commandDescriptors(for: "config"))
         let invocation = try program.resolve(arguments: Array(arguments.dropFirst()))

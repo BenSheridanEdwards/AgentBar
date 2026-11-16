@@ -17,7 +17,7 @@ struct ElevenLabsSetupTests {
         let route = try #require(routes.first)
         #expect(route["method"] as? String == "apiKey")
         #expect(route["platforms"] as? [String] == ["macOS", "linux"])
-        #expect(route["command"] as? String == "codexbar config set-api-key --provider elevenlabs --stdin")
+        #expect(route["command"] as? String == "agentbar config set-api-key --provider elevenlabs --stdin")
         let inputs = try #require(route["requiredInputs"] as? [[String: Any]])
         #expect(inputs.count == 1)
         #expect(inputs.first?["configFields"] as? [String] == ["apiKey", "tokenAccounts.accounts[].token"])
