@@ -125,6 +125,7 @@ struct ProviderPayload: Encodable {
               usage.primary != nil || usage.secondary != nil || usage.tertiary != nil else { return nil }
         let descriptor = ProviderDescriptorRegistry.descriptor(for: provider)
         let labels = descriptor.presentation.rateWindowLabels(metadata: descriptor.metadata, snapshot: usage)
+        // Provider-specific by design: preserve legacy Claude weekly-primary storage with a weekly JSON label.
         return ProviderWindowLabelsPayload(
             primary: usage.primary == nil ? nil :
                 (provider == .claude && usage.primary?.windowMinutes == 10080 ? labels.secondary : labels.primary),

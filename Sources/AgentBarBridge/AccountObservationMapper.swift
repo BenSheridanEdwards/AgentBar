@@ -58,6 +58,7 @@ public enum AccountObservationMapper {
         let switchable = rules.alwaysSwitchable || ref.source == .grokManaged || isSystem || canSwitchTo
         var windows: [WindowSample] = []
         if let primary = snapshot?.primary {
+            // Provider-specific by design: legacy Claude snapshots may store a weekly quota in primary.
             let weeklyFallback = provider == .claude && primary.windowMinutes == 10080
             if !weeklyFallback || snapshot?.secondary == nil {
                 windows.append(self.sample(primary, kind: weeklyFallback ? .weekly : rules.primaryKind))

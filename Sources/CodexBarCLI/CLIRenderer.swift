@@ -48,6 +48,7 @@ enum CLIRenderer {
             metadata: descriptor.metadata,
             snapshot: snapshot)
         var lines: [String] = []
+        // Provider-specific by design: absent Claude five-hour data must remain an unknown session.
         if provider == .claude, snapshot.primary?.measured == nil {
             lines.append(self.labelValueLine("Session", value: "not reported", useColor: context.useColor))
         }
@@ -369,6 +370,7 @@ enum CLIRenderer {
     {
         let snapshot = CLIUsagePresentation.normalized(snapshot, provider: provider)
         var lines: [String] = []
+        // Provider-specific by design: Claude may omit session quota; only Codex exposes reset-credit inventory.
         if provider == .claude, snapshot.primary?.measured == nil {
             lines.append(self.labelValueLine("Session", value: "not reported", useColor: useColor))
         }

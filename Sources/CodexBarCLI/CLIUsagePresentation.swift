@@ -13,6 +13,7 @@ enum CLIUsagePresentation {
     }
 
     static func normalized(_ snapshot: UsageSnapshot, provider: UsageProvider) -> UsageSnapshot {
+        // Provider-specific by design: project legacy Claude weekly-primary storage into the weekly CLI lane.
         guard provider == .claude, snapshot.primary?.windowMinutes == 10080 else { return snapshot }
         return snapshot.with(primary: nil, secondary: snapshot.secondary ?? snapshot.primary)
     }
