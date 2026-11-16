@@ -1315,7 +1315,7 @@ struct CostUsageScannerBreakdownTests {
             provider: .codex, since: day, until: day, now: day, options: options)
         #expect(initial.summary?.totalTokens == 33)
 
-        var cache = CostUsageStoreAccess.read(cacheRoot: env.cacheRoot)
+        var cache = CostUsageStoreAccess.read(cacheRoot: env.cacheRoot, home: env.codexStoreHome)
         try #require(cache.files.count == 2)
         let originalDays = cache.days
         // Version one persisted the input directory when best-effort Git discovery timed out.
@@ -1325,7 +1325,7 @@ struct CostUsageScannerBreakdownTests {
             let originalPath = cache.files[path]?.projectPath
             cache.files[path]?.canonicalProjectPath = originalPath
         }
-        CostUsageStoreAccess.replace(cacheRoot: env.cacheRoot, cache: cache)
+        CostUsageStoreAccess.replace(cacheRoot: env.cacheRoot, home: env.codexStoreHome, cache: cache)
         let range = CostUsageScanner.CostUsageDayRange(since: day, until: day)
         let legacyProjects = CostUsageScanner.buildCodexProjectBreakdownsFromCache(
             cache: cache, range: range, modelsDevCacheRoot: env.cacheRoot)
@@ -1336,7 +1336,7 @@ struct CostUsageScannerBreakdownTests {
         let refreshed = CostUsageScanner.loadDailyReport(
             provider: .codex, since: day, until: day, now: day.addingTimeInterval(1), options: options)
         #expect(refreshed.summary?.totalTokens == 33)
-        cache = CostUsageStoreAccess.read(cacheRoot: env.cacheRoot)
+        cache = CostUsageStoreAccess.read(cacheRoot: env.cacheRoot, home: env.codexStoreHome)
         #expect(cache.codexProjectMetadataVersion == 2)
         #expect(cache.files.count == 2)
         #expect(cache.days == originalDays)
@@ -1421,10 +1421,8 @@ struct CostUsageScannerBreakdownTests {
             options: options)
         #expect(narrow.summary?.totalTokens == 10)
 
-        cache = CostUsageStoreAccess.read(cacheRoot: env.cacheRoot)
-        #expect(cache.codexProjectMetadataVersion == 2)
         cache = CostUsageStoreAccess.read(cacheRoot: env.cacheRoot, home: env.codexStoreHome)
-        #expect(cache.codexProjectMetadataVersion == 1)
+        #expect(cache.codexProjectMetadataVersion == 2)
         #expect(cache.scanSinceKey == "2026-05-17")
         #expect(cache.scanUntilKey == "2026-05-19")
         #expect(cache.files[olderFile.path] == nil)
