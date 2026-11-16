@@ -40,6 +40,9 @@ Translate the About link “Based on an open-source project (MIT)” in every no
 keeping “MIT” unchanged. `LocalizationLanguageCatalogTests` loads the `.strings` files directly and
 checks that this attribution is nonempty, differs from English, and retains the license label.
 Run `plutil -lint` on each changed `.strings` file to check its syntax.
+
+## CLI path diagnostics
+
 CLI path diagnostics in **Settings → Debug** load when that pane opens. Startup still captures the login-shell PATH for normal provider commands; the Debug pane waits for that capture before resolving its diagnostic paths.
 
 ## Plural format validation

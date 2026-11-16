@@ -52,7 +52,7 @@ class PackagedAppLaunchTests(unittest.TestCase):
                 assert ('SWIFT_TESTING' not in os.environ) if webkit else os.environ['SWIFT_TESTING'] == '1'
                 if webkit:
                     assert os.environ['CODEXBAR_DISABLE_KEYCHAIN_ACCESS'] == '1'
-                    stores = home / 'Library/WebKit/com.bensheridanedwards.agentbar/WebsiteDataStore'
+                    stores = home / 'Library/WebKit/{IDENTITY['AGENTBAR_BUNDLE_ID']}/WebsiteDataStore'
                     assert (stores / '11111111-1111-4111-8111-111111111111').is_dir()
                 for key in ['CODEXBAR_SUPPRESS_TEST_KEYCHAIN_ACCESS',
                             'CODEXBAR_TEST_CODEX_FILE_ISOLATION', 'CODEXBAR_TEST_SESSION_FILE_ISOLATION']:

@@ -82,7 +82,7 @@ extension UsageStore {
     {
         let allAccounts = self.settings.mergedOverviewAllAccounts
         let mapped = self.mappedAccountMenuRows(for: provider)
-        if !mapped.isEmpty { return mapped }
+        if allAccounts, !mapped.isEmpty { return mapped }
         // Provider-specific by design: claude-swap and tcr expose the same Claude account projection.
         let claudeAccounts = provider == .claude ? self.claudeSwapPresentationAccounts : []
         if ClaudeSwapMenuPrecedence.prefersClaudeSwap(
@@ -90,7 +90,14 @@ extension UsageStore {
             accountCount: claudeAccounts.count,
             showSingleAccount: self.settings.claudeSwapShowSingleAccount)
         {
-            return claudeAccounts.map { account in
+            let display = ClaudeSwapAccountMenuDisplay(
+                accounts: claudeAccounts,
+                layout: self.settings.multiAccountMenuLayout,
+                switchingAccountID: self.claudeSwapTransientState.switchingAccountID,
+                errorAccountID: self.claudeSwapTransientState.lastErrorAccountID,
+                inspectedAccountID: inspectedAccountID)
+            let accounts = allAccounts ? display.accounts : display.displayedAccount.map { [$0] } ?? []
+            return accounts.map { account in
                 let model = self.menuCardModel(for: .claude, context: ClaudeSwapAccountMenuDisplay.cardContext(
                     for: account,
                     planLabel: nil,
