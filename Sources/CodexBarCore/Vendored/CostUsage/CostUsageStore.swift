@@ -126,6 +126,9 @@ actor CostUsageStore {
         "89641be29cb0f080", // Project metadata version 2 repairs cached roots while retaining native rows and
         // checkpoints.
         "6f7da625668eb9e8", // Musl imports leave native rows, checkpoints, and reports unchanged.
+        "54a95e8fe7bd6ee9", // Validating inspection checkpoints leaves persisted rows and scan progress unchanged.
+        "455876ace937d42a", // Selected-session detail reads leave current-main native rows and checkpoints unchanged.
+        "4feea9e203d85529", // Replacing eager inspection with bounded reads preserves saved rows and checkpoints.
         "d9542d1ef3ce1875", // Claude-only Mythos prices leave native Codex rows, checkpoints, and reports unchanged.
         "a47b70abaf8ad86c", // Immutable trace-database reads leave native rows, checkpoints, and reports unchanged.
         "3f88178bf03ad704", // Exact byte-marker searches preserve native rows, checkpoints, and reports.
@@ -241,15 +244,18 @@ actor CostUsageStore {
         parserHash: String = CodexParserHash.value,
         busyTimeoutMilliseconds: Int32 = 5000)
     {
-        let root = cacheRoot ?? FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first!
-            .appendingPathComponent(ProductIdentity.supportDirectoryName, isDirectory: true)
-        self.databaseURL = root
-            .appendingPathComponent("cost-usage", isDirectory: true)
-            .appendingPathComponent(Self.databaseFilename, isDirectory: false)
+        self.databaseURL = Self.databaseURL(cacheRoot: cacheRoot)
         self.executor = StoreSerialExecutor.shared(for: self.databaseURL)
         self.expectedSchemaVersion = schemaVersion
         self.expectedParserHash = parserHash
         self.busyTimeoutMilliseconds = busyTimeoutMilliseconds
+    }
+
+    static func databaseURL(cacheRoot: URL?) -> URL {
+        let root = cacheRoot ?? FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first!
+            .appendingPathComponent(ProductIdentity.supportDirectoryName, isDirectory: true)
+        return root.appendingPathComponent("cost-usage", isDirectory: true)
+            .appendingPathComponent(Self.databaseFilename, isDirectory: false)
     }
 
     static func combinedSchemaVersion(base: Int, parserHash: String) -> Int32 {
