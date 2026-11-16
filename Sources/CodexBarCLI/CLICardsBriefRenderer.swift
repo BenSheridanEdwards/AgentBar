@@ -46,7 +46,10 @@ enum CLICardsBriefRenderer {
                 card.infoLines.first { $0.lowercased().contains("retrying at") }
                     ??
                     (card.usesLastKnownUsage ? "Usage unavailable" : card.metrics.isEmpty ? card.infoLines
-                        .first : nil)
+                        .first {
+                            let plain = TextParsing.stripANSICodes($0)
+                            return !plain.hasPrefix("Session:") && !plain.hasPrefix("Usage stale")
+                        } : nil)
             } else {
                 nil
             }

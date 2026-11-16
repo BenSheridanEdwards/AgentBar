@@ -131,11 +131,24 @@ struct ClaudeNativePolicyTests {
         for blocked in [
             view("1", remaining: 0),
             view("1", remaining: 10),
+            view("1", retryAt: Self.now.addingTimeInterval(60)),
             view("1", status: .disabled),
             view("1", status: .exhausted),
         ] {
             #expect(!engine.evaluate(.init(accounts: [blocked], now: Self.now)).accounts[0].allowedNow)
         }
+    }
+
+    @Test func `healthy Claude credential alone does not allow unknown usage without local login`() {
+        let view = AccountUsageView(
+            ref: .init(provider: .claude, source: .claudeSwap, opaqueID: "1"),
+            accountKey: nil,
+            label: "Fixture",
+            credentialState: .ok)
+        let result = AccountPolicyEngine(policy: .default).evaluate(
+            .init(accounts: [view], now: Self.now)).accounts[0]
+        #expect(!result.allowedNow)
+        #expect(result.reason == .usageUnknown)
     }
 
     @Test func `undetermined local login is neutral rather than a credential failure`() {

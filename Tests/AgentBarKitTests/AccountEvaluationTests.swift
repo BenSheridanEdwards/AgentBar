@@ -115,11 +115,7 @@ struct AccountEvaluationTests {
             warnings: ["codex-low", "codex-exhausted"]),
         Scenario(name: "missing measurement", age: nil, known: false, fresh: false, warnings: ["usage-unknown"]),
         Scenario(name: "future measurement fresh", age: -1),
-        Scenario(
-            name: "unknown confidence with known percentage",
-            confidence: .unknown,
-            known: false,
-            warnings: ["usage-unknown"]),
+        Scenario(name: "unknown confidence with known percentage", confidence: .unknown),
         Scenario(name: "percent only confidence", confidence: .percentOnly),
         Scenario(name: "no confidence supplied", confidence: nil),
         Scenario(name: "floored credentials unknown", credential: .unknown, reason: .credential),
@@ -344,6 +340,7 @@ struct AccountEvaluationTests {
         var json = try #require(JSONSerialization.jsonObject(
             with: AgentBarJSON.encoder().encode(original)) as? [String: Any])
         json["usageRetryAt"] = "2026-10-23T14:51:35Z"
+        json["localLoginState"] = AccountLocalLoginState.signedIn.rawValue
         let view = try AgentBarJSON.decoder().decode(
             AccountUsageView.self, from: JSONSerialization.data(withJSONObject: json))
         let engine = AccountPolicyEngine(policy: Fixtures.workedPolicy)

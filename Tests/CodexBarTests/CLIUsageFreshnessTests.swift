@@ -84,6 +84,38 @@ struct CLIUsageFreshnessTests {
         #expect(payload.usage?.updatedAt == measuredAt)
     }
 
+    @Test(arguments: [false, true])
+    func `Claude without quota windows does not report a missing session`(spendOnly: Bool) {
+        let usage = UsageSnapshot(primary: nil, secondary: nil, updatedAt: self.now)
+            .with(providerCost: spendOnly ? ProviderCostSnapshot(
+                used: 12, limit: 100, currencyCode: "USD", updatedAt: self.now) : nil)
+        #expect(!self.text(usage).contains("Session: not reported"))
+        let info = CLIRenderer.collectCardInfoLines(
+            provider: .claude, snapshot: usage, credits: nil, notes: [], useColor: false, now: self.now)
+        #expect(!info.contains { $0.contains("Session: not reported") })
+    }
+
+    @Test(arguments: [false, true])
+    func `missing session information never replaces a brief Claude status`(useColor: Bool) {
+        let weekly = UsageSnapshot(
+            primary: nil,
+            secondary: RateWindow(usedPercent: 30, windowMinutes: 10080, resetsAt: nil, resetDescription: nil),
+            updatedAt: self.now)
+        let info = CLIRenderer.collectCardInfoLines(
+            provider: .claude, snapshot: weekly, credits: nil, notes: [], useColor: useColor, now: self.now)
+        let card = CLICardModel(
+            provider: .claude,
+            title: "Claude",
+            sourceLabel: "fixture",
+            planBadge: nil,
+            accountLine: nil,
+            infoLines: info + ["Usage unavailable"],
+            metrics: [],
+            extraLines: [],
+            statusLine: nil)
+        #expect(CLICardsBriefRenderer.makeRows(cards: [card]).first?.accountProblem == "Usage unavailable")
+    }
+
     private func text(_ usage: UsageSnapshot) -> String {
         CLIRenderer.renderText(
             provider: .claude,

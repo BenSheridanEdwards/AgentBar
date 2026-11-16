@@ -1039,9 +1039,11 @@ CLI presentation uses that default; account routing uses the configured
 for diagnostics, but downgrade `usage.dataConfidence` to `unknown` (which the existing
 snapshot encoder omits). Do not treat a missing confidence field as exact.
 Saved readings show an ISO-8601 date-qualified `as of` timestamp; elapsed reset dates
-say `Reset time passed` and do not imply fresh quota. Stale or explicitly unknown
-readings cannot establish a new floor breach or cooldown. A cooldown established by a fresh
+say `Reset time passed` and do not imply fresh quota. Staleness is decided by
+measurement age, not confidence: fresh default-confidence readings still enforce exhaustion
+and the floor. Stale readings cannot establish a new floor breach or cooldown. A cooldown established by a fresh
 floor breach remains blocking until its window resets, even if the reading becomes stale.
-Otherwise usable accounts without an existing cooldown remain
-recommendation candidates with a usage-unknown warning, including during collection retry pauses. Credential and login restrictions
-still apply.
+Otherwise usable accounts with stale-by-age readings and no existing cooldown remain
+recommendation candidates with a usage-unknown warning, including during collection retry pauses.
+Unknown usage without an old measurement remains blocked during a retry pause. Claude unknown
+usage requires a signed-in local login; credential and login restrictions still apply.

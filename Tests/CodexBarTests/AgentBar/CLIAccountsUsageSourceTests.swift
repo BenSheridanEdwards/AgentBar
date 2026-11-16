@@ -272,7 +272,7 @@ extension CLIAccountsCommandTests {
             }
             let system = try #require(observations.first { $0.ref.source == .codexSystem })
             #expect(system.measuredAt == AccountsUsageFixture.measuredAt)
-            #expect(system.dataConfidence == .exact)
+            #expect(system.dataConfidence == .unknown)
             #expect(system.credentialState == .ok)
             #expect(system.canSwitchTo)
             #expect(system.windows.first?.usedPercent == 100)
@@ -432,8 +432,7 @@ private struct AccountsUsageFixture {
         UsageSnapshot(
             primary: RateWindow(usedPercent: used, windowMinutes: 300, resetsAt: nil, resetDescription: nil),
             secondary: nil,
-            updatedAt: self.measuredAt,
-            dataConfidence: .exact)
+            updatedAt: self.measuredAt)
     }
 
     func remove() { try? FileManager.default.removeItem(at: self.root) }

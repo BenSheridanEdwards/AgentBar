@@ -31,6 +31,29 @@ struct FloorBreachDetectorTests {
             now: now)
     }
 
+    @Test(arguments: ["codex-1", "claude-2"])
+    func `fresh default confidence readings establish floor breach evidence`(account: String) {
+        func update(_ state: State, used: Double, time: TimeInterval) -> State {
+            let at = self.start.addingTimeInterval(time)
+            let observation = Fixtures.observation(
+                account,
+                windows: [.init(kind: .weekly, usedPercent: used, resetsAt: self.reset, windowMinutes: 10080)],
+                dataConfidence: .unknown,
+                measuredAt: at)
+            return FloorBreachDetector.update(
+                state: state,
+                accounts: AccountInventoryBuilder.build(
+                    mappings: Fixtures.standardConfig.accounts, observations: [observation]),
+                policy: .init(switchFloorPercent: 15),
+                now: at)
+        }
+        let first = update(.init(), used: 86, time: 0)
+        #expect(first.baselines.count == 1)
+        let second = update(first, used: 100, time: 60)
+        #expect(second.breaches.count == 1)
+        #expect(second.breaches.first?.latest.usedPercent == 100)
+    }
+
     @Test func `replayed claude-2 weekly readings raise exactly one breach after the floor crossing`() throws {
         var state = FloorBreachState(); var id: String?
         for (index, used) in [84.0, 86, 90, 95, 98].enumerated() {

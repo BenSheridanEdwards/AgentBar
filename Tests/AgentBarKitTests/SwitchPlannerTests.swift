@@ -111,7 +111,7 @@ struct SwitchPlannerTests {
     }
 
     @Test(arguments: [true, false])
-    func `unknown usage stays eligible during collection retry pauses`(_ active: Bool) {
+    func `unknown usage respects retry cooldown until expiry`(_ active: Bool) {
         let view = AccountUsageView(
             ref: .init(provider: .codex, source: .codexSystem, opaqueID: "live"),
             accountKey: key("codex-1"),
@@ -122,7 +122,7 @@ struct SwitchPlannerTests {
             .init(agentID: Self.agentID, target: .account(key("codex-1"))),
             outcome: self.outcome(accounts: [view]),
             policy: Fixtures.workedPolicy)
-        #expect(Self.refusalCode(result) == nil)
+        #expect(Self.refusalCode(result) == (active ? .usageUnknown : nil))
     }
 
     private static var unknownUsageCases: [AccountUsageView] {

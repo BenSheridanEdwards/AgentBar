@@ -3,14 +3,14 @@ import Testing
 @testable import AgentBarKit
 
 struct ClaudeUsageConfidenceTests {
-    @Test(arguments: [false, true])
-    func `unlatched stale and explicitly unknown quota cannot floor or block a recommendation`(stale: Bool) throws {
+    @Test(arguments: [UsageConfidence.exact, .unknown])
+    func `unlatched old quota cannot floor or block a recommendation`(confidence: UsageConfidence) throws {
         let now = Fixtures.now
         let view = Fixtures.view(
             "codex-1",
             windows: [Fixtures.sample(.session, 0)],
-            dataConfidence: stale ? .exact : .unknown,
-            measuredAt: stale ? now.addingTimeInterval(-601) : now)
+            dataConfidence: confidence,
+            measuredAt: now.addingTimeInterval(-601))
         let engine = Fixtures.policyEngine()
         let input = PolicyInput(accounts: [view], now: now)
         let outcome = engine.recommend(input)
@@ -30,8 +30,8 @@ struct ClaudeUsageConfidenceTests {
         #expect(alarms.breaches.isEmpty)
     }
 
-    @Test(arguments: [false, true])
-    func `signed in Claude remains recommendable with stale or unknown quota`(stale: Bool) throws {
+    @Test(arguments: [UsageConfidence.exact, .unknown])
+    func `signed in Claude remains recommendable with old quota during retry`(confidence: UsageConfidence) throws {
         let now = Fixtures.now
         let view = AccountUsageView(
             ref: AccountRef(provider: .claude, source: .claudeSwap, opaqueID: "1"),
@@ -39,8 +39,8 @@ struct ClaudeUsageConfidenceTests {
             label: "Fixture Claude",
             credentialState: .ok,
             windows: [AccountWindowView(sample: Fixtures.sample(.weekly, 0))],
-            dataConfidence: stale ? .exact : .unknown,
-            measuredAt: stale ? now.addingTimeInterval(-601) : now,
+            dataConfidence: confidence,
+            measuredAt: now.addingTimeInterval(-601),
             usageRetryAt: now.addingTimeInterval(3600),
             localLoginState: .signedIn)
         let outcome = Fixtures.policyEngine().recommend(PolicyInput(accounts: [view], now: now))

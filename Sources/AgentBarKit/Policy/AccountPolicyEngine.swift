@@ -113,7 +113,8 @@ public struct AccountPolicyEngine: Sendable {
             view: view,
             remaining: remaining,
             atFloor: atFloor,
-            latched: latched)
+            latched: latched,
+            now: input.now)
         var warnings: [PolicyWarning] = []
         if let balance = view.creditBalance, balance < Self.lowCreditThreshold { warnings.append(.creditsLow) }
         if remaining == nil,
@@ -163,20 +164,25 @@ public struct AccountPolicyEngine: Sendable {
     }
 
     private static func canUseUnknownUsage(_ view: AccountUsageView) -> Bool {
-        if view.provider == .claude, let state = view.localLoginState { return state == .signedIn }
-        return view.localLoginState == nil && view.credentialState == .ok
+        view.provider == .claude
+            ? view.localLoginState == .signedIn
+            : view.localLoginState == nil && view.credentialState == .ok
     }
 
     private func ineligibilityReason(
         view: AccountUsageView,
         remaining: Double?,
         atFloor: Bool,
-        latched: Bool) -> IneligibilityReason?
+        latched: Bool,
+        now: Date) -> IneligibilityReason?
     {
         let unrestricted = self.policy.providerPolicy(view.provider).unrestricted
         let exhausted = remaining.map { $0 <= 0 } ?? false
         if view.credentialState == .expired || view.credentialState == .needsReauth { return .credential }
         if !unrestricted {
+            let stale = UsageFreshness.classify(
+                measuredAt: view.measuredAt, now: now, maxAgeSeconds: self.policy.maxUsageAgeSeconds) == .stale
+            if remaining == nil, !stale, let retryAt = view.usageRetryAt, retryAt > now { return .usageUnknown }
             if view.credentialState != .ok { return .credential }
             if remaining == nil, !Self.canUseUnknownUsage(view) { return .usageUnknown }
         }

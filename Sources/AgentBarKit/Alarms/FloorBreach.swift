@@ -48,7 +48,7 @@ public enum FloorBreachDetector {
             // Provider-specific by design: floor breach detection supports only Codex and Claude quota windows.
             guard [.codex, .claude].contains(account.provider), let key = account.accountKey,
                   let floor = policy.floorPercent(for: account.provider), account.error == nil,
-                  account.dataConfidence != .estimated, account.dataConfidence != .unknown, let at = account.measuredAt,
+                  account.dataConfidence != .estimated, let at = account.measuredAt,
                   at <= now, now.timeIntervalSince(at) <= Double(policy.maxUsageAgeSeconds) else { continue }
             for kind in policy.bindingWindows(for: account.provider) where [.session, .weekly].contains(kind) {
                 guard let window = account.window(kind), let remaining = AccountPolicyEngine.remaining(window)

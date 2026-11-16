@@ -19,7 +19,6 @@ extension AccountPolicyEngine {
     }
 
     func effectiveRemaining(_ window: AccountWindowView, for view: AccountUsageView, now: Date) -> Double? {
-        if view.dataConfidence == .unknown { return nil }
         if self.policy.floorPercent(for: view.provider) != nil, view.dataConfidence == .estimated {
             return nil
         }
