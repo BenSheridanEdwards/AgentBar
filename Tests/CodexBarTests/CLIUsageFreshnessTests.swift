@@ -1,0 +1,81 @@
+import AgentBarBridge
+import CodexBarCore
+import Foundation
+import Testing
+@testable import CodexBarCLI
+
+struct CLIUsageFreshnessTests {
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    @Test(arguments: [false, true])
+    func `weekly only Claude never labels a week as a session`(legacy: Bool) throws {
+        let weekly = RateWindow(usedPercent: 100, windowMinutes: 10080, resetsAt: nil, resetDescription: nil)
+        let usage = UsageSnapshot(primary: legacy ? weekly : nil, secondary: weekly, updatedAt: self.now)
+        let text = self.text(usage)
+        #expect(text.contains("Session: not reported"))
+        #expect(!text.contains("Session: 0%"))
+        let payload = self.payload(usage)
+        #expect(payload.rateWindowLabels?.primary != "Session")
+        let metrics = CLIRenderer.collectCardMetrics(
+            provider: .claude, snapshot: usage, resetStyle: .countdown, now: self.now)
+        #expect(metrics.count == 1)
+        let mapped = try #require(AccountObservationMapper.map(
+            provider: .claude, identity: .init(source: "claude-swap", opaqueID: "1"), snapshot: usage))
+        #expect(mapped.windows.map(\.kind) == [.weekly])
+    }
+
+    @Test func `old exact reading is explicitly stale with a dated timestamp and passed reset`() throws {
+        let measuredAt = self.now.addingTimeInterval(-14 * 86400)
+        let usage = UsageSnapshot(
+            primary: RateWindow(
+                usedPercent: 100,
+                windowMinutes: 300,
+                resetsAt: measuredAt.addingTimeInterval(3600),
+                resetDescription: nil),
+            updatedAt: measuredAt,
+            dataConfidence: .exact)
+        let text = self.text(usage)
+        #expect(text.contains("stale"))
+        #expect(text.contains("2026-"))
+        #expect(text.contains("Reset time passed"))
+        #expect(!text.contains("Resets now"))
+        let payload = self.payload(usage)
+        #expect(payload.usage?.dataConfidence != .exact)
+        let json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(payload)) as? [String: Any])
+        #expect(json["usageFreshness"] as? String == "stale")
+        #expect(payload.usage?.updatedAt == measuredAt)
+    }
+
+    @Test func `freshness boundary uses the policy default and an injected clock`() {
+        let usage = UsageSnapshot(primary: nil, updatedAt: self.now.addingTimeInterval(-600), dataConfidence: .exact)
+        #expect(self.payload(usage).usage?.dataConfidence == .exact)
+        let status = CodexBarCLI.nativeAccountStatusText(
+            state: .signedIn, measuredAt: usage.updatedAt, retryAt: nil, now: self.now)
+        #expect(status.contains("as of 2027-"))
+        #expect(!status.contains("as of Updated"))
+    }
+
+    private func text(_ usage: UsageSnapshot) -> String {
+        CLIRenderer.renderText(
+            provider: .claude,
+            snapshot: usage,
+            credits: nil,
+            context: .init(header: "Claude", status: nil, useColor: false, resetStyle: .countdown),
+            now: self.now)
+    }
+
+    private func payload(_ usage: UsageSnapshot) -> ProviderPayload {
+        ProviderPayload(
+            provider: .claude,
+            account: nil,
+            version: nil,
+            source: "fixture",
+            status: nil,
+            usage: usage,
+            credits: nil,
+            antigravityPlanInfo: nil,
+            openaiDashboard: nil,
+            error: nil,
+            now: self.now)
+    }
+}
