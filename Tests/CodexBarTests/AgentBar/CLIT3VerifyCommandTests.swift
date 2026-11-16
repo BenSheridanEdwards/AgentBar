@@ -344,7 +344,8 @@ private struct Fixture {
     }
 
     func output(_ args: [String]) throws -> String {
-        let call = try Program(descriptors: CodexBarCLI.commandDescriptors()).resolve(argv: ["t3", "verify"] + args)
+        let call = try Program(descriptors: CodexBarCLI.commandDescriptors())
+            .resolve(arguments: ["t3", "verify"] + args)
         let thread = try T3VerifyOptions.requestedThread(call.parsedValues)
         return CodexBarCLI.t3VerifyOutput(
             thread: thread,

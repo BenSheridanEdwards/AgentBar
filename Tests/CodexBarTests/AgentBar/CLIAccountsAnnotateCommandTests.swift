@@ -182,11 +182,11 @@ struct CLIAccountsAnnotateCommandTests {
         #expect(!FileManager.default.fileExists(atPath: fixture.lockURL.path))
         #expect(throws: (any Error).self) {
             try Program(descriptors: CodexBarCLI.commandDescriptors())
-                .resolve(argv: ["accounts", "annotate", "--key", "codex-1", "--status", "disabled", "--cached"])
+                .resolve(arguments: ["accounts", "annotate", "--key", "codex-1", "--status", "disabled", "--cached"])
         }
         #expect(throws: (any Error).self) {
             try Program(descriptors: CodexBarCLI.commandDescriptors())
-                .resolve(argv: ["accounts", "annotate", "--key", "codex-1", "--provider", "codex"])
+                .resolve(arguments: ["accounts", "annotate", "--key", "codex-1", "--provider", "codex"])
         }
         #expect(CodexBarCLI.commandParserErrorExitCode(argv: ["accounts", "annotate", "--cached"]).rawValue == 64)
         #expect(try Data(contentsOf: fixture.configURL) == before)
@@ -423,7 +423,7 @@ struct CLIAccountsAnnotateCommandTests {
 
     private static func request(_ arguments: [String]) throws -> AccountsCommandRequest {
         let invocation = try Program(descriptors: CodexBarCLI.commandDescriptors())
-            .resolve(argv: ["accounts"] + arguments)
+            .resolve(arguments: ["accounts"] + arguments)
         return try AccountsCommandRequest(path: invocation.path, values: invocation.parsedValues)
     }
 
@@ -524,7 +524,7 @@ private struct Fixture {
 
     func annotate(_ arguments: [String]) throws -> AccountManagementErrorOutput {
         let invocation = try Program(descriptors: CodexBarCLI.commandDescriptors())
-            .resolve(argv: ["accounts"] + arguments)
+            .resolve(arguments: ["accounts"] + arguments)
         return CodexBarCLI.accountsAnnotateResult(
             path: invocation.path,
             values: invocation.parsedValues,
@@ -534,7 +534,7 @@ private struct Fixture {
 
     func runAccounts(_ arguments: [String], runtime: AgentBarCLIRuntime? = nil) async throws -> Data {
         let invocation = try Program(descriptors: CodexBarCLI.commandDescriptors())
-            .resolve(argv: ["accounts"] + arguments + ["--json"])
+            .resolve(arguments: ["accounts"] + arguments + ["--json"])
         let runtime = try runtime ?? self.runtime()
         let output = try await CodexBarCLI.accountsOutput(
             request: AccountsCommandRequest(path: invocation.path, values: invocation.parsedValues),
@@ -545,7 +545,7 @@ private struct Fixture {
 
     func switchAccount(to key: String, runtime: AgentBarCLIRuntime? = nil) async throws -> AccountsSwitchOutput {
         let invocation = try Program(descriptors: CodexBarCLI.commandDescriptors())
-            .resolve(argv: [
+            .resolve(arguments: [
                 "accounts", "switch", "--agent", "fixture-agent", "--target", key,
                 "--current", "codex-2", "--json",
             ])

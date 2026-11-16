@@ -9,7 +9,7 @@ struct CLILeasesCommandTests {
     @Test
     func `leases defaults to list and parses agent and account filters`() throws {
         let invocation = try Program(descriptors: CodexBarCLI.commandDescriptors())
-            .resolve(argv: ["leases", "--json"])
+            .resolve(arguments: ["leases", "--json"])
         #expect(invocation.path == ["leases", "list"])
         let request = try LeasesCommandRequest(path: invocation.path, values: invocation.parsedValues)
         #expect(request.agentID == nil)
@@ -123,7 +123,7 @@ struct CLILeasesCommandTests {
 
     private static func request(_ arguments: [String]) throws -> LeasesCommandRequest {
         let invocation = try Program(descriptors: CodexBarCLI.commandDescriptors())
-            .resolve(argv: ["leases"] + arguments)
+            .resolve(arguments: ["leases"] + arguments)
         return try LeasesCommandRequest(path: invocation.path, values: invocation.parsedValues)
     }
 }
@@ -189,7 +189,7 @@ private struct LeaseCLIFixture {
 
     func run(_ arguments: [String]) async throws -> Data {
         let invocation = try Program(descriptors: CodexBarCLI.commandDescriptors())
-            .resolve(argv: ["leases"] + arguments + ["--json"])
+            .resolve(arguments: ["leases"] + arguments + ["--json"])
         let result = try await CodexBarCLI.leasesOutput(
             request: LeasesCommandRequest(path: invocation.path, values: invocation.parsedValues),
             runtime: self.runtime,

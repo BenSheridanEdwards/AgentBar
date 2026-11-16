@@ -126,7 +126,7 @@ private struct Fixture {
 
     func status(json: Bool) async throws -> String {
         let invocation = try Program(descriptors: CodexBarCLI.commandDescriptors())
-            .resolve(argv: ["accounts", "status"] + (json ? ["--json"] : []))
+            .resolve(arguments: ["accounts", "status"] + (json ? ["--json"] : []))
         return try await CodexBarCLI.accountsOutput(
             request: AccountsCommandRequest(path: invocation.path, values: invocation.parsedValues),
             runtime: self.runtime(),

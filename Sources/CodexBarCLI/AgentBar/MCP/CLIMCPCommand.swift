@@ -64,7 +64,7 @@ enum CLIMCPCommand {
         dependencies: Dependencies) async -> Int32
     {
         do {
-            let invocation = try Program(descriptors: [CodexBarCLI.mcpCommandDescriptor()]).resolve(argv: values)
+            let invocation = try Program(descriptors: [CodexBarCLI.mcpCommandDescriptor()]).resolve(arguments: values)
             guard invocation.path == ["mcp"] else { throw MCPCommandError.invalidArguments }
             return await self.serve(
                 values: invocation.parsedValues,

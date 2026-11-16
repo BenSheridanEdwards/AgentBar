@@ -130,7 +130,7 @@ struct CLIConfigMigrateSecretsTests {
 
     private static func values(_ arguments: [String]) throws -> ParsedValues {
         let invocation = try Program(descriptors: CodexBarCLI.commandDescriptors())
-            .resolve(argv: ["config", "migrate-secrets"] + arguments)
+            .resolve(arguments: ["config", "migrate-secrets"] + arguments)
         #expect(invocation.path == ["config", "migrate-secrets"])
         return invocation.parsedValues
     }
@@ -161,7 +161,7 @@ private struct ConfigMigrationCLIFixture {
 
     func run(_ arguments: [String]) throws -> ConfigMigrateSecretsResponse {
         let invocation = try Program(descriptors: CodexBarCLI.commandDescriptors())
-            .resolve(argv: ["config", "migrate-secrets"] + arguments)
+            .resolve(arguments: ["config", "migrate-secrets"] + arguments)
         return try CodexBarCLI.executeConfigMigrateSecrets(values: invocation.parsedValues, store: self.store)
     }
 }

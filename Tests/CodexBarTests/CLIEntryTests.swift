@@ -996,7 +996,7 @@ struct CLIEntryTestsAgentRouting {
     @Test(arguments: ["register", "heartbeat", "list", "unregister"])
     func `agent registry subcommands are registered`(_ command: String) throws {
         let invocation = try Program(descriptors: CodexBarCLI.commandDescriptors())
-            .resolve(argv: ["agents", command, "--json"])
+            .resolve(arguments: ["agents", command, "--json"])
         #expect(invocation.path == ["agents", command])
         #expect(CLIOutputPreferences.from(values: invocation.parsedValues).format == .json)
     }
@@ -1019,7 +1019,7 @@ struct CLIEntryTestsAgentRouting {
     func `unknown agent registry subcommands use argument exit code`() {
         let argv = ["agents", "bogus"]
         #expect(throws: CommanderProgramError.unknownSubcommand(command: "agents", name: "bogus")) {
-            try Program(descriptors: CodexBarCLI.commandDescriptors()).resolve(argv: argv)
+            try Program(descriptors: CodexBarCLI.commandDescriptors()).resolve(arguments: argv)
         }
         #expect(CodexBarCLI.commandParserErrorExitCode(argv: argv).rawValue == 64)
     }
@@ -1029,7 +1029,7 @@ struct CLIEntryTestsTokenRouting {
     @Test(arguments: ["create", "list", "revoke"])
     func `token lifecycle subcommands are registered`(_ command: String) throws {
         let invocation = try Program(descriptors: CodexBarCLI.commandDescriptors())
-            .resolve(argv: ["tokens", command, "--json"])
+            .resolve(arguments: ["tokens", command, "--json"])
         #expect(invocation.path == ["tokens", command])
         #expect(CLIOutputPreferences.from(values: invocation.parsedValues).format == .json)
     }
@@ -1051,7 +1051,7 @@ struct CLIEntryTestsTokenRouting {
     func `unknown token subcommands use argument exit code`() {
         let argv = ["tokens", "bogus"]
         #expect(throws: CommanderProgramError.unknownSubcommand(command: "tokens", name: "bogus")) {
-            try Program(descriptors: CodexBarCLI.commandDescriptors()).resolve(argv: argv)
+            try Program(descriptors: CodexBarCLI.commandDescriptors()).resolve(arguments: argv)
         }
         #expect(CodexBarCLI.commandParserErrorExitCode(argv: argv).rawValue == 64)
     }
@@ -1061,7 +1061,7 @@ struct CLIEntryTestsMCPRouting {
     @Test(arguments: ["--allow-switch", "--no-allow-switch", "--read-only"])
     func `MCP command registers its grant flags`(_ flag: String) throws {
         let invocation = try Program(descriptors: CodexBarCLI.commandDescriptors())
-            .resolve(argv: ["mcp", flag, "--refresh-interval", "30"])
+            .resolve(arguments: ["mcp", flag, "--refresh-interval", "30"])
         #expect(invocation.path == ["mcp"])
     }
 
@@ -1108,7 +1108,7 @@ struct CLIEntryTestsCodexAccountRouting {
     func `codex account syntax errors use the usage exit code`() {
         let argv = ["codex-accounts", "bogus"]
         #expect(throws: CommanderProgramError.unknownSubcommand(command: "codex-accounts", name: "bogus")) {
-            try Program(descriptors: CodexBarCLI.commandDescriptors()).resolve(argv: argv)
+            try Program(descriptors: CodexBarCLI.commandDescriptors()).resolve(arguments: argv)
         }
         #expect(CodexBarCLI.commandParserErrorExitCode(argv: argv).rawValue == 64)
         #expect(CodexBarCLI.commandParserErrorExitCode(argv: ["codex-accounts", "--bogus"]).rawValue == 64)
