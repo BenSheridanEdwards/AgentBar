@@ -1119,42 +1119,42 @@ struct ProviderArchitectureGatekeeperTests {
             expectedProviderIDs: ["deepseek"],
             reason: "This provider-specific app branch passes its already-selected identity to a shared helper."),
         SuppressedProviderReference(
-            path: "Sources/CodexBar/Providers/Codex/UsageStore+CodexCostCatchUp.swift",
+            path: "Sources/CodexBar/UsageStore+CodexCostCatchUp.swift",
             anchor: "let scope = self.tokenCostScope(for: .codex)",
             expectedProviderIDs: ["codex"],
             reason: "This provider-owned integration passes its fixed identity to a shared helper."),
         SuppressedProviderReference(
-            path: "Sources/CodexBar/Providers/Codex/UsageStore+CodexCostCatchUp.swift",
+            path: "Sources/CodexBar/UsageStore+CodexCostCatchUp.swift",
             anchor: "let scopeSignature = self.tokenSnapshotScopeSignature(for: .codex)",
             expectedProviderIDs: ["codex"],
             reason: "This provider-owned integration passes its fixed identity to a shared helper."),
         SuppressedProviderReference(
-            path: "Sources/CodexBar/Providers/Codex/UsageStore+CodexCostCatchUp.swift",
+            path: "Sources/CodexBar/UsageStore+CodexCostCatchUp.swift",
             anchor: "providerConfigRevision: self.settings.providerConfigRevision(for: .codex),",
             expectedProviderIDs: ["codex"],
             reason: "This provider-owned integration passes its fixed identity to a shared helper."),
         SuppressedProviderReference(
-            path: "Sources/CodexBar/Providers/Codex/UsageStore+CodexCostCatchUp.swift",
+            path: "Sources/CodexBar/UsageStore+CodexCostCatchUp.swift",
             anchor: "includePiSessions: self.shouldIncludePiSessionsInTokenSnapshot(for: .codex),",
             expectedProviderIDs: ["codex"],
             reason: "Codex catch-up passes its fixed provider identity to the shared Pi inclusion policy."),
         SuppressedProviderReference(
-            path: "Sources/CodexBar/Providers/Codex/UsageStore+CodexCostCatchUp.swift",
+            path: "Sources/CodexBar/UsageStore+CodexCostCatchUp.swift",
             anchor: "self.publishConfirmedEmptyTokenSnapshot(for: .codex, accounting: result.accounting)",
             expectedProviderIDs: ["codex"],
             reason: "This provider-owned integration passes its fixed identity to a shared helper."),
         SuppressedProviderReference(
-            path: "Sources/CodexBar/Providers/Codex/UsageStore+CodexCostCatchUp.swift",
+            path: "Sources/CodexBar/UsageStore+CodexCostCatchUp.swift",
             anchor: "self.publishTokenSnapshot(snapshot, for: .codex, accounting: result.accounting)",
             expectedProviderIDs: ["codex"],
             reason: "This provider-owned integration passes its fixed identity to a shared helper."),
         SuppressedProviderReference(
-            path: "Sources/CodexBar/Providers/Codex/UsageStore+CodexCostCatchUp.swift",
+            path: "Sources/CodexBar/UsageStore+CodexCostCatchUp.swift",
             anchor: "&& self.settings.isCostUsageEffectivelyEnabled(for: .codex)",
             expectedProviderIDs: ["codex"],
             reason: "This provider-owned integration passes its fixed identity to a shared helper."),
         SuppressedProviderReference(
-            path: "Sources/CodexBar/Providers/Codex/UsageStore+CodexCostCatchUp.swift",
+            path: "Sources/CodexBar/UsageStore+CodexCostCatchUp.swift",
             anchor: "&& self.isEnabled(.codex)",
             expectedProviderIDs: ["codex"],
             reason: "This provider-owned integration passes its fixed identity to a shared helper."),
@@ -1636,21 +1636,21 @@ struct ProviderArchitectureGatekeeperTests {
     /// Anchors match trimmed source lines exactly; repeated text requires a 1-based occurrence.
     private static let allowedProviderConstructs: [AllowedProviderConstruct] = [
         AllowedProviderConstruct(
-            path: "Sources/CodexBar/Menu/FleetAccountMenuProjection.swift",
+            path: "Sources/CodexBar/FleetAccountMenuProjection.swift",
             anchor: "let retryAt = snapshot.provider == .claude",
             expectedProviderIDs: ["claude"],
             expectedReferenceCount: 1,
             expectedReferenceFingerprint: ["claude@0"],
             reason: "Claude fleet cards validate retry deadlines against the Claude OAuth backoff duration before display."),
         AllowedProviderConstruct(
-            path: "Sources/CodexBar/Menu/FleetAccountMenuProjection.swift",
+            path: "Sources/CodexBar/FleetAccountMenuProjection.swift",
             anchor: "guard snapshot.provider == .claude, let email = self.claudeEmail(snapshot) else { return snapshot }",
             expectedProviderIDs: ["claude"],
             expectedReferenceCount: 1,
             expectedReferenceFingerprint: ["claude@0"],
             reason: "Only Claude backoff deadlines merge across device-specific slots after matching the Claude principal."),
         AllowedProviderConstruct(
-            path: "Sources/CodexBar/Menu/FleetAccountMenuProjection.swift",
+            path: "Sources/CodexBar/FleetAccountMenuProjection.swift",
             anchor: "guard snapshot.provider == .claude, snapshot.usage.identity?.providerID == .claude,",
             expectedProviderIDs: ["claude"],
             expectedReferenceCount: 2,
