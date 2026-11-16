@@ -93,7 +93,8 @@ extension ManagedCodexAccountService {
             protectedHomes: { protectedHomes },
             fileManager: fileManager,
             now: { Date() },
-            newID: { UUID() })
+            newID: { UUID() },
+            removeWebsiteData: OpenAIDashboardWebsiteDataStore.removeStore(forRemovedAccount:isStillRemoved:))
     }
 
     /// Paths only. This does not read directory contents or touch a live Codex home.
