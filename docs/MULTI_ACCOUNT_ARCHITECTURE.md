@@ -1765,7 +1765,7 @@ Each agent row (from both Macs) shows:
   (`mini` / `studio`);
 - current task (one line, truncated);
 - **planner slot** `claude-opus · Claude` with its tier chip, and **executor slot** `gpt-5-codex · Codex` with its
-  **fallback tier chip** (`Codex tier`, `Grok tier`, `OpenCode Go tier`; the chip names the tier only, since OpenCode
+  **fallback tier chip** (`Codex tier`, `Claude tier`, `OpenCode Go tier`; the chip names the tier only, since OpenCode
   Go's rank depends on the role's configured chain, with decision (a) defaulting to last);
 - the current account (`Codex 2`) with its binding remaining % (red/amber below 10%/50% as in
   `AccountMenuLayoutPlanner`), its switch scope (`own home` for `scope: agent`, `machine` otherwise), and **its role's**
@@ -1774,7 +1774,7 @@ Each agent row (from both Macs) shows:
 - stale (peer offline / expired) rows greyed with "last seen 3 min ago".
 
 Rows group by machine, then role. The OpenCode Go tier uses an informational style, not an error style. A summary
-line reads like "5 agents · 3 Codex tier · 1 Grok tier · 1 OpenCode Go". An `@Observable AgentBarMenuModel` (owned
+line reads like "5 agents · 3 Codex tier · 1 Claude tier · 1 OpenCode Go". An `@Observable AgentBarMenuModel` (owned
 with `@State`) watches the registry directory and the peer replicas (file-system source plus 15 s poll fallback),
 reads off the main actor, and publishes on `@MainActor`. Tests use the state seam only.
 
@@ -2246,7 +2246,7 @@ The decisions below preserve the historical wording; the current role chains abo
 | **Last but always allowed** (no approval, no floor) | Sub-agents use Codex first and compete with executors for it (lease cap 2 limits this); OpenCode Go headroom is often unused until Codex are at the floor. Any sub-agent may still choose OpenCode Go explicitly at any time. |
 
 Config: `accountPolicy.roles.subagent.chain` (order = `preferenceRank`). **Chosen answer and default: last but
-always allowed** (`codex-1 → codex-2 → grok → opencodego`). Ranking OpenCode Go first remains supported. See
+always allowed** (`codex-1 → codex-2 → claude-1 → claude-2 → opencodego → opencodego-2`). Ranking OpenCode Go first remains supported. See
 [Roles and chains](#roles-and-chains).
 
 **(b) Planners when both Claude accounts are low: WAIT or FALL BACK?**

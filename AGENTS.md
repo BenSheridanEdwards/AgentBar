@@ -56,4 +56,5 @@
 
 Follow the [work provider policy](docs/configuration.md#work-provider-exclusions): Grok (Proton, `grok-1`)
 is never used for work, is excluded from every role chain, and cannot be opted back in.
-The work provider order is Codex → Claude → OpenCode Go.
+The order is by role: build uses Codex → Claude → OpenCode Go; planners and reviewers use
+Claude → OpenCode Go (see the linked policy).
