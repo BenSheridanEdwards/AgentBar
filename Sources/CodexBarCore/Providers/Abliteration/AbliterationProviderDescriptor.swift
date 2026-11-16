@@ -5,7 +5,7 @@ public enum AbliterationProviderDescriptor {
         "Check your API key in Settings.",
         "abliteration.ai is rate limiting requests. Try again later.",
         "abliteration.ai request failed. Try refreshing later.",
-        "abliteration.ai returned an unrecognized response. Update CodexBar and try again.",
+        "abliteration.ai returned an unrecognized response. Update Agent Bar and try again.",
     ]
 
     public static let descriptor = Self.spec.makeDescriptor()
