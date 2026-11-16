@@ -6,7 +6,7 @@ public enum ChatboxProviderDescriptor {
         "Chatbox AI denied access. Check your license.",
         "Chatbox AI is rate limiting requests. Try again later.",
         "Chatbox AI request failed. Try refreshing later.",
-        "Chatbox AI returned an unrecognized response. Update CodexBar and try again.",
+        "Chatbox AI returned an unrecognized response. Update Agent Bar and try again.",
     ]
 
     public static let descriptor = Self.spec.makeDescriptor()
