@@ -123,6 +123,7 @@ actor CostUsageStore {
         parserHash: CodexParserHash.value)
     static let cacheGeneration = "sqlite:\(CostUsageStore.schemaVersion)"
     static let compatiblePredecessorParserHashes: Set<String> = [
+        "f8bda103f546b5b2", // Agent Bar main cache rows and checkpoints remain compatible.
         "89641be29cb0f080", // Project metadata version 2 repairs cached roots while retaining native rows and
         // checkpoints.
         "6f7da625668eb9e8", // Musl imports leave native rows, checkpoints, and reports unchanged.
