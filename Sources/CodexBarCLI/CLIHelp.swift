@@ -538,9 +538,9 @@ extension CodexBarCLI {
                                     [--organization-id <org>] [--workspace-id <project>]
                                     [--no-enable]
                                     [--format text|json] [--json] [--json-only] [--pretty]
-          codexbar config set-cookie --provider <name> (--cookie <header>|--stdin) [--no-enable]
+          agentbar config set-cookie --provider <name> (--cookie <header>|--stdin) [--no-enable]
                                    [--format text|json] [--json] [--json-only] [--pretty]
-          codexbar config clear-credential --provider <name> [--api-key] [--cookie]
+          agentbar config clear-credential --provider <name> [--api-key] [--cookie]
                                          [--format text|json] [--json] [--json-only] [--pretty]
 
         Description:
@@ -575,8 +575,8 @@ extension CodexBarCLI {
           printf '%s' "$ELEVENLABS_API_KEY" | agentbar config set-api-key --provider elevenlabs --stdin
           printf '%s' "$Z_AI_API_KEY" | agentbar config set-api-key --provider zai --stdin \\
             --label Team --usage-scope team --organization-id org_... --workspace-id proj_...
-          pbpaste | codexbar config set-cookie --provider claude --stdin
-          codexbar config clear-credential --provider claude --cookie
+          pbpaste | agentbar config set-cookie --provider claude --stdin
+          agentbar config clear-credential --provider claude --cookie
         """
     }
 

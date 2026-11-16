@@ -120,7 +120,7 @@ struct SiliconFlowWebPluginTests {
             } throws: { error in
                 guard let error = error as? ProviderFetchClassifiedError else { return false }
                 return error.kind == .authenticationExpired
-                    && error.message == "Sign in to cloud.siliconflow.cn in your browser, then refresh CodexBar."
+                    && error.message == "Sign in to cloud.siliconflow.cn in your browser, then refresh Agent Bar."
                     && !error.message.contains("state-sentinel")
                     && !error.message.contains("private-response-sentinel")
             }
@@ -188,7 +188,7 @@ struct SiliconFlowWebPluginTests {
     func `diagnostics use the host supplied translation`(engine: ProviderPluginEngineKind) async throws {
         let fixture = Fixture(wallet: Self.wallet(), loginRedirectSessions: [1, 2])
         let runtime = try BundledPluginTestSupport.runtime("siliconflow-web", engine: engine, transport: fixture)
-        let key = "Sign in to cloud.siliconflow.cn in your browser, then refresh CodexBar."
+        let key = "Sign in to cloud.siliconflow.cn in your browser, then refresh Agent Bar."
         let messages = try JSONEncoder().encode([key: "Localized fixture sign in."])
         await #expect(throws: ProviderFetchClassifiedError(
             kind: .authenticationExpired, message: "Localized fixture sign in."))

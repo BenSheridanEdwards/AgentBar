@@ -933,7 +933,7 @@ extension CLIEntryTests {
             ProviderConfig(id: .codex, enabled: false),
             ProviderConfig(id: .claude, enabled: false),
         ]))
-        let environment = ["CODEXBAR_CONFIG": configURL.path, "CODEXBAR_DISABLE_KEYCHAIN_ACCESS": "1"]
+        let environment = ["AGENTBAR_CONFIG": configURL.path, "CODEXBAR_DISABLE_KEYCHAIN_ACCESS": "1"]
         for command in ["usage", "cost", "diagnose"] {
             let result = try Self.runCLI(
                 arguments: [command, "--provider", "not-a-real-provider", "--format", "json"],

@@ -12,7 +12,7 @@ struct CLIProviderSetupTests {
         #expect(routes.compactMap { $0["id"] as? String } == ["device-login", "github-token"])
         let device = try #require(routes.first)
         #expect(device["method"] as? String == "deviceCode")
-        #expect(device["command"] as? String == "codexbar config login --provider copilot")
+        #expect(device["command"] as? String == "agentbar config login --provider copilot")
         #expect(device["platforms"] as? [String] == ["macOS", "linux"])
         #expect((device["requiredInputs"] as? [[String: Any]])?.isEmpty == true)
         let token = try #require(routes.last)

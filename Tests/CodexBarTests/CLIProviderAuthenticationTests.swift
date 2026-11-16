@@ -18,7 +18,7 @@ struct CLIProviderAuthenticationTests {
         let copilot = try #require(results.first { $0.provider == "copilot" }?.authentication)
         #expect(copilot.sourceModes == ["api", "auto"])
         #expect(copilot.supportsConfigCookieHeader)
-        #expect(copilot.loginCommand == "codexbar config login --provider copilot")
+        #expect(copilot.loginCommand == "agentbar config login --provider copilot")
         #expect(copilot.tokenAccounts?.setupHint == CopilotProviderDescriptor.descriptor.credentials?
             .tokenAccountSupport?.subtitle)
         let azure = try #require(results.first { $0.provider == "azureopenai" }?.authentication)

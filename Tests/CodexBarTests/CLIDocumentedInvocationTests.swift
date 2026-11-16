@@ -183,7 +183,7 @@ struct CLIDocumentedInvocationTests {
             "guard --provider codex --min-remaining 20 --window weekly --json",
             path: "guard",
             options: ["provider": ["codex"], "minRemaining": ["20"], "window": ["weekly"]],
-            flags: ["jsonShortcut"]),
+            flags: ["json"]),
         .init("hooks disable", path: "hooks disable"),
         .init("hooks enable", path: "hooks enable"),
         .init("hooks list", path: "hooks list"),
