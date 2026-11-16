@@ -26,8 +26,7 @@ make check                         # repository checks
 
 For a standalone CLI build, run `swift build -c release --product CodexBarCLI`.
 The packaged helper is `Agent Bar.app/Contents/Helpers/agentbar`; put that helper
-on your PATH as `agentbar` to use the examples below. There is no public Agent Bar
-package-manager or website download channel documented here.
+on your PATH as `agentbar` to use the examples below. Build from source; there is no packaged release.
 
 ## CLI quick start
 
@@ -66,7 +65,7 @@ context (including proposed work), and the [changelog](CHANGELOG.md) for shipped
 
 ## Built on CodexBar
 
-Built on Peter Steinberger's [CodexBar](https://github.com/steipete/CodexBar),
-originally licensed under MIT. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
+Portions are derived from Peter Steinberger's [CodexBar](https://github.com/steipete/CodexBar)
+and used under the MIT License. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
 for upstream attribution and third-party notices. This private fork is proprietary
 and confidential; no license is granted under its [LICENSE](LICENSE).

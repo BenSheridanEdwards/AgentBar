@@ -62,8 +62,9 @@ function fixture(t) {
   return { root, write, read, update: () => updateSocialCard(root, path.join(root, "rendered.png")) };
 }
 
-test("updater records all rendered inputs and updates website image references", (t) => {
+test("updater records all rendered inputs and updates the website image references", (t) => {
   const f = fixture(t);
+  const readme = f.read("README.md");
   f.update();
   checkSocialCard(f.root);
   const receipt = JSON.parse(f.read("docs/social-card.json"));
@@ -74,7 +75,7 @@ test("updater records all rendered inputs and updates website image references",
   assert(fs.readFileSync(path.join(f.root, "docs/social.png")).equals(pngFixture));
   const url = `https://codexbar.app/social.png?v=${hash.slice(0, 16)}`;
   assert.equal(f.read("docs/index.html").split(url).length - 1, 2);
-  assert(f.read("README.md").includes('src="docs/social.png"'));
+  assert.equal(f.read("README.md"), readme);
   assert(f.read("docs/index.html").includes('content="Keep this description"'));
   assert(f.read("README.md").includes('<img src="unrelated.png" alt="Keep this">'));
 });

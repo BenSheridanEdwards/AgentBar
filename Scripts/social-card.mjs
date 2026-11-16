@@ -171,7 +171,7 @@ function imageReferences(repoRoot, imageHash) {
   ]) {
     index = replaceTagAttribute(index, "meta", (attrs) => attrs[attribute] === name, "content", imageURL, name);
   }
-  // README is fork-owned; upstream social assets belong only to the website.
+  // UPSYNC plan Q6: README is fork-owned and updated separately.
   return { "docs/index.html": index };
 }
 

@@ -98,6 +98,13 @@ struct ClaudeOAuthCredentialsStoreMCPOnlyGuardTests {
         }
     }
 
+    @Test
+    func `MCP-only Keychain state counts as a missing direct credential`() {
+        #expect(ClaudeOAuthFetchStrategy().directCredentialIsMissing(environment: [:], loadRecord: { _ in
+            throw ClaudeOAuthCredentialsError.mcpOAuthOnlyKeychain
+        }))
+    }
+
     private var expiredCredentialsData: Data {
         let json = #"""
         {
