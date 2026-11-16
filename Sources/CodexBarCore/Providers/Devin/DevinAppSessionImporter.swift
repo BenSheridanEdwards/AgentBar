@@ -196,7 +196,7 @@ struct DevinAppSessionImporter {
         let source = URL(fileURLWithPath: self.dbPath).resolvingSymlinksInPath()
         guard FileManager.default.fileExists(atPath: source.path) else { return [] }
         let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("codexbar-devin-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("agentbar-devin-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(
             at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         defer { try? FileManager.default.removeItem(at: directory) }

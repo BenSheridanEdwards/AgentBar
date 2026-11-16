@@ -58,7 +58,7 @@ extension CodexBarCLI {
         if ProviderDescriptorRegistry.descriptor(for: provider).settingsSection.supportsConfigCookieHeader {
             return true
         }
-        let probe = "codexbar-probe=1"
+        let probe = "agentbar-probe=1"
         let environment = ProviderConfigEnvironment.applyProviderConfigOverrides(
             base: [:],
             provider: provider,

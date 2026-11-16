@@ -15,11 +15,11 @@ Startup builds option metadata only for the selected command family. `--version`
 provider descriptors are built; provider discovery and fetching retain their existing behavior for other commands.
 
 ## Install
-- In the app: **Settings → Advanced → Install CLI** creates links in existing, writable `/usr/local/bin` and `/opt/homebrew/bin` directories. It preserves existing entries and reports each destination, including protected directories it cannot write. **CodexBar Help** below the result opens this guide.
-- From the repo, after installing `CodexBar.app` in `/Applications`: `./bin/install-codexbar-cli.sh`. This separate installer requests macOS administrator approval and replaces both target entries.
-- Manual, for a missing link in an existing directory: `ln -s "/Applications/CodexBar.app/Contents/Helpers/CodexBarCLI" /usr/local/bin/codexbar`. Use `sudo` in Terminal if that directory requires administrator access; preserve any unrelated existing entry.
+- In the app: **Settings → Advanced → Install CLI** creates links in existing, writable `/usr/local/bin` and `/opt/homebrew/bin` directories. It preserves existing entries and reports each destination, including protected directories it cannot write. **Agent Bar Help** below the result opens this guide.
+- From the repo, after installing `Agent Bar.app` in `/Applications`: `./bin/install-codexbar-cli.sh`. This separate installer requests macOS administrator approval and replaces both target entries.
+- Manual, for a missing link in an existing directory: `ln -s "/Applications/Agent Bar.app/Contents/Helpers/agentbar" /usr/local/bin/agentbar`. Use `sudo` in Terminal if that directory requires administrator access; preserve any unrelated existing entry.
 
-One successfully installed link on your shell's `PATH` is enough to use `codexbar`. The in-app installer
+One successfully installed link on your shell's `PATH` is enough to use `agentbar`. The in-app installer
 uses your current account's write permissions and reports protected destinations alongside working links.
 
 The bundled macOS CLI identifies its running executable and containing app through the operating system, even
@@ -65,7 +65,7 @@ Start account mappings and policy from [the Agent Bar example](agentbar-config.e
 With `--json`, built-in entries also include `authentication` metadata from their registered descriptors:
 `sourceModes`, `supportsConfigAPIKey`, `supportsConfigCookieHeader`, and `environmentVariables` (the names of
 config-projected variables, never their values). Optional `loginCommand` and `tokenAccounts` (`title`, `setupHint`)
-describe existing setup routes; Copilot advertises `codexbar config login --provider copilot`.
+describe existing setup routes; Copilot advertises `agentbar config login --provider copilot`.
 These are supported inputs, not a complete required-setup checklist or a credential-health check. Source modes
 describe fetching, not authentication methods, and cookie support can be optional enrichment. Environment aliases
 not declared by the descriptor are not enumerated. User-plugin entries currently omit this metadata. Listing it
@@ -99,7 +99,7 @@ For example, an undeclared provider returns:
 ```
 
 For Claude Platform setup or renewal, pipe a Console Cookie header containing `sessionKey` privately into
-`codexbar config login --provider claudeplatform --stdin --json` (`claude-platform` also works). It validates the
+`agentbar config login --provider claudeplatform --stdin --json` (`claude-platform` also works). It validates the
 candidate before replacing a saved cookie. See [validated session import](cli-configuration.md#claude-platform-session-import).
 
 Arguments are parsed strictly: unknown options, missing option values, and extra positional arguments
@@ -166,7 +166,7 @@ a second identifier is an error. For an option value beginning with a dash, use 
   versioned native request ledger. Local-only output contains per-request rows, without `costUSD` or
   `unpricedRequestCount`. Repeat `--remote` to return source reports and a combined
   **identified-request subtotal** from this machine and every requested SSH host, for example:
-  `codexbar cost --provider codex --identified-only --format json --remote build-a --remote build-b`.
+  `agentbar cost --provider codex --identified-only --format json --remote build-a --remote build-b`.
   Every host needs a CLI supporting schema 2. `--identified-end <Unix milliseconds>` pins the inclusive end;
   the start is UTC midnight
   `days - 1` days earlier. Saved periods and time zones do not change this window.
@@ -837,8 +837,8 @@ codexbar cost --period all --json
 codexbar cost --days 90           # choose a 1...365 day cost window
 codexbar cost --provider codex --group-by project
 codexbar cost --provider codex --group-by session
-codexbar cost --provider claude --group-by project
-codexbar cost --provider pi --group-by session
+agentbar cost --provider claude --group-by project
+agentbar cost --provider pi --group-by session
 codexbar cost --provider claude --format json --pretty
 agentbar guard --provider codex --account codex-1 --min-remaining 20 --json
 codexbar cost --provider cursor   # Cursor dashboard cost (API-rate + Cursor-metered)
@@ -862,8 +862,8 @@ MOONSHOT_API_KEY=... codexbar --provider moonshot --source api --format json --p
 codexbar config validate --format json --pretty
 codexbar config dump --pretty
 printf '%s' "$OPENAI_ADMIN_KEY" | codexbar config set-api-key --provider openai --stdin
-pbpaste | codexbar config set-cookie --provider claude --stdin
-codexbar config clear-credential --provider claude --cookie
+pbpaste | agentbar config set-cookie --provider claude --stdin
+agentbar config clear-credential --provider claude --cookie
 codexbar config enable --provider grok
 codexbar config set-source --provider claude --source cli
 codexbar config set-source --provider claude --source auto
@@ -1024,7 +1024,7 @@ non-zero only when it cannot produce a valid snapshot document.
 - CLI uses the config file for enabled providers, ordering, and secrets.
 - Ordinary `usage` fetches use noninteractive browser-cookie access, with or without a TTY. Browser Safe Storage
   access requiring a new grant is skipped; missing sessions fall back or return a provider error.
-- On macOS, set `CODEXBAR_DISABLE_KEYCHAIN_ACCESS=1` in the CLI launcher's environment to block CodexBar-owned
+- On macOS, set `CODEXBAR_DISABLE_KEYCHAIN_ACCESS=1` in the CLI launcher's environment to block Agent Bar-owned
   Keychain operations and Chromium Safe Storage decryption. Provider-owned CLIs may still use their own credentials
   and prompt. See [CLI and external dashboards](keychain-prompts.md#cli-and-external-dashboards) for setup and the
   relationship to the app preference.
