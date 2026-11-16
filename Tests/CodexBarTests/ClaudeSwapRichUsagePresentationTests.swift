@@ -113,7 +113,9 @@ struct ClaudeSwapRichUsagePresentationTests {
             account: account,
             renderOptions: .init(status: nil, useColor: false, resetStyle: .countdown, weeklyWorkDays: nil, now: now))
         #expect(card.metrics.first?.remainingPercent == 0)
+        #expect(card.infoLines.first?.contains("Usage stale") == true)
         let brief = CLICardsBriefRenderer.makeRows(cards: [card])
+        #expect(brief.first?.accountProblem == "Usage unavailable")
         #expect(brief.first?.usedPercent == nil)
         #expect(brief.first?.resetAt == nil)
         #expect(brief.first?.resetLabel == nil)

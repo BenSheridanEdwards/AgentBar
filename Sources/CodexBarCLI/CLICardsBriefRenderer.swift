@@ -44,7 +44,9 @@ enum CLICardsBriefRenderer {
             // status.
             let neutralClaudeStatus: String? = if card.provider == .claude {
                 card.infoLines.first { $0.lowercased().contains("retrying at") }
-                    ?? (card.usesLastKnownUsage || card.metrics.isEmpty ? card.infoLines.first : nil)
+                    ??
+                    (card.usesLastKnownUsage ? "Usage unavailable" : card.metrics.isEmpty ? card.infoLines
+                        .first : nil)
             } else {
                 nil
             }
