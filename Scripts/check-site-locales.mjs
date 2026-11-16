@@ -113,7 +113,7 @@ const removedFineprintClaims = [
   "ฟรีและโอเพ่นซอร์ส",
   "Gratuíto e de código aberto",
   "Gratuït i de codi obert",
-  "Gratis och öppen källkod"
+  "Gratis och öppen källkod",
 ];
 
 const englishKeys = Object.keys(localeMessages.en).sort();
@@ -121,7 +121,10 @@ for (const locale of localeCatalog) {
   const messages = localeMessages[locale.code];
   assert(messages, `missing messages for ${locale.code}`);
   for (const claim of removedFineprintClaims) {
-    assert(!messages["hero.fineprint"].includes(claim), `${locale.code}.hero.fineprint contains removed claim: ${claim}`);
+    assert(
+      !messages["hero.fineprint"].includes(claim),
+      `${locale.code}.hero.fineprint contains removed claim: ${claim}`,
+    );
   }
   assertEqual(Object.keys(messages).sort(), englishKeys, `${locale.code} message keys`);
 
