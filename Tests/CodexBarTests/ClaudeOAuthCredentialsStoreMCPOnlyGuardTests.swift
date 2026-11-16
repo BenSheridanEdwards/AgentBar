@@ -98,6 +98,45 @@ struct ClaudeOAuthCredentialsStoreMCPOnlyGuardTests {
         }
     }
 
+    @Test
+    func `MCP-only Keychain state counts as a missing direct credential`() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let credentialsURL = root.appendingPathComponent("credentials.json")
+        let payload = Data(#"{"mcpOAuth":{"plugin:test":{"accessToken":"synthetic"}}}"#.utf8)
+        KeychainCacheStore.setTestStoreForTesting(true)
+        defer { KeychainCacheStore.setTestStoreForTesting(false) }
+        try await ClaudeOAuthCredentialsStore.withIsolatedMemoryCacheForTesting {
+            try await ClaudeOAuthCredentialsStore.withIsolatedCredentialsFileTrackingForTesting {
+                try await ClaudeOAuthCredentialsStore.withCredentialsURLOverrideForTesting(credentialsURL) {
+                    try await ClaudeOAuthCredentialsStore.withKeychainAccessOverrideForTesting(true) {
+                        try await KeychainAccessGate.withTaskOverrideForTesting(false) {
+                            try await ClaudeOAuthCredentialsStore.withClaudeKeychainOverridesForTesting(
+                                data: payload, fingerprint: nil)
+                            {
+                                try ProviderInteractionContext.$current.withValue(.userInitiated) {
+                                    do {
+                                        _ = try ClaudeOAuthCredentialsStore.loadRecord(
+                                            environment: [:],
+                                            allowKeychainPrompt: false,
+                                            respectKeychainPromptCooldown: true,
+                                            allowClaudeKeychainRepairWithoutPrompt: false,
+                                            clearInvalidCache: false)
+                                        Issue.record("Expected MCP-only state")
+                                    } catch ClaudeOAuthCredentialsError.mcpOAuthOnlyKeychain {
+                                        // Verify this fixture reaches the MCP-only branch, rather than notFound.
+                                    }
+                                    #expect(ClaudeOAuthFetchStrategy().directCredentialIsMissing(environment: [:]))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     private var expiredCredentialsData: Data {
         let json = #"""
         {

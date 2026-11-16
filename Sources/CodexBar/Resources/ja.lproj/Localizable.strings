@@ -2771,6 +2771,7 @@
 "Claude Code usage is unavailable." = "Claude Code usage is unavailable.";
 
 "Based on an open-source project (MIT)" = "オープンソースプロジェクト (MIT) を基にしています";
+
 /* Chatbox AI */
 "Chatbox AI" = "Chatbox AI";
 "Show Chatbox AI usage" = "Chatbox AI の使用状況を表示";
