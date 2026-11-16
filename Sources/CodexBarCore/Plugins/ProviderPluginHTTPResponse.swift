@@ -334,7 +334,7 @@ enum ProviderPluginHTTPResponse {
             try Task.checkCancellation()
             let (starts, started) = AsyncStream<ContinuousClock.Instant>.makeStream()
             let cancellation = AdmissionCancellation()
-            let task = Task {
+            let task = TaskExecutorContext.throwingTask {
                 defer { started.finish() }
                 try cancellation.check()
                 try Task.checkCancellation()
