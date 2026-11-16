@@ -1,3 +1,4 @@
+import AgentBarKit
 import CodexBarCore
 import Foundation
 
@@ -13,6 +14,7 @@ struct ProviderPayload: Encodable {
     let version: String?
     let source: String
     let status: ProviderStatusPayload?
+    let usageFreshness: UsageFreshness?
     var usage: UsageSnapshot?
     let rateWindowLabels: ProviderWindowLabelsPayload?
     let credits: CreditsSnapshot?
@@ -35,6 +37,7 @@ struct ProviderPayload: Encodable {
         case source
         case status
         case usage
+        case usageFreshness
         case rateWindowLabels
         case credits
         case resetCredits
@@ -60,7 +63,8 @@ struct ProviderPayload: Encodable {
         openaiDashboard: OpenAIDashboardSnapshot?,
         error: ProviderErrorPayload?,
         diagnostic: String? = nil,
-        pace: ProviderPacePayload? = nil)
+        pace: ProviderPacePayload? = nil,
+        now: Date = Date())
     {
         self.init(
             providerID: provider.rawValue,
@@ -75,7 +79,8 @@ struct ProviderPayload: Encodable {
             openaiDashboard: openaiDashboard,
             error: error,
             diagnostic: diagnostic,
-            pace: pace)
+            pace: pace,
+            now: now)
     }
 
     init(
@@ -91,7 +96,8 @@ struct ProviderPayload: Encodable {
         openaiDashboard: OpenAIDashboardSnapshot?,
         error: ProviderErrorPayload?,
         diagnostic: String? = nil,
-        pace: ProviderPacePayload? = nil)
+        pace: ProviderPacePayload? = nil,
+        now: Date = Date())
     {
         self.provider = providerID
         self.account = account
@@ -99,7 +105,8 @@ struct ProviderPayload: Encodable {
         self.version = version
         self.source = source
         self.status = status
-        self.usage = usage
+        self.usageFreshness = usage.map { CLIUsagePresentation.freshness($0, now: now) }
+        self.usage = self.usageFreshness == .stale ? usage?.withDataConfidence(.unknown) : usage
         self.rateWindowLabels = Self.makeRateWindowLabels(providerID: providerID, usage: usage)
         self.credits = credits
         self.resetCredits = usage?.codexResetCredits.map { ProviderResetCreditsPayload($0) }
@@ -119,7 +126,8 @@ struct ProviderPayload: Encodable {
         let descriptor = ProviderDescriptorRegistry.descriptor(for: provider)
         let labels = descriptor.presentation.rateWindowLabels(metadata: descriptor.metadata, snapshot: usage)
         return ProviderWindowLabelsPayload(
-            primary: usage.primary == nil ? nil : labels.primary,
+            primary: usage.primary == nil ? nil :
+                (provider == .claude && usage.primary?.windowMinutes == 10080 ? labels.secondary : labels.primary),
             secondary: usage.secondary == nil ? nil : labels.secondary,
             tertiary: usage.tertiary == nil ? nil : labels.tertiary)
     }

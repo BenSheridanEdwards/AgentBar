@@ -89,7 +89,7 @@ public struct AccountPolicyEngine: Sendable {
         let atFloor = floor.flatMap { floor in remaining.map { $0 <= floor } } ?? false
         let exhausted = remaining.map { $0 <= 0 } ?? false
         let latch = view.accountKey.flatMap { input.latches[$0] }
-        let latched = floor != nil && latch != nil && !atFloor
+        let latched = remaining != nil && floor != nil && latch != nil && !atFloor
         let claims = max(0, view.accountKey.flatMap { input.claims.counts[$0] } ?? 0)
         let callerHolds = view.accountKey.map { input.claims.heldByCaller.contains($0) } ?? false
         let claimsOthers = max(0, claims - (callerHolds ? 1 : 0))
@@ -112,8 +112,7 @@ public struct AccountPolicyEngine: Sendable {
             view: view,
             remaining: remaining,
             atFloor: atFloor,
-            latched: latched,
-            now: input.now)
+            latched: latched)
         var warnings: [PolicyWarning] = []
         if let balance = view.creditBalance, balance < Self.lowCreditThreshold { warnings.append(.creditsLow) }
         if remaining == nil,
@@ -163,23 +162,20 @@ public struct AccountPolicyEngine: Sendable {
     }
 
     private static func canUseUnknownUsage(_ view: AccountUsageView) -> Bool {
-        view.provider == .claude
-            ? view.localLoginState == .signedIn
-            : view.localLoginState == nil && view.credentialState == .ok
+        if view.provider == .claude, let state = view.localLoginState { return state == .signedIn }
+        return view.localLoginState == nil && view.credentialState == .ok
     }
 
     private func ineligibilityReason(
         view: AccountUsageView,
         remaining: Double?,
         atFloor: Bool,
-        latched: Bool,
-        now: Date) -> IneligibilityReason?
+        latched: Bool) -> IneligibilityReason?
     {
         let unrestricted = self.policy.providerPolicy(view.provider).unrestricted
         let exhausted = remaining.map { $0 <= 0 } ?? false
         if view.credentialState == .expired || view.credentialState == .needsReauth { return .credential }
         if !unrestricted {
-            if remaining == nil, let retryAt = view.usageRetryAt, retryAt > now { return .usageUnknown }
             if view.credentialState != .ok { return .credential }
             if remaining == nil, !Self.canUseUnknownUsage(view) { return .usageUnknown }
         }

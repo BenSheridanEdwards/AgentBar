@@ -5,12 +5,15 @@ import Testing
 @testable import CodexBarCLI
 
 struct CLIUsageFreshnessTests {
-    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+    private let now = Date(timeIntervalSince1970: 1_795_000_000)
 
-    @Test(arguments: [false, true])
-    func `weekly only Claude never labels a week as a session`(legacy: Bool) throws {
+    @Test(arguments: [0, 1, 2])
+    func `weekly only Claude never labels a week as a session`(shape: Int) throws {
         let weekly = RateWindow(usedPercent: 100, windowMinutes: 10080, resetsAt: nil, resetDescription: nil)
-        let usage = UsageSnapshot(primary: legacy ? weekly : nil, secondary: weekly, updatedAt: self.now)
+        let usage = UsageSnapshot(
+            primary: shape == 0 ? nil : weekly,
+            secondary: shape == 2 ? nil : weekly,
+            updatedAt: self.now)
         let text = self.text(usage)
         #expect(text.contains("Session: not reported"))
         #expect(!text.contains("Session: 0%"))
@@ -32,6 +35,7 @@ struct CLIUsageFreshnessTests {
                 windowMinutes: 300,
                 resetsAt: measuredAt.addingTimeInterval(3600),
                 resetDescription: nil),
+            secondary: nil,
             updatedAt: measuredAt,
             dataConfidence: .exact)
         let text = self.text(usage)
@@ -47,11 +51,15 @@ struct CLIUsageFreshnessTests {
     }
 
     @Test func `freshness boundary uses the policy default and an injected clock`() {
-        let usage = UsageSnapshot(primary: nil, updatedAt: self.now.addingTimeInterval(-600), dataConfidence: .exact)
+        let usage = UsageSnapshot(
+            primary: nil,
+            secondary: nil,
+            updatedAt: self.now.addingTimeInterval(-600),
+            dataConfidence: .exact)
         #expect(self.payload(usage).usage?.dataConfidence == .exact)
         let status = CodexBarCLI.nativeAccountStatusText(
             state: .signedIn, measuredAt: usage.updatedAt, retryAt: nil, now: self.now)
-        #expect(status.contains("as of 2027-"))
+        #expect(status.contains("as of 2026-"))
         #expect(!status.contains("as of Updated"))
     }
 

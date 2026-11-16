@@ -115,7 +115,11 @@ struct AccountEvaluationTests {
             warnings: ["codex-low", "codex-exhausted"]),
         Scenario(name: "missing measurement", age: nil, known: false, fresh: false, warnings: ["usage-unknown"]),
         Scenario(name: "future measurement fresh", age: -1),
-        Scenario(name: "unknown confidence with known percentage", confidence: .unknown),
+        Scenario(
+            name: "unknown confidence with known percentage",
+            confidence: .unknown,
+            known: false,
+            warnings: ["usage-unknown"]),
         Scenario(name: "percent only confidence", confidence: .percentOnly),
         Scenario(name: "no confidence supplied", confidence: nil),
         Scenario(name: "floored credentials unknown", credential: .unknown, reason: .credential),
@@ -345,8 +349,9 @@ struct AccountEvaluationTests {
         let engine = AccountPolicyEngine(policy: Fixtures.workedPolicy)
         let result = engine.evaluate(PolicyInput(accounts: [view], now: Fixtures.now))
         let evaluation = try #require(result.evaluation(for: key("claude-1")))
-        #expect(evaluation.allowedNow == (age <= 600))
-        #expect(evaluation.reason == (age <= 600 ? nil : .usageUnknown))
+        #expect(evaluation.allowedNow)
+        #expect(evaluation.reason == nil)
+        #expect(evaluation.warnings.contains(.usageUnknown) == (age > 600))
         #expect(evaluation.remainingPercentBinding == (age <= 600 ? 80 : nil))
         #expect(view.usageRetryAt == utc("2026-10-23T14:51:35Z"))
         let latch = FloorLatch(

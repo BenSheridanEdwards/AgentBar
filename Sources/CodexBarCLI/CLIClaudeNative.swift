@@ -145,9 +145,7 @@ extension CodexBarCLI {
             }
             if let usage = account.snapshot {
                 var notes = [message]
-                if account.usesLastKnownUsage { notes.append("as of " + UsageFormatter.updatedString(
-                    from: usage.updatedAt,
-                    now: now)) }
+                if account.usesLastKnownUsage { notes.append(CLIUsagePresentation.asOf(usage.updatedAt)) }
                 if let retryAt = account.usageRetryAt { notes.append(CLIClaudeUsageBackoff.retryDescription(
                     retryAt,
                     hasUsage: true)) }
@@ -207,7 +205,7 @@ extension CodexBarCLI {
         var parts = [state == .notSignedInHere && measuredAt != nil ? "Usage from saved token" :
             state == .signedIn && measuredAt == nil ? "Signed in · usage unavailable" :
             ClaudeNativePresentation.message(state: native)]
-        if let measuredAt { parts.append("as of " + UsageFormatter.updatedString(from: measuredAt, now: now)) }
+        if let measuredAt { parts.append(CLIUsagePresentation.asOf(measuredAt)) }
         if let retryAt { parts.append(CLIClaudeUsageBackoff.retryDescription(
             retryAt,
             hasUsage: measuredAt != nil,

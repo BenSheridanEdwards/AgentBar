@@ -321,8 +321,8 @@ struct FloorLatchTests {
         let updated = engine.updatedLatches(previous: previous, accounts: [view], now: now)
         #expect(try #require(updated[key("codex-1")]).releaseAt == end)
         let row = engine.evaluate(PolicyInput(accounts: [view], latches: updated, now: now)).accounts[0]
-        #expect(!row.allowedNow)
-        #expect(row.reason == (stale ? .hysteresis : .atFloor))
+        #expect(row.allowedNow == stale)
+        #expect(row.reason == (stale ? nil : .atFloor))
         let started = engine.updatedLatches(previous: [:], accounts: [view], now: now)
         #expect(started.isEmpty == stale)
         if !stale { #expect(started[key("codex-1")]?.releaseAt == end) }

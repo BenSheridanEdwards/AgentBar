@@ -5,6 +5,16 @@ import Testing
 
 struct ClaudeWeeklyOnlyPlanTests {
     @Test
+    func `legacy weekly primary remains available to menu bar selection`() {
+        let weekly = RateWindow(usedPercent: 23, windowMinutes: 10080, resetsAt: nil, resetDescription: nil)
+        let snapshot = UsageSnapshot(primary: weekly, secondary: weekly, updatedAt: Date(timeIntervalSince1970: 0))
+        #expect(IconRemainingResolver.resolvedWindows(snapshot: snapshot, style: .claude).primary?.usedPercent == 23)
+        #expect(MenuBarMetricWindowResolver.rateWindow(
+            preference: .automatic, provider: .claude, snapshot: snapshot, supportsAverage: false)?.usedPercent == 23)
+        #expect(snapshot.primary == weekly)
+    }
+
+    @Test
     func `a weekly-only native OAuth reading leaves the session window nil`() throws {
         let response = try JSONDecoder().decode(OAuthUsageResponse.self, from: Data(
             #"{"five_hour":null,"seven_day":{"utilization":23}}"#.utf8))

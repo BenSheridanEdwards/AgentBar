@@ -14,11 +14,12 @@ extension AccountPolicyEngine {
 
     /// A collection pause does not invalidate quota evidence that is still within the policy's age limit.
     func quotaMeasurementFresh(_ view: AccountUsageView, now: Date) -> Bool {
-        guard let measuredAt = view.measuredAt else { return false }
-        return now.timeIntervalSince(measuredAt) <= Double(self.policy.maxUsageAgeSeconds)
+        UsageFreshness.classify(
+            measuredAt: view.measuredAt, now: now, maxAgeSeconds: self.policy.maxUsageAgeSeconds) == .fresh
     }
 
     func effectiveRemaining(_ window: AccountWindowView, for view: AccountUsageView, now: Date) -> Double? {
+        if view.dataConfidence == .unknown { return nil }
         if self.policy.floorPercent(for: view.provider) != nil, view.dataConfidence == .estimated {
             return nil
         }

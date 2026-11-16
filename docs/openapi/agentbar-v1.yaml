@@ -1674,6 +1674,16 @@ components:
         peers:
           type: array
           items: { $ref: '#/components/schemas/Peer' }
+    CLIProviderUsage:
+      type: object
+      description: CLI provider payload metadata; separate from the HTTP UsageDocument and peer UsageSnapshot.
+      properties:
+        usageFreshness: { $ref: '#/components/schemas/CLIUsageFreshness' }
+      additionalProperties: true
+    CLIUsageFreshness:
+      type: string
+      enum: [fresh, stale, unknown]
+      description: 'CLI usageFreshness uses the default 600-second policy age limit. Stale payloads retain percentages and updatedAt but downgrade usage.dataConfidence to unknown, omitted by the snapshot encoder. Legacy Claude primary slots with windowMinutes 10080 are labeled Weekly.'
     UsageSnapshot:
       type: object
       required: [accountKey, principalFingerprint, windows, measuredAt]
