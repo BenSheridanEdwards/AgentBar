@@ -9,8 +9,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
 const check = process.argv.includes("--check");
 const update = (file, transform) => {
-  // Agent Bar keeps its README independent of upstream generated provider marketing.
-  if (file === "README.md") return;
+  // Agent Bar keeps README and its rendered social card independent of provider marketing.
+  if (["README.md", "docs/social.html"].includes(file)) return;
   const before = fs.existsSync(path.join(root, file)) ? read(file) : "";
   const after = transform(before);
   if (check) assert.equal(before, after, `${file} is stale; run Scripts/regenerate-provider-docs.mjs`);
