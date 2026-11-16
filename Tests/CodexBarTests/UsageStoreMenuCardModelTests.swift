@@ -87,7 +87,8 @@ struct UsageStoreMenuCardModelTests {
 
         let model = store.menuCardModel(for: .claude, context: context, now: snapshot.updatedAt)
 
-        #expect(model.subtitleText == "Account switch failed: Activation failed")
+        // Agent Bar retains native account diagnostics instead of the removed adapter switch UI.
+        #expect(model.subtitleText == (usageFailed ? "Quota refresh failed" : "Updated just now"))
         #expect(!model.metrics.isEmpty)
         #expect(model.showsRetainedMeasurement == (usageFailed || adapterFailed))
     }

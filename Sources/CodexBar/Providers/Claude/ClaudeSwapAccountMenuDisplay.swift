@@ -77,6 +77,7 @@ struct ClaudeSwapAccountMenuDisplay {
         return .account(.init(
             snapshot: account.snapshot,
             error: nil,
+            quotaRefreshFailed: account.usesLastKnownUsage || adapterError != nil,
             info: AccountInfo(email: account.displayLabel, plan: nil),
             privacyOrdinal: self.privacyOrdinal(for: account),
             displayLabel: account.displayLabel,
