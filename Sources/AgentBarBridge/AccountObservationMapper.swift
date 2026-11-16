@@ -21,7 +21,8 @@ public enum AccountObservationMapper {
             credentialState: account.credentialUnavailable ? .needsReauth :
                 account.hasUsableCredential ? .ok : credentialState,
             error: account.localLoginState == nil
-                ? account.error ?? (account.usesLastKnownUsage ? "usage-unavailable" : nil) : nil,
+                ? account.error ?? (account.usesLastKnownUsage ? "usage-unavailable" : nil)
+                : (account.usesLastKnownUsage || account.usageIsTemporarilyUnavailable ? "usage-unavailable" : nil),
             measuredBy: measuredBy,
             usageRetryAt: account.usageRetryAt,
             localLoginState: account.localLoginState.flatMap { AccountLocalLoginState(rawValue: $0.rawValue) },

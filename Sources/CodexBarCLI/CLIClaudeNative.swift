@@ -155,7 +155,7 @@ extension CodexBarCLI {
                     accountLabel: account.displayLabel,
                     cacheAccountKey: nil,
                     version: nil,
-                    source: "Claude Code",
+                    source: account.sourceLabel == "Saved token" ? "Saved token" : "Claude Code",
                     status: status,
                     usage: usage,
                     credits: nil,
@@ -205,7 +205,12 @@ extension CodexBarCLI {
         var parts = [state == .notSignedInHere && measuredAt != nil ? "Usage from saved token" :
             state == .signedIn && measuredAt == nil ? "Signed in · usage unavailable" :
             ClaudeNativePresentation.message(state: native)]
-        if let measuredAt { parts.append(CLIUsagePresentation.asOf(measuredAt)) }
+        if let measuredAt {
+            if UsageFreshness.classify(measuredAt: measuredAt, now: now) == .stale {
+                parts.append("Usage stale")
+            }
+            parts.append(CLIUsagePresentation.asOf(measuredAt))
+        }
         if let retryAt { parts.append(CLIClaudeUsageBackoff.retryDescription(
             retryAt,
             hasUsage: measuredAt != nil,
