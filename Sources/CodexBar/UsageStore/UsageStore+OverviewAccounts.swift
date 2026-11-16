@@ -98,7 +98,7 @@ extension UsageStore {
                 inspectedAccountID: inspectedAccountID)
             let accounts = allAccounts ? display.accounts : display.displayedAccount.map { [$0] } ?? []
             return accounts.map { account in
-                let model = self.menuCardModel(for: .claude, context: ClaudeSwapAccountMenuDisplay.cardContext(
+                let model = self.menuCardModel(for: provider, context: ClaudeSwapAccountMenuDisplay.cardContext(
                     for: account,
                     planLabel: nil,
                     adapterError: self.claudeSwapLastError,
