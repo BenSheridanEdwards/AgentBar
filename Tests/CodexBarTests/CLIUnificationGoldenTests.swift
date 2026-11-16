@@ -54,7 +54,6 @@ struct CLIUnificationGoldenTests {
         Extra usage: $25.00
         ---
         == claude ==
-        Session: not reported
         Extra usage balance: $40.00
         ---
         == xai ==
