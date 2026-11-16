@@ -44,6 +44,7 @@ assert plist["SUEnableAutomaticChecks"] is False
 assert plist["CFBundleName"] == plist["CFBundleDisplayName"] == "Agent Bar"
 assert plist["CFBundleExecutable"] == "AgentBar"
 assert plist["NSHumanReadableCopyright"] == sys.argv[2]
+assert plist.get("LSEnvironment") == {"MallocLargeCache": "0"}
 declarations = plist.get("UTExportedTypeDeclarations")
 assert declarations == [{
     "UTTypeIdentifier": "com.bensheridanedwards.agentbar.menu-layout-item",

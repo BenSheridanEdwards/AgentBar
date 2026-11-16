@@ -129,6 +129,10 @@ public enum UsageProvider: String, CaseIterable, Sendable, Codable {
     case traecn
     case chatbox
     case abliteration
+    case opendesign
+    case siliconflow
+    case tripo
+    case googledeveloper
 }
 
 // swiftformat:enable sortDeclarations

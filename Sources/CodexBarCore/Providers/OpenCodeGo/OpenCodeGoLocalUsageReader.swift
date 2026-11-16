@@ -48,6 +48,7 @@ public struct OpenCodeGoLocalUsageReader: Sendable {
 
     #if DEBUG
     @TaskLocal static var scanObserverForTesting: (@Sendable () -> Void)?
+    @TaskLocal static var dailyEntryObserverForTesting: (@Sendable () -> Void)?
     #endif
 
     public func fetch(
@@ -63,48 +64,55 @@ public struct OpenCodeGoLocalUsageReader: Sendable {
             throw OpenCodeGoLocalUsageError.notDetected
         }
 
-        let rows = try self.cache.read(at: self.databaseURL) { try self.readRows() }
-        guard !rows.isEmpty else {
+        guard let snapshot = try self.cache.read(
+            at: self.databaseURL,
+            now: now,
+            historyDays: historyDays,
+            calendar: calendar,
+            scan: { try self.readRows() })
+        else {
             throw hasAuth ? OpenCodeGoLocalUsageError.historyUnavailable("no local usage rows") : .notDetected
         }
-        return Self.snapshot(rows: rows, now: now, historyDays: historyDays, calendar: calendar)
+        return snapshot
     }
 
     private func readRows() throws -> [UsageRow] {
         #if DEBUG
         Self.scanObserverForTesting?()
         #endif
-        do {
-            return try self.readRows(immutable: false)
-        } catch let failure as SQLiteReadFailure {
-            // A clean WAL shutdown can remove both sidecars while leaving the database header in WAL mode.
-            // Immutable mode reads that idle main file without recreating sidecars; active WALs stay on the normal
-            // path.
-            guard failure.code == SQLITE_CANTOPEN, self.walSidecarsAreMissing else {
-                throw OpenCodeGoLocalUsageError.sqliteFailed(failure.message)
-            }
+        return try self.withDatabase { try self.readRows(db: $0) }
+    }
 
+    private func withDatabase<T>(_ read: (OpaquePointer?) throws -> T) throws -> T {
+        let url = self.databaseURL.resolvingSymlinksInPath()
+        func open(immutable: Bool) throws -> T {
+            var db: OpaquePointer?
+            let filename = immutable ? "\(url.absoluteURL.absoluteString)?immutable=1" : url.path
+            let flags = immutable ? SQLITE_OPEN_READONLY | SQLITE_OPEN_URI : SQLITE_OPEN_READONLY
+            let result = sqlite3_open_v2(filename, &db, flags, nil)
+            defer { sqlite3_close(db) }
+            guard result == SQLITE_OK else { throw Self.sqliteFailure(db: db, resultCode: result) }
+            sqlite3_busy_timeout(db, 250)
+            return try read(db)
+        }
+        do {
+            return try open(immutable: false)
+        } catch let failure as SQLiteReadFailure {
+            // A clean WAL shutdown can remove both sidecars while leaving the header in WAL mode.
+            // Never bypass an active or unreadable WAL, including when the database is a symlink.
+            guard failure.code == SQLITE_CANTOPEN,
+                  (try? Self.fileExists(at: URL(fileURLWithPath: url.path + "-wal"))) == false,
+                  (try? Self.fileExists(at: URL(fileURLWithPath: url.path + "-shm"))) == false
+            else { throw OpenCodeGoLocalUsageError.sqliteFailed(failure.message) }
             do {
-                return try self.readRows(immutable: true)
+                return try open(immutable: true)
             } catch let fallbackFailure as SQLiteReadFailure {
                 throw OpenCodeGoLocalUsageError.sqliteFailed(fallbackFailure.message)
             }
         }
     }
 
-    private func readRows(immutable: Bool) throws -> [UsageRow] {
-        var db: OpaquePointer?
-        let filename = immutable ? "\(self.databaseURL.absoluteURL.absoluteString)?immutable=1" : self.databaseURL.path
-        let flags = immutable ? SQLITE_OPEN_READONLY | SQLITE_OPEN_URI : SQLITE_OPEN_READONLY
-        let openResult = sqlite3_open_v2(filename, &db, flags, nil)
-        guard openResult == SQLITE_OK else {
-            let failure = Self.sqliteFailure(db: db, resultCode: openResult)
-            sqlite3_close(db)
-            throw failure
-        }
-        defer { sqlite3_close(db) }
-        sqlite3_busy_timeout(db, 250)
-
+    private func readRows(db: OpaquePointer?) throws -> [UsageRow] {
         let hasMessages = try Self.hasTable(named: "message", db: db)
         let hasParts = try Self.hasTable(named: "part", db: db)
         let hasV2 = try Self.hasTable(named: "session_message", db: db)
@@ -149,11 +157,6 @@ public struct OpenCodeGoLocalUsageReader: Sendable {
         return rows
     }
 
-    private var walSidecarsAreMissing: Bool {
-        !FileManager.default.fileExists(atPath: self.databaseURL.path + "-wal") &&
-            !FileManager.default.fileExists(atPath: self.databaseURL.path + "-shm")
-    }
-
     private static func sqliteFailure(db: OpaquePointer?, resultCode: Int32) -> SQLiteReadFailure {
         SQLiteReadFailure(
             code: db.map { sqlite3_errcode($0) } ?? resultCode,
@@ -184,32 +187,25 @@ public struct OpenCodeGoLocalUsageReader: Sendable {
           AND json_extract(data, '$.role') = 'assistant'
     """
 
-    private static let messageAndPartUsageSQL = """
-        WITH provider_messages AS (\(Self.providerMessagesSQL)), provider_parts AS NOT MATERIALIZED (
+    /// A literal first root type rules these parts out; every other JSON shape keeps the full predicate.
+    static let messageAndPartUsageSQL = """
+        WITH provider_messages AS (\(Self.providerMessagesSQL))
         SELECT
-          CAST(COALESCE(json_extract(p.data, '$.time.created'), p.time_created, m.createdMs) AS INTEGER)
-            AS createdMs,
-          CAST(json_extract(p.data, '$.cost') AS REAL) AS cost,
+          CASE WHEN p.message_id IS NULL THEN m.createdMs ELSE
+            CAST(COALESCE(json_extract(p.data, '$.time.created'), p.time_created, m.createdMs) AS INTEGER)
+            END AS createdMs,
+          CASE WHEN p.message_id IS NULL THEN m.cost ELSE CAST(json_extract(p.data, '$.cost') AS REAL) END AS cost,
           m.modelID AS modelID,
-          CASE WHEN json_type(p.data, '$.tokens') = 'object'
-            THEN json_extract(p.data, '$.tokens') END AS tokens,
+          CASE WHEN p.message_id IS NULL THEN m.tokens
+            WHEN json_type(p.data, '$.tokens') = 'object' THEN json_extract(p.data, '$.tokens') END AS tokens,
           m.messageID AS messageID
-        FROM part p
-        JOIN provider_messages m ON m.messageID = p.message_id
-        WHERE json_valid(p.data)
-          AND json_extract(p.data, '$.type') = 'step-finish'
-          AND json_type(p.data, '$.cost') IN ('integer', 'real')
-        )
-        SELECT * FROM provider_parts
-        UNION ALL
-        SELECT createdMs, cost, modelID, tokens, messageID
         FROM provider_messages m
-        WHERE hasCost
-          AND NOT EXISTS (
-            SELECT 1
-            FROM provider_parts p
-            WHERE p.messageID = m.messageID
-          )
+        LEFT JOIN part p ON m.messageID = p.message_id
+          AND CASE WHEN substr(p.data, 1, 15) IN ('{"type":"tool",', '{"type":"text",')
+            THEN 0 WHEN json_valid(p.data) THEN
+              json_extract(p.data, '$.type') = 'step-finish'
+              AND json_type(p.data, '$.cost') IN ('integer', 'real') ELSE 0 END
+        WHERE p.message_id IS NOT NULL OR m.hasCost
     """
 
     private static let sessionMessageUsageSQL = """
@@ -233,49 +229,204 @@ public struct OpenCodeGoLocalUsageReader: Sendable {
 
     private struct DatabaseFingerprint: Equatable {
         let path: String
+        let fileNumber: UInt64
         let size: UInt64
         let modificationDate: Date
+        let walFileNumber: UInt64?
         let walSize: UInt64?
         let walModificationDate: Date?
 
         static func current(for url: URL) -> Self? {
             let url = url.resolvingSymlinksInPath()
             guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
+                  let fileNumber = attrs[.systemFileNumber] as? UInt64,
                   let size = attrs[.size] as? UInt64,
                   let mtime = attrs[.modificationDate] as? Date
             else { return nil }
             let walAttrs = try? FileManager.default.attributesOfItem(atPath: url.path + "-wal")
             return Self(
                 path: url.path,
+                fileNumber: fileNumber,
                 size: size,
                 modificationDate: mtime,
+                walFileNumber: walAttrs?[.systemFileNumber] as? UInt64,
                 walSize: walAttrs?[.size] as? UInt64,
                 walModificationDate: walAttrs?[.modificationDate] as? Date)
         }
     }
 
     private final class CacheBox: @unchecked Sendable {
-        private let lock = NSLock()
-        private var entry: (fingerprint: DatabaseFingerprint, rows: [UsageRow])?
+        private enum Payload {
+            case rows([UsageRow])
+            case aggregate(Aggregate)
+        }
 
-        func read(at url: URL, scan: () throws -> [UsageRow]) rethrows -> [UsageRow] {
+        private let lock = NSLock()
+        private var entry: (fingerprint: DatabaseFingerprint, payload: Payload)?
+        private static let byteLimit = 4 * 1024 * 1024
+
+        func read(
+            at url: URL,
+            now: Date,
+            historyDays: Int,
+            calendar: Calendar,
+            scan: () throws -> [UsageRow]) rethrows -> OpenCodeGoUsageSnapshot?
+        {
             self.lock.lock()
             defer { self.lock.unlock() }
             let fingerprint = DatabaseFingerprint.current(for: url)
             if let fingerprint, let entry = self.entry, entry.fingerprint == fingerprint {
-                return entry.rows
+                switch entry.payload {
+                case let .rows(rows):
+                    guard !rows.isEmpty else { return nil }
+                    return OpenCodeGoLocalUsageReader.snapshot(
+                        rows: rows, now: now, historyDays: historyDays, calendar: calendar)
+                case let .aggregate(aggregate):
+                    if let snapshot = aggregate.snapshot(now: now, historyDays: historyDays, calendar: calendar) {
+                        return snapshot
+                    }
+                }
             }
             self.entry = nil
             let rows = try scan()
-            // Keep exact timestamps for moving windows, but retain at most one 4 MiB row payload.
-            // Large histories still work; they simply do not stay resident between scans.
-            if let fingerprint, DatabaseFingerprint.current(for: url) == fingerprint,
-               rows.count <= 4 * 1024 * 1024 / MemoryLayout<UsageRow>.stride,
-               rows.reduce(0, { $0 + MemoryLayout<UsageRow>.stride + $1.model.utf8.count }) <= 4 * 1024 * 1024
-            {
-                self.entry = (fingerprint, rows)
+            guard !rows.isEmpty else {
+                if let fingerprint, DatabaseFingerprint.current(for: url) == fingerprint {
+                    self.entry = (fingerprint, .rows([]))
+                }
+                return nil
             }
-            return rows
+            let snapshot = OpenCodeGoLocalUsageReader.snapshot(
+                rows: rows, now: now, historyDays: historyDays, calendar: calendar)
+            let rowStorageBytes = rows.capacity * MemoryLayout<UsageRow>.stride
+            let rowsFit = rowStorageBytes <= Self.byteLimit
+                && rows.reduce(rowStorageBytes) { $0 + $1.model.utf8.count } <= Self.byteLimit
+            let payload: Payload? = if rowsFit {
+                .rows(rows)
+            } else {
+                Aggregate(
+                    rows: rows,
+                    snapshot: snapshot,
+                    historyDays: historyDays,
+                    calendar: calendar,
+                    byteLimit: Self.byteLimit).map(Payload.aggregate)
+            }
+            if let fingerprint, let payload, DatabaseFingerprint.current(for: url) == fingerprint {
+                self.entry = (fingerprint, payload)
+            }
+            return snapshot
+        }
+    }
+
+    private struct Aggregate {
+        private struct RollingCost {
+            let createdMs: Int64
+            let cost: Double
+        }
+
+        private let base: OpenCodeGoUsageSnapshot
+        private let rolling: [RollingCost]
+        private let historyDays: Int
+        private let calendar: Calendar
+        private let weekEndMs: Int64
+        private let monthEndMs: Int64
+        private let validUntil: Date
+
+        init?(
+            rows: [UsageRow],
+            snapshot: OpenCodeGoUsageSnapshot,
+            historyDays: Int,
+            calendar: Calendar,
+            byteLimit: Int)
+        {
+            let historyDays = max(1, historyDays)
+            guard calendar.date(byAdding: .day, value: -(historyDays - 1), to: snapshot.updatedAt) != nil else {
+                return nil
+            }
+            var bytes = MemoryLayout<Self>.stride
+                + snapshot.daily.capacity * MemoryLayout<CostUsageDailyReport.Entry>.stride
+            for day in snapshot.daily {
+                bytes += day.date.utf8.count
+                let models = day.modelsUsed ?? []
+                bytes += models.capacity * MemoryLayout<String>.stride
+                for model in models {
+                    bytes += model.utf8.count
+                }
+                let breakdowns = day.modelBreakdowns ?? []
+                bytes += breakdowns.capacity * MemoryLayout<CostUsageDailyReport.ModelBreakdown>.stride
+                for model in breakdowns {
+                    bytes += model.modelName.utf8.count
+                }
+                guard bytes <= byteLimit else { return nil }
+            }
+            let now = snapshot.updatedAt
+            let nowMs = Int64(now.timeIntervalSince1970 * 1000)
+            let sessionStart = nowMs - Int64(OpenCodeGoLocalUsageReader.fiveHours * 1000)
+            // Scaling a fractional timestamp can round up to the next integer millisecond.
+            let roundedNowIsFuture = Date(timeIntervalSince1970: TimeInterval(nowMs) / 1000) > now
+            var rolling: [RollingCost] = []
+            var nextFutureMs: Int64?
+            var anchorMs: Int64?
+            for row in rows {
+                anchorMs = min(anchorMs ?? row.createdMs, row.createdMs)
+                if row.createdMs > nowMs || (row.createdMs == nowMs && roundedNowIsFuture) {
+                    nextFutureMs = min(nextFutureMs ?? row.createdMs, row.createdMs)
+                } else if row.createdMs >= sessionStart {
+                    bytes += MemoryLayout<RollingCost>.stride
+                    guard bytes <= byteLimit else { return nil }
+                    rolling.append(RollingCost(createdMs: row.createdMs, cost: row.cost))
+                }
+            }
+            let spareBytes = (rolling.capacity - rolling.count) * MemoryLayout<RollingCost>.stride
+            guard bytes + spareBytes <= byteLimit,
+                  let dayEnd = calendar.dateInterval(of: .day, for: now)?.end
+            else { return nil }
+            self.weekEndMs = Int64((OpenCodeGoLocalUsageReader.startOfUTCWeek(now: now).timeIntervalSince1970
+                    + OpenCodeGoLocalUsageReader.week) * 1000)
+            self.monthEndMs = OpenCodeGoLocalUsageReader.monthBounds(now: now, anchorMs: anchorMs).endMs
+            let untilMs = min(min(self.weekEndMs, self.monthEndMs), nextFutureMs ?? Int64.max)
+            let validUntil = min(dayEnd, Date(timeIntervalSince1970: Double(untilMs) / 1000))
+            guard validUntil.timeIntervalSince1970.isFinite, validUntil > now else { return nil }
+            self.base = snapshot
+            self.rolling = rolling
+            self.historyDays = historyDays
+            self.calendar = calendar
+            self.validUntil = validUntil
+        }
+
+        func snapshot(now: Date, historyDays: Int, calendar: Calendar) -> OpenCodeGoUsageSnapshot? {
+            let historyDays = max(1, historyDays)
+            guard now >= self.base.updatedAt, now < self.validUntil,
+                  calendar == self.calendar, historyDays <= self.historyDays
+            else { return nil }
+            let nowMs = Int64(now.timeIntervalSince1970 * 1000)
+            let fiveHoursMs = Int64(OpenCodeGoLocalUsageReader.fiveHours * 1000)
+            var cost = 0.0
+            var oldestMs = nowMs
+            for row in self.rolling where row.createdMs >= nowMs - fiveHoursMs && row.createdMs < nowMs {
+                cost += row.cost
+                oldestMs = min(oldestMs, row.createdMs)
+            }
+            let daily: [CostUsageDailyReport.Entry]
+            if historyDays == self.historyDays {
+                daily = self.base.daily
+            } else if let since = calendar.date(byAdding: .day, value: -(historyDays - 1), to: now) {
+                let sinceKey = CostUsageScanner.CostUsageDayRange.dayKey(
+                    from: calendar.startOfDay(for: since), calendar: calendar)
+                daily = self.base.daily.filter { $0.date >= sinceKey }
+            } else {
+                daily = []
+            }
+            return OpenCodeGoUsageSnapshot(
+                hasMonthlyUsage: true,
+                rollingUsagePercent: OpenCodeGoLocalUsageReader.percent(
+                    used: cost, limit: OpenCodeGoLocalUsageReader.limits.session),
+                weeklyUsagePercent: self.base.weeklyUsagePercent,
+                monthlyUsagePercent: self.base.monthlyUsagePercent,
+                rollingResetInSec: max(0, Int((oldestMs + fiveHoursMs - nowMs) / 1000)),
+                weeklyResetInSec: max(0, Int((self.weekEndMs - nowMs) / 1000)),
+                monthlyResetInSec: max(0, Int((self.monthEndMs - nowMs) / 1000)),
+                daily: daily,
+                updatedAt: now)
         }
     }
 
@@ -384,7 +535,7 @@ public struct OpenCodeGoLocalUsageReader: Sendable {
         }
         let sinceStartOfDay = calendar.startOfDay(for: since)
 
-        let entries: [CostUsageDailyReport.Entry] = rows.compactMap { row in
+        let entries = rows.lazy.compactMap { row -> CostUsageDailyReport.Entry? in
             let date = Date(timeIntervalSince1970: TimeInterval(row.createdMs) / 1000)
             guard date >= sinceStartOfDay, date <= now else { return nil }
             let key = CostUsageScanner.CostUsageDayRange.dayKey(from: date, calendar: calendar)
@@ -401,6 +552,9 @@ public struct OpenCodeGoLocalUsageReader: Sendable {
                 cacheReadTokens: tokens?.cache?.read,
                 cacheCreationTokens: tokens?.cache?.write,
                 reasoningTokens: tokens?.reasoning)
+            #if DEBUG
+            Self.dailyEntryObserverForTesting?()
+            #endif
             return CostUsageDailyReport.Entry(
                 date: key,
                 inputTokens: tokens?.input,
@@ -414,7 +568,7 @@ public struct OpenCodeGoLocalUsageReader: Sendable {
                 modelsUsed: [model],
                 modelBreakdowns: [breakdown])
         }
-        return CostUsageDailyReport.merged([.init(data: entries, summary: nil)], calendar: calendar).data
+        return CostUsageDailyReport.mergedEntries(from: entries, calendar: calendar)
     }
 
     private static func percent(used: Double, limit: Double) -> Double {
@@ -488,5 +642,112 @@ public struct OpenCodeGoLocalUsageReader: Sendable {
 
         components.day = calendar.range(of: .day, in: .month, for: calendar.date(from: month) ?? Date())?.count
         return calendar.date(from: components) ?? Date()
+    }
+}
+
+extension OpenCodeGoLocalUsageReader {
+    static func loadCLICredential(
+        environment: [String: String],
+        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
+        now: Date = Date()) throws -> String?
+    {
+        let dataHome = environment["XDG_DATA_HOME"].flatMap { path in
+            path.hasPrefix("/") ? URL(fileURLWithPath: path, isDirectory: true) : nil
+        } ?? homeDirectory.appendingPathComponent(".local/share", isDirectory: true)
+        // Provider-specific by design: Go uses the OpenCode CLI's existing credential store.
+        let directory = dataHome.appendingPathComponent("opencode", isDirectory: true)
+        let filename = environment["OPENCODE_DB"] ?? "opencode.db"
+        guard filename != ":memory:" else { return nil }
+        let database = filename.hasPrefix("/") ? URL(fileURLWithPath: filename)
+            : directory.appendingPathComponent(filename)
+        return try Self(authURL: directory.appendingPathComponent("auth.json"), databaseURL: database)
+            .loadCLICredential(now: now)
+    }
+
+    func loadCLICredential(now: Date = Date()) throws -> String? {
+        do {
+            guard try Self.fileExists(at: self.databaseURL) else { return try self.legacyCredential() }
+            return try self.withDatabase { db in
+                guard try Self.hasTable(named: "credential", db: db) else {
+                    return try self.legacyCredential()
+                }
+                return try Self.activeCredential(db: db, now: now)
+            }
+        } catch {
+            // Do not expose database contents, tokens, or decoding diagnostics in a user-facing error.
+            throw OpenCodeGoUsageError.invalidCredentials
+        }
+    }
+
+    private static func activeCredential(db: OpaquePointer?, now: Date) throws -> String? {
+        let sql = """
+        SELECT integration_id, value FROM credential
+        WHERE active = 1 AND integration_id IN ('opencode-go', 'opencode')
+        ORDER BY CASE integration_id WHEN 'opencode-go' THEN 0 ELSE 1 END
+        LIMIT 2
+        """
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else {
+            throw Self.sqliteFailure(db: db, resultCode: sqlite3_errcode(db))
+        }
+        defer { sqlite3_finalize(statement) }
+        let first = sqlite3_step(statement)
+        if first == SQLITE_DONE { return nil }
+        guard first == SQLITE_ROW, let integration = sqlite3_column_text(statement, 0),
+              sqlite3_column_type(statement, 1) == SQLITE_TEXT,
+              let bytes = sqlite3_column_blob(statement, 1)
+        else { throw OpenCodeGoUsageError.invalidCredentials }
+        let selectedIntegration = String(cString: integration)
+        let data = Data(bytes: bytes, count: Int(sqlite3_column_bytes(statement, 1)))
+        // Two active rows for the chosen integration are ambiguous; never pick an arbitrary account.
+        let next = sqlite3_step(statement)
+        guard next == SQLITE_DONE || (next == SQLITE_ROW &&
+            sqlite3_column_text(statement, 0).map { String(cString: $0) } != selectedIntegration)
+        else { throw OpenCodeGoUsageError.invalidCredentials }
+        let credential = try JSONDecoder().decode(CLICredential.self, from: data)
+        switch credential.type {
+        case "key":
+            return try Self.credentialToken(credential.key)
+        case "oauth":
+            guard let expires = credential.expires, expires.isFinite, expires >= 0,
+                  expires.rounded(.towardZero) == expires, expires / 1000 > now.timeIntervalSince1970
+            else { throw OpenCodeGoUsageError.invalidCredentials }
+            return try Self.credentialToken(credential.access)
+        default:
+            throw OpenCodeGoUsageError.invalidCredentials
+        }
+    }
+
+    private func legacyCredential() throws -> String? {
+        guard try Self.fileExists(at: self.authURL) else { return nil }
+        let object = try JSONSerialization.jsonObject(with: Data(contentsOf: self.authURL))
+        guard let entries = object as? [String: Any] else { throw OpenCodeGoUsageError.invalidCredentials }
+        guard let entry = entries["opencode-go"] else { return nil }
+        guard let value = entry as? [String: Any] else { throw OpenCodeGoUsageError.invalidCredentials }
+        guard value["type"] as? String == "api" else { return nil }
+        return try Self.credentialToken(value["key"] as? String)
+    }
+
+    private static func credentialToken(_ value: String?) throws -> String {
+        guard let value, !value.isEmpty,
+              value.rangeOfCharacter(from: .whitespacesAndNewlines.union(.controlCharacters)) == nil
+        else { throw OpenCodeGoUsageError.invalidCredentials }
+        return value
+    }
+
+    private static func fileExists(at url: URL) throws -> Bool {
+        do {
+            _ = try FileManager.default.attributesOfItem(atPath: url.path)
+            return true
+        } catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
+            return false
+        }
+    }
+
+    private struct CLICredential: Decodable {
+        let type: String
+        let key: String?
+        let access: String?
+        let expires: Double?
     }
 }

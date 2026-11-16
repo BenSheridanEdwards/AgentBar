@@ -3,6 +3,7 @@
 ## 0.80.1 — Unreleased
 
 ### Changed
+- Upstream: synced CodexBar through 1f6da9bec (14 Nov): provider fixes, cost performance, CLI parsing, update preferences and memory improvements.
 - Upstream: synced CodexBar through d34fbb47a: probes, updates, CLI pipes and abliteration.ai.
 - Upstream: synced CodexBar through 6aa11fd4f (23 Oct): spend session inspection, upstream MCP-only Keychain handling, Chatbox license-key quotas.
 
