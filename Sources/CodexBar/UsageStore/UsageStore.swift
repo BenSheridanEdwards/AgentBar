@@ -737,10 +737,6 @@ final class UsageStore {
         return implementation?.decorateSourceLabel(context: context, baseLabel: label) ?? label
     }
 
-    func style(for provider: UsageProvider) -> IconStyle {
-        self.providerSpecs[provider]?.style ?? .codex
-    }
-
     func isEnabled(_ provider: UsageProvider) -> Bool {
         let enabled = self.settings.isProviderEnabledCached(
             provider: provider,
