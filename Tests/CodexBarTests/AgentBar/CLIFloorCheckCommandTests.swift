@@ -1,10 +1,34 @@
 import AgentBarBridge
 import AgentBarKit
+import Commander
 import Foundation
 import Testing
 @testable import CodexBarCLI
 
 struct CLIFloorCheckCommandTests {
+    @Test
+    func `floor-check help nests pretty under json`() {
+        #expect(CodexBarCLI.helpText(for: nil, version: "test").contains(
+            "agentbar floor-check [--json [--pretty]]"))
+    }
+
+    @Test(arguments: [[], ["json"], ["json", "pretty"], ["pretty"]])
+    func `floor-check entry reports invalid arguments before exiting`(flags: [String]) async throws {
+        let world = try ServeAPIWorld(); defer { world.remove() }
+        let buffer = CLIStderrBuffer()
+        let runtime = try world.cliRuntime()
+        var status: Int32?
+        await CodexBarCLI.$stderrBuffer.withValue(buffer) {
+            await CodexBarCLI.runFloorCheck(
+                values: ParsedValues(positional: [], options: [:], flags: Set(flags)),
+                runtime: runtime,
+                store: FileFloorBreachStore(fileURL: world.paths.floorBreaches),
+                exit: { status = $0 })
+        }
+        #expect(status == (flags == ["pretty"] ? 64 : 0))
+        #expect(buffer.contents == (flags == ["pretty"] ? "Invalid floor-check arguments.\n" : ""))
+    }
+
     @Test(arguments: [false, true])
     func `floor-check replay reports one breach with private state and one text line`(json: Bool) async throws {
         let world = try ServeAPIWorld(); defer { world.remove() }

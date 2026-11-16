@@ -15,22 +15,26 @@ struct FloorCheckOptions: CommanderParsable {
 }
 
 extension CodexBarCLI {
-    static func runFloorCheck(values: ParsedValues) async {
+    static func runFloorCheck(
+        values: ParsedValues,
+        runtime: AgentBarCLIRuntime? = nil,
+        store: FileFloorBreachStore? = nil,
+        exit: (Int32) -> Void = { platformExit($0) }) async
+    {
         let arguments = ["json", "pretty"].filter { values.flags.contains($0) }.map { "--" + $0 }
-        if arguments == ["--pretty"] { self.platformExit(64) }
         let result: FloorCheckOutput
         do {
             result = try await self.floorCheckOutput(
                 arguments: arguments,
-                runtime: AgentBarCLIRuntime.production(cached: true),
-                store: FileFloorBreachStore(fileURL: AgentBarStatePaths.production()
+                runtime: runtime ?? AgentBarCLIRuntime.production(cached: true),
+                store: store ?? FileFloorBreachStore(fileURL: AgentBarStatePaths.production()
                     .floorBreaches))
         } catch {
             result = FloorCheckOutput(exitCode: 69, stdout: "", stderr: "Floor state is unavailable.\n")
         }
         if !result.stdout.isEmpty { print(result.stdout) }
         if !result.stderr.isEmpty { self.writeStderr(result.stderr) }
-        self.platformExit(result.exitCode)
+        exit(result.exitCode)
     }
 
     static func floorCheckOutput(
