@@ -171,15 +171,8 @@ function imageReferences(repoRoot, imageHash) {
   ]) {
     index = replaceTagAttribute(index, "meta", (attrs) => attrs[attribute] === name, "content", imageURL, name);
   }
-  const readme = replaceTagAttribute(
-    fs.readFileSync(path.join(repoRoot, "README.md"), "utf8"),
-    "img",
-    (attrs) => /^docs\/social\.png(?:[?#]|$)/.test(attrs.src ?? ""),
-    "src",
-    `${imagePath}${query}`,
-    "README social card",
-  );
-  return { "docs/index.html": index, "README.md": readme };
+  // README is fork-owned; upstream social assets belong only to the website.
+  return { "docs/index.html": index };
 }
 
 export function checkSocialCard(repoRoot) {
