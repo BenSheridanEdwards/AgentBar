@@ -9,8 +9,6 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
 const check = process.argv.includes("--check");
 const update = (file, transform) => {
-  // UPSYNC plan Q6: README is fork-owned and updated separately.
-  if (file === "README.md") return;
   const before = fs.existsSync(path.join(root, file)) ? read(file) : "";
   const after = transform(before);
   if (check) assert.equal(before, after, `${file} is stale; run Scripts/regenerate-provider-docs.mjs`);
@@ -62,12 +60,7 @@ const section = (text, lines) => {
   assert(text.includes(start) && text.includes(end), "Missing generated provider section");
   return text.slice(0, text.indexOf(start)) + generated + text.slice(text.indexOf(end) + end.length);
 };
-update("README.md", (text) =>
-  section(
-    text.replace(/\d+ providers\."/u, `${count} providers."`),
-    entries.map((entry) => `- [${entry.name}](docs/${entry.file}) — ${entry.source}`),
-  ),
-);
+// README is fork-owned; generated provider directories stay in docs/.
 update("docs/providers.md", (text) =>
   section(text.replace(/currently registers \d+ provider IDs/u, `currently registers ${count} provider IDs`), [
     "",
