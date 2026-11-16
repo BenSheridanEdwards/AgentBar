@@ -6,6 +6,15 @@ struct CLIDocumentedInvocationTests {
     /// Complete invocations in docs/cli.md and README.md. Shell pipes/environment assignments
     /// are outside argv; placeholders use synthetic values and no command is executed.
     private static let examples: [Example] = [
+        .init("accounts list --json", path: "accounts list", flags: ["jsonShortcut"]),
+        .init(
+            "accounts recommend --agent fixture --json",
+            path: "accounts recommend",
+            options: ["agent": ["fixture"]],
+            flags: ["jsonShortcut"]),
+        .init("leases list --json", path: "leases list", flags: ["jsonShortcut"]),
+        .init("tokens list --json", path: "tokens list", flags: ["jsonShortcut"]),
+
         .init("", path: "usage"),
         .init("usage --format toon", path: "usage", options: ["format": ["toon"]]),
         .init("cost --provider both", path: "cost", options: ["provider": ["both"]]),
