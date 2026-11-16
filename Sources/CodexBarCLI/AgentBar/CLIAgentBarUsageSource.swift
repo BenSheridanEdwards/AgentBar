@@ -33,7 +33,7 @@ struct CLIAgentBarUsageSource: UsageSource {
         fetchUsage: @escaping UsageFetcher = CodexBarCLI.fetchProviderUsage,
         claudeReader: ClaudeNativeLoginReader = .init(),
         nativeClaudeRefresh: ClaudeNativeAccountCollector.Refresh? = nil,
-        now: @escaping @Sendable () -> Date = { Date() })
+        now: @escaping @Sendable () -> Date = Date.init)
     {
         self.config = config
         self.paths = paths

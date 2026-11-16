@@ -1040,6 +1040,8 @@ for diagnostics, but downgrade `usage.dataConfidence` to `unknown` (which the ex
 snapshot encoder omits). Do not treat a missing confidence field as exact.
 Saved readings show an ISO-8601 date-qualified `as of` timestamp; elapsed reset dates
 say `Reset time passed` and do not imply fresh quota. Stale or explicitly unknown
-readings cannot establish a floor or block routing; otherwise usable accounts remain
+readings cannot establish a new floor breach or cooldown. A cooldown established by a fresh
+floor breach remains blocking until its window resets, even if the reading becomes stale.
+Otherwise usable accounts without an existing cooldown remain
 recommendation candidates with a usage-unknown warning, including during collection retry pauses. Credential and login restrictions
 still apply.

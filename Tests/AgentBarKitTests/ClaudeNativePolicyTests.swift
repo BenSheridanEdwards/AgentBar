@@ -123,7 +123,7 @@ struct ClaudeNativePolicyTests {
             latchedAt: Self.now)
         let latched = try engine.evaluate(.init(
             accounts: [unknown], latches: [#require(unknown.accountKey): latch], now: Self.now)).accounts[0]
-        #expect(latched.allowedNow)
+        #expect(latched.reason == .hysteresis)
         #expect(latched.warnings.contains(.usageUnknown))
         let onlyUnknown = engine.recommend(.init(role: role, accounts: [unknown], now: Self.now))
         #expect(onlyUnknown.target?.allowedNow == true)

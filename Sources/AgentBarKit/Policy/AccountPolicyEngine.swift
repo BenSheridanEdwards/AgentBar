@@ -89,7 +89,8 @@ public struct AccountPolicyEngine: Sendable {
         let atFloor = floor.flatMap { floor in remaining.map { $0 <= floor } } ?? false
         let exhausted = remaining.map { $0 <= 0 } ?? false
         let latch = view.accountKey.flatMap { input.latches[$0] }
-        let latched = remaining != nil && floor != nil && latch != nil && !atFloor
+        // A prior fresh floor breach remains a cooldown even when the current reading is stale or unknown.
+        let latched = floor != nil && latch != nil && !atFloor
         let claims = max(0, view.accountKey.flatMap { input.claims.counts[$0] } ?? 0)
         let callerHolds = view.accountKey.map { input.claims.heldByCaller.contains($0) } ?? false
         let claimsOthers = max(0, claims - (callerHolds ? 1 : 0))

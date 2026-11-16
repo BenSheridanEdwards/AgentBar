@@ -4,7 +4,7 @@ import Testing
 
 struct ClaudeUsageConfidenceTests {
     @Test(arguments: [false, true])
-    func `stale and explicitly unknown quota cannot floor or block a recommendation`(stale: Bool) throws {
+    func `unlatched stale and explicitly unknown quota cannot floor or block a recommendation`(stale: Bool) throws {
         let now = Fixtures.now
         let view = Fixtures.view(
             "codex-1",
@@ -12,12 +12,7 @@ struct ClaudeUsageConfidenceTests {
             dataConfidence: stale ? .exact : .unknown,
             measuredAt: stale ? now.addingTimeInterval(-601) : now)
         let engine = Fixtures.policyEngine()
-        let latch = FloorLatch(
-            accountKey: key("codex-1"),
-            window: .session,
-            releaseAt: now.addingTimeInterval(3600),
-            latchedAt: now)
-        let input = PolicyInput(accounts: [view], latches: [key("codex-1"): latch], now: now)
+        let input = PolicyInput(accounts: [view], now: now)
         let outcome = engine.recommend(input)
         let account = try #require(outcome.evaluation.accounts.first)
         #expect(!account.atOrBelowFloor)
