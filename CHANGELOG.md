@@ -3,6 +3,7 @@
 ## 0.80.1 — Unreleased
 
 ### Changed
+- Upstream: synced CodexBar through d34fbb47a: probes, updates, CLI pipes and abliteration.ai.
 - Upstream: synced CodexBar through 6aa11fd4f (23 Oct): spend session inspection, upstream MCP-only Keychain handling, Chatbox license-key quotas.
 
 - Agent Bar: default sub-agent chain is Codex, then Claude (Opus), then OpenCode Go, matching builds; configs with their own subagent chain are unchanged and Grok stays excluded (#27).
