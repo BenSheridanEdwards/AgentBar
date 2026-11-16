@@ -44,6 +44,7 @@ struct CLIToonSnapshotTests {
                 loginMethod: OAuth
               accountEmail: dev@example.com
               loginMethod: OAuth
+            usageFreshness: fresh
             rateWindowLabels:
               primary: Session
               secondary: Weekly
@@ -103,7 +104,8 @@ struct CLIToonSnapshotTests {
                 credits: nil,
                 antigravityPlanInfo: nil,
                 openaiDashboard: nil,
-                error: nil),
+                error: nil,
+                now: snapshot.updatedAt),
         ]
     }
 

@@ -275,7 +275,8 @@ struct XAIProviderTests {
                 header: "xAI (api)",
                 status: nil,
                 useColor: false,
-                resetStyle: .countdown))
+                resetStyle: .countdown),
+            now: snapshot.updatedAt)
         #expect(text.contains("Prepaid balance: $10.00"))
         #expect(text.contains("Live remaining (est.): $6.50") == hasPreview)
         #expect(text.contains("Plan: Management API"))

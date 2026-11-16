@@ -43,7 +43,8 @@ struct Sub2APICLIOutputTests {
                 header: "sub2api",
                 status: nil,
                 useColor: false,
-                resetStyle: .absolute))
+                resetStyle: .absolute),
+            now: snapshot.updatedAt)
 
         #expect(output.contains("Daily quota:"))
         #expect(output.contains("Weekly quota:"))

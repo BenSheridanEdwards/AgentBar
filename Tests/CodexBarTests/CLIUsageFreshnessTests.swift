@@ -63,6 +63,27 @@ struct CLIUsageFreshnessTests {
         #expect(!status.contains("as of Updated"))
     }
 
+    @Test(arguments: [0.0, 601.0])
+    func `non Claude usage uses the injected clock for text and JSON freshness`(age: TimeInterval) throws {
+        let measuredAt = Date(timeIntervalSince1970: 1)
+        let usage = UsageSnapshot(
+            primary: RateWindow(usedPercent: 25, windowMinutes: nil, resetsAt: nil, resetDescription: nil),
+            secondary: nil,
+            updatedAt: measuredAt,
+            dataConfidence: .exact)
+        let now = measuredAt.addingTimeInterval(age)
+        let text = CodexBarCLI.usageAccountOutput(
+            provider: .mistral, mappings: [], usage: usage, status: nil, format: .text, clock: { now })
+        let json = CodexBarCLI.usageAccountOutput(
+            provider: .mistral, mappings: [], usage: usage, status: nil, format: .json, clock: { now })
+        let output = text.sections.joined(separator: "\n")
+        #expect(output.contains("Usage stale · as of 1970-01-01T00:00:01Z") == (age > 600))
+        let payload = try #require(json.payload.first)
+        #expect(payload.usageFreshness?.rawValue == (age > 600 ? "stale" : "fresh"))
+        #expect(payload.usage?.dataConfidence == (age > 600 ? .unknown : .exact))
+        #expect(payload.usage?.updatedAt == measuredAt)
+    }
+
     private func text(_ usage: UsageSnapshot) -> String {
         CLIRenderer.renderText(
             provider: .claude,

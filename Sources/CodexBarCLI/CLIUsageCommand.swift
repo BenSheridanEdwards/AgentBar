@@ -4,6 +4,8 @@ import Commander
 import Foundation
 
 struct UsageCommandContext {
+    /// Sample once per output so text, JSON, cards, pace and freshness share one instant.
+    var now: @Sendable () -> Date = Date.init
     let format: OutputFormat
     let includeCredits: Bool
     var sourceModeOverride: ProviderSourceMode?
@@ -343,6 +345,7 @@ extension CodexBarCLI {
         _ input: UsageSuccessRenderInput,
         output: inout UsageCommandOutput)
     {
+        let now = input.command.now()
         switch input.command.format {
         case .text:
             if input.command.cardsLayout {
@@ -356,7 +359,7 @@ extension CodexBarCLI {
                     useColor: input.command.useColor,
                     resetStyle: input.command.resetStyle,
                     weeklyWorkDays: input.command.weeklyWorkDays,
-                    now: Date())))
+                    now: now)))
             } else {
                 var text = CLIRenderer.renderText(
                     provider: input.provider,
@@ -371,7 +374,8 @@ extension CodexBarCLI {
                         useColor: input.command.useColor,
                         resetStyle: input.command.resetStyle,
                         weeklyWorkDays: input.command.weeklyWorkDays,
-                        notes: input.notes))
+                        notes: input.notes),
+                    now: now)
                 // Provider-specific by design: OpenAI dashboard payloads are behavioral Codex fetch results.
                 if let dashboard = input.dashboard, input.provider == .codex, input.effectiveSourceMode.usesWeb {
                     text += "\n" + Self.renderOpenAIWebDashboardText(dashboard)
@@ -397,7 +401,11 @@ extension CodexBarCLI {
                 error: nil,
                 diagnostic: input.diagnostic,
                 pace: CLIRenderer.providerPacePayload(
-                    provider: input.provider, snapshot: input.usage, weeklyWorkDays: input.command.weeklyWorkDays))
+                    provider: input.provider,
+                    snapshot: input.usage,
+                    weeklyWorkDays: input.command.weeklyWorkDays,
+                    now: now),
+                now: now)
             usagePayload.ageSeconds = input.ageSeconds
             usagePayload.accountAnnotations = UsageAccountSelection.payload(
                 provider: input.provider,
@@ -422,7 +430,7 @@ extension CodexBarCLI {
         let usage = hit.entry.usage.scoped(to: provider)
         let source = "agentbar-app" + command.sourceLabelSuffix
         let appNote = "Cached by the Agent Bar app (the keychain was unavailable here). "
-            + UsageFormatter.updatedString(from: usage.updatedAt)
+            + UsageFormatter.updatedString(from: usage.updatedAt, now: command.now())
         Self.appendSuccessRenderOutput(
             UsageSuccessRenderInput(
                 provider: provider,

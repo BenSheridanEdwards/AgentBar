@@ -97,7 +97,8 @@ struct DashboardSnapshotBuilderTests {
             credits: nil,
             antigravityPlanInfo: nil,
             openaiDashboard: nil,
-            error: ProviderErrorPayload(code: 1, message: "temporary failure", kind: .provider))
+            error: ProviderErrorPayload(code: 1, message: "temporary failure", kind: .provider),
+            now: Date(timeIntervalSince1970: 0))
         let rows: [UsageProvider: ProviderPayload] = [.claude: healthy, .codex: failed]
         let producer = DashboardSnapshotProducer(
             collectUsage: { providers in
@@ -150,7 +151,8 @@ struct DashboardSnapshotBuilderTests {
                         credits: nil,
                         antigravityPlanInfo: nil,
                         openaiDashboard: nil,
-                        error: nil)
+                        error: nil,
+                        now: Date(timeIntervalSince1970: 0))
                 }
                 return output
             },
@@ -248,7 +250,8 @@ struct DashboardSnapshotBuilderTests {
             credits: CreditsSnapshot(remaining: 112.4, events: [], updatedAt: updatedAt),
             antigravityPlanInfo: nil,
             openaiDashboard: nil,
-            error: nil)
+            error: nil,
+            now: usage.updatedAt)
         let cost = CostPayload(
             provider: "codex",
             source: "local",
@@ -363,7 +366,8 @@ struct DashboardSnapshotBuilderTests {
             credits: nil,
             antigravityPlanInfo: nil,
             openaiDashboard: nil,
-            error: nil)
+            error: nil,
+            now: usage.updatedAt)
 
         let snapshot = DashboardSnapshotBuilder.makeSnapshot(
             usagePayloads: [payload],
@@ -408,7 +412,8 @@ struct DashboardSnapshotBuilderTests {
             credits: nil,
             antigravityPlanInfo: nil,
             openaiDashboard: nil,
-            error: nil)
+            error: nil,
+            now: usage.updatedAt)
 
         let snapshot = DashboardSnapshotBuilder.makeSnapshot(
             usagePayloads: [payload],
@@ -522,7 +527,8 @@ struct DashboardSnapshotBuilderTests {
             credits: nil,
             antigravityPlanInfo: nil,
             openaiDashboard: nil,
-            error: ProviderErrorPayload(code: 1, message: "temporary failure", kind: .provider))
+            error: ProviderErrorPayload(code: 1, message: "temporary failure", kind: .provider),
+            now: Date(timeIntervalSince1970: 0))
 
         let snapshot = DashboardSnapshotBuilder.makeSnapshot(
             usagePayloads: [payload],
@@ -590,7 +596,8 @@ struct DashboardSnapshotBuilderTests {
             credits: nil,
             antigravityPlanInfo: nil,
             openaiDashboard: nil,
-            error: nil)
+            error: nil,
+            now: Date(timeIntervalSince1970: 0))
 
         let snapshot = DashboardSnapshotBuilder.makeSnapshot(
             usagePayloads: [payload],
@@ -790,7 +797,8 @@ struct DashboardSnapshotBuilderTests {
             credits: nil,
             antigravityPlanInfo: nil,
             openaiDashboard: nil,
-            error: nil)
+            error: nil,
+            now: Date(timeIntervalSince1970: 0))
     }
 
     private func claudeSwapSnapshot(

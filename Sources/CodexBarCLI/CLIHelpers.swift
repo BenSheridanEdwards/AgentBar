@@ -458,7 +458,8 @@ extension CodexBarCLI {
                     credits: nil,
                     antigravityPlanInfo: nil,
                     openaiDashboard: nil,
-                    error: self.makeErrorPayload(code: .failure, message: error.localizedDescription, kind: .config))
+                    error: self.makeErrorPayload(code: .failure, message: error.localizedDescription, kind: .config),
+                    now: Date())
                 self.printProviderPayloads([payload], output: output)
             } else {
                 self.writeStderr("Error: \(error.localizedDescription)\n")

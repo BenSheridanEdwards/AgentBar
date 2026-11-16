@@ -52,7 +52,8 @@ struct CLIServeRedactionTests {
             credits: nil,
             antigravityPlanInfo: nil,
             openaiDashboard: nil,
-            error: nil)
+            error: nil,
+            now: Self.now)
         #expect(try Self.encoded(payload.redacted(mode: .redacted)) == Self.encoded(payload))
     }
 
@@ -199,7 +200,8 @@ struct CLIServeRedactionTests {
                 code: 3,
                 message: "Could not fetch usage for alice@example.com",
                 kind: .provider),
-            diagnostic: "Session belongs to o'brien@internal and jane.doe@[127.0.0.1]")
+            diagnostic: "Session belongs to o'brien@internal and jane.doe@[127.0.0.1]",
+            now: self.now)
     }
 
     private static func costFixture() -> CostPayload {

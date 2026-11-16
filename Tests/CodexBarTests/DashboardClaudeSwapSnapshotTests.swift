@@ -719,7 +719,8 @@ struct DashboardClaudeSwapSnapshotTests {
             credits: nil,
             antigravityPlanInfo: nil,
             openaiDashboard: nil,
-            error: nil)
+            error: nil,
+            now: self.generatedAt)
     }
 
     private func codexPayload() -> ProviderPayload {
@@ -733,7 +734,8 @@ struct DashboardClaudeSwapSnapshotTests {
             credits: nil,
             antigravityPlanInfo: nil,
             openaiDashboard: nil,
-            error: nil)
+            error: nil,
+            now: Date(timeIntervalSince1970: 0))
     }
 
     private func enabledSwapConfig() -> CodexBarConfig {

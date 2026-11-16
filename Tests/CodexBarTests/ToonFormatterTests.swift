@@ -182,7 +182,8 @@ struct ToonFormatterTests {
                 credits: nil,
                 antigravityPlanInfo: nil,
                 openaiDashboard: nil,
-                error: nil),
+                error: nil,
+                now: snapshot.updatedAt),
         ]
 
         let toon = ToonFormatter.encode(payload)

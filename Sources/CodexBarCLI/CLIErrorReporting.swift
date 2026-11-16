@@ -37,7 +37,8 @@ extension CodexBarCLI {
             credits: nil,
             antigravityPlanInfo: nil,
             openaiDashboard: nil,
-            error: ProviderErrorPayload(code: code.rawValue, message: message, kind: kind))
+            error: ProviderErrorPayload(code: code.rawValue, message: message, kind: kind),
+            now: Date())
     }
 
     static func makeCLIErrorPayload(
@@ -70,7 +71,8 @@ extension CodexBarCLI {
             credits: nil,
             antigravityPlanInfo: nil,
             openaiDashboard: nil,
-            error: self.makeErrorPayload(error, kind: kind))
+            error: self.makeErrorPayload(error, kind: kind),
+            now: Date())
     }
 
     static func encodeJSON(_ payload: some Encodable, pretty: Bool) -> String? {

@@ -14,7 +14,7 @@ enum CLIRenderer {
         snapshot: UsageSnapshot,
         credits: CreditsSnapshot?,
         context: RenderContext,
-        now: Date = Date()) -> String
+        now: Date) -> String
     {
         var lines = [self.headerLine(context.header, useColor: context.useColor)]
             + self.renderCardBodyLines(
@@ -33,13 +33,14 @@ enum CLIRenderer {
         return lines.joined(separator: "\n")
     }
 
+    // swiftlint:disable:next function_parameter_count
     static func renderCardBodyLines(
         provider: UsageProvider,
         snapshot: UsageSnapshot,
         credits: CreditsSnapshot?,
         context: RenderContext,
         includeIdentity: Bool,
-        now: Date = Date()) -> [String]
+        now: Date) -> [String]
     {
         let snapshot = CLIUsagePresentation.normalized(snapshot, provider: provider)
         let descriptor = ProviderDescriptorRegistry.descriptor(for: provider)
@@ -331,7 +332,7 @@ enum CLIRenderer {
         provider: UsageProvider,
         snapshot: UsageSnapshot,
         resetStyle: ResetTimeDisplayStyle,
-        now: Date = Date()) -> [CLICardMetric]
+        now: Date) -> [CLICardMetric]
     {
         let snapshot = CLIUsagePresentation.normalized(snapshot, provider: provider)
         let descriptor = ProviderDescriptorRegistry.descriptor(for: provider)
@@ -357,13 +358,14 @@ enum CLIRenderer {
         }
     }
 
+    // swiftlint:disable:next function_parameter_count
     static func collectCardInfoLines(
         provider: UsageProvider,
         snapshot: UsageSnapshot,
         credits: CreditsSnapshot?,
         notes: [String],
         useColor: Bool,
-        now: Date = Date()) -> [String]
+        now: Date) -> [String]
     {
         let snapshot = CLIUsagePresentation.normalized(snapshot, provider: provider)
         var lines: [String] = []
@@ -403,7 +405,7 @@ enum CLIRenderer {
         snapshot: UsageSnapshot,
         credits: CreditsSnapshot?,
         context: RenderContext,
-        now: Date = Date()) -> [String]
+        now: Date) -> [String]
     {
         var lines: [String] = []
         if snapshot.primary == nil {
@@ -475,7 +477,7 @@ enum CLIRenderer {
         provider: UsageProvider,
         snapshot: UsageSnapshot,
         weeklyWorkDays: Int? = nil,
-        now: Date = Date()) -> ProviderPacePayload?
+        now: Date) -> ProviderPacePayload?
     {
         guard ProviderDescriptorRegistry.descriptor(for: provider).pace
             .allowsPace(dataConfidence: snapshot.dataConfidence) else { return nil }

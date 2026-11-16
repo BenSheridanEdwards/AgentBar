@@ -164,7 +164,8 @@ struct DashboardAccountPrivacyTests {
             credits: nil,
             antigravityPlanInfo: nil,
             openaiDashboard: nil,
-            error: error.map { ProviderErrorPayload(code: 1, message: $0, kind: .provider) })
+            error: error.map { ProviderErrorPayload(code: 1, message: $0, kind: .provider) },
+            now: Date(timeIntervalSince1970: 0))
         payload.dashboardAccount = DashboardUsageAccount(id: "opaque", label: "Private Team", active: true)
         return payload
     }

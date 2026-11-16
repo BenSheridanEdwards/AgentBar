@@ -125,7 +125,7 @@ extension CodexBarCLI {
     {
         let accounts = await self.nativeClaudeAccounts(config: config, probeSavedTokens: !command.cardsLayout)
         var output = UsageCommandOutput()
-        let now = Date()
+        let now = command.now()
         if command.cardsLayout {
             output.cards = accounts.map { CLICardsRenderer.makeClaudeSwapCard(account: $0, renderOptions: .init(
                 status: status,

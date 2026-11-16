@@ -88,7 +88,8 @@ struct CLIParallelUsageTests {
                 error: code == .success ? nil : ProviderErrorPayload(
                     code: code.rawValue,
                     message: "Synthetic failure",
-                    kind: .provider))
+                    kind: .provider),
+                now: Date(timeIntervalSince1970: 0))
             return UsageCommandOutput(sections: [provider.rawValue], payload: [payload], exitCode: code)
         }
     }

@@ -64,7 +64,7 @@ struct ProviderPayload: Encodable {
         error: ProviderErrorPayload?,
         diagnostic: String? = nil,
         pace: ProviderPacePayload? = nil,
-        now: Date = Date())
+        now: Date)
     {
         self.init(
             providerID: provider.rawValue,
@@ -97,7 +97,7 @@ struct ProviderPayload: Encodable {
         error: ProviderErrorPayload?,
         diagnostic: String? = nil,
         pace: ProviderPacePayload? = nil,
-        now: Date = Date())
+        now: Date)
     {
         self.provider = providerID
         self.account = account
@@ -109,7 +109,7 @@ struct ProviderPayload: Encodable {
         self.usage = self.usageFreshness == .stale ? usage?.withDataConfidence(.unknown) : usage
         self.rateWindowLabels = Self.makeRateWindowLabels(providerID: providerID, usage: usage)
         self.credits = credits
-        self.resetCredits = usage?.codexResetCredits.map { ProviderResetCreditsPayload($0) }
+        self.resetCredits = usage?.codexResetCredits.map { ProviderResetCreditsPayload($0, now: now) }
         self.antigravityPlanInfo = antigravityPlanInfo
         self.openaiDashboard = openaiDashboard
         self.diagnostic = diagnostic
@@ -137,7 +137,7 @@ struct ProviderResetCreditsPayload: Encodable {
     let available: Int
     let nextExpiresAt: Date?
 
-    init(_ snapshot: CodexRateLimitResetCreditsSnapshot, now: Date = Date()) {
+    init(_ snapshot: CodexRateLimitResetCreditsSnapshot, now: Date) {
         let inventory = snapshot.availableInventory(at: now)
         self.available = inventory.count
         self.nextExpiresAt = inventory.nextExpiringCredit?.expiresAt
