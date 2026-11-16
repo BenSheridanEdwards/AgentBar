@@ -3,6 +3,7 @@
 ## 0.80.1 — Unreleased
 
 ### Changed
+- Upstream: synced CodexBar through 6aa11fd4f (23 Oct): spend session inspection, upstream MCP-only Keychain handling, Chatbox license-key quotas.
 
 - Agent Bar: default sub-agent chain is Codex, then Claude (Opus), then OpenCode Go, matching builds; configs with their own subagent chain are unchanged and Grok stays excluded (#27).
 - Account policy: balanced selection is the default; each job goes to the account with the most room above the 15% floor in its provider group, and a signed-in Claude account is kept within the stay margin. Set `accountPolicy.selection` to `priority` to keep strict chain order (#27).

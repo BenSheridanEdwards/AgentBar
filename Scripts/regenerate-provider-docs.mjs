@@ -9,6 +9,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
 const check = process.argv.includes("--check");
 const update = (file, transform) => {
+  // UPSYNC plan Q6: README is fork-owned and updated separately.
+  if (file === "README.md") return;
   const before = fs.existsSync(path.join(root, file)) ? read(file) : "";
   const after = transform(before);
   if (check) assert.equal(before, after, `${file} is stale; run Scripts/regenerate-provider-docs.mjs`);

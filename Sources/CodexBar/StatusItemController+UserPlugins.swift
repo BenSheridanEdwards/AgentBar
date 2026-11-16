@@ -312,6 +312,10 @@ struct UserPluginMenuCardView: View {
             }
             if let error {
                 Text(error).font(.caption).foregroundStyle(.red).textSelection(.enabled)
+                if let snapshot {
+                    Text(LastKnownUsagePresentation.message(capturedAt: snapshot.updatedAt))
+                        .font(.caption2).foregroundStyle(.secondary)
+                }
             }
             if let snapshot {
                 self.window("Primary", snapshot.primary)
@@ -399,19 +403,23 @@ struct UserPluginMenuCardView: View {
     }
 
     static func fingerprint(
-        snapshot: UsageSnapshot?, error: String?, resetStyle: ResetTimeDisplayStyle) -> String
+        snapshot: UsageSnapshot?, error: String?, resetStyle: ResetTimeDisplayStyle, now: Date = .now) -> String
     {
         let resets = [snapshot?.primary, snapshot?.secondary, snapshot?.tertiary].map { window in
-            window.flatMap { UsageFormatter.resetLine(for: $0, style: resetStyle) } ?? ""
+            window.flatMap { UsageFormatter.resetLine(for: $0, style: resetStyle, now: now) } ?? ""
         }
-        let updated: String = snapshot?.updatedAt.timeIntervalSinceReferenceDate.description ?? "none"
-        let detailCount = String(snapshot?.details.count ?? 0)
-        let primaryTitle: String = snapshot?.primary?.title ?? ""
-        let secondaryTitle: String = snapshot?.secondary?.title ?? ""
-        let tertiaryTitle: String = snapshot?.tertiary?.title ?? ""
-        let errorText: String = error ?? ""
-        let fields: [String] = [updated, detailCount, primaryTitle, secondaryTitle, tertiaryTitle, errorText]
-        return (fields + resets).joined(separator: "|")
+        return ([
+            codexBarLocalizationSignature(),
+            snapshot?.updatedAt.timeIntervalSinceReferenceDate.description ?? "none",
+            String(snapshot?.details.count ?? 0),
+            snapshot?.primary?.title ?? "",
+            snapshot?.secondary?.title ?? "",
+            snapshot?.tertiary?.title ?? "",
+            error ?? "",
+            error == nil ? "" : snapshot.map {
+                LastKnownUsagePresentation.message(capturedAt: $0.updatedAt, now: now)
+            } ?? "",
+        ] + resets).joined(separator: "|")
     }
 }
 #endif

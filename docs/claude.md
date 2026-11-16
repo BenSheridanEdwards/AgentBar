@@ -46,7 +46,12 @@ Completed requests for models without a known price keep their token usage and r
 - CLI runtime main pipeline: Web API → CLI PTY (Linux: Web API → OAuth API → CLI PTY).
   Since 0.78.0, Auto `usage` first uses the active slot when the claude-swap integration is enabled;
   explicit source/account selection bypasses it. See [CLI precedence](cli.md#command).
-- Explicit picker modes (OAuth/Web/CLI) bypass automatic fallback.
+- Agent Bar routes saved Auto, OAuth and CLI modes to native read-only Claude Code login. Explicit Web
+  uses the selected web source. Missing or MCP-only Keychain state does not supply Claude subscription
+  credentials or trigger owner-CLI recovery in this native-login path. Upstream MCP-only handling remains
+  available to the lower-level OAuth strategy; it does not establish background access permission.
+- A successful refresh replaces retained usage and clears its error and last-known capture notice. MCP-only
+  detection does not establish that another source is signed in or permitted to run in the background.
 - Explicit OAuth retains the last successful quota measurement through recognized temporary network failures,
   including localized DNS/offline errors. Its original timestamp remains visible; authentication rejection still
   follows the existing invalidation and credential-owner rules.

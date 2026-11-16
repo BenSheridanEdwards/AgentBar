@@ -573,7 +573,17 @@ struct ClaudeOAuthFetchStrategy: ProviderFetchStrategy {
             allowClaudeKeychainRepairWithoutPrompt: false)
     }
 
-    func directCredentialIsMissing(environment: [String: String]) -> Bool {
+    func directCredentialIsMissing(
+        environment: [String: String],
+        loadRecord: ([String: String]) throws -> ClaudeOAuthCredentialRecord = { environment in
+            try ClaudeOAuthCredentialsStore.loadRecord(
+                environment: environment,
+                allowKeychainPrompt: false,
+                respectKeychainPromptCooldown: true,
+                allowClaudeKeychainRepairWithoutPrompt: false,
+                clearInvalidCache: false)
+        }) -> Bool
+    {
         #if DEBUG
         if let override = Self.directCredentialIsMissingOverride {
             return override
@@ -584,14 +594,9 @@ struct ClaudeOAuthFetchStrategy: ProviderFetchStrategy {
         #endif
 
         do {
-            _ = try ClaudeOAuthCredentialsStore.loadRecord(
-                environment: environment,
-                allowKeychainPrompt: false,
-                respectKeychainPromptCooldown: true,
-                allowClaudeKeychainRepairWithoutPrompt: false,
-                clearInvalidCache: false)
+            _ = try loadRecord(environment)
             return false
-        } catch ClaudeOAuthCredentialsError.notFound {
+        } catch ClaudeOAuthCredentialsError.notFound, ClaudeOAuthCredentialsError.mcpOAuthOnlyKeychain {
             return true
         } catch ClaudeOAuthCredentialsError.credentialsChanged {
             return true
@@ -744,7 +749,7 @@ struct ClaudeOAuthFetchStrategy: ProviderFetchStrategy {
            let credentialsError = error as? ClaudeOAuthCredentialsError
         {
             switch credentialsError {
-            case .notFound, .credentialsChanged, .refreshDelegatedToClaudeCLI:
+            case .notFound, .credentialsChanged, .mcpOAuthOnlyKeychain, .refreshDelegatedToClaudeCLI:
                 return true
             default:
                 break
