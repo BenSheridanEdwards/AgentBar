@@ -686,9 +686,12 @@ cap. The engine has no OpenCode Go special case for ranking; position comes only
 
 **Decision (b) in config: planners when both Claude accounts are low.** `roles.planner.onExhausted`:
 
+The table records the earlier executor-chain fallback choice, which remains configurable. The shipped default
+uses an explicit OpenCode Go fallback chain (`opencodego` then `opencodego-2`), preserving Codex headroom.
+
 | Option | Config | `recommend` / `guard` output | Consequences |
 | --- | --- | --- | --- |
-| **Fall back** (decided default) | `"onExhausted": "fallback"`, `"fallbackChain": "executor"` | `action: "switch-provider"`, `handoffRequired: true`, target the first eligible in the effective order codex-1 → codex-2 → opencodego → opencodego-2 (Claude accounts already in the planner chain are skipped for executor or subagent fallback), `reason: "planner-fallback"`, `waitUntil` = when Claude is eligible again (informational) | Planning keeps going. Plans come from a non-Claude model. Planners take Codex headroom that executors would use (the lease cap and floor still apply). Each fallback is a task handoff with a handoff note. When a Claude window resets, the planner is told to move back at its next boundary. |
+| **Fall back** (recorded choice; configurable alternative) | `"onExhausted": "fallback"`, `"fallbackChain": "executor"` | `action: "switch-provider"`, `handoffRequired: true`, target the first eligible in the effective order codex-1 → codex-2 → opencodego → opencodego-2 (Claude accounts already in the planner chain are skipped for executor or subagent fallback), `reason: "planner-fallback"`, `waitUntil` = when Claude is eligible again (informational) | Planning keeps going. Plans come from a non-Claude model. Planners take Codex headroom that executors would use (the lease cap and floor still apply). Each fallback is a task handoff with a handoff note. When a Claude window resets, the planner is told to move back at its next boundary. |
 | **Wait** | `"onExhausted": "wait"` (optional `"maxWaitMinutes"`) | `action: "wait"`, `waitUntil` = earliest `eligibleAt` among claude-1/claude-2, `target.accountKey` = the account that frees first, `reason: "planner-wait"`, `detail: "Wait until 16:40 (Claude 1 session resets)"` | Plans stay on Claude/Opus. Planners (and executors waiting on new plans) idle until the reset, which can be days for a weekly window; `maxWaitMinutes` bounds that by falling back when the reset is too far away. No planner traffic on executor accounts. |
 
 Reviewers copy the planner setting unless `roles.reviewer` sets its own `onExhausted`.
