@@ -368,10 +368,15 @@ struct UserPluginMenuCardView: View {
     static func fingerprint(
         snapshot: UsageSnapshot?, error: String?, resetStyle: ResetTimeDisplayStyle, now: Date = .now) -> String
     {
-        let resets = [snapshot?.primary, snapshot?.secondary, snapshot?.tertiary].map { window in
+        let resets: [String] = [snapshot?.primary, snapshot?.secondary, snapshot?.tertiary].map { window in
             window.flatMap { UsageFormatter.resetLine(for: $0, style: resetStyle, now: now) } ?? ""
         }
-        return ([
+        let lastKnown: String = if error != nil, let snapshot {
+            LastKnownUsagePresentation.message(capturedAt: snapshot.updatedAt, now: now)
+        } else {
+            ""
+        }
+        let components: [String] = [
             codexBarLocalizationSignature(),
             snapshot?.updatedAt.timeIntervalSinceReferenceDate.description ?? "none",
             String(snapshot?.details.count ?? 0),
@@ -379,10 +384,9 @@ struct UserPluginMenuCardView: View {
             snapshot?.secondary?.title ?? "",
             snapshot?.tertiary?.title ?? "",
             error ?? "",
-            error == nil ? "" : snapshot.map {
-                LastKnownUsagePresentation.message(capturedAt: $0.updatedAt, now: now)
-            } ?? "",
-        ] + resets).joined(separator: "|")
+            lastKnown,
+        ]
+        return (components + resets).joined(separator: "|")
     }
 }
 #endif
