@@ -1909,7 +1909,8 @@ plain JSON; the `//` comments below are annotations for this document only. See 
       // DECIDED (b), Ben, 2026-10-23 16:01 BST: "fallback" to OpenCode Go. "wait" remains configurable.
       // Grok is always excluded and cannot be opted back in (1 Nov 2026).
       "planner":  { "chain": [ { "accountKey": "claude-1" }, { "accountKey": "claude-2" } ],
-                    "onExhausted": "fallback", "fallbackChain": "executor", "maxWaitMinutes": null },
+                    "onExhausted": "fallback", "fallbackChain": [ { "accountKey": "opencodego" } ],
+                    "maxWaitMinutes": null },
       "reviewer": { "chain": "planner" }
     },
     "defaultRole": "executor",
@@ -2250,6 +2251,9 @@ always allowed** (`codex-1 → codex-2 → claude-1 → claude-2 → opencodego 
 [Roles and chains](#roles-and-chains).
 
 **(b) Planners when both Claude accounts are low: WAIT or FALL BACK?**
+
+This table records the earlier policy discussion. The shipped default now falls directly to the configured
+OpenCode Go accounts, as shown in [Roles and chains](#roles-and-chains) and the configuration example above.
 
 | Option | Consequences |
 | --- | --- |
