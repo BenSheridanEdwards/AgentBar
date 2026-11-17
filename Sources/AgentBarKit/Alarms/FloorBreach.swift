@@ -46,9 +46,9 @@ public enum FloorBreachDetector {
         var state = state
         for account in accounts {
             // A native refresh backoff describes the fetch, not the retained measurement's age.
+            // Provider-specific by design: Codex/Claude use quota floors; Claude backoff can retain fresh native usage.
             let nativeBackoff = account.provider == .claude && account.localLoginState == .signedIn &&
                 account.credentialState == .ok && account.error == "usage-unavailable"
-            // Provider-specific by design: floor breach detection supports only Codex and Claude quota windows.
             guard [.codex, .claude].contains(account.provider), let key = account.accountKey,
                   let floor = policy.floorPercent(for: account.provider), account.error == nil || nativeBackoff,
                   account.dataConfidence != .estimated, let at = account.measuredAt,
