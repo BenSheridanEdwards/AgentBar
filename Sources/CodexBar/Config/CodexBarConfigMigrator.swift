@@ -23,7 +23,6 @@ struct CodexBarConfigMigrator {
 
     private struct MigrationState {
         var didUpdate = false
-        var sawLegacySecrets = false
         var sawLegacyAccounts = false
         var legacyLoadFailures: [String] = []
     }
@@ -48,9 +47,8 @@ struct CodexBarConfigMigrator {
 
         let migrationCompleted = userDefaults.bool(forKey: Self.legacyMigrationCompletedKey)
         if !migrationCompleted {
-            // Run once: migrate Keychain/file secrets then clear them. Using a completion flag rather
-            // than `existing == nil` ensures a crash between config-save and clearLegacyStores can
-            // finish cleanup on the next launch without re-doing the (already-saved) data migration.
+            // Run once: import permitted file/default values. Legacy secret import and cleanup are disabled.
+            // The completion flag allows account-file cleanup to retry after config persistence succeeds.
             if existing == nil {
                 self.applyLegacyOrderAndToggles(userDefaults: userDefaults, config: &config, state: &state)
             }
@@ -85,8 +83,8 @@ struct CodexBarConfigMigrator {
             return config.normalized()
         }
 
-        if state.sawLegacySecrets || state.sawLegacyAccounts {
-            let cleared = self.clearLegacyStores(stores: stores, sawAccounts: state.sawLegacyAccounts, log: log)
+        if state.sawLegacyAccounts {
+            let cleared = self.clearLegacyAccounts(stores: stores, log: log)
             if cleared {
                 userDefaults.set(true, forKey: Self.legacyMigrationCompletedKey)
             }
@@ -173,9 +171,6 @@ struct CodexBarConfigMigrator {
             // Provider-specific by design: Kimi also accepted a cookie in UserDefaults.
             if provider == .kimi, value?.isEmpty ?? true {
                 value = userDefaults.string(forKey: "kimiManualCookieHeader")
-            }
-            if value != nil {
-                state.sawLegacySecrets = true
             }
             self.updateProvider(provider, config: &config, state: &state) { entry in
                 self.setIfEmpty(&entry[keyPath: field], value)
@@ -339,40 +334,15 @@ struct CodexBarConfigMigrator {
         return false
     }
 
-    @discardableResult
-    private static func clearLegacyStores(
-        stores: LegacyStores,
-        sawAccounts: Bool,
-        log: CodexBarLogger) -> Bool
-    {
-        var success = true
+    private static func clearLegacyAccounts(stores: LegacyStores, log: CodexBarLogger) -> Bool {
+        // Only the imported account-file store may be cleared. Secret stores were never imported.
         do {
-            try stores.zaiTokenStore.storeToken(nil)
-            try stores.syntheticTokenStore.storeToken(nil)
-            try stores.copilotTokenStore.storeToken(nil)
-            try stores.minimaxAPITokenStore.storeToken(nil)
-            try stores.kimiTokenStore.storeToken(nil)
-            try stores.codexCookieStore.storeCookieHeader(nil)
-            try stores.claudeCookieStore.storeCookieHeader(nil)
-            try stores.cursorCookieStore.storeCookieHeader(nil)
-            try stores.opencodeCookieStore.storeCookieHeader(nil)
-            try stores.factoryCookieStore.storeCookieHeader(nil)
-            try stores.minimaxCookieStore.storeCookieHeader(nil)
-            try stores.augmentCookieStore.storeCookieHeader(nil)
-            try stores.ampCookieStore.storeCookieHeader(nil)
+            try stores.tokenAccountStore.storeAccounts([:])
+            return true
         } catch {
-            log.error("Failed to clear legacy secrets: \(error)")
-            success = false
+            log.error("Failed to clear legacy token accounts: \(error)")
+            return false
         }
-
-        if sawAccounts {
-            let legacyURL = FileTokenAccountStore.defaultURL()
-            if FileManager.default.fileExists(atPath: legacyURL.path) {
-                try? FileManager.default.removeItem(at: legacyURL)
-            }
-        }
-
-        return success
     }
 
     private static func applyProviderOrder(_ raw: [String], config: CodexBarConfig) -> CodexBarConfig {
