@@ -1023,3 +1023,27 @@ The fixed low-credit threshold is 10 credits: balances strictly below it produce
 warnings in recommend/guard/switch output for the current or target account, not in list/status output.
 Credits never affect eligibility, ranking, quota floors or recommendations. A zero or low balance never blocks work.
 Shared workspace balances are excluded.
+
+### Claude session windows and old readings
+
+When Claude does not report a five-hour window, text output says `Session: not reported`.
+Weekly usage remains weekly, including older saved snapshots that stored it in `primary`.
+JSON retains those slots for compatibility; `rateWindowLabels.primary` identifies a legacy
+weekly slot as `Weekly`, rather than `Session`. Consumers must inspect labels and
+`windowMinutes` instead of assuming that `primary` always means session.
+
+Provider JSON includes `usageFreshness` (`fresh`, `stale`, or `unknown`), using the
+same measurement-age rule as account policy (the default maximum age is 600 seconds).
+CLI presentation uses that default; account routing uses the configured
+`policy.maxUsageAgeSeconds`. Stale payloads preserve numeric values and `updatedAt`
+for diagnostics, but downgrade `usage.dataConfidence` to `unknown` (which the existing
+snapshot encoder omits). Do not treat a missing confidence field as exact.
+Saved readings show an ISO-8601 date-qualified `as of` timestamp; elapsed reset dates
+say `Reset time passed` and do not imply fresh quota. Staleness is decided by
+measurement age, not confidence: fresh default-confidence readings still enforce exhaustion
+and the floor. Stale readings cannot establish a new floor breach or cooldown. A cooldown established by a fresh
+floor breach remains blocking until its window resets, even if the reading becomes stale.
+Otherwise usable accounts with stale-by-age readings and no existing cooldown remain
+recommendation candidates with a usage-unknown warning, including during collection retry pauses.
+Unknown usage without an old measurement remains blocked during a retry pause. Claude unknown
+usage requires a signed-in local login; credential and login restrictions still apply.

@@ -160,7 +160,8 @@ struct DashboardAntigravityWindowTests {
             credits: nil,
             antigravityPlanInfo: nil,
             openaiDashboard: nil,
-            error: nil)
+            error: nil,
+            now: usage.updatedAt)
         let snapshot = DashboardSnapshotBuilder.makeSnapshot(
             usagePayloads: [payload],
             costPayloads: [],

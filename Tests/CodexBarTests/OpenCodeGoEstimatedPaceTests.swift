@@ -98,7 +98,11 @@ struct OpenCodeGoEstimatedPaceTests {
             antigravityPlanInfo: nil,
             openaiDashboard: nil,
             error: nil,
-            pace: CLIRenderer.providerPacePayload(provider: .opencodego, snapshot: snapshot))
+            pace: CLIRenderer.providerPacePayload(
+                provider: .opencodego,
+                snapshot: snapshot,
+                now: snapshot.updatedAt),
+            now: snapshot.updatedAt)
         let data = try JSONEncoder().encode(payload)
         let json = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
         let usage = try #require(json["usage"] as? [String: Any])

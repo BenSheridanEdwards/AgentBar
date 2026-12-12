@@ -294,6 +294,28 @@ struct AccountObservationMapperTests {
         #expect(try Self.evaluation(observation).reason == .credential)
     }
 
+    @Test(arguments: [UsageProvider.codex, .claude], [false, true])
+    func `default confidence quota blocks only while the measurement is fresh`(
+        provider: UsageProvider, stale: Bool) throws
+    {
+        let snapshot = UsageSnapshot(
+            primary: Self.window(used: 100, minutes: 300),
+            secondary: nil,
+            updatedAt: stale ? Self.now.addingTimeInterval(-601) : Self.now)
+        #expect(snapshot.dataConfidence == .unknown)
+        let observation = try #require(AccountObservationMapper.map(
+            provider: provider,
+            identity: provider == .claude ? .init(source: "claude-swap", opaqueID: "1") : nil,
+            snapshot: snapshot,
+            localLoginState: provider == .claude ? .signedIn : nil))
+        let result = try Self.evaluation(observation)
+        #expect(result.exhausted == !stale)
+        #expect(result.atOrBelowFloor == !stale)
+        #expect(result.allowedNow == stale)
+        #expect(result.reason == (stale ? nil : .exhausted))
+        #expect(result.warnings.contains(.usageUnknown) == stale)
+    }
+
     private static func window(used: Double, minutes: Int) -> RateWindow {
         RateWindow(
             usedPercent: used,

@@ -194,7 +194,8 @@ struct CLIOutputTests {
                 header: "Deepgram (api)",
                 status: nil,
                 useColor: false,
-                resetStyle: .countdown))
+                resetStyle: .countdown),
+            now: deepgram.updatedAt)
 
         #expect(text.contains("Requests: 42"))
         #expect(text.contains("Audio: 12.5 hours · 14 billable hours"))
@@ -227,7 +228,8 @@ struct CLIOutputTests {
                 header: "Amp (cli)",
                 status: nil,
                 useColor: false,
-                resetStyle: .countdown))
+                resetStyle: .countdown),
+            now: snapshot.updatedAt)
 
         #expect(text.contains("Individual: $25.64"))
         #expect(text.contains("For agent and orb usage"))
@@ -288,7 +290,8 @@ struct CLIOutputTests {
                 header: "Xiaomi MiMo (web)",
                 status: nil,
                 useColor: false,
-                resetStyle: .countdown))
+                resetStyle: .countdown),
+            now: snapshot.updatedAt)
 
         #expect(text.contains("Balance: $25.51 (Paid: $20.00 / Granted: $5.51)"))
         #expect(!text.contains("100%"))
@@ -316,7 +319,8 @@ struct CLIOutputTests {
                 header: "Xiaomi MiMo (web)",
                 status: nil,
                 useColor: false,
-                resetStyle: .countdown))
+                resetStyle: .countdown),
+            now: snapshot.updatedAt)
 
         #expect(text.contains("Credits: 90% left"))
         #expect(text.contains("Balance: $25.51"))
@@ -342,7 +346,8 @@ struct CLIOutputTests {
                 header: "Xiaomi MiMo (local)",
                 status: nil,
                 useColor: false,
-                resetStyle: .countdown))
+                resetStyle: .countdown),
+            now: snapshot.updatedAt)
 
         #expect(CLIRenderer.planBadgeText(provider: .mimo, snapshot: snapshot) == summary)
         #expect(text.contains("Plan: \(summary)"))
@@ -372,7 +377,8 @@ struct CLIOutputTests {
                 header: "Claude (web)",
                 status: nil,
                 useColor: false,
-                resetStyle: .countdown))
+                resetStyle: .countdown),
+            now: snapshot.updatedAt)
 
         #expect(text.contains("Extra usage balance: $100.00"))
     }
@@ -400,7 +406,8 @@ struct CLIOutputTests {
                 header: "Claude (web)",
                 status: nil,
                 useColor: false,
-                resetStyle: .countdown))
+                resetStyle: .countdown),
+            now: snapshot.updatedAt)
 
         #expect(text.contains("Extra usage balance: $100.00"))
         #expect(!text.contains("Cost: 0.0 / 0.0"))
@@ -429,7 +436,8 @@ struct CLIOutputTests {
                 header: "Codex (oauth)",
                 status: nil,
                 useColor: false,
-                resetStyle: .countdown))
+                resetStyle: .countdown),
+            now: snapshot.updatedAt)
 
         #expect(text.contains("Extra usage balance: 100.0"))
         #expect(!text.contains("Cost: 0.0 / 0.0"))
@@ -445,7 +453,8 @@ struct CLIOutputTests {
             provider: .codex,
             snapshot: snapshot,
             credits: nil,
-            context: RenderContext(header: "Codex (oauth)", status: nil, useColor: false, resetStyle: .countdown))
+            context: RenderContext(header: "Codex (oauth)", status: nil, useColor: false, resetStyle: .countdown),
+            now: snapshot.updatedAt)
         #expect(!text.contains("Extra usage balance"))
         #expect(!text.contains("Cost:"))
     }

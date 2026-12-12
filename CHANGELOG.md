@@ -29,6 +29,8 @@
 - Plugins: support custom usage-window titles, shared reset text, and existing external usage/quota hooks for installed providers (#4722, #4723, #4724). Thanks @coygeek!
 
 ### Fixed
+- Claude: a failing saved token retains the dated stale reading and usage-unavailable diagnostic; the account stays eligible with a warning without old quota creating a floor block (#98).
+- Claude: show an unknown session when it is not reported, label weekly-only readings correctly, and mark old usage stale with dated timestamps and safe routing.
 - Account policy: avoid spurious missing-fallback warnings for custom executor, subagent and experiment chains that intentionally have no fallback.
 
 - Claude: keep timed-out native collectors single flight while refreshes continue showing cached accounts. (#45)

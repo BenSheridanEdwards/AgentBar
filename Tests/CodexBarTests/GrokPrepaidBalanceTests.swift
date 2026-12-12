@@ -53,7 +53,8 @@ struct GrokPrepaidBalanceTests {
             credits: nil,
             antigravityPlanInfo: nil,
             openaiDashboard: nil,
-            error: nil)
+            error: nil,
+            now: usage.updatedAt)
         let encoded = try JSONEncoder().encode(payload)
         let object = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
         let exportedUsage = try #require(object["usage"] as? [String: Any])

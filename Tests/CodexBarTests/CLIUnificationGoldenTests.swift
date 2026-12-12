@@ -202,7 +202,8 @@ struct CLIUnificationGoldenTests {
                 pace: CLIRenderer.providerPacePayload(
                     provider: fixture.provider,
                     snapshot: fixture.snapshot,
-                    now: Self.now))
+                    now: Self.now),
+                now: fixture.snapshot.updatedAt)
         }
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .secondsSince1970
@@ -248,7 +249,8 @@ struct CLIUnificationGoldenTests {
               },
               "tertiary" : null,
               "updatedAt" : 1700000000
-            }
+            },
+            "usageFreshness" : "fresh"
           },
           {
             "pace" : {
@@ -288,7 +290,8 @@ struct CLIUnificationGoldenTests {
               },
               "tertiary" : null,
               "updatedAt" : 1700000000
-            }
+            },
+            "usageFreshness" : "fresh"
           },
           {
             "pace" : {
@@ -315,7 +318,8 @@ struct CLIUnificationGoldenTests {
               },
               "tertiary" : null,
               "updatedAt" : 1700000000
-            }
+            },
+            "usageFreshness" : "fresh"
           },
           {
             "pace" : {
@@ -345,7 +349,8 @@ struct CLIUnificationGoldenTests {
               },
               "tertiary" : null,
               "updatedAt" : 1700000000
-            }
+            },
+            "usageFreshness" : "fresh"
           },
           {
             "pace" : {
@@ -383,7 +388,8 @@ struct CLIUnificationGoldenTests {
               },
               "tertiary" : null,
               "updatedAt" : 1700000000
-            }
+            },
+            "usageFreshness" : "fresh"
           },
           {
             "pace" : {
@@ -410,7 +416,8 @@ struct CLIUnificationGoldenTests {
               "secondary" : null,
               "tertiary" : null,
               "updatedAt" : 1700000000
-            }
+            },
+            "usageFreshness" : "fresh"
           }
         ]
         """

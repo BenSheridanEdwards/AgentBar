@@ -212,7 +212,8 @@ struct ClawRouterPluginGoldenTests {
                 header: "ClawRouter (api)",
                 status: nil,
                 useColor: false,
-                resetStyle: .countdown))
+                resetStyle: .countdown),
+            now: snapshot.updatedAt)
     }
 
     private static let budgetedResponse = """

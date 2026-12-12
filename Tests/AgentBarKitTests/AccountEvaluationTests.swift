@@ -340,13 +340,15 @@ struct AccountEvaluationTests {
         var json = try #require(JSONSerialization.jsonObject(
             with: AgentBarJSON.encoder().encode(original)) as? [String: Any])
         json["usageRetryAt"] = "2026-10-23T14:51:35Z"
+        json["localLoginState"] = AccountLocalLoginState.signedIn.rawValue
         let view = try AgentBarJSON.decoder().decode(
             AccountUsageView.self, from: JSONSerialization.data(withJSONObject: json))
         let engine = AccountPolicyEngine(policy: Fixtures.workedPolicy)
         let result = engine.evaluate(PolicyInput(accounts: [view], now: Fixtures.now))
         let evaluation = try #require(result.evaluation(for: key("claude-1")))
-        #expect(evaluation.allowedNow == (age <= 600))
-        #expect(evaluation.reason == (age <= 600 ? nil : .usageUnknown))
+        #expect(evaluation.allowedNow)
+        #expect(evaluation.reason == nil)
+        #expect(evaluation.warnings.contains(.usageUnknown) == (age > 600))
         #expect(evaluation.remainingPercentBinding == (age <= 600 ? 80 : nil))
         #expect(view.usageRetryAt == utc("2026-10-23T14:51:35Z"))
         let latch = FloorLatch(

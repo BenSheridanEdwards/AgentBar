@@ -177,7 +177,8 @@ struct ClaudeTokenFileProjectionTests {
             credits: nil,
             antigravityPlanInfo: nil,
             openaiDashboard: nil,
-            error: nil)
+            error: nil,
+            now: rows.first?.snapshot?.updatedAt ?? Date(timeIntervalSince1970: 0))
         let dashboard = DashboardSnapshotBuilder.makeSnapshot(
             usagePayloads: [payload],
             costPayloads: [],

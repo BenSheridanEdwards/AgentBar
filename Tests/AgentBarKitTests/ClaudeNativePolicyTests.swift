@@ -124,6 +124,7 @@ struct ClaudeNativePolicyTests {
         let latched = try engine.evaluate(.init(
             accounts: [unknown], latches: [#require(unknown.accountKey): latch], now: Self.now)).accounts[0]
         #expect(latched.reason == .hysteresis)
+        #expect(latched.warnings.contains(.usageUnknown))
         let onlyUnknown = engine.recommend(.init(role: role, accounts: [unknown], now: Self.now))
         #expect(onlyUnknown.target?.allowedNow == true)
         #expect(onlyUnknown.warnings.contains(.usageUnknown))
@@ -136,6 +137,18 @@ struct ClaudeNativePolicyTests {
         ] {
             #expect(!engine.evaluate(.init(accounts: [blocked], now: Self.now)).accounts[0].allowedNow)
         }
+    }
+
+    @Test func `healthy Claude credential alone does not allow unknown usage without local login`() {
+        let view = AccountUsageView(
+            ref: .init(provider: .claude, source: .claudeSwap, opaqueID: "1"),
+            accountKey: nil,
+            label: "Fixture",
+            credentialState: .ok)
+        let result = AccountPolicyEngine(policy: .default).evaluate(
+            .init(accounts: [view], now: Self.now)).accounts[0]
+        #expect(!result.allowedNow)
+        #expect(result.reason == .usageUnknown)
     }
 
     @Test func `undetermined local login is neutral rather than a credential failure`() {

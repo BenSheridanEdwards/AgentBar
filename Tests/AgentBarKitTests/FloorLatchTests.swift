@@ -327,4 +327,34 @@ struct FloorLatchTests {
         #expect(started.isEmpty == stale)
         if !stale { #expect(started[key("codex-1")]?.releaseAt == end) }
     }
+
+    @Test
+    func `fresh exhaustion starts a latch that stale usage cannot release before reset`() throws {
+        let engine = AccountPolicyEngine(policy: Fixtures.workedPolicy)
+        let start = Fixtures.now
+        let reset = start.addingTimeInterval(3600)
+        let view = Fixtures.view("codex-1", windows: [Fixtures.sample(.session, 0, resetsAt: reset)])
+        let fresh = engine.evaluate(PolicyInput(accounts: [view], now: start)).accounts[0]
+        #expect(fresh.reason == .exhausted)
+        #expect(fresh.atOrBelowFloor)
+        let latches = engine.updatedLatches(previous: [:], accounts: [view], now: start)
+        #expect(try #require(latches[key("codex-1")]).releaseAt == reset)
+        let staleNow = start.addingTimeInterval(601)
+        let retained = engine.updatedLatches(previous: latches, accounts: [view], now: staleNow)
+        #expect(retained == latches)
+        let stale = engine.recommend(PolicyInput(accounts: [view], latches: retained, now: staleNow))
+        let row = try #require(stale.evaluation.accounts.first)
+        #expect(!row.atOrBelowFloor)
+        #expect(!row.exhausted)
+        #expect(row.reason == .hysteresis)
+        #expect(row.eligibleAt == reset)
+        #expect(!row.allowedNow)
+        #expect(stale.recommendation.action == .wait)
+        let released = engine.updatedLatches(previous: retained, accounts: [view], now: reset)
+        #expect(released.isEmpty)
+        let afterReset = engine.recommend(PolicyInput(accounts: [view], latches: released, now: reset))
+        #expect(afterReset.evaluation.accounts[0].allowedNow)
+        #expect(afterReset.evaluation.accounts[0].warnings.contains(.usageUnknown))
+        #expect(afterReset.recommendation.action != .wait)
+    }
 }

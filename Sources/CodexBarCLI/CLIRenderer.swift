@@ -14,7 +14,7 @@ enum CLIRenderer {
         snapshot: UsageSnapshot,
         credits: CreditsSnapshot?,
         context: RenderContext,
-        now: Date = Date()) -> String
+        now: Date) -> String
     {
         var lines = [self.headerLine(context.header, useColor: context.useColor)]
             + self.renderCardBodyLines(
@@ -33,19 +33,31 @@ enum CLIRenderer {
         return lines.joined(separator: "\n")
     }
 
+    // swiftlint:disable:next function_parameter_count
     static func renderCardBodyLines(
         provider: UsageProvider,
         snapshot: UsageSnapshot,
         credits: CreditsSnapshot?,
         context: RenderContext,
         includeIdentity: Bool,
-        now: Date = Date()) -> [String]
+        now: Date) -> [String]
     {
+        let snapshot = CLIUsagePresentation.normalized(snapshot, provider: provider)
         let descriptor = ProviderDescriptorRegistry.descriptor(for: provider)
         let labels = descriptor.presentation.rateWindowLabels(
             metadata: descriptor.metadata,
             snapshot: snapshot)
         var lines: [String] = []
+        // Provider-specific by design: absent Claude five-hour data must remain an unknown session.
+        if provider == .claude, snapshot.primary?.measured == nil,
+           snapshot.secondary?.measured != nil || snapshot.tertiary?.measured != nil
+        {
+            lines.append(self.labelValueLine("Session", value: "not reported", useColor: context.useColor))
+        }
+        if CLIUsagePresentation.freshness(snapshot, now: now) == .stale {
+            lines.append(self.subtleLine(
+                "Usage stale · " + CLIUsagePresentation.asOf(snapshot.updatedAt), useColor: context.useColor))
+        }
         if let quotaLanes = Self.antigravityQuotaSummaryLanes(provider: provider, snapshot: snapshot) {
             self.appendNamedRateWindowLines(quotaLanes, context: context, now: now, lines: &lines)
         } else {
@@ -323,8 +335,9 @@ enum CLIRenderer {
         provider: UsageProvider,
         snapshot: UsageSnapshot,
         resetStyle: ResetTimeDisplayStyle,
-        now: Date = Date()) -> [CLICardMetric]
+        now: Date) -> [CLICardMetric]
     {
+        let snapshot = CLIUsagePresentation.normalized(snapshot, provider: provider)
         let descriptor = ProviderDescriptorRegistry.descriptor(for: provider)
         let labels = descriptor.presentation.rateWindowLabels(
             metadata: descriptor.metadata,
@@ -348,15 +361,27 @@ enum CLIRenderer {
         }
     }
 
+    // swiftlint:disable:next function_parameter_count
     static func collectCardInfoLines(
         provider: UsageProvider,
         snapshot: UsageSnapshot,
         credits: CreditsSnapshot?,
         notes: [String],
         useColor: Bool,
-        now: Date = Date()) -> [String]
+        now: Date) -> [String]
     {
+        let snapshot = CLIUsagePresentation.normalized(snapshot, provider: provider)
         var lines: [String] = []
+        // Provider-specific by design: Claude may omit session quota; only Codex exposes reset-credit inventory.
+        if provider == .claude, snapshot.primary?.measured == nil,
+           snapshot.secondary?.measured != nil || snapshot.tertiary?.measured != nil
+        {
+            lines.append(self.labelValueLine("Session", value: "not reported", useColor: useColor))
+        }
+        if CLIUsagePresentation.freshness(snapshot, now: now) == .stale {
+            lines.append(self.subtleLine(
+                "Usage stale · " + CLIUsagePresentation.asOf(snapshot.updatedAt), useColor: useColor))
+        }
         // Provider-specific by design: codexResetCredits is a behavioral Codex payload, not presentation metadata.
         if provider == .codex, let resetCredits = snapshot.codexResetCredits {
             let inventory = resetCredits.availableInventory(at: now)
@@ -386,10 +411,11 @@ enum CLIRenderer {
         snapshot: UsageSnapshot,
         credits: CreditsSnapshot?,
         context: RenderContext,
-        now: Date = Date()) -> [String]
+        now: Date) -> [String]
     {
         var lines: [String] = []
         if snapshot.primary == nil {
+            let snapshot = CLIUsagePresentation.normalized(snapshot, provider: provider)
             let descriptor = ProviderDescriptorRegistry.descriptor(for: provider)
             self.appendPrimaryLines(
                 provider: provider,
@@ -431,7 +457,7 @@ enum CLIRenderer {
         let detailBacked = ProviderDescriptorRegistry.descriptor(for: provider).metadata.usesDetailBackedWindow
         let reset = detailBacked
             ? self.resetLineForDetailBackedWindow(window: rateWindow, style: resetStyle, now: now)
-            : UsageFormatter.resetLine(for: rateWindow, style: resetStyle, now: now)
+            : CLIUsagePresentation.resetLine(for: rateWindow, style: resetStyle, now: now)
         let detailText = detailBacked ? self.detailLineForDetailBackedWindow(window: rateWindow) : nil
         return CLICardMetric(
             label: window.title,
@@ -457,7 +483,7 @@ enum CLIRenderer {
         provider: UsageProvider,
         snapshot: UsageSnapshot,
         weeklyWorkDays: Int? = nil,
-        now: Date = Date()) -> ProviderPacePayload?
+        now: Date) -> ProviderPacePayload?
     {
         guard ProviderDescriptorRegistry.descriptor(for: provider).pace
             .allowsPace(dataConfidence: snapshot.dataConfidence) else { return nil }
@@ -816,7 +842,7 @@ enum CLIRenderer {
             return
         }
 
-        if let reset = UsageFormatter.resetLine(for: window, style: context.resetStyle, now: now) {
+        if let reset = CLIUsagePresentation.resetLine(for: window, style: context.resetStyle, now: now) {
             lines.append(self.subtleLine(reset, useColor: context.useColor))
         }
     }
@@ -829,7 +855,7 @@ enum CLIRenderer {
         // Some provider snapshots use resetDescription for non-reset detail.
         // Only render "Resets ..." when a concrete reset date exists.
         guard window.resetsAt != nil else { return nil }
-        return UsageFormatter.resetLine(for: window, style: style, now: now)
+        return CLIUsagePresentation.resetLine(for: window, style: style, now: now)
     }
 
     private static func detailLineForDetailBackedWindow(window: RateWindow) -> String? {

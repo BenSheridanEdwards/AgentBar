@@ -146,7 +146,8 @@ struct ProviderInstanceIdentityCharacterizationTests {
             credits: nil,
             antigravityPlanInfo: nil,
             openaiDashboard: nil,
-            error: nil)
+            error: nil,
+            now: Date(timeIntervalSince1970: 0))
 
         let expected = """
         [

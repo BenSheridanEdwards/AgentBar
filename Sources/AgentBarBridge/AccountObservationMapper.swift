@@ -21,7 +21,8 @@ public enum AccountObservationMapper {
             credentialState: account.credentialUnavailable ? .needsReauth :
                 account.hasUsableCredential ? .ok : credentialState,
             error: account.localLoginState == nil
-                ? account.error ?? (account.usesLastKnownUsage ? "usage-unavailable" : nil) : nil,
+                ? account.error ?? (account.usesLastKnownUsage ? "usage-unavailable" : nil)
+                : (account.usesLastKnownUsage || account.usageIsTemporarilyUnavailable ? "usage-unavailable" : nil),
             measuredBy: measuredBy,
             usageRetryAt: account.usageRetryAt,
             localLoginState: account.localLoginState.flatMap { AccountLocalLoginState(rawValue: $0.rawValue) },
@@ -57,7 +58,13 @@ public enum AccountObservationMapper {
         let isSystem = ref.source == .codexSystem || ref.source == .grokSystem
         let switchable = rules.alwaysSwitchable || ref.source == .grokManaged || isSystem || canSwitchTo
         var windows: [WindowSample] = []
-        if let primary = snapshot?.primary { windows.append(self.sample(primary, kind: rules.primaryKind)) }
+        if let primary = snapshot?.primary {
+            // Provider-specific by design: legacy Claude snapshots may store a weekly quota in primary.
+            let weeklyFallback = provider == .claude && primary.windowMinutes == 10080
+            if !weeklyFallback || snapshot?.secondary == nil {
+                windows.append(self.sample(primary, kind: weeklyFallback ? .weekly : rules.primaryKind))
+            }
+        }
         if let secondary = snapshot?.secondary { windows.append(self.sample(secondary, kind: .weekly)) }
         if rules.includesMonthly, let monthly = snapshot?.tertiary {
             windows.append(self.sample(monthly, kind: .monthly))

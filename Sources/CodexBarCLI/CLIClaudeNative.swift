@@ -125,7 +125,7 @@ extension CodexBarCLI {
     {
         let accounts = await self.nativeClaudeAccounts(config: config, probeSavedTokens: !command.cardsLayout)
         var output = UsageCommandOutput()
-        let now = Date()
+        let now = command.now()
         if command.cardsLayout {
             output.cards = accounts.map { CLICardsRenderer.makeClaudeSwapCard(account: $0, renderOptions: .init(
                 status: status,
@@ -145,9 +145,7 @@ extension CodexBarCLI {
             }
             if let usage = account.snapshot {
                 var notes = [message]
-                if account.usesLastKnownUsage { notes.append("as of " + UsageFormatter.updatedString(
-                    from: usage.updatedAt,
-                    now: now)) }
+                if account.usesLastKnownUsage { notes.append(CLIUsagePresentation.asOf(usage.updatedAt)) }
                 if let retryAt = account.usageRetryAt { notes.append(CLIClaudeUsageBackoff.retryDescription(
                     retryAt,
                     hasUsage: true)) }
@@ -157,7 +155,7 @@ extension CodexBarCLI {
                     accountLabel: account.displayLabel,
                     cacheAccountKey: nil,
                     version: nil,
-                    source: "Claude Code",
+                    source: account.sourceLabel == "Saved token" ? "Saved token" : "Claude Code",
                     status: status,
                     usage: usage,
                     credits: nil,
@@ -207,7 +205,12 @@ extension CodexBarCLI {
         var parts = [state == .notSignedInHere && measuredAt != nil ? "Usage from saved token" :
             state == .signedIn && measuredAt == nil ? "Signed in · usage unavailable" :
             ClaudeNativePresentation.message(state: native)]
-        if let measuredAt { parts.append("as of " + UsageFormatter.updatedString(from: measuredAt, now: now)) }
+        if let measuredAt {
+            if UsageFreshness.classify(measuredAt: measuredAt, now: now) == .stale {
+                parts.append("Usage stale")
+            }
+            parts.append(CLIUsagePresentation.asOf(measuredAt))
+        }
         if let retryAt { parts.append(CLIClaudeUsageBackoff.retryDescription(
             retryAt,
             hasUsage: measuredAt != nil,
