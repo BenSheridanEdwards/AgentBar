@@ -167,11 +167,33 @@ class StudioWorkflowTests(unittest.TestCase):
                                  'run_swiftformat_lint', 'run_swiftlint'])
         self.assertCountEqual(portable + macos, checks('lint'))
 
-    def test_ci_cancels_superseded_runs_per_ref(self):
+    def assert_main_safe_concurrency(self, source):
+        block = re.search(r'(?m)^concurrency:\n((?:  .*\n)+)', source)
+        self.assertIsNotNone(block)
+        self.assertRegex(block[1], r"(?m)^  group: .*" + re.escape(
+            "${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}") + r"$")
+        self.assertIn("  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}\n", block[1])
+
+    def test_ci_preserves_main_commits_and_cancels_superseded_pr_runs(self):
         source = (ROOT / '.github/workflows/ci.yml').read_text()
-        self.assertRegex(source, r'(?m)^concurrency:\n'
-                         r'  group: ci-\$\{\{ github.workflow \}\}-\$\{\{ github.ref \}\}\n'
-                         r'  cancel-in-progress: true$')
+        self.assert_main_safe_concurrency(source)
+
+    def test_main_concurrency_rejects_the_old_block(self):
+        with self.assertRaises(AssertionError):
+            self.assert_main_safe_concurrency(
+                'concurrency:\n  group: ci-${{ github.workflow }}-${{ github.ref }}\n'
+                '  cancel-in-progress: true\n')
+
+    def test_push_to_main_workflows_preserve_every_commit(self):
+        # Match the repository's block-style push triggers without a YAML dependency.
+        for path in sorted((ROOT / '.github/workflows').glob('*.y*ml')):
+            source = path.read_text()
+            push = re.search(r'(?m)^  push:\n((?:    .*\n)+)', source)
+            if not push or not re.search(r'\bmain\b', push[1]):
+                continue
+            if re.search(r'(?m)^concurrency:', source):
+                with self.subTest(workflow=path.name):
+                    self.assert_main_safe_concurrency(source)
 
     def test_only_swift_tests_use_the_macos_space(self):
         source = (ROOT / '.github/workflows/ci.yml').read_text()
