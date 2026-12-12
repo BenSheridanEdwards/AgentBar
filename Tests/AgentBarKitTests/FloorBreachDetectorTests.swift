@@ -79,6 +79,42 @@ struct FloorBreachDetectorTests {
 }
 
 extension FloorBreachDetectorTests {
+    @Test(arguments: ["fresh", "stale", "replayed", "estimated", "credential", "signed out", "legacy", "other error"])
+    func `native usage backoff preserves fresh floor breach evidence only`(scenario: String) throws {
+        let mapping = try #require(Fixtures.standardConfig.accounts.first { $0.accountKey == key("claude-2") })
+        let baseline = self.step(.init(), 86)
+        let measuredAt = self.start.addingTimeInterval(scenario == "replayed" ? 0 : 60)
+        let now = measuredAt.addingTimeInterval(scenario == "stale" ? 601 : 30)
+        let account = AccountUsageView(
+            ref: mapping.ref,
+            accountKey: mapping.accountKey,
+            label: "Fixture",
+            credentialState: scenario == "credential" ? .needsReauth : .ok,
+            windows: [.init(kind: .weekly, remainingPercent: 10, resetsAt: self.reset, windowMinutes: 10080)],
+            dataConfidence: scenario == "estimated" ? .estimated : .unknown,
+            measuredAt: measuredAt,
+            error: scenario == "other error" ? "credential-needs-reauth" : "usage-unavailable",
+            usageRetryAt: now.addingTimeInterval(300),
+            localLoginState: scenario == "legacy" ? nil : scenario == "signed out" ? .notSignedInHere : .signedIn)
+        let state = FloorBreachDetector.update(
+            state: baseline,
+            accounts: [account],
+            policy: .init(switchFloorPercent: 15),
+            now: now)
+        #expect(state.breaches.count == (scenario == "fresh" ? 1 : 0))
+        if scenario == "fresh" {
+            let breach = try #require(state.breaches.first)
+            #expect(breach.baseline.usedPercent == 86)
+            #expect(breach.latest.usedPercent == 90)
+            #expect(breach.latest.measuredAt == measuredAt)
+            #expect(breach.detectedAt == now)
+            let replay = FloorBreachDetector.update(
+                state: state, accounts: [account], policy: .init(switchFloorPercent: 15), now: now)
+            #expect(replay.breaches.count == 1)
+            #expect(replay.breaches.first?.id == breach.id)
+        }
+    }
+
     @Test func `a saved breach without notifiedAt still decodes`() throws {
         let state = self.step(self.step(.init(), 86), 90, 60)
         let data = try JSONEncoder().encode(state)
