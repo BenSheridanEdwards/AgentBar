@@ -158,7 +158,7 @@ struct CLIServeAPIWriteRouteTests {
         #expect(result.env?.GROK_HOME == nil)
         #expect(result.env?.unset == ["OPENAI_API_KEY"])
         #expect(result.lease?.leaseId == "lse_000001")
-        let invocation = try Program(descriptors: CodexBarCLI.commandDescriptors()).resolve(argv: [
+        let invocation = try Program(descriptors: CodexBarCLI.commandDescriptors()).resolve(arguments: [
             "accounts", "switch", "--agent", "fixture-agent", "--target", "codex-2", "--apply", "--json",
         ])
         let cli = try await CodexBarCLI.accountsSwitchOutput(

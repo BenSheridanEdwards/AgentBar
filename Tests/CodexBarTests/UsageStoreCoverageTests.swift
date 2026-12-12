@@ -553,6 +553,11 @@ struct UsageStoreCoverageTests {
             suite: "UsageStoreCoverageTests-availability",
             zaiTokenStore: zaiStore,
             syntheticTokenStore: syntheticStore)
+        // Agent Bar never imports these legacy stores; availability uses explicitly configured credentials.
+        #expect(settings.providerConfig(for: .zai)?.apiKey == nil)
+        #expect(settings.providerConfig(for: .synthetic)?.apiKey == nil)
+        settings.updateProviderConfig(provider: .zai) { $0.apiKey = "zai-token" }
+        settings.updateProviderConfig(provider: .synthetic) { $0.apiKey = "synthetic-token" }
         let store = Self.makeUsageStore(settings: settings)
 
         #expect(store.isProviderAvailable(.zai))

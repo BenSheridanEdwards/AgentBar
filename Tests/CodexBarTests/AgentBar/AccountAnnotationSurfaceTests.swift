@@ -58,7 +58,7 @@ struct AccountAnnotationSurfaceTests {
 
     private static func request(_ arguments: [String]) throws -> AccountsCommandRequest {
         let invocation = try Program(descriptors: CodexBarCLI.commandDescriptors())
-            .resolve(argv: ["accounts"] + arguments)
+            .resolve(arguments: ["accounts"] + arguments)
         return try AccountsCommandRequest(path: invocation.path, values: invocation.parsedValues)
     }
 

@@ -6,7 +6,7 @@ import Testing
 @MainActor
 struct ZaiAvailabilityTests {
     @Test
-    func `enables zai when token exists in store`() throws {
+    func `enables zai with an explicitly configured token`() throws {
         let suite = "ZaiAvailabilityTests-token"
         let defaults = try #require(UserDefaults(suiteName: suite))
         defaults.removePersistentDomain(forName: suite)
@@ -17,6 +17,8 @@ struct ZaiAvailabilityTests {
             userDefaults: defaults,
             configStore: configStore,
             zaiTokenStore: tokenStore)
+        #expect(settings.zaiAPIToken.isEmpty)
+        settings.updateProviderConfig(provider: .zai) { $0.apiKey = "zai-test-token" }
         let store = UsageStore(
             fetcher: UsageFetcher(environment: [:]),
             browserDetection: BrowserDetection(cacheTTL: 0),

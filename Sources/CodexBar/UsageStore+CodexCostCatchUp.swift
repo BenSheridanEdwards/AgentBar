@@ -15,6 +15,7 @@ private struct CodexCostCatchUpContext {
 
 extension UsageStore {
     func startCodexCostCatchUpIfNeeded(afterRefreshing provider: UsageProvider) {
+        // Provider-specific by design: Only a Codex refresh can schedule Codex history catch-up.
         guard provider == .codex else { return }
         if self.codexCostCatchUpStopRequested || self.codexCostCatchUpActivity?.requiresExplicitResume == true {
             guard ProviderInteractionContext.current == .userInitiated,
@@ -255,6 +256,7 @@ extension UsageStore {
                 codexHomePath: context.codexHomePath,
                 historyDays: context.historyDays,
                 includePiSessions: context.includePiSessions,
+                includeOpenCodeLocalHistory: self.shouldIncludeOpenCodeLocalHistory,
                 calendar: self.settings.costUsageBucketCalendar,
                 requireCompleteHistory: true,
                 environment: context.environment)
@@ -303,6 +305,7 @@ extension UsageStore {
     private func codexCostCatchUpContextIsCurrent(_ context: CodexCostCatchUpContext) -> Bool {
         !Task.isCancelled
             && self.codexCostCatchUpToken == context.token
+            // Provider-specific by design: Validate Codex account settings before publishing its catch-up.
             && self.settings.providerConfigRevision(for: .codex) == context.providerConfigRevision
             && self.settings.costUsageSettingsRevision == context.costUsageSettingsRevision
             && self.settings.costUsageHistoryDays == context.historyDays
@@ -320,7 +323,9 @@ extension UsageStore {
         }
         return await self.costUsageFetcher.codexScanCatchUpStatus(
             codexHomePath: codexHomePath,
-            calendar: self.settings.costUsageBucketCalendar)
+            calendar: self.settings.costUsageBucketCalendar,
+            includeOpenCodeLocalHistory: self.shouldIncludeOpenCodeLocalHistory,
+            environment: self.environmentBase)
     }
 
     private func advanceCodexCostCatchUp(
@@ -342,7 +347,9 @@ extension UsageStore {
             codexHomePath: codexHomePath,
             historyDays: historyDays,
             scanDurationPerRefresh: durationBudget,
-            calendar: self.settings.costUsageBucketCalendar)
+            calendar: self.settings.costUsageBucketCalendar,
+            includeOpenCodeLocalHistory: self.shouldIncludeOpenCodeLocalHistory,
+            environment: self.environmentBase)
     }
 
     func codexCostCatchUpDecision(

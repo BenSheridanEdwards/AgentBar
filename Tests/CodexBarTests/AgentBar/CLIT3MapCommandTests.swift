@@ -7,7 +7,7 @@ import Testing
 
 struct CLIT3MapCommandTests {
     @Test func `t3 defaults to map and parses instance flags`() throws {
-        let invocation = try Program(descriptors: CodexBarCLI.commandDescriptors()).resolve(argv: ["t3"])
+        let invocation = try Program(descriptors: CodexBarCLI.commandDescriptors()).resolve(arguments: ["t3"])
         #expect(invocation.path == ["t3", "map"])
         let request = try Fixture.request(["--instance", "codex_work", "--account", "codex-2", "--apply"])
         #expect(request.id?.rawValue == "codex_work" && request.apply)
@@ -67,7 +67,7 @@ struct CLIT3MapCommandTests {
         #expect(Set(issues.map(\.path)) == ["t3Instances.bad id", "t3Instances.x", "t3Instances.y"])
         #expect(try f.file.load().issues.allSatisfy { !$0.path.hasPrefix("t3Instances") })
         let args = ["accounts", "map", "--key", "codex-1", "--account", "codex-system:live"]
-        let invocation = try Program(descriptors: CodexBarCLI.commandDescriptors()).resolve(argv: args)
+        let invocation = try Program(descriptors: CodexBarCLI.commandDescriptors()).resolve(arguments: args)
         #expect(try AccountsCommandRequest(path: invocation.path, values: invocation.parsedValues)
             .mapping(in: f.file).accountKey.rawValue == "codex-1")
         for data in [nil, Data("{}".utf8)] as [Data?] {
@@ -107,7 +107,8 @@ private struct Fixture {
 
     func remove() { try? FileManager.default.removeItem(at: self.root) }
     static func request(_ args: [String]) throws -> T3CommandRequest {
-        let invocation = try Program(descriptors: CodexBarCLI.commandDescriptors()).resolve(argv: ["t3", "map"] + args)
+        let invocation = try Program(descriptors: CodexBarCLI.commandDescriptors())
+            .resolve(arguments: ["t3", "map"] + args)
         return try T3CommandRequest(path: invocation.path, values: invocation.parsedValues)
     }
 

@@ -336,7 +336,7 @@ struct CLIAgentsCommandTests {
         let fixture = try AgentCLIFixture()
         defer { fixture.remove() }
         let invocation = try Program(descriptors: CodexBarCLI.commandDescriptors())
-            .resolve(argv: ["agents", "list"] + options)
+            .resolve(arguments: ["agents", "list"] + options)
         let output = await CodexBarCLI.agentsOutput(
             path: invocation.path,
             values: invocation.parsedValues,
@@ -520,7 +520,7 @@ private struct AgentCLIFixture: Sendable {
         lockTimeout: Duration = .milliseconds(500)) async throws -> AgentsCommandOutput
     {
         let invocation = try Program(descriptors: CodexBarCLI.commandDescriptors())
-            .resolve(argv: ["agents"] + arguments + ["--json"])
+            .resolve(arguments: ["agents"] + arguments + ["--json"])
         return await CodexBarCLI.agentsOutput(
             path: invocation.path,
             values: invocation.parsedValues,

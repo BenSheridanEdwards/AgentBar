@@ -9,12 +9,12 @@ struct CLIGrokAccountsCommandTests {
     @Test
     func `grok account commands parse list add and remove`() throws {
         let program = Program(descriptors: CodexBarCLI.commandDescriptors())
-        let list = try program.resolve(argv: ["grok-accounts", "--json"])
+        let list = try program.resolve(arguments: ["grok-accounts", "--json"])
         #expect(list.path == ["grok-accounts", "list"])
-        let add = try program.resolve(argv: ["grok-accounts", "add", "--grok-path", "/fixture/grok"])
+        let add = try program.resolve(arguments: ["grok-accounts", "add", "--grok-path", "/fixture/grok"])
         let request = try GrokAccountsCommandRequest(path: add.path, values: add.parsedValues)
         #expect(request.grokPath == "/fixture/grok")
-        let remove = try program.resolve(argv: ["grok-accounts", "remove", "grok2@example.com"])
+        let remove = try program.resolve(arguments: ["grok-accounts", "remove", "grok2@example.com"])
         #expect(try GrokAccountsCommandRequest(path: remove.path, values: remove.parsedValues)
             .selector == "grok2@example.com")
     }
@@ -169,7 +169,7 @@ struct CLIGrokAccountsCommandTests {
         let fixture = try GrokCommandFixture()
         defer { fixture.cleanup() }
         let invocation = try Program(descriptors: CodexBarCLI.commandDescriptors())
-            .resolve(argv: ["grok-accounts", "add", "--json"])
+            .resolve(arguments: ["grok-accounts", "add", "--json"])
         let output = try await CodexBarCLI.grokAccountsOutput(
             request: GrokAccountsCommandRequest(path: invocation.path, values: invocation.parsedValues),
             runtime: fixture.runtime,

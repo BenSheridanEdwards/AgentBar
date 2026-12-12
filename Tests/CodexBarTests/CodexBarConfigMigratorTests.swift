@@ -25,10 +25,10 @@ struct CodexBarConfigMigratorTests {
 
         #expect(migrated.providerConfig(for: .minimax)?.apiKey == "configured-token")
         #expect(migrated.providerConfig(for: .minimax)?.region == "cn")
-        #expect(migrated.providerConfig(for: .minimax)?.cookieHeader == "fixture-legacy-token")
+        #expect(migrated.providerConfig(for: .minimax)?.cookieHeader == nil)
         #expect(migrated.providerConfig(for: .opencode)?.workspaceID == "configured-workspace")
-        #expect(migrated.providerConfig(for: .opencode)?.cookieHeader == "fixture-legacy-token")
-        #expect(migrated.providerConfig(for: .kimi)?.cookieHeader == "fixture-legacy-token")
+        #expect(migrated.providerConfig(for: .opencode)?.cookieHeader == nil)
+        #expect(migrated.providerConfig(for: .kimi)?.cookieHeader == nil)
     }
 
     @Test
@@ -221,7 +221,7 @@ struct CodexBarConfigMigratorTests {
         try configStore.save(repaired)
         let migrated = try Self.migrate(configStore: configStore, defaults: defaults, stores: stores)
         #expect(migrated.providerConfig(for: .claude)?.apiKey == "fixture-repaired-token")
-        #expect(migrated.providerConfig(for: .zai)?.apiKey == "fixture-legacy-token")
+        #expect(migrated.providerConfig(for: .zai)?.apiKey == nil)
         #expect(defaults.bool(forKey: Self.legacyMigrationCompletedKey))
     }
 
@@ -264,7 +264,7 @@ struct CodexBarConfigMigratorTests {
             performInitialProviderDetection: false)
 
         #expect(store.debugDisableKeychainAccess == disabled)
-        #expect(!secrets.keychainAccessOverridesAtLoad.isEmpty)
+        #expect(secrets.keychainAccessOverridesAtLoad.isEmpty)
         #expect(secrets.keychainAccessOverridesAtLoad.allSatisfy { $0 == disabled })
     }
 
@@ -310,7 +310,7 @@ struct CodexBarConfigMigratorTests {
 
         let firstSecretLoads = secrets.loadCount
         let firstAccountLoads = accountStore.loadCount
-        #expect(firstSecretLoads > 0)
+        #expect(firstSecretLoads == 0)
         #expect(firstAccountLoads == 1)
         #expect(defaults.bool(forKey: Self.legacyMigrationCompletedKey) == true)
 
@@ -321,7 +321,7 @@ struct CodexBarConfigMigratorTests {
     }
 
     @Test
-    func `legacy migration completion waits for successful cleanup`() throws {
+    func `disabled legacy secret recovery never attempts cleanup`() throws {
         let suite = "CodexBarConfigMigratorTests-cleanup-failure-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
         defaults.removePersistentDomain(forName: suite)
@@ -335,15 +335,52 @@ struct CodexBarConfigMigratorTests {
         _ = try Self.migrate(configStore: configStore, defaults: defaults, stores: stores)
 
         let firstSecretLoads = secrets.loadCount
-        #expect(firstSecretLoads > 0)
-        #expect(secrets.clearAttempts > 0)
-        #expect(defaults.bool(forKey: Self.legacyMigrationCompletedKey) == false)
+        #expect(firstSecretLoads == 0)
+        #expect(secrets.clearAttempts == 0)
+        #expect(defaults.bool(forKey: Self.legacyMigrationCompletedKey) == true)
 
         secrets.throwOnStore = false
         _ = try Self.migrate(configStore: configStore, defaults: defaults, stores: stores)
 
-        #expect(secrets.loadCount > firstSecretLoads)
+        #expect(secrets.loadCount == firstSecretLoads)
         #expect(defaults.bool(forKey: Self.legacyMigrationCompletedKey) == true)
+    }
+
+    @Test(arguments: [false, true])
+    func `nonempty legacy accounts never trigger secret reads or cleanup`(cleanupFails: Bool) throws {
+        let defaults = InMemoryUserDefaults()
+        let configStore = testConfigStore(suiteName: "account-only-cleanup-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: configStore.fileURL.deletingLastPathComponent()) }
+        let account = ProviderTokenAccount(
+            id: UUID(), label: "Fixture", token: "fixture-account-token", addedAt: 0, lastUsed: nil)
+        let accounts: [UsageProvider: ProviderTokenAccountData] = [
+            .zai: .init(version: 1, accounts: [account], activeIndex: 0),
+        ]
+        let secrets = CountingLegacySecretStore(
+            token: "fixture-unmigrated-secret",
+            throwOnLoad: true,
+            throwOnStore: true)
+        let accountStore = CountingTokenAccountStore(accounts: accounts, throwOnStore: cleanupFails)
+        let stores = Self.legacyStores(secrets: secrets, accountStore: accountStore)
+
+        let migrated = try Self.migrate(configStore: configStore, defaults: defaults, stores: stores)
+
+        #expect(migrated.providerConfig(for: .zai)?.apiKey == nil)
+        #expect(try configStore.load()?.providerConfig(for: .zai)?.tokenAccounts?.accounts.first?.id == account.id)
+        #expect(secrets.loadCount == 0)
+        #expect(secrets.clearAttempts == 0)
+        #expect(accountStore.storeCount == 1)
+        #expect(try accountStore.loadAccounts().isEmpty == !cleanupFails)
+        #expect(defaults.bool(forKey: Self.legacyMigrationCompletedKey) == !cleanupFails)
+
+        accountStore.throwOnStore = false
+        _ = try Self.migrate(configStore: configStore, defaults: defaults, stores: stores)
+        #expect(secrets.loadCount == 0)
+        #expect(secrets.clearAttempts == 0)
+        #expect(accountStore.storeCount == (cleanupFails ? 2 : 1))
+        #expect(try accountStore.loadAccounts().isEmpty)
+        #expect(defaults.bool(forKey: Self.legacyMigrationCompletedKey))
+        #expect(try configStore.load()?.providerConfig(for: .zai)?.tokenAccounts?.accounts.first?.id == account.id)
     }
 
     @Test
@@ -359,6 +396,7 @@ struct CodexBarConfigMigratorTests {
         try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: base) }
 
+        defaults.set("cn", forKey: "minimaxAPIRegion")
         let blockedDirectory = base.appendingPathComponent("blocked")
         try Data("not a directory".utf8).write(to: blockedDirectory)
 
@@ -377,8 +415,8 @@ struct CodexBarConfigMigratorTests {
         try FileManager.default.removeItem(at: blockedDirectory)
         _ = try Self.migrate(configStore: configStore, defaults: defaults, stores: stores)
 
-        #expect(secrets.clearAttempts > 0)
-        #expect(try secrets.loadToken() == nil)
+        #expect(secrets.clearAttempts == 0)
+        #expect(try secrets.loadToken() == "legacy-token")
         #expect(defaults.bool(forKey: Self.legacyMigrationCompletedKey) == true)
     }
 
@@ -402,7 +440,7 @@ struct CodexBarConfigMigratorTests {
 
         let failedSecretLoads = secrets.loadCount
         let failedAccountLoads = accountStore.loadCount
-        #expect(failedSecretLoads > 0)
+        #expect(failedSecretLoads == 0)
         #expect(failedAccountLoads == 1)
         #expect(secrets.clearAttempts == 0)
         #expect(defaults.bool(forKey: Self.legacyMigrationCompletedKey) == false)
@@ -415,13 +453,13 @@ struct CodexBarConfigMigratorTests {
             keychainAccessDisabled: false,
             stores: stores)
 
-        #expect(secrets.loadCount > failedSecretLoads)
+        #expect(secrets.loadCount == failedSecretLoads)
         #expect(accountStore.loadCount > failedAccountLoads)
         #expect(defaults.bool(forKey: Self.legacyMigrationCompletedKey))
     }
 
     @Test
-    func `mixed legacy load results persist successes without clearing until retry succeeds`() throws {
+    func `readable and unreadable legacy secrets are never read or copied`() throws {
         let suite = "CodexBarConfigMigratorTests-mixed-load-failure-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
         defaults.removePersistentDomain(forName: suite)
@@ -442,11 +480,11 @@ struct CodexBarConfigMigratorTests {
             keychainAccessDisabled: false,
             stores: stores)
 
-        #expect(first.providerConfig(for: .zai)?.apiKey == "legacy-token")
-        #expect(try configStore.load()?.providerConfig(for: .zai)?.apiKey == "legacy-token")
+        #expect(first.providerConfig(for: .zai)?.apiKey == nil)
+        #expect(try configStore.load()?.providerConfig(for: .zai)?.apiKey == nil)
         #expect(readableSecrets.clearAttempts == 0)
         #expect(unreadableSecrets.clearAttempts == 0)
-        #expect(defaults.bool(forKey: Self.legacyMigrationCompletedKey) == false)
+        #expect(defaults.bool(forKey: Self.legacyMigrationCompletedKey) == true)
 
         let firstUnreadableLoadCount = unreadableSecrets.loadCount
         unreadableSecrets.throwOnLoad = false
@@ -456,9 +494,9 @@ struct CodexBarConfigMigratorTests {
             keychainAccessDisabled: false,
             stores: stores)
 
-        #expect(unreadableSecrets.loadCount > firstUnreadableLoadCount)
-        #expect(readableSecrets.clearAttempts > 0)
-        #expect(unreadableSecrets.clearAttempts > 0)
+        #expect(unreadableSecrets.loadCount == firstUnreadableLoadCount)
+        #expect(readableSecrets.clearAttempts == 0)
+        #expect(unreadableSecrets.clearAttempts == 0)
         #expect(defaults.bool(forKey: Self.legacyMigrationCompletedKey))
     }
 
@@ -483,18 +521,18 @@ struct CodexBarConfigMigratorTests {
             keychainAccessDisabled: true,
             stores: stores)
 
-        #expect(deferred.providerConfig(for: .kimi)?.cookieHeader != nil)
-        #expect(try configStore.load()?.providerConfig(for: .kimi)?.cookieHeader != nil)
+        #expect(deferred.providerConfig(for: .kimi)?.cookieHeader == nil)
+        #expect(try configStore.load()?.providerConfig(for: .kimi)?.cookieHeader == nil)
         #expect(!defaults.bool(forKey: Self.legacyMigrationCompletedKey))
         #expect(secrets.clearAttempts == 0)
 
         secrets.hideTokenOnLoad = false
         let recovered = try Self.migrate(configStore: configStore, defaults: defaults, stores: stores)
 
-        #expect(recovered.providerConfig(for: .zai)?.apiKey == "legacy-fixture-token")
-        #expect(try configStore.load()?.providerConfig(for: .zai)?.apiKey == "legacy-fixture-token")
-        #expect(secrets.clearAttempts > 0)
-        #expect(try secrets.loadToken() == nil)
+        #expect(recovered.providerConfig(for: .zai)?.apiKey == nil)
+        #expect(try configStore.load()?.providerConfig(for: .zai)?.apiKey == nil)
+        #expect(secrets.clearAttempts == 0)
+        #expect(try secrets.loadToken() == "legacy-fixture-token")
         #expect(defaults.bool(forKey: Self.legacyMigrationCompletedKey))
     }
 
@@ -598,8 +636,18 @@ private final class CountingTokenAccountStore: ProviderTokenAccountStoring, @unc
     var throwOnLoad: Bool
     private(set) var loadCount = 0
 
-    init(throwOnLoad: Bool = false) {
+    var throwOnStore: Bool
+    private var accounts: [UsageProvider: ProviderTokenAccountData]
+    private(set) var storeCount = 0
+
+    init(
+        accounts: [UsageProvider: ProviderTokenAccountData] = [:],
+        throwOnLoad: Bool = false,
+        throwOnStore: Bool = false)
+    {
+        self.accounts = accounts
         self.throwOnLoad = throwOnLoad
+        self.throwOnStore = throwOnStore
     }
 
     func loadAccounts() throws -> [UsageProvider: ProviderTokenAccountData] {
@@ -609,10 +657,16 @@ private final class CountingTokenAccountStore: ProviderTokenAccountStoring, @unc
         if self.throwOnLoad {
             throw TestStoreError.loadFailed
         }
-        return [:]
+        return self.accounts
     }
 
-    func storeAccounts(_: [UsageProvider: ProviderTokenAccountData]) throws {}
+    func storeAccounts(_ accounts: [UsageProvider: ProviderTokenAccountData]) throws {
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        self.storeCount += 1
+        if self.throwOnStore { throw TestStoreError.storeFailed }
+        self.accounts = accounts
+    }
 
     func ensureFileExists() throws -> URL {
         FileManager.default.temporaryDirectory.appendingPathComponent("codexbar-empty-accounts.json")

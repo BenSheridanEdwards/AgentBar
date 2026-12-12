@@ -106,7 +106,7 @@ extension CodexBarCLI {
             let output = CLIOutputPreferences.from(argv: argv)
             let execution: CodexAccountsExecution
             do {
-                let resolved = try Program(descriptors: self.commandDescriptors()).resolve(argv: argv)
+                let resolved = try Program(descriptors: self.commandDescriptors()).resolve(arguments: argv)
                 execution = await self.executeCodexAccounts(
                     path: resolved.path,
                     values: resolved.parsedValues,

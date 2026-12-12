@@ -10,7 +10,9 @@ extension ManagedCodexAccountService {
         workspaceResolver: any ManagedCodexWorkspaceResolving = EmptyLifecycleWorkspaces(),
         workspaceSelector: any ManagedCodexWorkspaceSelecting = CancelLifecycleWorkspaceSelection(),
         protectedHomes: @escaping @Sendable () throws -> [URL] = { [] },
-        fileManager: FileManager = .default)
+        fileManager: FileManager = .default,
+        removeWebsiteData: @escaping @MainActor (ManagedCodexAccount, @MainActor () -> Bool) async -> Void = { _, _ in
+        })
     {
         self.init(
             store: store,
@@ -22,7 +24,8 @@ extension ManagedCodexAccountService {
             protectedHomes: protectedHomes,
             fileManager: fileManager,
             now: { Date(timeIntervalSince1970: 100) },
-            newID: { UUID() })
+            newID: { UUID() },
+            removeWebsiteData: removeWebsiteData)
     }
 }
 

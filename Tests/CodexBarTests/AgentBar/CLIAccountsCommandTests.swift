@@ -58,7 +58,7 @@ struct CLIAccountsCommandTests {
     @Test
     func `accounts defaults to list and parses read and mapping flags`() throws {
         let program = Program(descriptors: CodexBarCLI.commandDescriptors())
-        let list = try program.resolve(argv: ["accounts", "--json", "--cached"])
+        let list = try program.resolve(arguments: ["accounts", "--json", "--cached"])
         #expect(list.path == ["accounts", "list"])
         let request = try AccountsCommandRequest(path: list.path, values: list.parsedValues)
         #expect(request.cached)
@@ -183,7 +183,7 @@ struct CLIAccountsCommandTests {
         let now = fixture.now.addingTimeInterval(60)
         let second = try fixture.runtime(clock: FixtureClock(date: now))
         let invocation = try Program(descriptors: CodexBarCLI.commandDescriptors())
-            .resolve(argv: ["accounts", "recommend", "--agent", "worker-2", "--json"])
+            .resolve(arguments: ["accounts", "recommend", "--agent", "worker-2", "--json"])
         let output = try await CodexBarCLI.accountsOutput(
             request: AccountsCommandRequest(path: invocation.path, values: invocation.parsedValues),
             runtime: second,
@@ -367,7 +367,7 @@ struct CLIAccountsCommandTests {
         #expect(chain.fallbackChain?.first?.allowedNow == false)
         #expect(chain.fallbackChain?.first?.reason?.rawValue == "excluded-provider")
         for target in ["grok-1", "grok-2", "recommended"] {
-            let invocation = try Program(descriptors: CodexBarCLI.commandDescriptors()).resolve(argv: [
+            let invocation = try Program(descriptors: CodexBarCLI.commandDescriptors()).resolve(arguments: [
                 "accounts", "switch", "--agent", "fixture-agent", "--target", target, "--role", role,
                 "--current", "grok-1", "--json", "--override-floor", "--allow-in-use", "--reason", "fixture",
             ])
@@ -391,7 +391,7 @@ struct CLIAccountsCommandTests {
 
     private static func request(_ arguments: [String]) throws -> AccountsCommandRequest {
         let invocation = try Program(descriptors: CodexBarCLI.commandDescriptors())
-            .resolve(argv: ["accounts"] + arguments)
+            .resolve(arguments: ["accounts"] + arguments)
         return try AccountsCommandRequest(path: invocation.path, values: invocation.parsedValues)
     }
 }
@@ -432,7 +432,7 @@ private struct Fixture {
 
     func run(_ arguments: [String]) async throws -> Data {
         let invocation = try Program(descriptors: CodexBarCLI.commandDescriptors())
-            .resolve(argv: ["accounts"] + arguments + ["--json"])
+            .resolve(arguments: ["accounts"] + arguments + ["--json"])
         let runtime = try self.runtime()
         let output = try await CodexBarCLI.accountsOutput(
             request: AccountsCommandRequest(path: invocation.path, values: invocation.parsedValues),

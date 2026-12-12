@@ -23,7 +23,7 @@ package struct KeychainStringStore: Sendable {
         var update: @Sendable ([String: Any], [String: Any]) -> OSStatus
         var add: @Sendable ([String: Any]) -> OSStatus
         var delete: @Sendable ([String: Any]) -> OSStatus
-        var preflight: @Sendable (KeychainPromptContext) -> Void
+        var preflight: @Sendable (KeychainPromptContext) -> KeychainAccessPreflight.Outcome
         var makeAuthenticationContext: @Sendable () -> LAContext = { LAContext() }
 
         static let live = Self(
@@ -36,12 +36,9 @@ package struct KeychainStringStore: Sendable {
             add: { KeychainSecurity.add($0 as CFDictionary, nil) },
             delete: { KeychainSecurity.delete($0 as CFDictionary) },
             preflight: { context in
-                if KeychainAccessPreflight.checkGenericPassword(
+                KeychainAccessPreflight.checkGenericPassword(
                     service: context.service,
-                    account: context.account).requiresInteraction
-                {
-                    KeychainPromptHandler.handler?(context)
-                }
+                    account: context.account)
             })
     }
 
@@ -99,16 +96,53 @@ package struct KeychainStringStore: Sendable {
     }
 
     package func load() throws -> String? {
+        try Task.checkCancellation()
         guard !KeychainAccessGate.isDisabled else { return nil }
+        var requiresInteraction = false
+        switch (self.allowsInteraction ? self.context.map(self.operations.preflight) : nil) ?? .allowed {
+        case .allowed: break
+        case .notFound: return nil
+        case .interactionRequired:
+            requiresInteraction = true
+        case .temporarilyUnavailable:
+            // Migration must preserve unreadable credentials instead of treating them as absent.
+            throw KeychainStringStoreError.keychainStatus(errSecInteractionNotAllowed)
+        case let .failure(status):
+            throw KeychainStringStoreError.keychainStatus(OSStatus(status))
+        }
         var query = self.query
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         query[kSecReturnData as String] = true
-        if self.allowsInteraction, let context = self.context { self.operations.preflight(context) }
-        let (status, data) = self.operations.read(query)
+        let (status, data) = try self.read(query, requiresInteraction: requiresInteraction)
         if status == errSecItemNotFound { return nil }
         try self.check(status, operation: "read")
         guard let data else { throw KeychainStringStoreError.invalidData }
         return Self.cleaned(String(data: data, encoding: .utf8))
+    }
+
+    private func read(_ query: [String: Any], requiresInteraction: Bool) throws -> (OSStatus, Data?) {
+        try Task.checkCancellation()
+        if !requiresInteraction {
+            var noUIQuery = query
+            KeychainNoUIQuery.apply(to: &noUIQuery, context: self.operations.makeAuthenticationContext())
+            let result = self.operations.read(noUIQuery)
+            try Task.checkCancellation()
+            if result.0 != errSecInteractionNotAllowed { return result }
+        }
+        try Task.checkCancellation()
+        guard self.allowsInteraction, let context = self.context, KeychainPromptHandler.isInstalled,
+              BrowserCookieAccessGate.claimCredentialRead(service: context.service),
+              KeychainPromptHandler.notifyIfHandled(context)
+        else { throw KeychainStringStoreError.keychainStatus(errSecInteractionNotAllowed) }
+        try Task.checkCancellation()
+        let result = self.operations.read(query)
+        if [errSecUserCanceled, errSecAuthFailed, errSecNoAccessForItem, errSecInteractionNotAllowed]
+            .contains(result.0)
+        {
+            BrowserCookieAccessGate.recordCredentialDenial(service: context.service)
+        }
+        try Task.checkCancellation()
+        return result
     }
 
     @discardableResult

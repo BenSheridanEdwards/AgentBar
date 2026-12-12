@@ -10,7 +10,7 @@ struct CLIAccountGuardTests {
     @Test
     func `guard accepts an explicit account key`() throws {
         let invocation = try Program(descriptors: CodexBarCLI.commandDescriptors()).resolve(
-            argv: ["guard", "--provider", "codex", "--account", "codex-1"])
+            arguments: ["guard", "--provider", "codex", "--account", "codex-1"])
         #expect(invocation.parsedValues.options["account"]?.last == "codex-1")
     }
 
@@ -246,7 +246,7 @@ private struct AccountGuardFixture {
 
     static func values(_ arguments: [String]) throws -> ParsedValues {
         try Program(descriptors: CodexBarCLI.commandDescriptors()).resolve(
-            argv: ["guard", "--provider", "codex", "--json"] + arguments).parsedValues
+            arguments: ["guard", "--provider", "codex", "--json"] + arguments).parsedValues
     }
 }
 

@@ -467,7 +467,7 @@ struct CLIAccountsSwitchCommandTests {
 
     fileprivate static func request(_ arguments: [String]) throws -> AccountsSwitchCommandRequest {
         let invocation = try Program(descriptors: CodexBarCLI.commandDescriptors())
-            .resolve(argv: ["accounts", "switch"] + arguments)
+            .resolve(arguments: ["accounts", "switch"] + arguments)
         return try AccountsSwitchCommandRequest(path: invocation.path, values: invocation.parsedValues)
     }
 

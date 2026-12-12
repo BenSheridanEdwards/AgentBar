@@ -45,7 +45,7 @@ struct GrokHomeAccountCLITests {
             configURL: configURL,
             usage: GrokCLISwitchUsage(mapping: mapping),
             inUse: NoInUseProcesses())
-        let invocation = try Program(descriptors: CodexBarCLI.commandDescriptors()).resolve(argv: [
+        let invocation = try Program(descriptors: CodexBarCLI.commandDescriptors()).resolve(arguments: [
             "accounts", "switch", "--agent", "fixture-agent", "--current", "grok-1", "--target", "grok-1",
             "--apply", "--format", "sh",
         ])

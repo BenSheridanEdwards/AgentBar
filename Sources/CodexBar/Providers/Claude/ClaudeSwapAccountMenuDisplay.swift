@@ -61,7 +61,8 @@ struct ClaudeSwapAccountMenuDisplay {
         adapterError: String?,
         switchError: String?,
         historySelection: PlanUtilizationHistorySelection? = nil,
-        now: Date = Date()) -> UsageMenuCardContext
+        now: Date = Date(),
+        includesStoredTokenCosts: Bool = false) -> UsageMenuCardContext
     {
         let suppressLegacyError = account.localLoginState == nil && account.usesLastKnownUsage &&
             account.usageIsTemporarilyUnavailable
@@ -76,6 +77,7 @@ struct ClaudeSwapAccountMenuDisplay {
         return .account(.init(
             snapshot: account.snapshot,
             error: nil,
+            quotaRefreshFailed: account.usesLastKnownUsage || adapterError != nil,
             info: AccountInfo(email: account.displayLabel, plan: nil),
             privacyOrdinal: self.privacyOrdinal(for: account),
             displayLabel: account.displayLabel,
@@ -85,7 +87,8 @@ struct ClaudeSwapAccountMenuDisplay {
             lastKnownUsageCapturedAt: account.usesLastKnownUsage ? account.snapshot?.updatedAt : nil,
             usageRetryAt: account.usageRetryAt,
             subtitle: subtitle,
-            sourceLabel: account.sourceLabel == "Saved token" ? L("Saved token") : "Claude Code"))
+            sourceLabel: account.sourceLabel == "Saved token" ? L("Saved token") : "Claude Code",
+            includesStoredTokenCosts: includesStoredTokenCosts))
     }
 
     static func actionLabel(

@@ -46,6 +46,7 @@ package final class ManagedCodexAccountService {
     private let protectedHomes: @Sendable () throws -> [URL]
     private let now: @Sendable () -> Date
     private let newID: @Sendable () -> UUID
+    private let removeWebsiteData: @MainActor (ManagedCodexAccount, @MainActor () -> Bool) async -> Void
 
     package init(
         store: any ManagedCodexAccountStoring,
@@ -58,7 +59,9 @@ package final class ManagedCodexAccountService {
         protectedHomes: @escaping @Sendable () throws -> [URL] = { [] },
         fileManager: FileManager,
         now: @escaping @Sendable () -> Date,
-        newID: @escaping @Sendable () -> UUID)
+        newID: @escaping @Sendable () -> UUID,
+        removeWebsiteData: @escaping @MainActor (ManagedCodexAccount, @MainActor () -> Bool) async -> Void = { _, _ in
+        })
     {
         self.store = store
         self.homeFactory = homeFactory
@@ -71,6 +74,7 @@ package final class ManagedCodexAccountService {
         self.fileManager = fileManager
         self.now = now
         self.newID = newID
+        self.removeWebsiteData = removeWebsiteData
     }
 
     package func authenticateManagedAccount(
@@ -98,9 +102,16 @@ package final class ManagedCodexAccountService {
     }
 
     package func removeManagedAccount(id: UUID) async throws -> ManagedCodexRemovalReceipt {
-        try ManagedCodexAccountLock.withLock(at: self.store.lockURL) {
-            try self.removeManagedAccountLocked(id: id)
+        let (account, receipt) = try ManagedCodexAccountLock.withLock(at: self.store.lockURL) {
+            let account = try self.store.loadAccounts().account(id: id)
+            return try (account, self.removeManagedAccountLocked(id: id))
         }
+        if let account {
+            await self.removeWebsiteData(account) {
+                (try? self.store.loadAccounts()).map { $0.account(id: id) == nil } ?? false
+            }
+        }
+        return receipt
     }
 
     private func selectedWorkspaceIdentity(
