@@ -55,5 +55,6 @@
 - Cookie imports: use the shared default browser order; `BrowserCookieAccessGate` ensures no background/settings prompts, host-matching cookie rows before Safe Storage access, at most one interactive Keychain read per manual action, denial cooldowns even on manual retries (only `codexbar cookie refresh --allow-keychain-prompt` overrides), and traversal stopping at the first validated session. Restrict a provider to a browser subset only with a documented technical reason next to the code.
 
 Follow the [work provider policy](docs/configuration.md#work-provider-exclusions): Grok (Proton, `grok-1`)
-is allowed by default, after Codex and Claude and before OpenCode Go. Set `policy.excludedProviders` to
-`["grok"]` to opt out.
+is never used for work, is excluded from every role chain, and cannot be opted back in.
+The order is by role: build uses Codex → Claude → OpenCode Go; planners and reviewers use
+Claude → OpenCode Go (see the linked policy).
