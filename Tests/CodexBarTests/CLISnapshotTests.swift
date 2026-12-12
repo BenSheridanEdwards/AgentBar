@@ -27,7 +27,8 @@ struct CLISnapshotTests {
                 header: "Gemini",
                 status: nil,
                 useColor: false,
-                resetStyle: .absolute))
+                resetStyle: .absolute),
+            now: snapshot.updatedAt)
 
         #expect(CLIRenderer.planBadgeText(provider: .gemini, snapshot: snapshot) ==
             "Gemini Code Assist in Google One AI Pro")
@@ -51,7 +52,8 @@ struct CLISnapshotTests {
                 header: "Droid (factory)",
                 status: nil,
                 useColor: false,
-                resetStyle: .absolute))
+                resetStyle: .absolute),
+            now: snap.updatedAt)
 
         #expect(output.contains("5-hour: 88% left"))
         #expect(output.contains("Weekly: 75% left"))
@@ -76,7 +78,8 @@ struct CLISnapshotTests {
                 header: "Droid (factory)",
                 status: nil,
                 useColor: false,
-                resetStyle: .absolute))
+                resetStyle: .absolute),
+            now: snap.updatedAt)
 
         #expect(output.contains("Standard: 88% left"))
         #expect(output.contains("Premium: 75% left"))
@@ -110,7 +113,8 @@ struct CLISnapshotTests {
                     updatedAt: Date(timeIntervalSince1970: 0),
                     url: "https://status.example.com"),
                 useColor: false,
-                resetStyle: .absolute))
+                resetStyle: .absolute),
+            now: snap.updatedAt)
 
         #expect(output.contains("Codex 1.2.3 (codex-cli)"))
         #expect(output.contains("Status: Partial outage – Degraded performance"))
@@ -124,7 +128,7 @@ struct CLISnapshotTests {
 
     @Test
     func `renders Codex limit reset credits`() {
-        let now = Date()
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
         let expiresAt = now.addingTimeInterval(7200)
         let resetCredits = CodexRateLimitResetCreditsSnapshot(
             credits: [
@@ -150,13 +154,13 @@ struct CLISnapshotTests {
                     description: nil),
             ],
             availableCount: 99,
-            updatedAt: Date(timeIntervalSince1970: 0))
+            updatedAt: now)
         let snapshot = UsageSnapshot(
             primary: .init(usedPercent: 10, windowMinutes: 300, resetsAt: nil, resetDescription: nil),
             secondary: nil,
             tertiary: nil,
             codexResetCredits: resetCredits,
-            updatedAt: Date(timeIntervalSince1970: 0))
+            updatedAt: now)
 
         let output = CLIRenderer.renderText(
             provider: .codex,
@@ -166,7 +170,8 @@ struct CLISnapshotTests {
                 header: "Codex (oauth)",
                 status: nil,
                 useColor: false,
-                resetStyle: .countdown))
+                resetStyle: .countdown),
+            now: now)
 
         #expect(output.contains("Limit Reset Credits: 1 available"))
         #expect(output.contains("Next reset credit expires"))
@@ -194,7 +199,8 @@ struct CLISnapshotTests {
                 header: "Codex 1.2.3 (codex-cli)",
                 status: nil,
                 useColor: false,
-                resetStyle: .absolute))
+                resetStyle: .absolute),
+            now: snap.updatedAt)
 
         #expect(output.contains("Plan: Pro 5x"))
         #expect(!output.contains("Plan: Pro Lite"))
@@ -223,7 +229,8 @@ struct CLISnapshotTests {
                 header: "Codex 1.2.3 (codex-cli)",
                 status: nil,
                 useColor: false,
-                resetStyle: .absolute))
+                resetStyle: .absolute),
+            now: snap.updatedAt)
 
         #expect(output.contains("Limits: not available"))
         #expect(output.contains("Account: user@example.com"))
@@ -248,7 +255,8 @@ struct CLISnapshotTests {
                 header: "Claude Code 2.0.69 (claude)",
                 status: nil,
                 useColor: false,
-                resetStyle: .absolute))
+                resetStyle: .absolute),
+            now: snap.updatedAt)
 
         #expect(output.contains("Session: 98% left"))
         #expect(!output.contains("Weekly:"))
@@ -276,7 +284,8 @@ struct CLISnapshotTests {
                 header: "Claude (oauth)",
                 status: nil,
                 useColor: false,
-                resetStyle: .absolute))
+                resetStyle: .absolute),
+            now: snapshot.updatedAt)
 
         #expect(output.contains("Plan: Claude Max 5x"))
         #expect(!output.contains("Plan: Claude Max 5X"))
@@ -304,7 +313,8 @@ struct CLISnapshotTests {
                 header: "Warp 0.0.0 (warp)",
                 status: nil,
                 useColor: false,
-                resetStyle: .absolute))
+                resetStyle: .absolute),
+            now: snap.updatedAt)
 
         #expect(output.contains("\(meta.sessionLabel): 100% left"))
         #expect(!output.contains("Resets Unlimited"))
@@ -338,7 +348,8 @@ struct CLISnapshotTests {
                 header: "Warp 0.0.0 (warp)",
                 status: nil,
                 useColor: false,
-                resetStyle: .absolute))
+                resetStyle: .absolute),
+            now: snap.updatedAt)
 
         #expect(output.contains("\(meta.sessionLabel): 90% left"))
         #expect(output.contains("Resets"))
@@ -406,7 +417,8 @@ struct CLISnapshotTests {
                 status: nil,
                 useColor: false,
                 resetStyle: .absolute,
-                notes: ["Using CLI fallback"]))
+                notes: ["Using CLI fallback"]),
+            now: snap.updatedAt)
 
         #expect(output.contains("Credits: 60% left"))
         #expect(output.contains("40/100 credits"))
@@ -436,7 +448,8 @@ struct CLISnapshotTests {
                 header: "Kilo (api)",
                 status: nil,
                 useColor: false,
-                resetStyle: .absolute))
+                resetStyle: .absolute),
+            now: snap.updatedAt)
 
         #expect(output.contains("Credits: 0% left"))
         #expect(output.contains("0/0 credits"))
@@ -466,7 +479,8 @@ struct CLISnapshotTests {
                 header: "Kilo (cli)",
                 status: nil,
                 useColor: false,
-                resetStyle: .absolute))
+                resetStyle: .absolute),
+            now: snap.updatedAt)
 
         #expect(output.contains("Activity: Auto top-up: off"))
         #expect(!output.contains("Plan: Auto top-up: off"))
@@ -493,7 +507,8 @@ struct CLISnapshotTests {
                 header: "Codex 0.0.0 (codex-cli)",
                 status: nil,
                 useColor: false,
-                resetStyle: .countdown))
+                resetStyle: .countdown),
+            now: snap.updatedAt)
 
         #expect(output.contains("Pace:"))
     }
@@ -587,7 +602,8 @@ struct CLISnapshotTests {
             antigravityPlanInfo: nil,
             openaiDashboard: nil,
             error: nil,
-            pace: pace)
+            pace: pace,
+            now: snapshot.updatedAt)
         let data = try JSONEncoder().encode(payload)
         let root = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
         let usage = try #require(root["usage"] as? [String: Any])
@@ -810,7 +826,8 @@ struct CLISnapshotTests {
                 header: "Ollama (web)",
                 status: nil,
                 useColor: false,
-                resetStyle: .countdown))
+                resetStyle: .countdown),
+            now: snap.updatedAt)
 
         #expect(output.contains("Weekly: 77% left"))
         #expect(output.contains("Pace: 6% in reserve | Expected 29% used | Lasts until reset"))
@@ -838,7 +855,8 @@ struct CLISnapshotTests {
                 header: "Ollama (web)",
                 status: nil,
                 useColor: false,
-                resetStyle: .countdown))
+                resetStyle: .countdown),
+            now: snap.updatedAt)
 
         #expect(output.contains("Weekly: 77% left"))
         #expect(!output.contains("Pace:"))
@@ -865,7 +883,8 @@ struct CLISnapshotTests {
                 header: "Ollama (web)",
                 status: nil,
                 useColor: false,
-                resetStyle: .countdown))
+                resetStyle: .countdown),
+            now: monthly.updatedAt)
 
         #expect(monthlyOutput.contains("Monthly: 80% left"))
 
@@ -887,7 +906,8 @@ struct CLISnapshotTests {
                 header: "Ollama (web)",
                 status: nil,
                 useColor: false,
-                resetStyle: .countdown))
+                resetStyle: .countdown),
+            now: legacy.updatedAt)
 
         #expect(legacyOutput.contains("Session: 90% left"))
         #expect(!legacyOutput.contains("Monthly:"))
@@ -1031,7 +1051,8 @@ struct CLISnapshotTests {
                 header: "DeepSeek 0.0.0 (deepseek)",
                 status: nil,
                 useColor: false,
-                resetStyle: .countdown))
+                resetStyle: .countdown),
+            now: snap.updatedAt)
 
         #expect(!output.contains("Pace:"))
     }
@@ -1062,7 +1083,9 @@ struct CLISnapshotTests {
                 resetStyle: .countdown),
             now: now)
 
-        #expect(!output.contains("Pace:"))
+        #expect(output.contains("Session: not reported"))
+        #expect(output.contains("Weekly: 50% left"))
+        #expect(!output.contains("Projected empty"))
         #expect(CLIRenderer.providerPacePayload(provider: .claude, snapshot: snap, now: now) == nil)
     }
 
@@ -1089,7 +1112,8 @@ struct CLISnapshotTests {
             antigravityPlanInfo: nil,
             openaiDashboard: nil,
             error: nil,
-            diagnostic: "Grok team usage is unavailable from the current billing surface.")
+            diagnostic: "Grok team usage is unavailable from the current billing surface.",
+            now: snap.updatedAt)
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .secondsSince1970
         let data = try encoder.encode(payload)
@@ -1134,7 +1158,8 @@ struct CLISnapshotTests {
             antigravityPlanInfo: nil,
             openaiDashboard: nil,
             error: nil,
-            pace: CLIRenderer.providerPacePayload(provider: .codex, snapshot: snap, now: now))
+            pace: CLIRenderer.providerPacePayload(provider: .codex, snapshot: snap, now: now),
+            now: snap.updatedAt)
 
         let data = try JSONEncoder().encode(payload)
         let root = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
@@ -1177,7 +1202,8 @@ struct CLISnapshotTests {
             antigravityPlanInfo: nil,
             openaiDashboard: nil,
             error: nil,
-            pace: CLIRenderer.providerPacePayload(provider: .codex, snapshot: snap, now: now))
+            pace: CLIRenderer.providerPacePayload(provider: .codex, snapshot: snap, now: now),
+            now: snap.updatedAt)
 
         let data = try JSONEncoder().encode(payload)
         let root = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
@@ -1227,7 +1253,8 @@ struct CLISnapshotTests {
             antigravityPlanInfo: nil,
             openaiDashboard: nil,
             error: nil,
-            pace: CLIRenderer.providerPacePayload(provider: .deepseek, snapshot: snap, now: now))
+            pace: CLIRenderer.providerPacePayload(provider: .deepseek, snapshot: snap, now: now),
+            now: snap.updatedAt)
 
         let data = try JSONEncoder().encode(payload)
         let json = try #require(String(data: data, encoding: .utf8))
@@ -1258,7 +1285,8 @@ struct CLISnapshotTests {
             antigravityPlanInfo: nil,
             openaiDashboard: nil,
             error: nil,
-            pace: CLIRenderer.providerPacePayload(provider: .codex, snapshot: snap, now: now))
+            pace: CLIRenderer.providerPacePayload(provider: .codex, snapshot: snap, now: now),
+            now: snap.updatedAt)
 
         let data = try JSONEncoder().encode(payload)
         let root = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
@@ -1326,7 +1354,8 @@ struct CLISnapshotTests {
                     updatedAt: nil,
                     url: "https://status.claude.com"),
                 useColor: true,
-                resetStyle: .absolute))
+                resetStyle: .absolute),
+            now: snap.updatedAt)
 
         let lines = output.split(separator: "\n")
         #expect(lines.last?.contains("Status: Critical issue – Major outage") == true)
@@ -1349,7 +1378,8 @@ struct CLISnapshotTests {
                 header: "Codex 0.0.0 (codex-cli)",
                 status: nil,
                 useColor: true,
-                resetStyle: .absolute))
+                resetStyle: .absolute),
+            now: snap.updatedAt)
 
         #expect(output.contains("\u{001B}["))
     }
@@ -1370,7 +1400,8 @@ struct CLISnapshotTests {
                 header: "Codex 0.0.0 (codex-cli)",
                 status: nil,
                 useColor: true,
-                resetStyle: .absolute))
+                resetStyle: .absolute),
+            now: snap.updatedAt)
 
         #expect(output.contains("\u{001B}[1;95m== Codex 0.0.0 (codex-cli) ==\u{001B}[0m"))
         #expect(output.contains("Session: \u{001B}[31m5% left\u{001B}[0m")) // red <10% left
@@ -1403,7 +1434,8 @@ struct CLISnapshotTests {
                     updatedAt: nil,
                     url: "https://status.openai.com/"),
                 useColor: false,
-                resetStyle: .absolute))
+                resetStyle: .absolute),
+            now: snap.updatedAt)
 
         #expect(!output.contains("\u{001B}["))
         #expect(output.contains("Status: Operational – Operational"))
@@ -1431,7 +1463,8 @@ struct CLISnapshotTests {
                 header: "z.ai 0.0.0 (zai)",
                 status: nil,
                 useColor: false,
-                resetStyle: .absolute))
+                resetStyle: .absolute),
+            now: snap.updatedAt)
 
         #expect(output.contains("5-hour:"))
         #expect(output.contains("Weekly:"))
@@ -1459,7 +1492,8 @@ struct CLISnapshotTests {
                 header: "Devin (devin)",
                 status: nil,
                 useColor: false,
-                resetStyle: .absolute))
+                resetStyle: .absolute),
+            now: snap.updatedAt)
         #expect(output.contains("Extra usage: $48.00"))
         #expect(!output.contains("Cost:"))
         #expect(!output.contains(" / 0.0"))

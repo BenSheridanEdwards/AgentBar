@@ -41,7 +41,8 @@ final class MoonshotCurrencyNativeProofTests: XCTestCase {
             provider: .moonshot,
             snapshot: after,
             credits: nil,
-            context: RenderContext(header: "Moonshot", status: nil, useColor: false, resetStyle: .absolute))
+            context: RenderContext(header: "Moonshot", status: nil, useColor: false, resetStyle: .absolute),
+            now: after.updatedAt)
         XCTAssertTrue(cli.contains("CN¥50.00"))
         XCTAssertTrue(cli.contains("CN¥0.42"))
         try cli.write(to: directory.appendingPathComponent("moonshot-cli-after.txt"), atomically: true, encoding: .utf8)

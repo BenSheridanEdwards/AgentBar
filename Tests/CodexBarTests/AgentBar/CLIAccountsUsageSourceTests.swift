@@ -265,11 +265,14 @@ extension CLIAccountsCommandTests {
                         sourceLabel: "fixture",
                         strategyID: "fixture",
                         strategyKind: .oauth)), attempts: [])
-                })
+                },
+                now: { AccountsUsageFixture.measuredAt })
             let observations = try await CodexCredentialFileAccess.withFixtureScope(.init(roots: [fixture.root])) {
                 try await source.observations()
             }
             let system = try #require(observations.first { $0.ref.source == .codexSystem })
+            #expect(system.measuredAt == AccountsUsageFixture.measuredAt)
+            #expect(system.dataConfidence == .unknown)
             #expect(system.credentialState == .ok)
             #expect(system.canSwitchTo)
             #expect(system.windows.first?.usedPercent == 100)

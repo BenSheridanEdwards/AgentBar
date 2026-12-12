@@ -52,7 +52,8 @@ struct GrokWebBillingProductUsageTests {
             credits: nil,
             antigravityPlanInfo: nil,
             openaiDashboard: nil,
-            error: nil)
+            error: nil,
+            now: usage.updatedAt)
         let object = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(payload)) as? [String: Any])
         let encodedUsage = try #require(object["usage"] as? [String: Any])
         let details = try #require(encodedUsage["details"] as? [[String: Any]])

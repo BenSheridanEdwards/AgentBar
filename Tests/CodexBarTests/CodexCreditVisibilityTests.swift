@@ -64,7 +64,8 @@ struct CodexCreditVisibilityTests {
             provider: .codex,
             snapshot: Self.snapshot,
             credits: credits,
-            context: RenderContext(header: "Codex", status: nil, useColor: false, resetStyle: .absolute))
+            context: RenderContext(header: "Codex", status: nil, useColor: false, resetStyle: .absolute),
+            now: Self.snapshot.updatedAt)
         let cardLines = CLIRenderer.collectCardInfoLines(
             provider: .codex,
             snapshot: Self.snapshot,
@@ -89,7 +90,8 @@ struct CodexCreditVisibilityTests {
             credits: Self.credits(balanceReadSucceeded: balanceReadSucceeded),
             antigravityPlanInfo: nil,
             openaiDashboard: nil,
-            error: nil)
+            error: nil,
+            now: Self.snapshot.updatedAt)
         let dashboard = DashboardSnapshotBuilder.makeSnapshot(
             usagePayloads: [payload],
             costPayloads: [],

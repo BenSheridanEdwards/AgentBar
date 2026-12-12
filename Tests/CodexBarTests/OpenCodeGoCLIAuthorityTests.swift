@@ -23,7 +23,8 @@ struct OpenCodeGoCLIAuthorityTests {
             credits: nil,
             antigravityPlanInfo: nil,
             openaiDashboard: nil,
-            error: nil)
+            error: nil,
+            now: snapshot.updatedAt)
 
         let data = try JSONEncoder().encode([payload])
         let json = try #require(JSONSerialization.jsonObject(with: data) as? [[String: Any]])

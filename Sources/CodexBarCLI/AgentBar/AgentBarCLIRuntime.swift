@@ -44,7 +44,8 @@ struct AgentBarCLIRuntime: Sendable {
                 homes: homes,
                 configURL: configURL,
                 cached: cached,
-                probeClaudeTokens: probeClaudeTokens)
+                probeClaudeTokens: probeClaudeTokens,
+                now: { clock.now() })
         }
         let source: any UsageSource = if let usageCache {
             try CachedUsageSource(cache: usageCache, key: config.encodedData(pretty: false), base: base)

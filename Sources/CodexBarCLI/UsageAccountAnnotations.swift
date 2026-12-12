@@ -124,8 +124,10 @@ extension CodexBarCLI {
         usage: UsageSnapshot? = nil,
         status: ProviderStatusPayload?,
         error: String? = nil,
-        format: OutputFormat) -> UsageCommandOutput
+        format: OutputFormat,
+        clock: () -> Date = Date.init) -> UsageCommandOutput
     {
+        let now = clock()
         let identity = UsageAccountSelection.identity(
             tokenAccount: tokenAccount,
             codexAccount: codexAccount,
@@ -142,7 +144,8 @@ extension CodexBarCLI {
                     status: status,
                     usage: nil,
                     source: "auto",
-                    error: self.usageAccountError(error)),
+                    error: self.usageAccountError(error),
+                    now: now),
                 annotation: annotation))
             return output
         }
@@ -157,11 +160,18 @@ extension CodexBarCLI {
                     header: self.makeHeader(provider: provider, version: nil, source: "auto"),
                     status: status,
                     useColor: false,
-                    resetStyle: .absolute))
+                    resetStyle: .absolute),
+                now: now)
             output.sections.append(UsageAccountSelection.appending(rendered, mapping: annotation))
         case .json:
             output.payload.append(self.annotatedPayload(
-                self.usagePayload(provider: provider, status: status, usage: usage, source: "auto", error: nil),
+                self.usagePayload(
+                    provider: provider,
+                    status: status,
+                    usage: usage,
+                    source: "auto",
+                    error: nil,
+                    now: now),
                 annotation: annotation))
         }
         return output
@@ -171,12 +181,14 @@ extension CodexBarCLI {
         NSError(domain: "CodexBarCLI", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
     }
 
+    // swiftlint:disable:next function_parameter_count
     private static func usagePayload(
         provider: UsageProvider,
         status: ProviderStatusPayload?,
         usage: UsageSnapshot?,
         source: String,
-        error: Error?) -> ProviderPayload
+        error: Error?,
+        now: Date) -> ProviderPayload
     {
         ProviderPayload(
             provider: provider,
@@ -188,7 +200,8 @@ extension CodexBarCLI {
             credits: nil,
             antigravityPlanInfo: nil,
             openaiDashboard: nil,
-            error: error.map { self.makeErrorPayload($0, kind: .provider) })
+            error: error.map { self.makeErrorPayload($0, kind: .provider) },
+            now: now)
     }
 
     private static func annotatedPayload(

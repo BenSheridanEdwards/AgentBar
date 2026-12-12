@@ -29,7 +29,7 @@ struct MistralCLIOutputTests {
                     title: "Unrelated",
                     window: RateWindow(usedPercent: 50, windowMinutes: nil, resetsAt: nil, resetDescription: nil)),
             ],
-            updatedAt: Date(timeIntervalSince1970: 1))
+            updatedAt: now)
 
         let output = CLIRenderer.renderText(
             provider: .mistral,

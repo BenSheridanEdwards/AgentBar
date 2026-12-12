@@ -89,6 +89,7 @@ public struct AccountPolicyEngine: Sendable {
         let atFloor = floor.flatMap { floor in remaining.map { $0 <= floor } } ?? false
         let exhausted = remaining.map { $0 <= 0 } ?? false
         let latch = view.accountKey.flatMap { input.latches[$0] }
+        // A prior fresh floor breach remains a cooldown even when the current reading is stale or unknown.
         let latched = floor != nil && latch != nil && !atFloor
         let claims = max(0, view.accountKey.flatMap { input.claims.counts[$0] } ?? 0)
         let callerHolds = view.accountKey.map { input.claims.heldByCaller.contains($0) } ?? false
@@ -179,7 +180,9 @@ public struct AccountPolicyEngine: Sendable {
         let exhausted = remaining.map { $0 <= 0 } ?? false
         if view.credentialState == .expired || view.credentialState == .needsReauth { return .credential }
         if !unrestricted {
-            if remaining == nil, let retryAt = view.usageRetryAt, retryAt > now { return .usageUnknown }
+            let stale = UsageFreshness.classify(
+                measuredAt: view.measuredAt, now: now, maxAgeSeconds: self.policy.maxUsageAgeSeconds) == .stale
+            if remaining == nil, !stale, let retryAt = view.usageRetryAt, retryAt > now { return .usageUnknown }
             if view.credentialState != .ok { return .credential }
             if remaining == nil, !Self.canUseUnknownUsage(view) { return .usageUnknown }
         }

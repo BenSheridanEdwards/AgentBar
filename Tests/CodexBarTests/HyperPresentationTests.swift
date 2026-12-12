@@ -23,7 +23,8 @@ struct HyperPresentationTests {
             provider: .hyper,
             snapshot: snapshot,
             credits: nil,
-            context: RenderContext(header: "hyper", status: nil, useColor: false, resetStyle: .absolute))
+            context: RenderContext(header: "hyper", status: nil, useColor: false, resetStyle: .absolute),
+            now: snapshot.updatedAt)
         #expect(output.contains("42.5 HC"))
         #expect(!output.contains("Cost:"))
         #expect(!output.contains("/ 0"))

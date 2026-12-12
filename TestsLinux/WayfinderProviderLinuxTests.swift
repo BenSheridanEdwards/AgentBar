@@ -308,7 +308,8 @@ struct WayfinderProviderLinuxTests {
                 header: "Wayfinder (api)",
                 status: nil,
                 useColor: false,
-                resetStyle: .countdown))
+                resetStyle: .countdown),
+            now: (Self.makeSnapshot().toUsageSnapshot()).updatedAt)
 
         #expect(output.contains("Gateway: ok · 2 models"))
         #expect(output.contains("Routed: local: 10 · cloud: 4"))

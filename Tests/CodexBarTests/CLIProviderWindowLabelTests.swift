@@ -41,6 +41,7 @@ struct CLIProviderWindowLabelTests {
             credits: nil,
             antigravityPlanInfo: nil,
             openaiDashboard: nil,
-            error: nil)
+            error: nil,
+            now: usage?.updatedAt ?? Date(timeIntervalSince1970: 0))
     }
 }
