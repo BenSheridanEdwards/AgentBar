@@ -13,7 +13,9 @@ struct CLIFloorCheckCommandTests {
     }
 
     @Test(arguments: [[], ["json"], ["json", "pretty"], ["pretty"]])
-    func `floor-check entry reports invalid arguments before exiting`(flags: [String]) async throws {
+    func `floor-check entry returns expected exit status and stderr for each flag combination`(
+        flags: [String]) async throws
+    {
         let world = try ServeAPIWorld(); defer { world.remove() }
         let buffer = CLIStderrBuffer()
         let runtime = try world.cliRuntime()
@@ -27,6 +29,26 @@ struct CLIFloorCheckCommandTests {
         }
         #expect(status == (flags == ["pretty"] ? 64 : 0))
         #expect(buffer.contents == (flags == ["pretty"] ? "Invalid floor-check arguments.\n" : ""))
+    }
+
+    @Test
+    func `floor-check rejects pretty before constructing a failing runtime`() async {
+        struct BrokenConfig: Error {}
+        let buffer = CLIStderrBuffer()
+        var status: Int32?
+        var runtimeCalls = 0
+        await CodexBarCLI.$stderrBuffer.withValue(buffer) {
+            await CodexBarCLI.runFloorCheck(
+                values: ParsedValues(positional: [], options: [:], flags: ["pretty"]),
+                runtimeFactory: {
+                    runtimeCalls += 1
+                    throw BrokenConfig()
+                },
+                exit: { status = $0 })
+        }
+        #expect(status == 64)
+        #expect(buffer.contents == "Invalid floor-check arguments.\n")
+        #expect(runtimeCalls == 0)
     }
 
     @Test(arguments: [false, true])

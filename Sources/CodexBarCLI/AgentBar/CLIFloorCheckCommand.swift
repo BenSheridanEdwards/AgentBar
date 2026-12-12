@@ -19,14 +19,20 @@ extension CodexBarCLI {
         values: ParsedValues,
         runtime: AgentBarCLIRuntime? = nil,
         store: FileFloorBreachStore? = nil,
+        runtimeFactory: () throws -> AgentBarCLIRuntime = { try AgentBarCLIRuntime.production(cached: true) },
         exit: (Int32) -> Void = { platformExit($0) }) async
     {
         let arguments = ["json", "pretty"].filter { values.flags.contains($0) }.map { "--" + $0 }
+        guard arguments.isEmpty || arguments == ["--json"] || arguments == ["--json", "--pretty"] else {
+            self.writeStderr("Invalid floor-check arguments.\n")
+            exit(64)
+            return
+        }
         let result: FloorCheckOutput
         do {
             result = try await self.floorCheckOutput(
                 arguments: arguments,
-                runtime: runtime ?? AgentBarCLIRuntime.production(cached: true),
+                runtime: runtime ?? runtimeFactory(),
                 store: store ?? FileFloorBreachStore(fileURL: AgentBarStatePaths.production()
                     .floorBreaches))
         } catch {
