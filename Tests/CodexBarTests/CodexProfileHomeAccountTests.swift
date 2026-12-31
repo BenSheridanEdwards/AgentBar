@@ -7,8 +7,8 @@ import Testing
 struct CodexProfileHomeAccountTests {
     @MainActor
     private static func makeSettings(suite: String) throws -> SettingsStore {
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defaults.removePersistentDomain(forName: suite)
+        let defaults = try #require(UserDefaults(suiteName: testDefaultsDomain(suite)))
+        defaults.removePersistentDomain(forName: testDefaultsDomain(suite))
         defaults.set(true, forKey: "providerDetectionCompleted")
         let settings = SettingsStore(
             userDefaults: defaults,

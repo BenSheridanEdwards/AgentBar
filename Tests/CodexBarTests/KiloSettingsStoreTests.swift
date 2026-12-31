@@ -7,8 +7,8 @@ import Testing
 struct KiloSettingsStoreTests {
     private func makeSettings() throws -> SettingsStore {
         let suite = "KiloSettingsStoreTests-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defaults.removePersistentDomain(forName: suite)
+        let defaults = try #require(UserDefaults(suiteName: testDefaultsDomain(suite)))
+        defaults.removePersistentDomain(forName: testDefaultsDomain(suite))
         return SettingsStore(
             userDefaults: defaults,
             configStore: testConfigStore(suiteName: suite),

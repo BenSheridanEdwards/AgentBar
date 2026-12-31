@@ -878,10 +878,10 @@ struct UsageStorePlanUtilizationClaudeIdentityTests {
         buckets: PlanUtilizationHistoryBuckets) -> UsageStore
     {
         let suiteName = "UsageStorePlanUtilizationClaudeReload-\(UUID().uuidString)"
-        guard let defaults = UserDefaults(suiteName: suiteName) else {
+        guard let defaults = UserDefaults(suiteName: testDefaultsDomain(suiteName)) else {
             fatalError("Failed to create isolated UserDefaults suite for tests")
         }
-        defaults.removePersistentDomain(forName: suiteName)
+        defaults.removePersistentDomain(forName: testDefaultsDomain(suiteName))
         let historyStore = testPlanUtilizationHistoryStore(suiteName: suiteName)
         historyStore.save([.claude: buckets])
         let settings = SettingsStore(

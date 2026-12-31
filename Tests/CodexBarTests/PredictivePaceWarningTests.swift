@@ -56,8 +56,8 @@ struct PredictivePaceWarningTests {
     @Test
     func `predictive pace warnings default off and persist when enabled`() throws {
         let suite = "PredictivePaceWarningTests-default-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defaults.removePersistentDomain(forName: suite)
+        let defaults = try #require(UserDefaults(suiteName: testDefaultsDomain(suite)))
+        defaults.removePersistentDomain(forName: testDefaultsDomain(suite))
         let settings = self.makeSettings(suiteName: suite, clear: false)
 
         #expect(settings.predictivePaceWarningNotificationsEnabled == false)
@@ -667,9 +667,9 @@ struct PredictivePaceWarningTests {
     private func makeSettings(
         suiteName: String, clear: Bool = true, defaults suppliedDefaults: UserDefaults? = nil) -> SettingsStore
     {
-        let defaults = suppliedDefaults ?? UserDefaults(suiteName: suiteName)!
+        let defaults = suppliedDefaults ?? UserDefaults(suiteName: testDefaultsDomain(suiteName))!
         if clear {
-            defaults.removePersistentDomain(forName: suiteName)
+            defaults.removePersistentDomain(forName: testDefaultsDomain(suiteName))
         }
         return SettingsStore(
             userDefaults: defaults,

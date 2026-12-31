@@ -872,8 +872,8 @@ struct CodexConsumerProjectionTests {
     }
 
     private func makeStore(suite: String) -> UsageStore {
-        let defaults = UserDefaults(suiteName: suite)!
-        defaults.removePersistentDomain(forName: suite)
+        let defaults = UserDefaults(suiteName: testDefaultsDomain(suite))!
+        defaults.removePersistentDomain(forName: testDefaultsDomain(suite))
         let configStore = testConfigStore(suiteName: suite)
         let settings = SettingsStore(
             userDefaults: defaults,
