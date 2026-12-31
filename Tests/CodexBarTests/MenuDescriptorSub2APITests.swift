@@ -8,8 +8,8 @@ struct MenuDescriptorSub2APITests {
     @Test
     func `subscription labels and per key totals reach descriptor output`() throws {
         let suite = "MenuDescriptorSub2APITests-usage"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defaults.removePersistentDomain(forName: suite)
+        let defaults = try #require(UserDefaults(suiteName: testDefaultsDomain(suite)))
+        defaults.removePersistentDomain(forName: testDefaultsDomain(suite))
         let settings = SettingsStore(
             userDefaults: defaults,
             configStore: testConfigStore(suiteName: suite),

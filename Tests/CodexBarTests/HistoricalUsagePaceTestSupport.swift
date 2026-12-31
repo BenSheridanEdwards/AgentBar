@@ -276,8 +276,8 @@ extension HistoricalUsagePaceTests {
         suite: String,
         historicalUsageHistoryStore: HistoricalUsageHistoryStore) throws -> UsageStore
     {
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defaults.removePersistentDomain(forName: suite)
+        let defaults = try #require(UserDefaults(suiteName: testDefaultsDomain(suite)))
+        defaults.removePersistentDomain(forName: testDefaultsDomain(suite))
         let settings = SettingsStore(
             userDefaults: defaults,
             configStore: testConfigStore(suiteName: suite),

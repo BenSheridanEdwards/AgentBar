@@ -325,9 +325,9 @@ struct GrokMenuCardModelTests {
     @Test
     func `weekly web quota near reset keeps its label in the detail menu`() throws {
         let suite = "GrokMenuCardModelTests-detail-menu"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defaults.removePersistentDomain(forName: suite)
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = try #require(UserDefaults(suiteName: testDefaultsDomain(suite)))
+        defaults.removePersistentDomain(forName: testDefaultsDomain(suite))
+        defer { defaults.removePersistentDomain(forName: testDefaultsDomain(suite)) }
         let settings = SettingsStore(
             userDefaults: defaults,
             configStore: testConfigStore(suiteName: suite),

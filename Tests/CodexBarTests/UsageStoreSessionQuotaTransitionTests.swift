@@ -6,8 +6,8 @@ import Testing
 @MainActor
 struct UsageStoreSessionQuotaTransitionTests {
     private func makeSettings(suiteName: String) -> SettingsStore {
-        let defaults = UserDefaults(suiteName: suiteName)!
-        defaults.removePersistentDomain(forName: suiteName)
+        let defaults = UserDefaults(suiteName: testDefaultsDomain(suiteName))!
+        defaults.removePersistentDomain(forName: testDefaultsDomain(suiteName))
         return SettingsStore(
             userDefaults: defaults,
             configStore: testConfigStore(suiteName: suiteName),

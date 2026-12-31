@@ -212,9 +212,9 @@ struct AzureOpenAIProviderAvailabilityTests {
     @Test
     func `configured invalid endpoint remains visible for actionable error`() throws {
         let suite = "AzureOpenAIProviderAvailabilityTests-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defaults.removePersistentDomain(forName: suite)
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = try #require(UserDefaults(suiteName: testDefaultsDomain(suite)))
+        defaults.removePersistentDomain(forName: testDefaultsDomain(suite))
+        defer { defaults.removePersistentDomain(forName: testDefaultsDomain(suite)) }
 
         let settings = SettingsStore(
             userDefaults: defaults,
@@ -245,8 +245,8 @@ struct AzureOpenAIMenuDescriptorTests {
     @Test
     func `azure openai deployment detail appears in menu`() throws {
         let suite = "AzureOpenAIMenuDescriptorTests-menu"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defaults.removePersistentDomain(forName: suite)
+        let defaults = try #require(UserDefaults(suiteName: testDefaultsDomain(suite)))
+        defaults.removePersistentDomain(forName: testDefaultsDomain(suite))
 
         let settings = SettingsStore(
             userDefaults: defaults,

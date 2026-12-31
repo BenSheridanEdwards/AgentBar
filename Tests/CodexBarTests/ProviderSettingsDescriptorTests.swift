@@ -564,7 +564,7 @@ struct ProviderSettingsDescriptorTests {
         #expect(fixture.settings.providerConfig(for: .antigravity)?.antigravityPrioritizeExhaustedQuotas == true)
 
         let reopened = try SettingsStore(
-            userDefaults: #require(UserDefaults(suiteName: suite)),
+            userDefaults: #require(UserDefaults(suiteName: testDefaultsDomain(suite))),
             configStore: testConfigStore(suiteName: suite, reset: false),
             zaiTokenStore: NoopZaiTokenStore(),
             syntheticTokenStore: NoopSyntheticTokenStore())
@@ -572,7 +572,7 @@ struct ProviderSettingsDescriptorTests {
 
         reopened.antigravityPrioritizeExhaustedQuotas = false
         let reopenedAfterDisabling = try SettingsStore(
-            userDefaults: #require(UserDefaults(suiteName: suite)),
+            userDefaults: #require(UserDefaults(suiteName: testDefaultsDomain(suite))),
             configStore: testConfigStore(suiteName: suite, reset: false),
             zaiTokenStore: NoopZaiTokenStore(),
             syntheticTokenStore: NoopSyntheticTokenStore())

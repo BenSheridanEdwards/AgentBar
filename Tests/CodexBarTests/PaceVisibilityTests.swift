@@ -240,8 +240,8 @@ struct PaceVisibilitySettingsTests {
     @Test
     func `defaults pace to visible and seeds the raw key`() throws {
         let suite = "SettingsStoreTests-pace-visible-defaults"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defaults.removePersistentDomain(forName: suite)
+        let defaults = try #require(UserDefaults(suiteName: testDefaultsDomain(suite)))
+        defaults.removePersistentDomain(forName: testDefaultsDomain(suite))
         let configStore = testConfigStore(suiteName: suite)
         let store = SettingsStore(
             userDefaults: defaults,

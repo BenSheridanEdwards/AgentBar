@@ -8,8 +8,8 @@ struct MenuDescriptorOpenAIAPITests {
     @Test
     func `openai api admin usage appears in descriptor summaries`() throws {
         let suite = "MenuDescriptorOpenAIAPITests-admin-summary"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defaults.removePersistentDomain(forName: suite)
+        let defaults = try #require(UserDefaults(suiteName: testDefaultsDomain(suite)))
+        defaults.removePersistentDomain(forName: testDefaultsDomain(suite))
 
         let settings = SettingsStore(
             userDefaults: defaults,

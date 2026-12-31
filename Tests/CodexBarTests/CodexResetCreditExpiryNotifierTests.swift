@@ -8,8 +8,8 @@ struct CodexResetCreditExpiryNotifierTests {
     @Test
     func `posts one bounded summary without persisting or logging raw credit IDs`() throws {
         let suite = "CodexResetCreditExpiryNotifierTests-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = try #require(UserDefaults(suiteName: testDefaultsDomain(suite)))
+        defer { defaults.removePersistentDomain(forName: testDefaultsDomain(suite)) }
         let now = Date(timeIntervalSince1970: 1_781_726_400)
         let rawID = "private-provider-credit-id"
         var posts: [(prefix: String, title: String, body: String)] = []
@@ -44,8 +44,8 @@ struct CodexResetCreditExpiryNotifierTests {
     @Test
     func `switching account inventories does not repeat either notification`() throws {
         let suite = "CodexResetCreditExpiryNotifierAccountTests-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = try #require(UserDefaults(suiteName: testDefaultsDomain(suite)))
+        defer { defaults.removePersistentDomain(forName: testDefaultsDomain(suite)) }
         let now = Date(timeIntervalSince1970: 1_781_726_400)
         var postCount = 0
         let notifier = CodexResetCreditExpiryNotifier(userDefaults: defaults) { _, _, _ in
@@ -72,8 +72,8 @@ struct CodexResetCreditExpiryNotifierTests {
     @Test
     func `no-expiry inventory does not trigger an expiry notification`() throws {
         let suite = "CodexResetCreditExpiryNotifierNoExpiryTests-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = try #require(UserDefaults(suiteName: testDefaultsDomain(suite)))
+        defer { defaults.removePersistentDomain(forName: testDefaultsDomain(suite)) }
         let now = Date(timeIntervalSince1970: 1_781_726_400)
         var postCount = 0
         let notifier = CodexResetCreditExpiryNotifier(userDefaults: defaults) { _, _, _ in

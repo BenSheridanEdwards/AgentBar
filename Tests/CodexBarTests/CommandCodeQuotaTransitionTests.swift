@@ -158,8 +158,8 @@ struct CommandCodeQuotaTransitionTests {
     }
 
     private func makeSettings(suiteName: String) -> SettingsStore {
-        let defaults = UserDefaults(suiteName: suiteName)!
-        defaults.removePersistentDomain(forName: suiteName)
+        let defaults = UserDefaults(suiteName: testDefaultsDomain(suiteName))!
+        defaults.removePersistentDomain(forName: testDefaultsDomain(suiteName))
         let settings = SettingsStore(
             userDefaults: defaults,
             configStore: testConfigStore(suiteName: suiteName),

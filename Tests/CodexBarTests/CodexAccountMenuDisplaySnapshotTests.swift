@@ -9,8 +9,8 @@ import Testing
 struct CodexAccountMenuDisplaySnapshotTests {
     private func makeSettings() -> SettingsStore {
         let suite = "CodexAccountMenuDisplaySnapshotTests-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defaults.removePersistentDomain(forName: suite)
+        let defaults = UserDefaults(suiteName: testDefaultsDomain(suite))!
+        defaults.removePersistentDomain(forName: testDefaultsDomain(suite))
         defaults.set(true, forKey: "providerDetectionCompleted")
         let settings = SettingsStore(
             userDefaults: defaults,

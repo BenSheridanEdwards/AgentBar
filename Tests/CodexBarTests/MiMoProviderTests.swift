@@ -649,8 +649,8 @@ extension MiMoProviderTests {
     @MainActor
     func `menu descriptor renders balance providers without duplicate prefix`(provider: UsageProvider) throws {
         let suite = "MiMoProviderTests-menu-balance-\(provider.rawValue)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defaults.removePersistentDomain(forName: suite)
+        let defaults = try #require(UserDefaults(suiteName: testDefaultsDomain(suite)))
+        defaults.removePersistentDomain(forName: testDefaultsDomain(suite))
 
         let settings = SettingsStore(
             userDefaults: defaults,
@@ -691,8 +691,8 @@ extension MiMoProviderTests {
     @MainActor
     func `menu descriptor renders mimo token detail without reset date`() throws {
         let suite = "MiMoProviderTests-menu-token-detail"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defaults.removePersistentDomain(forName: suite)
+        let defaults = try #require(UserDefaults(suiteName: testDefaultsDomain(suite)))
+        defaults.removePersistentDomain(forName: testDefaultsDomain(suite))
 
         let settings = SettingsStore(
             userDefaults: defaults,
